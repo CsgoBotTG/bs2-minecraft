@@ -22,3 +22,6 @@ Thumbs.db
 # Extractor output
 *.schem
 schematics/
+
+# Local-only game assets (18+ CG, kept out of git)
+gamedata/Graphics/Pictures/
