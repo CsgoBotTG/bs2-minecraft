@@ -1,0 +1,81 @@
+package dev.bs2mc.client;
+
+import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.textures.FilterMode;
+import com.mojang.logging.LogUtils;
+import dev.bs2mc.Bs2Mc;
+import dev.bs2mc.data.Bs2Game;
+import dev.bs2mc.data.GameFiles;
+import dev.bs2mc.data.Pictures;
+import java.io.IOException;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite;
+import net.minecraft.resources.Identifier;
+import org.slf4j.Logger;
+
+/**
+ * Enemy pictures as Minecraft textures, loaded from this player's own copy of the game (Graphics/Battlers)
+ * the first time an enemy is drawn. A missing picture shows as Minecraft's magenta-black "missing" texture.
+ * Runs on the render thread only.
+ */
+public final class BattlerTextures {
+    private static final Logger LOGGER = LogUtils.getLogger();
+    private static final Map<String, Identifier> LOADED = new HashMap<>();
+
+    private BattlerTextures() {}
+
+    public static Identifier get(String battler, int hue) {
+        if (battler.isEmpty()) return MissingTextureAtlasSprite.getLocation();
+        return LOADED.computeIfAbsent(battler + "#" + hue, key -> load(battler, hue));
+    }
+
+    private static Identifier load(String battler, int hue) {
+        GameFiles files = Bs2Game.files();
+        String path = files == null ? null : files.find("Graphics/Battlers", battler, ".png");
+        if (path == null) {
+            LOGGER.warn("Enemy picture {} not found ({})", battler, files == null ? Bs2Game.problem() : files.dir);
+            return MissingTextureAtlasSprite.getLocation();
+        }
+        try {
+            NativeImage image = NativeImage.read(files.read(path));
+            if (hue % 360 != 0) {
+                for (int y = 0; y < image.getHeight(); y++)
+                    for (int x = 0; x < image.getWidth(); x++)
+                        image.setPixel(x, y, Pictures.rotateHue(image.getPixel(x, y), hue));
+            }
+            Identifier id = Identifier.fromNamespaceAndPath(Bs2Mc.MODID, "battler/" + safe(battler) + "_" + hue);
+            Minecraft.getInstance().getTextureManager().register(id, new SmoothTexture("bs2mc battler " + battler, image));
+            return id;
+        } catch (IOException | RuntimeException e) {
+            LOGGER.warn("Could not load enemy picture {}", path, e);
+            return MissingTextureAtlasSprite.getLocation();
+        }
+    }
+
+    /** Texture ids allow only a-z 0-9 / . _ -: other characters become '_', plus a hash to keep names apart. */
+    private static String safe(String name) {
+        String s = name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9._-]", "_");
+        return s + "_" + Integer.toHexString(name.hashCode());
+    }
+
+    /** Forgets loaded pictures (after the game folder changes). */
+    public static void clear() {
+        var textures = Minecraft.getInstance().getTextureManager();
+        for (Identifier id : LOADED.values())
+            if (!id.equals(MissingTextureAtlasSprite.getLocation())) textures.release(id);
+        LOADED.clear();
+    }
+
+    /** The battle pictures are painted, not pixel art: smooth (linear) filtering instead of Minecraft's nearest. */
+    private static final class SmoothTexture extends DynamicTexture {
+        SmoothTexture(String label, NativeImage image) {
+            super(() -> label, image);
+            this.sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
+        }
+    }
+}

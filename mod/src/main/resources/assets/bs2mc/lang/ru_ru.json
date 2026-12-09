@@ -3,5 +3,11 @@
   "block.bs2mc.bonfire": "Костёр",
   "item.bs2mc.knight_sword": "Рыцарский меч",
   "message.bs2mc.bonfire_lit": "КОСТЁР ЗАЖЖЁН",
-  "message.bs2mc.bonfire_rest": "Вы отдыхаете. Раны затягиваются."
+  "message.bs2mc.bonfire_rest": "Вы отдыхаете. Раны затягиваются.",
+  "entity.bs2mc.enemy": "Враг BLACK SOULS II",
+  "command.bs2mc.no_game": "BLACK SOULS II недоступна: %s. Укажи gameDir в config/bs2mc-common.toml.",
+  "command.bs2mc.game": "BLACK SOULS II: %s (врагов: %s)",
+  "command.bs2mc.enemies": "Найдено: %s, показано: %s",
+  "command.bs2mc.no_enemy": "Нет врага с id %s",
+  "command.bs2mc.spawned": "Появился %s (враг %s)"
 }

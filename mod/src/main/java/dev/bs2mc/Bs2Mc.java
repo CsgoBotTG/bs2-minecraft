@@ -2,9 +2,13 @@ package dev.bs2mc;
 
 import com.mojang.logging.LogUtils;
 import dev.bs2mc.block.BonfireBlock;
+import dev.bs2mc.command.Bs2Commands;
+import dev.bs2mc.entity.Bs2Enemy;
 import dev.bs2mc.test.Bs2McGameTests;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.CreativeModeTabs;
@@ -16,6 +20,9 @@ import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.config.ModConfig;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.RegisterCommandsEvent;
+import net.neoforged.neoforge.event.entity.EntityAttributeCreationEvent;
 import net.neoforged.neoforge.registries.DeferredBlock;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredItem;
@@ -38,6 +45,14 @@ public class Bs2Mc {
     public static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks(MODID);
     public static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(MODID);
     public static final DeferredRegister<CreativeModeTab> TABS = DeferredRegister.create(Registries.CREATIVE_MODE_TAB, MODID);
+    public static final DeferredRegister.Entities ENTITIES = DeferredRegister.createEntities(MODID);
+
+    /**
+     * Any enemy of the game: which one is chosen per entity (Bs2Enemy#setEnemy). The size here is only the
+     * starting hitbox; each enemy then takes the size of its picture.
+     */
+    public static final DeferredHolder<EntityType<?>, EntityType<Bs2Enemy>> ENEMY = ENTITIES.registerEntityType("enemy",
+            Bs2Enemy::new, MobCategory.MONSTER, b -> b.sized(0.8F, 2.4F).clientTrackingRange(10));
 
     /** Bonfire (костёр): rest to heal and set the respawn point - BLACK SOULS II's checkpoint. */
     public static final DeferredBlock<BonfireBlock> BONFIRE = BLOCKS.registerBlock("bonfire", BonfireBlock::new,
@@ -66,6 +81,10 @@ public class Bs2Mc {
         BLOCKS.register(modEventBus);
         ITEMS.register(modEventBus);
         TABS.register(modEventBus);
+        ENTITIES.register(modEventBus);
+        modEventBus.addListener((EntityAttributeCreationEvent event) -> event.put(ENEMY.get(), Bs2Enemy.createAttributes().build()));
+        // game events (not loading steps) arrive on NeoForge.EVENT_BUS
+        NeoForge.EVENT_BUS.addListener((RegisterCommandsEvent event) -> Bs2Commands.register(event.getDispatcher()));
         Bs2McGameTests.register(modEventBus);
         LOGGER.info("BS2 Minecraft loaded");
     }

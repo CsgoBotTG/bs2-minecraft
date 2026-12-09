@@ -3,5 +3,11 @@
   "block.bs2mc.bonfire": "Bonfire",
   "item.bs2mc.knight_sword": "Knight's Sword",
   "message.bs2mc.bonfire_lit": "BONFIRE LIT",
-  "message.bs2mc.bonfire_rest": "You rest. Your wounds close."
+  "message.bs2mc.bonfire_rest": "You rest. Your wounds close.",
+  "entity.bs2mc.enemy": "BLACK SOULS II enemy",
+  "command.bs2mc.no_game": "BLACK SOULS II is not available: %s. Set gameDir in config/bs2mc-common.toml.",
+  "command.bs2mc.game": "BLACK SOULS II: %s (%s enemies)",
+  "command.bs2mc.enemies": "%s found, %s shown",
+  "command.bs2mc.no_enemy": "No enemy with id %s",
+  "command.bs2mc.spawned": "Spawned %s (enemy %s)"
 }

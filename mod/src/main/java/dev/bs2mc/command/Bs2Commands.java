@@ -1,0 +1,91 @@
+package dev.bs2mc.command;
+
+import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.arguments.StringArgumentType;
+import dev.bs2mc.Bs2Mc;
+import dev.bs2mc.data.Bs2Game;
+import dev.bs2mc.data.EnemyData;
+import dev.bs2mc.data.GameFiles;
+import dev.bs2mc.entity.Bs2Enemy;
+import java.util.List;
+import java.util.Locale;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.EntitySpawnReason;
+
+/**
+ * Chat commands (Brigadier is Minecraft's command parser: literal("x") is a fixed word, argument(...) a value):
+ * <pre>
+ * /bs2 game              where the game copy is and whether it was read
+ * /bs2 enemies [text]    enemies whose name contains the text (id, name, HP)
+ * /bs2 enemy &lt;id&gt;        spawn that enemy where you stand (operators only)
+ * /bs2 reload            read the game folder again (operators only)
+ * </pre>
+ */
+public final class Bs2Commands {
+    private Bs2Commands() {}
+
+    public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
+        dispatcher.register(Commands.literal("bs2")
+                .then(Commands.literal("game").executes(ctx -> game(ctx.getSource())))
+                .then(Commands.literal("enemies")
+                        .executes(ctx -> enemies(ctx.getSource(), ""))
+                        .then(Commands.argument("text", StringArgumentType.greedyString())
+                                .executes(ctx -> enemies(ctx.getSource(), StringArgumentType.getString(ctx, "text")))))
+                .then(Commands.literal("enemy")
+                        .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                        .then(Commands.argument("id", IntegerArgumentType.integer(1))
+                                .executes(ctx -> spawn(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "id")))))
+                .then(Commands.literal("reload")
+                        .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                        .executes(ctx -> reload(ctx.getSource()))));
+    }
+
+    private static int game(CommandSourceStack source) {
+        GameFiles files = Bs2Game.files();
+        if (files == null) {
+            source.sendFailure(Component.translatable("command.bs2mc.no_game", Bs2Game.problem()));
+            return 0;
+        }
+        int enemies = (int) Bs2Game.enemies().stream().filter(e -> e != null).count();
+        source.sendSuccess(() -> Component.translatable("command.bs2mc.game", files.dir.toString(), enemies), false);
+        return 1;
+    }
+
+    private static int enemies(CommandSourceStack source, String text) {
+        if (Bs2Game.files() == null) return game(source);
+        String needle = text.toLowerCase(Locale.ROOT);
+        List<EnemyData> found = Bs2Game.enemies().stream()
+                .filter(e -> e != null && !e.name().isEmpty() && e.name().toLowerCase(Locale.ROOT).contains(needle))
+                .toList();
+        int shown = Math.min(found.size(), 20);
+        for (EnemyData e : found.subList(0, shown))
+            source.sendSuccess(() -> Component.literal(String.format(Locale.ROOT, "%4d  %s  (HP %d, ATK %d)", e.id(), e.name(), e.mhp(), e.atk())), false);
+        source.sendSuccess(() -> Component.translatable("command.bs2mc.enemies", found.size(), shown), false);
+        return found.size();
+    }
+
+    private static int spawn(CommandSourceStack source, int id) {
+        if (Bs2Game.files() == null) return game(source);
+        EnemyData data = Bs2Game.enemy(id);
+        if (data == null) {
+            source.sendFailure(Component.translatable("command.bs2mc.no_enemy", id));
+            return 0;
+        }
+        Bs2Enemy enemy = Bs2Mc.ENEMY.get().create(source.getLevel(), EntitySpawnReason.COMMAND);
+        if (enemy == null) return 0;
+        enemy.snapTo(source.getPosition(), source.getRotation().y, 0.0F);
+        enemy.setEnemy(id, true);
+        enemy.setPersistenceRequired();
+        source.getLevel().addFreshEntity(enemy);
+        source.sendSuccess(() -> Component.translatable("command.bs2mc.spawned", data.name(), id), true);
+        return 1;
+    }
+
+    private static int reload(CommandSourceStack source) {
+        Bs2Game.reload();
+        return game(source);
+    }
+}
