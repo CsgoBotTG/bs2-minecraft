@@ -3,6 +3,7 @@ package dev.bs2mc;
 import com.mojang.logging.LogUtils;
 import dev.bs2mc.block.BonfireBlock;
 import dev.bs2mc.command.Bs2Commands;
+import dev.bs2mc.dev.DevShot;
 import dev.bs2mc.entity.Bs2Enemy;
 import dev.bs2mc.test.Bs2McGameTests;
 import net.minecraft.core.registries.Registries;
@@ -86,6 +87,7 @@ public class Bs2Mc {
         // game events (not loading steps) arrive on NeoForge.EVENT_BUS
         NeoForge.EVENT_BUS.addListener((RegisterCommandsEvent event) -> Bs2Commands.register(event.getDispatcher()));
         Bs2McGameTests.register(modEventBus);
+        DevShot.register();                              // development only (-Dbs2mc.devShot=true)
         LOGGER.info("BS2 Minecraft loaded");
     }
 }

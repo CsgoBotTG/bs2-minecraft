@@ -53,6 +53,14 @@ neoForge {
             systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
         }
 
+        // ./gradlew runClientShot: opens the world run/saves/bs2shot, stages enemies in front of the player,
+        // saves run/screenshots/bs2mc_front.png and bs2mc_side.png, quits (dev.bs2mc.dev.DevShot).
+        clientShot {
+            client()
+            systemProperty 'bs2mc.devShot', 'true'
+            programArguments.addAll '--quickPlaySingleplayer', 'bs2shot'
+        }
+
         server {
             server()
             programArgument '--nogui'
