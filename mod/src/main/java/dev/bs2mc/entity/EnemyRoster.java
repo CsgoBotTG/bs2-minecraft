@@ -67,6 +67,12 @@ public class EnemyRoster extends SavedData {
     }
 
     /** Is this entity a placed field enemy? */
+    /** The roster's entry for this enemy, or null when it was not placed through the roster. */
+    public Entry entry(UUID uuid) {
+        for (Entry e : entries()) if (e.uuid().equals(uuid)) return e;
+        return null;
+    }
+
     public boolean has(UUID uuid) {
         return entries.stream().anyMatch(e -> e.uuid().equals(uuid));
     }

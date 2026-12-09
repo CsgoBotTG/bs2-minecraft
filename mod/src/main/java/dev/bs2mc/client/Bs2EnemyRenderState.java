@@ -20,6 +20,9 @@ public class Bs2EnemyRenderState extends EntityRenderState {
     /** What is left of the groggy gauge, 0-1; -1 when the enemy has none. */
     public float groggy = -1F;
     public boolean boss;
+    /** A boss fight's fog: radius (0: none) and middle, in the world. */
+    public float arenaR;
+    public double arenaX, arenaY, arenaZ;
     /** Damage numbers in the air: text, how far up they flew (0..1), colour. */
     public final java.util.List<Popup> popups = new java.util.ArrayList<>();
 

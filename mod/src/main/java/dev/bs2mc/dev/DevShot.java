@@ -75,7 +75,10 @@ public final class DevShot {
                 fighter = enemy;
                 watcher = player;
             }
-            if (i == 1) enemy.breakEnemy();
+            if (i == 1) {
+                enemy.breakEnemy();
+                enemy.startArena(level, enemy.position(), 14);   // the boss fog round the row
+            }
             if (i == 2) target = enemy;                 // (no AI: its stagger never wears off)
             LOGGER.info("devShot: enemy {} ({}) ok={} size {}x{}", ENEMIES[i], enemy.battler(), ok, enemy.pictureWidth(), enemy.pictureHeight());
         }

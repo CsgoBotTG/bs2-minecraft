@@ -13,5 +13,7 @@
   "key.bs2mc.evade": "Evade (dodge)",
   "key.category.bs2mc.combat": "BLACK SOULS II",
   "message.bs2mc.enemies_back": "%s rested at a bonfire. Enemies return: %s",
-  "hud.bs2mc.state_seconds": "%s  %ss"
+  "hud.bs2mc.state_seconds": "%s  %ss",
+  "message.bs2mc.arena_closed": "The fog closes in",
+  "message.bs2mc.arena_won": "VICTORY ACHIEVED - the fog lifts"
 }

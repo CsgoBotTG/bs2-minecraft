@@ -74,6 +74,8 @@ public final class Bs2McGameTests {
             FUNCTIONS.register("lob_lands_where_player_stood", () -> Bs2McGameTests::lobLandsWherePlayerStood);
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> STATES =
             FUNCTIONS.register("states_on_player", () -> Bs2McGameTests::statesOnPlayer);
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> ARENA =
+            FUNCTIONS.register("boss_arena_fog", () -> Bs2McGameTests::bossArenaFog);
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> REST_RESPAWNS =
             FUNCTIONS.register("bonfire_brings_enemies_back", () -> Bs2McGameTests::bonfireBringsEnemiesBack);
 
@@ -101,6 +103,8 @@ public final class Bs2McGameTests {
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 120, 0, true)));
         event.registerTest(id("states_on_player"), new FunctionGameTestInstance(STATES.getKey(),
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 300, 0, true)));
+        event.registerTest(id("boss_arena_fog"), new FunctionGameTestInstance(ARENA.getKey(),
+                new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 160, 0, true)));
         event.registerTest(id("bonfire_brings_enemies_back"), new FunctionGameTestInstance(REST_RESPAWNS.getKey(),
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
         event.registerTest(id("enemy_strikes_in_zone"), new FunctionGameTestInstance(STRIKE.getKey(),
@@ -372,6 +376,34 @@ public final class Bs2McGameTests {
             helper.assertTrue(PlayerStates.states(player).isEmpty(), "a bonfire's rest clears every state");
             helper.getLevel().getServer().getPlayerList().remove(player);
         });
+    }
+
+    /**
+     * Boss arena: the fog does not let a player inside out (they are put back in); when no one is left inside the
+     * fight is lost - the fog lifts and the boss is healed.
+     */
+    private static void bossArenaFog(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        for (int x = -2; x <= 6; x++) for (int z = -2; z <= 2; z++) helper.setBlock(new BlockPos(x, 0, z), Blocks.STONE);
+        // (no free will: it must not go for the players of the tests next to this one; a small arena, for the same reason)
+        Bs2Enemy boss = helper.spawnWithNoFreeWill(Bs2Mc.ENEMY.get(), new Vec3(0.5, 1, 0.5));
+        boss.setBoss(true);
+        ServerPlayer player = survivalPlayerInLevel(helper, new Vec3(3.5, 1, 0.5));
+        Vec3 c = boss.position();
+        double r = 6;
+        boss.startArena(level, c, r);
+        helper.assertTrue(boss.arenaRadius() == (float) r, "the fog closes, r " + boss.arenaRadius());
+        helper.runAfterDelay(3, () -> player.teleportTo(c.x + 10, c.y, c.z));
+        helper.runAfterDelay(8, () -> {
+            double d = Math.hypot(player.getX() - c.x, player.getZ() - c.z);
+            helper.assertTrue(d < r, "the fog should send the player back in, at " + d);
+            boss.setHealth(boss.getMaxHealth() / 2);
+            helper.getLevel().getServer().getPlayerList().remove(player);
+        });
+        helper.runAfterDelay(10, () -> helper.succeedWhen(() -> {
+            helper.assertTrue(boss.arenaRadius() == 0, "the fog lifts when no one is left inside");
+            helper.assertTrue(boss.getHealth() >= boss.getMaxHealth(), "and the boss is healed");
+        }));
     }
 
     /**

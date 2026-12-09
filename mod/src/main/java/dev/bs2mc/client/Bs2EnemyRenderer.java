@@ -36,6 +36,13 @@ public class Bs2EnemyRenderer extends EntityRenderer<Bs2Enemy, Bs2EnemyRenderSta
         state.hurt = enemy.hurtTime > 0;
         state.phase = enemy.phase();
         state.health = enemy.getMaxHealth() > 0 ? Math.max(0F, enemy.getHealth() / enemy.getMaxHealth()) : 0F;
+        state.arenaR = enemy.arenaRadius();
+        if (state.arenaR > 0) {
+            var c = enemy.arenaCenter();
+            state.arenaX = c.x;
+            state.arenaY = c.y;
+            state.arenaZ = c.z;
+        }
         state.groggy = enemy.groggyLeft();
         state.boss = enemy.isBoss();
         // a wounded enemy shows its health; one whose groggy gauge has been hit shows that too (a boss: only that)
@@ -54,12 +61,14 @@ public class Bs2EnemyRenderer extends EntityRenderer<Bs2Enemy, Bs2EnemyRenderSta
     /** An enemy whose body is out of view may still lay its blow across the screen: then it is drawn anyway. */
     @Override
     protected boolean affectedByCulling(Bs2Enemy enemy) {
-        return enemy.telegraph().none();
+        return enemy.telegraph().none() && enemy.arenaRadius() <= 0;   // (a boss's fog: all round the player)
     }
 
     @Override
     public void submit(Bs2EnemyRenderState state, PoseStack poseStack, SubmitNodeCollector collector, CameraRenderState camera) {
         Telegraph.submit(state.telegraph, state.x, state.y, state.z, poseStack, collector);
+        if (state.arenaR > 0) FogWall.submit((float) (state.arenaX - state.x), (float) (state.arenaY - state.y),
+                (float) (state.arenaZ - state.z), state.arenaR, state.time, poseStack, collector);
         poseStack.pushPose();
         // Face the camera: a quad in the XY plane looks along +Z; turned by 180° - camera yaw it looks back at the camera.
         poseStack.mulPose(Axis.YP.rotationDegrees(180.0F - camera.yRot));

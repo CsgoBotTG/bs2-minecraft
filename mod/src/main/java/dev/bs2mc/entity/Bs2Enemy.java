@@ -75,6 +75,11 @@ public class Bs2Enemy extends Monster {
     private static final EntityDataAccessor<TelegraphData> TELEGRAPH = SynchedEntityData.defineId(Bs2Enemy.class, TelegraphData.SERIALIZER);
     /** What is left of the groggy gauge, 0-1 (in steps of 1/62, for the bar); -1 when it has none. */
     private static final EntityDataAccessor<Float> GROGGY = SynchedEntityData.defineId(Bs2Enemy.class, EntityDataSerializers.FLOAT);
+    /** A boss fight's arena (the fog round it): its middle and radius in blocks; radius 0 when there is none. */
+    private static final EntityDataAccessor<Float> ARENA_X = SynchedEntityData.defineId(Bs2Enemy.class, EntityDataSerializers.FLOAT);
+    private static final EntityDataAccessor<Float> ARENA_Y = SynchedEntityData.defineId(Bs2Enemy.class, EntityDataSerializers.FLOAT);
+    private static final EntityDataAccessor<Float> ARENA_Z = SynchedEntityData.defineId(Bs2Enemy.class, EntityDataSerializers.FLOAT);
+    private static final EntityDataAccessor<Float> ARENA_R = SynchedEntityData.defineId(Bs2Enemy.class, EntityDataSerializers.FLOAT);
 
     /**
      * The VR mod's enemy states (combat/enemies.js): closing in, winding up a blow (its area on the floor), getting
@@ -105,6 +110,18 @@ public class Bs2Enemy extends Monster {
     private int grogOf = -1;
     private boolean grogDown;
     private long grogT;
+
+    /**
+     * The boss arena (VR arena.js: a Souls fog gate): once a boss fight starts, fog closes a circle of this radius
+     * round where it began. Anyone may walk in; no one inside gets out until the boss falls, or everyone inside has
+     * fallen (then the boss goes home healed). Until maps stand in the world the circle stands in for the map's room.
+     */
+    public static final double ARENA_RADIUS = 20.0;
+    /** The fight starts when a player it fights comes this close (blocks). */
+    public static final double ARENA_START = 12.0;
+    /** The players inside the fog (server). */
+    private final java.util.Set<java.util.UUID> inArena = new java.util.HashSet<>();
+    private int arenaEmpty;
 
     /** A number that flies up from the enemy when it takes damage (client side; BS2's units: Minecraft health / 0.1). */
     public record DamagePopup(int amount, int tick, boolean big) {}
@@ -155,6 +172,10 @@ public class Bs2Enemy extends Monster {
         builder.define(BOSS, false);
         builder.define(TELEGRAPH, TelegraphData.NONE);
         builder.define(GROGGY, -1.0F);
+        builder.define(ARENA_X, 0.0F);
+        builder.define(ARENA_Y, 0.0F);
+        builder.define(ARENA_Z, 0.0F);
+        builder.define(ARENA_R, 0.0F);
     }
 
     /**
@@ -275,6 +296,10 @@ public class Bs2Enemy extends Monster {
 
     /** A bonfire's rest (EnemyRoster): healed, the fight forgotten, back where it was placed. */
     public void backHome(Vec3 home, float yaw) {
+        if (arenaRadius() > 0) {
+            this.entityData.set(ARENA_R, 0.0F);
+            inArena.clear();
+        }
         this.setHealth(this.getMaxHealth());
         this.setTarget(null);
         this.setLastHurtByMob(null);
@@ -292,6 +317,15 @@ public class Bs2Enemy extends Monster {
     @Override
     public void die(DamageSource source) {
         super.die(source);
+        if (this.level() instanceof ServerLevel level && arenaRadius() > 0) {
+            for (java.util.UUID id : inArena) {
+                if (level.getPlayerByUUID(id) instanceof ServerPlayer p) p.sendSystemMessage(Component.translatable("message.bs2mc.arena_won"), true);
+            }
+            Vec3 c = arenaCenter();
+            level.playSound(null, c.x, c.y, c.z, SoundEvents.BEACON_DEACTIVATE, SoundSource.HOSTILE, 1.0F, 0.7F);
+            this.entityData.set(ARENA_R, 0.0F);
+            inArena.clear();
+        }
         if (this.level() instanceof ServerLevel level) {
             EnemyRoster roster = EnemyRoster.get(level);
             if (roster.has(this.getUUID())) roster.died(this.getUUID());
@@ -476,11 +510,98 @@ public class Bs2Enemy extends Monster {
         return popups;
     }
 
+    // ---- the boss arena -----------------------------------------------------------------------------------------
+
+    /** The arena's radius (0: none), middle (x, floor y, z) - client and server. */
+    public float arenaRadius() { return this.entityData.get(ARENA_R); }
+    public Vec3 arenaCenter() { return new Vec3(this.entityData.get(ARENA_X), this.entityData.get(ARENA_Y), this.entityData.get(ARENA_Z)); }
+
+    /** A player in the fight: alive, playing (not watching, not building in creative). */
+    static boolean fighter(Player p) {
+        return p.isAlive() && !p.isSpectator() && !p.isCreative();
+    }
+
+    /** The fog closes round here: everyone fighting within the radius is shut in with the boss. */
+    public void startArena(ServerLevel level, Vec3 center) {
+        startArena(level, center, ARENA_RADIUS);
+    }
+
+    /** {@link #startArena(ServerLevel, Vec3)} with a radius of its own (tests). */
+    public void startArena(ServerLevel level, Vec3 center, double radius) {
+        this.entityData.set(ARENA_X, (float) center.x);
+        this.entityData.set(ARENA_Y, (float) center.y);
+        this.entityData.set(ARENA_Z, (float) center.z);
+        this.entityData.set(ARENA_R, (float) radius);
+        inArena.clear();
+        arenaEmpty = 0;
+        for (ServerPlayer p : level.players()) {
+            if (!fighter(p) || Math.hypot(p.getX() - center.x, p.getZ() - center.z) >= radius) continue;
+            inArena.add(p.getUUID());
+            p.sendSystemMessage(Component.translatable("message.bs2mc.arena_closed"), true);
+        }
+        level.playSound(null, center.x, center.y, center.z, SoundEvents.ELDER_GUARDIAN_CURSE, SoundSource.HOSTILE, 0.6F, 0.5F);
+    }
+
+    /** The fog lifts. {@code lost}: everyone inside fell - the boss goes home healed and forgets the fight. */
+    public void endArena(ServerLevel level, boolean lost) {
+        if (arenaRadius() <= 0) return;
+        this.entityData.set(ARENA_R, 0.0F);
+        inArena.clear();
+        if (lost && this.isAlive()) {
+            EnemyRoster.Entry home = EnemyRoster.get(level).entry(this.getUUID());
+            if (home != null) backHome(home.home(), home.yaw());
+            else {
+                this.setHealth(this.getMaxHealth());
+                this.setTarget(null);
+            }
+            groggyRefill();
+        }
+    }
+
+    /** Each server tick of a boss: start the fight, keep the ones inside in, end it when no one is left inside. */
+    private void tickArena(ServerLevel level) {
+        float r = arenaRadius();
+        if (r <= 0) {
+            if (this.getTarget() instanceof Player p && fighter(p) && this.distanceTo(p) < ARENA_START) startArena(level, this.position());
+            return;
+        }
+        Vec3 c = arenaCenter();
+        for (ServerPlayer p : level.players()) {
+            java.util.UUID id = p.getUUID();
+            if (!fighter(p) || p.level() != level) { inArena.remove(id); continue; }
+            double dx = p.getX() - c.x, dz = p.getZ() - c.z, d = Math.hypot(dx, dz);
+            if (d < r - 0.6) {
+                if (inArena.add(id)) p.sendSystemMessage(Component.translatable("message.bs2mc.arena_closed"), true);
+            } else if (inArena.contains(id)) {
+                // walking into the fog: it does not let them through
+                double k = (r - 1.0) / Math.max(d, 1e-3);
+                p.teleportTo(c.x + dx * k, p.getY(), c.z + dz * k);
+                p.setDeltaMovement(Vec3.ZERO);
+                level.sendParticles(ParticleTypes.CLOUD, c.x + dx / d * r, p.getY() + 1, c.z + dz / d * r, 8, 0.3, 0.6, 0.3, 0.01);
+                if (this.tickCount % 10 == 0) level.playSound(null, p.getX(), p.getY(), p.getZ(), SoundEvents.SOUL_ESCAPE.value(), SoundSource.HOSTILE, 0.8F, 0.6F);
+            }
+        }
+        // (gone from the level - logged out, moved away: no longer inside)
+        inArena.removeIf(id -> !(level.getPlayerByUUID(id) instanceof ServerPlayer p) || !fighter(p));
+        // the boss keeps to its arena as well
+        double bx = this.getX() - c.x, bz = this.getZ() - c.z, bd = Math.hypot(bx, bz);
+        if (bd > r - 1.5) {
+            double k = (r - 2.0) / bd;
+            this.getNavigation().stop();
+            this.teleportTo(c.x + bx * k, this.getY(), c.z + bz * k);
+        }
+        // no one left inside (fallen, or gone another way): the fight is lost
+        if (inArena.isEmpty()) {
+            if (++arenaEmpty > 40) endArena(level, true);
+        } else arenaEmpty = 0;
+    }
+
     @Override
     protected void customServerAiStep(ServerLevel level) {
         super.customServerAiStep(level);
         tickGroggy(level);
         if (!isBoss()) return;
+        tickArena(level);
         if (bossEvent == null) {
             bossEvent = new ServerBossEvent(this.getUUID(), this.getDisplayName(), BossEvent.BossBarColor.RED, BossEvent.BossBarOverlay.PROGRESS);
         }

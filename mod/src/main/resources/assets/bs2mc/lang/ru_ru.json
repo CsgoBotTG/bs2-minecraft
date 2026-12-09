@@ -13,5 +13,7 @@
   "key.bs2mc.evade": "Уклонение (рывок)",
   "key.category.bs2mc.combat": "BLACK SOULS II",
   "message.bs2mc.enemies_back": "%s отдохнул у костра. Враги вернулись: %s",
-  "hud.bs2mc.state_seconds": "%s  %s с"
+  "hud.bs2mc.state_seconds": "%s  %s с",
+  "message.bs2mc.arena_closed": "Туман сомкнулся",
+  "message.bs2mc.arena_won": "ПОБЕДА - туман рассеялся"
 }
