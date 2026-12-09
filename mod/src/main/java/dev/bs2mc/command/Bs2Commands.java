@@ -23,6 +23,7 @@ import net.minecraft.world.entity.EntitySpawnReason;
  * /bs2 enemies [text]    enemies whose name contains the text (id, name, HP)
  * /bs2 enemy &lt;id&gt; [boss] spawn that enemy where you stand (operators only); "boss": with a boss's areas and health bar
  * /bs2 reload            read the game folder again (operators only)
+ * /bs2 enter &lt;map&gt; [x y]  the whole party to map &lt;map&gt; in the Wonderland dimension (built there the first time)
  * /bs2 build &lt;map&gt;       build map &lt;map&gt; of the game with its north-west corner here (operators only)
  * </pre>
  */
@@ -46,9 +47,38 @@ public final class Bs2Commands {
                         .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                         .then(Commands.argument("map", IntegerArgumentType.integer(1, 999))
                                 .executes(ctx -> build(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "map")))))
+                .then(Commands.literal("enter")
+                        .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                        .then(Commands.argument("map", IntegerArgumentType.integer(1, 999))
+                                .executes(ctx -> enter(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "map"), -1, -1))
+                                .then(Commands.argument("x", IntegerArgumentType.integer(0, 999))
+                                        .then(Commands.argument("y", IntegerArgumentType.integer(0, 999))
+                                                .executes(ctx -> enter(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "map"),
+                                                        IntegerArgumentType.getInteger(ctx, "x"), IntegerArgumentType.getInteger(ctx, "y")))))))
                 .then(Commands.literal("reload")
                         .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                         .executes(ctx -> reload(ctx.getSource()))));
+    }
+
+    /** The whole party to map {@code mapId} in Wonderland (built there the first time): cell (x, y), or its first entrance. */
+    private static int enter(CommandSourceStack source, int mapId, int x, int y) {
+        java.nio.file.Path json = dev.bs2mc.map.MapBuilder.jsonOf(mapId);
+        if (!java.nio.file.Files.isRegularFile(json)) {
+            source.sendFailure(Component.translatable("command.bs2mc.no_map", json.toString()));
+            return 0;
+        }
+        try {
+            if (x < 0) {
+                int[] seed = dev.bs2mc.map.MapBuilder.entrance(mapId);
+                x = seed[0];
+                y = seed[1];
+            }
+            dev.bs2mc.map.MapWorld.transfer(source.getServer(), mapId, x, y, 2);
+            return 1;
+        } catch (java.io.IOException | RuntimeException e) {
+            source.sendFailure(Component.literal(e.toString()));
+            return 0;
+        }
     }
 
     private static int build(CommandSourceStack source, int mapId) {

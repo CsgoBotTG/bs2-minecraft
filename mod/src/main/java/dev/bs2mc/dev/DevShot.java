@@ -94,16 +94,15 @@ public final class DevShot {
         LOGGER.info("devShot: scene staged at {}", BlockPos.containing(player.position()));
     }
 
-    /** The map at (0, 100, 0): its chunks loaded, built, the player at its first entrance. */
+    /** The party (this player) to map MAP in Wonderland, at its first entrance; DevShotClient flies up and looks. */
     private static void stageMap(MinecraftServer server, ServerPlayer player, ServerLevel level) {
         var source = server.createCommandSourceStack().withSuppressedOutput();
-        for (String cmd : new String[] {"time set noon", "weather clear", "kill @e[type=bs2mc:enemy]", "forceload add -16 -16 300 360",
-                "gamemode spectator " + player.getScoreboardName()})          // floats where it is put
+        for (String cmd : new String[] {"time set noon", "weather clear", "gamemode creative " + player.getScoreboardName()})
             server.getCommands().performPrefixedCommand(source, cmd);
         try {
-            var m = dev.bs2mc.map.MapBuilder.build(level, MAP, new BlockPos(0, 100, 0));
-            player.teleportTo(m.width(), 100 + 40, m.height() * 2 + 20);
-            LOGGER.info("devShot: map {} built, {}x{} tiles", MAP, m.width(), m.height());
+            int[] at = dev.bs2mc.map.MapBuilder.entrance(MAP);
+            dev.bs2mc.map.MapWorld.transfer(server, MAP, at[0], at[1], 2);
+            LOGGER.info("devShot: party on map {} at {},{}", MAP, at[0], at[1]);
         } catch (Exception e) {
             LOGGER.error("devShot: map {} failed", MAP, e);
         }

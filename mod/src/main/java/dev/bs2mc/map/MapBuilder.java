@@ -96,6 +96,13 @@ public final class MapBuilder {
             }
         }
         int[] standees = standees(level, json, w, h, ox, oz, tiles, tops);
+        // the game's bonfires (the extractor finds them by their events): a bonfire block on the cell
+        if (json.has("bonfires")) for (JsonElement e : json.getAsJsonArray("bonfires")) {
+            int bx = e.getAsJsonObject().get("x").getAsInt(), by = e.getAsJsonObject().get("y").getAsInt();
+            if (bx < 0 || by < 0 || bx >= w || by >= h || tops[bx + by * w] == MapLayout.NO_TOP) continue;
+            level.setBlock(p.set(ox + bx * MapLayout.BLOCKS, tops[bx + by * w] + 1, oz + by * MapLayout.BLOCKS),
+                    Bs2Mc.BONFIRE.get().defaultBlockState(), Block.UPDATE_CLIENTS);
+        }
         MapLayout layout = new MapLayout(mapId, tilesetId, ox, oy, oz, w, h, tiles, tops, standees);
         MapPlacements.get(level).add(layout);
         for (ServerPlayer pl : level.players()) send(pl);
@@ -142,6 +149,16 @@ public final class MapBuilder {
                 }
         }
         return out.stream().mapToInt(Integer::intValue).toArray();
+    }
+
+    /** A cell to arrive on when nothing says where: the first place a Transfer Player in the game leads to, or the middle. */
+    public static int[] entrance(int mapId) throws IOException {
+        JsonObject json = JsonParser.parseString(Files.readString(jsonOf(mapId), StandardCharsets.UTF_8)).getAsJsonObject();
+        if (json.has("seeds") && !json.getAsJsonArray("seeds").isEmpty()) {
+            JsonArray s = json.getAsJsonArray("seeds").get(0).getAsJsonArray();
+            return new int[] {s.get(0).getAsInt(), s.get(1).getAsInt()};
+        }
+        return new int[] {json.get("width").getAsInt() / 2, json.get("height").getAsInt() / 2};
     }
 
     /** Tells {@code player} every map built in their level. */

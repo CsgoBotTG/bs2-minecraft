@@ -117,6 +117,7 @@ public class Bs2Mc {
             if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer sp) {
                 dev.bs2mc.combat.PlayerStates.tick(sp);
                 PlayerCombat.tick(sp);
+                dev.bs2mc.map.MapWorld.tick(sp);
             }
         });
         // the maps built in the level: to a player arriving in it

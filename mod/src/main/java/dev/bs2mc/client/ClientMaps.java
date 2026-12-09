@@ -24,4 +24,10 @@ public final class ClientMaps {
         for (MapLayout m : maps) if (m.covers(x, z)) return m;
         return null;
     }
+
+    /** Map {@code mapId} if it is in the player's level, or null. */
+    public static MapLayout find(int mapId) {
+        for (MapLayout m : maps) if (m.mapId() == mapId) return m;
+        return null;
+    }
 }

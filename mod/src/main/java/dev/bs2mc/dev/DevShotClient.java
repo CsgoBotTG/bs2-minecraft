@@ -14,6 +14,8 @@ import org.slf4j.Logger;
  */
 public final class DevShotClient {
     private static final Logger LOGGER = LogUtils.getLogger();
+    private static int idle;
+    private static boolean skipped;
     private static int ticks;
     private static int waited;
 
@@ -25,18 +27,38 @@ public final class DevShotClient {
 
     private static void tick() {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null || mc.player == null) return;
+        // "back up the world first?" (the test world copy was saved by another run): join without a backup
+        if (mc.screen instanceof net.minecraft.client.gui.screens.BackupConfirmScreen screen && !skipped)
+            for (var w : screen.children())
+                if (w instanceof net.minecraft.client.gui.components.Button b
+                        && b.getMessage().getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents t
+                        && t.getKey().equals("selectWorld.backupJoinSkipButton")) {
+                    skipped = true;                      // once: the screen stays a moment while the world opens
+                    b.onPress(null);
+                    break;
+                }
+        if (mc.level == null || mc.player == null) {
+            if (mc.screen != null && ++idle % 200 == 0) LOGGER.info("devShot: no world yet, screen {}", mc.screen.getClass().getName());
+            return;
+        }
         // count only once the loading screen is gone (software rendering in the cloud loads slowly); give up after 2 min
+        if (mc.screen != null && waited % 200 == 0) LOGGER.info("devShot: waiting on screen {}", mc.screen.getClass().getName());
         if (mc.screen != null && ++waited < 2400) return;
         ticks++;
         if (ticks == 1) mc.options.hideGui = true;
-        if (DevShot.MAP > 0 && ticks == 100) {           // the map from above its south edge, looking north and down
+        dev.bs2mc.map.MapLayout m = DevShot.MAP > 0 ? dev.bs2mc.client.ClientMaps.find(DevShot.MAP) : null;
+        if (m != null && ticks == 100) {                 // the map from above its south edge, looking north and down
+            mc.player.getAbilities().flying = true;
+            mc.player.setPos(m.ox() + m.width(), m.oy() + 40, m.oz() + m.height() * 2 + 20);
             mc.player.setYRot(180.0F);
             mc.player.setXRot(40.0F);
         }
         if (ticks == 140) shot(mc, "front");
-        if (DevShot.MAP > 0 && ticks == 150) {           // down on the floor, near the middle
-            mc.player.setPos(mc.player.getX() * 0.6, 103.0, mc.player.getZ() * 0.45);
+        if (DevShot.MAP > 0 && ticks == 150) {
+            // map 44: onto its exit at the south end (cell 12, 24) - the server takes the party to map 161; else the middle
+            mc.player.getAbilities().flying = false;
+            if (m != null && DevShot.MAP == 44) mc.player.setPos(m.ox() + 25.0, m.top(12, 24) + 1.0, m.oz() + 49.0);
+            else if (m != null) mc.player.setPos(m.ox() + m.width() * 1.2, m.oy() + 3.0, m.oz() + m.height() * 0.9);
             mc.player.setXRot(15.0F);
         } else if (ticks == 150) {                       // to the right of the row, looking along it (west)
             mc.player.setPos(10.5, 100.0, 5.0);

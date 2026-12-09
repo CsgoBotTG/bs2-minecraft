@@ -49,6 +49,18 @@ class GameDataTest {
     }
 
     @Test
+    void exitsLeadSomewhere() throws IOException {
+        // the Nameless Forest (44) leads south to its first part (161), and 161 back north to 44 and west to the station (45)
+        var e = dev.bs2mc.map.MapExits.load(game, 44).stream().filter(x -> x.x() == 12 && x.y() == 24).findFirst().orElse(null);
+        assertNotNull(e);
+        assertEquals(161, e.toMap());
+        System.out.println("44 (12,24) -> " + e);
+        var back = dev.bs2mc.map.MapExits.load(game, 161);
+        assertTrue(back.stream().anyMatch(x -> x.toMap() == 44));
+        assertTrue(back.stream().anyMatch(x -> x.toMap() == 45));
+    }
+
+    @Test
     void enemies() throws IOException {
         List<EnemyData> list = EnemyData.loadAll(game);
         assertEquals(602, list.size());
