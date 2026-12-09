@@ -1,5 +1,6 @@
 package dev.bs2mc.entity;
 
+import dev.bs2mc.combat.Groggy;
 import dev.bs2mc.combat.Moves;
 import dev.bs2mc.combat.PlayerCombat;
 import dev.bs2mc.combat.TelegraphData;
@@ -72,6 +73,8 @@ public class Bs2Enemy extends Monster {
      * The area of the blow being wound up, for clients to draw on the floor ({@link TelegraphData#NONE} when none).
      */
     private static final EntityDataAccessor<TelegraphData> TELEGRAPH = SynchedEntityData.defineId(Bs2Enemy.class, TelegraphData.SERIALIZER);
+    /** What is left of the groggy gauge, 0-1 (in steps of 1/62, for the bar); -1 when it has none. */
+    private static final EntityDataAccessor<Float> GROGGY = SynchedEntityData.defineId(Bs2Enemy.class, EntityDataSerializers.FLOAT);
 
     /**
      * The VR mod's enemy states (combat/enemies.js): closing in, winding up a blow (its area on the floor), getting
@@ -97,6 +100,11 @@ public class Bs2Enemy extends Monster {
     Moves.Plan plan;
     dev.bs2mc.combat.AttackZone zone;
     private ServerBossEvent bossEvent;
+    /** The groggy gauge on the server ({@link Groggy}): what is left, its size (for enemy {@code grogOf}), emptied, last blow. */
+    private double grog, grogMax;
+    private int grogOf = -1;
+    private boolean grogDown;
+    private long grogT;
 
     /** A number that flies up from the enemy when it takes damage (client side; BS2's units: Minecraft health / 0.1). */
     public record DamagePopup(int amount, int tick, boolean big) {}
@@ -146,6 +154,7 @@ public class Bs2Enemy extends Monster {
         builder.define(PHASE, (byte) 0);
         builder.define(BOSS, false);
         builder.define(TELEGRAPH, TelegraphData.NONE);
+        builder.define(GROGGY, -1.0F);
     }
 
     /**
@@ -218,6 +227,7 @@ public class Bs2Enemy extends Monster {
     }
 
     void setPhase(Phase p) {
+        if (phase() == Phase.STAGGER && p != Phase.STAGGER) groggyRefill();     // up again: the gauge is full
         this.entityData.set(PHASE, (byte) p.ordinal());
         if (p != Phase.WINDUP && !telegraph().none()) this.entityData.set(TELEGRAPH, TelegraphData.NONE);
     }
@@ -322,10 +332,17 @@ public class Bs2Enemy extends Monster {
      */
     @Override
     public boolean hurtServer(ServerLevel level, DamageSource source, float damage) {
+        Player attacker = null;
+        double grogMult = 0;
         if (source.getEntity() instanceof Player p && source.getDirectEntity() == p) {
             long now = level.getGameTime();
-            damage *= PlayerCombat.damageMult(p, now);
-            boolean strong = PlayerCombat.swingStrength(p, now) >= STRONG_SWING;
+            attacker = p;
+            float strength = PlayerCombat.swingStrength(p, now);
+            float power = PlayerCombat.damageMult(p, now);
+            damage *= power;
+            // how hard it hit, for the groggy gauge: Minecraft's own scale of a half-charged swing, and the rest as for damage
+            grogMult = power * (0.2 + 0.8 * strength * strength);
+            boolean strong = strength >= STRONG_SWING;
             Phase ph = phase();
             if (ph == Phase.STAGGER) {
                 if (strong) {
@@ -334,14 +351,97 @@ public class Bs2Enemy extends Monster {
                 }
             } else if (this.getTarget() == null) {
                 damage *= 2;                                  // a backstab
+                grogMult *= 2;
             } else if (ph == Phase.GUARD) {
                 damage *= GUARDED_MULT;
+                grogMult *= GUARDED_MULT;
                 if (strong && breakOpen()) breakEnemy();
             } else if (strong && breakOpen()) {
                 breakEnemy();
             }
         }
-        return super.hurtServer(level, source, damage);
+        boolean hurt = super.hurtServer(level, source, damage);
+        if (hurt && attacker != null && this.isAlive()) groggyHit(level, playerAttack(), 0, grogMult);
+        return hurt;
+    }
+
+    /** The player's ATK for the groggy gauge (until players have their own stats: the reference hero and weapon). */
+    static int playerAttack() {
+        return Bs2Game.heroParams(Bs2Game.REFERENCE_LEVEL)[2] + Groggy.REFERENCE_WEAPON_ATK;
+    }
+
+    // ---- the groggy gauge ----------------------------------------------------------------------------------------
+
+    /** Its size in game units; 0 when it is never stunned. Worked out again when it becomes another enemy. */
+    public double groggyMax() {
+        int id = enemyId();
+        if (grogOf != id) {
+            EnemyData e = Bs2Game.enemy(id);
+            double frac = grogMax > 0 ? Mth.clamp(grog / grogMax, 0, 1) : 1;
+            grogMax = Groggy.max(params(), e != null ? e.stunRate() : 1.0);
+            grog = grogMax * frac;
+            grogOf = id;
+            if (grogMax <= 0) grogDown = false;
+            syncGroggy();
+        }
+        return grogMax;
+    }
+
+    /** What is left of the gauge, in game units. */
+    public double groggy() {
+        groggyMax();
+        return grog;
+    }
+
+    /**
+     * A blow takes some of the gauge away (not from a staggered one, not after it emptied). Emptied, the enemy is broken
+     * on its next tick.
+     *
+     * @param atk  the attacker's ATK
+     * @param stun the attacker's weapon stun, 0-1
+     * @param mult how hard it hit
+     */
+    public void groggyHit(ServerLevel level, double atk, double stun, double mult) {
+        double max = groggyMax();
+        if (max <= 0 || phase() == Phase.STAGGER || grogDown) return;
+        double g = Groggy.blow(atk, stun, mult, max);
+        if (!(g > 0)) return;
+        grog = Math.max(0, grog - g);
+        grogT = level.getGameTime();
+        if (grog <= 0) grogDown = true;
+        syncGroggy();
+    }
+
+    void groggyRefill() {
+        if (groggyMax() <= 0) return;
+        grog = grogMax;
+        grogDown = false;
+        syncGroggy();
+    }
+
+    /** Each server tick: an emptied gauge breaks it; otherwise the gauge fills again once the blows stop. */
+    private void tickGroggy(ServerLevel level) {
+        double max = groggyMax();
+        if (max <= 0) return;
+        if (grogDown) {
+            if (phase() == Phase.STAGGER || this.deathTime > 0) return;
+            grogDown = false;
+            breakEnemy();                                     // the gauge's Break: whatever its Break rate
+            return;
+        }
+        if (phase() == Phase.STAGGER || grog >= max || level.getGameTime() - grogT < Groggy.DELAY * 20) return;
+        grog = Math.min(max, grog + Groggy.regen(max, 0.05));
+        syncGroggy();
+    }
+
+    private void syncGroggy() {
+        float v = grogMax > 0 ? Math.round(grog / grogMax * 62) / 62.0F : -1.0F;
+        if (this.entityData.get(GROGGY) != v) this.entityData.set(GROGGY, v);
+    }
+
+    /** Client and server: what is left of the gauge, 0-1, or -1 when the enemy has none. */
+    public float groggyLeft() {
+        return this.entityData.get(GROGGY);
     }
 
     /** The big attack the Break opened: a heavy crunch, gold sparks, and the enemy gets up. */
@@ -379,6 +479,7 @@ public class Bs2Enemy extends Monster {
     @Override
     protected void customServerAiStep(ServerLevel level) {
         super.customServerAiStep(level);
+        tickGroggy(level);
         if (!isBoss()) return;
         if (bossEvent == null) {
             bossEvent = new ServerBossEvent(this.getUUID(), this.getDisplayName(), BossEvent.BossBarColor.RED, BossEvent.BossBarOverlay.PROGRESS);

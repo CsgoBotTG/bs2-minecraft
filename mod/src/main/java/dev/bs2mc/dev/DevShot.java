@@ -43,7 +43,10 @@ public final class DevShot {
         if (fighter != null && fighter.isAlive() && fighter.phase() != Bs2Enemy.Phase.WINDUP) fighter.forceAction(watcher, Moves.PLAIN_ATTACK);
         // the third takes a blow now and then: its health bar and damage numbers show
         if (target != null && target.isAlive() && target.tickCount % 10 == 0 && target.level() instanceof ServerLevel tl)
+        {
             target.hurtServer(tl, tl.damageSources().generic(), 3.0F + target.getRandom().nextInt(4));
+            if (target instanceof dev.bs2mc.entity.Bs2Enemy e) e.groggyHit(tl, 52, 0, 0.5);   // the gauge under the bar
+        }
         if (staged || server.getPlayerList().getPlayers().isEmpty() || ++ticks < 20) return;
         staged = true;
         ServerPlayer player = server.getPlayerList().getPlayers().get(0);

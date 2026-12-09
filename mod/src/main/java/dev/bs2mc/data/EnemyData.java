@@ -14,9 +14,11 @@ import java.util.List;
  */
 public record EnemyData(int id, String name, String battlerName, int battlerHue, int[] params,
                         int exp, int gold, int hit, int eva, String note, List<Action> actions,
-                        double breakRate) {
+                        double breakRate, double stunRate) {
     /** The Break state (8, "stunned"): how readily the enemy takes it - 0 when it never does (feature 13 / 14). */
     public static final int BREAK_STATE = 8;
+    /** The stun state (13): its rate sizes the groggy gauge; 0 = never stunned, no gauge. */
+    public static final int STUN_STATE = 13;
 
     /**
      * One entry of the enemy's action pattern (RPG::Enemy::Action): use {@code skillId} with weight {@code rating}
@@ -51,14 +53,19 @@ public record EnemyData(int id, String name, String battlerName, int battlerHue,
             if (o instanceof RObject a)
                 actions.add(new Action(a.i("skill_id"), a.i("rating"), a.i("condition_type"), a.d("condition_param1"), a.d("condition_param2")));
         }
-        // features: code 13 = a state's rate (x value), 14 = immune to a state
-        double breakRate = 1.0;
-        for (Object o : e.list("features")) {
-            if (!(o instanceof RObject f) || f.i("data_id") != BREAK_STATE) continue;
-            if (f.i("code") == 13) breakRate *= f.d("value");
-            if (f.i("code") == 14) breakRate = 0;
-        }
         return new EnemyData(e.i("id"), e.s("name"), e.s("battler_name"), e.i("battler_hue"), params,
-                e.i("exp"), e.i("gold"), e.i("hit"), e.i("eva"), e.s("note"), List.copyOf(actions), breakRate);
+                e.i("exp"), e.i("gold"), e.i("hit"), e.i("eva"), e.s("note"), List.copyOf(actions),
+                stateRate(e, BREAK_STATE), stateRate(e, STUN_STATE));
+    }
+
+    /** How readily it takes state {@code id}: features code 13 multiply the rate, code 14 makes it immune (0). */
+    static double stateRate(RObject e, int id) {
+        double rate = 1.0;
+        for (Object o : e.list("features")) {
+            if (!(o instanceof RObject f) || f.i("data_id") != id) continue;
+            if (f.i("code") == 14) return 0;
+            if (f.i("code") == 13) rate *= f.d("value");
+        }
+        return rate;
     }
 }

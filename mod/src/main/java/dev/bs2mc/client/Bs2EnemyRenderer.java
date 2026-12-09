@@ -36,7 +36,11 @@ public class Bs2EnemyRenderer extends EntityRenderer<Bs2Enemy, Bs2EnemyRenderSta
         state.hurt = enemy.hurtTime > 0;
         state.phase = enemy.phase();
         state.health = enemy.getMaxHealth() > 0 ? Math.max(0F, enemy.getHealth() / enemy.getMaxHealth()) : 0F;
-        state.showBar = !enemy.isBoss() && state.health < 1F && enemy.deathTime == 0;
+        state.groggy = enemy.groggyLeft();
+        state.boss = enemy.isBoss();
+        // a wounded enemy shows its health; one whose groggy gauge has been hit shows that too (a boss: only that)
+        boolean wounded = !state.boss && state.health < 1F, dazed = state.groggy >= 0F && state.groggy < 1F;
+        state.showBar = (wounded || dazed) && enemy.deathTime == 0;
         state.popups.clear();
         for (Bs2Enemy.DamagePopup p : enemy.popups()) {
             float age = (enemy.tickCount - p.tick() + partialTicks) / Bs2Enemy.POPUP_TICKS;
@@ -80,7 +84,8 @@ public class Bs2EnemyRenderer extends EntityRenderer<Bs2Enemy, Bs2EnemyRenderSta
     }
 
     /**
-     * The health bar over the picture (VR: e.drawBar): dark back, red health - gold while staggered by a Break.
+     * The bars over the picture (VR: e.drawBar): dark back, red health - gold while staggered by a Break - and under it,
+     * thin and pale, what is left of the groggy gauge. A boss has its health at the top of the screen: only the gauge.
      */
     private static void submitBar(Bs2EnemyRenderState state, PoseStack poseStack, SubmitNodeCollector collector, CameraRenderState camera) {
         poseStack.pushPose();
@@ -88,9 +93,13 @@ public class Bs2EnemyRenderer extends EntityRenderer<Bs2Enemy, Bs2EnemyRenderSta
         poseStack.mulPose(Axis.YP.rotationDegrees(180.0F - camera.yRot));
         float w = Math.max(0.8F, Math.min(1.6F, state.width * 0.6F)), h = 0.09F, left = -w / 2;
         int back = 0xC0101010, front = state.phase == Bs2Enemy.Phase.STAGGER ? 0xFFFFC030 : 0xFFD02020;
+        boolean hp = !state.boss, grog = state.groggy >= 0F;
+        float gh = 0.04F, gy = hp ? -0.03F - gh : 0.0F;   // the gauge: under the health bar, or alone
         collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(Telegraph.white()), (pose, buffer) -> {
-            quad(buffer, pose, left - 0.03F, -0.03F, w + 0.06F, h + 0.06F, 0.0F, back);
-            quad(buffer, pose, left, 0.0F, w * state.health, h, 0.01F, front);
+            float bottom = grog ? gy - 0.03F : -0.03F, top = hp ? h + 0.03F : gh + 0.03F;
+            quad(buffer, pose, left - 0.03F, bottom, w + 0.06F, top - bottom, 0.0F, back);
+            if (hp) quad(buffer, pose, left, 0.0F, w * state.health, h, 0.01F, front);
+            if (grog) quad(buffer, pose, left, gy, w * state.groggy, gh, 0.01F, 0xFFECE0B4);
         });
         poseStack.popPose();
     }

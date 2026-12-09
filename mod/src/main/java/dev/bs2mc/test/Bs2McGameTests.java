@@ -65,6 +65,8 @@ public final class Bs2McGameTests {
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> STRIKE =
             FUNCTIONS.register("enemy_strikes_in_zone", () -> Bs2McGameTests::enemyStrikesInZone);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> GROGGY =
+            FUNCTIONS.register("groggy_gauge_stuns", () -> Bs2McGameTests::groggyGaugeStuns);
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> REST_RESPAWNS =
             FUNCTIONS.register("bonfire_brings_enemies_back", () -> Bs2McGameTests::bonfireBringsEnemiesBack);
 
@@ -85,6 +87,8 @@ public final class Bs2McGameTests {
         event.registerTest(id("guard_and_perfect_guard"), new FunctionGameTestInstance(GUARD.getKey(),
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
         event.registerTest(id("evade_iframes"), new FunctionGameTestInstance(EVADE.getKey(),
+                new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
+        event.registerTest(id("groggy_gauge_stuns"), new FunctionGameTestInstance(GROGGY.getKey(),
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
         event.registerTest(id("bonfire_brings_enemies_back"), new FunctionGameTestInstance(REST_RESPAWNS.getKey(),
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
@@ -179,6 +183,37 @@ public final class Bs2McGameTests {
         helper.assertTrue(Math.abs(before - enemy.getHealth() - 4.0F) < 1e-3, "big attack doubles 2 -> 4, lost " + (before - enemy.getHealth()));
         helper.assertTrue(enemy.phase() == Bs2Enemy.Phase.RECOVER, "the big attack ends the stagger, phase " + enemy.phase());
         helper.succeed();
+    }
+
+    /**
+     * Groggy: weak swings never Break, but each takes at most a tenth of the gauge; about ten of them empty it, and the
+     * enemy is broken on its next tick (staggered) - even one whose Break rate is 0 would be.
+     */
+    private static void groggyGaugeStuns(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        Bs2Enemy enemy = helper.spawnWithNoFreeWill(Bs2Mc.ENEMY.get(), new Vec3(0.5, 1, 0.5));
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        long now = level.getGameTime();
+        double max = enemy.groggyMax();
+        helper.assertTrue(max > 0, "an enemy that can be stunned has a gauge, max " + max);
+        helper.assertTrue(enemy.groggyLeft() == 1.0F, "the gauge starts full, " + enemy.groggyLeft());
+
+        PlayerCombat.recordSwing(player, now, 0.5F);
+        enemy.hurtServer(level, level.damageSources().playerAttack(player), 0.05F);
+        double took = max - enemy.groggy();
+        helper.assertTrue(took > 0 && took <= max * 0.1 + 1e-6, "one blow takes at most a tenth, took " + took + " of " + max);
+
+        int blows = 1;
+        while (enemy.groggy() > 0 && blows < 20) {
+            PlayerCombat.recordSwing(player, now, 0.5F);
+            enemy.invulnerableTime = 0;
+            enemy.hurtServer(level, level.damageSources().playerAttack(player), 0.05F);
+            blows++;
+        }
+        helper.assertTrue(blows <= 11, "ten-odd blows empty it, took " + blows);
+        helper.assertTrue(enemy.phase() != Bs2Enemy.Phase.STAGGER, "weak swings do not Break");
+        helper.succeedWhen(() -> helper.assertTrue(enemy.phase() == Bs2Enemy.Phase.STAGGER,
+                "an empty gauge staggers it, phase " + enemy.phase()));
     }
 
     /** A mock player standing at (x, 1, 0.5) of the test, with the knight sword, looking along {@code yaw}. */

@@ -17,6 +17,9 @@ public class Bs2EnemyRenderState extends EntityRenderState {
     /** Health 0..1, and whether to show the bar over it (hurt, not a boss - a boss has its bar at the top). */
     public float health = 1F;
     public boolean showBar;
+    /** What is left of the groggy gauge, 0-1; -1 when the enemy has none. */
+    public float groggy = -1F;
+    public boolean boss;
     /** Damage numbers in the air: text, how far up they flew (0..1), colour. */
     public final java.util.List<Popup> popups = new java.util.ArrayList<>();
 

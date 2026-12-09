@@ -81,6 +81,11 @@ class GameDataTest {
         assertEquals(0.01, knight.breakRate(), 1e-9);              // Break only while it charges (VR: x10000 then)
         assertEquals(0, enemies.get(10).breakRate());              // a boss no Break staggers
         assertEquals(322, enemies.stream().filter(e -> e != null && e.breakRate() == 0).count());
+        assertEquals(2.0, knight.stunRate(), 1e-9);                // the groggy gauge (state 13)
+        assertEquals(561, dev.bs2mc.combat.Groggy.max(knight.params(), knight.stunRate()));
+        assertEquals(2087, dev.bs2mc.combat.Groggy.max(enemies.get(10).params(), enemies.get(10).stunRate()));
+        // no gauge: 42 immune to the stun (feature 14), 69 more with a rate of 0 (feature 13)
+        assertEquals(111, enemies.stream().filter(e -> e != null && e.stunRate() == 0).count());
 
         int[][] hero = HeroData.readParams(game);
         assertArrayEquals(new int[] {900, 180, 27, 27, 27, 27, 55, 55}, hero[Bs2Game.REFERENCE_LEVEL]);
