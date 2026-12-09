@@ -42,17 +42,25 @@ public final class TileModel implements DynamicBlockStateModel {
     private final Material.Baked fallback;
     private final Part stone;
 
-    private TileModel(Material.Baked fallback) {
+    /** bs2mc:standee rather than bs2mc:tile. */
+    private final boolean standee;
+
+    private TileModel(Material.Baked fallback, boolean standee) {
         this.fallback = fallback;
+        this.standee = standee;
         Map<Direction, List<BakedQuad>> q = new EnumMap<>(Direction.class);
         for (Direction d : Direction.values()) q.put(d, List.of(quad(d, fallback.sprite(), 0, 0, 1, 1, 0)));
-        this.stone = new Part(q, fallback);
+        this.stone = new Part(q, List.of(), fallback);
     }
 
     @Override
     public void collectParts(BlockAndTintGetter level, BlockPos pos, BlockState state, RandomSource random, List<BlockStateModelPart> parts) {
         MapLayout m = ClientMaps.at(pos.getX(), pos.getZ());
         TilesetData ts = m == null ? null : Bs2Game.tileset(m.tilesetId());
+        if (standee) {
+            if (ts != null) standee(m, ts, pos, parts);
+            return;
+        }
         if (ts == null) {
             parts.add(stone);
             return;
@@ -89,7 +97,41 @@ public final class TileModel implements DynamicBlockStateModel {
             List<BakedQuad> list = layers(m, ts, artX, artY, q, d);
             quads.put(d, list.isEmpty() ? stone.getQuads(d) : list);
         }
-        parts.add(new Part(quads, fallback));
+        parts.add(new Part(quads, List.of(), fallback));
+    }
+
+    /**
+     * A block of an upright picture: its level picks the tile and the half of it; the north blocks of the cell hold the
+     * picture's plane across the cell's middle (seen from the south as drawn, from the north mirrored), and when it
+     * stands alone in its row, the west blocks a second plane north-south (a cross, like a flower).
+     */
+    private void standee(MapLayout m, TilesetData ts, BlockPos pos, List<BlockStateModelPart> parts) {
+        int x = pos.getX(), z = pos.getZ();
+        int cx = m.cellX(x), cy = m.cellY(z), k = m.standeeAt(cx, cy);
+        if (k < 0) return;
+        int[] st = m.standees();
+        int level = pos.getY() - st[k + 2], n = st[k + 4];
+        if (level < 0 || level >= n * MapLayout.BLOCKS) return;
+        int id = st[k + 5 + level / MapLayout.BLOCKS], half = level % 2 == 1 ? 0 : 2;
+        int xq = Math.floorMod(x - m.ox(), MapLayout.BLOCKS), zq = Math.floorMod(z - m.oz(), MapLayout.BLOCKS);
+        List<BakedQuad> quads = new ArrayList<>(4);
+        if (zq == 0) plane(ts, id, half + xq, Direction.SOUTH, Direction.NORTH, quads);
+        if (st[k + 3] == 1 && xq == 0) plane(ts, id, half + 1 - zq, Direction.EAST, Direction.WEST, quads);
+        if (!quads.isEmpty()) parts.add(new Part(Map.of(), quads, fallback));
+    }
+
+    /** Quarter q of tile {@code id} on the block's {@code front} face, and mirrored facing back from the same plane. */
+    private static void plane(TilesetData ts, int id, int q, Direction front, Direction back, List<BakedQuad> out) {
+        int[] at = new int[2];
+        int sheet = TilePieces.piece(id, q, at);
+        if (sheet < 0 || sheet >= ts.sheets().size() || ts.sheets().get(sheet).isEmpty()) return;
+        TextureAtlasSprite s = sheet(ts.sheets().get(sheet));
+        if (s == null) return;
+        float w = s.contents().width(), h = s.contents().height();
+        if (at[0] + 16 > w || at[1] + 16 > h) return;
+        float u0 = at[0] / w, v0 = at[1] / h, u1 = (at[0] + 16) / w, v1 = (at[1] + 16) / h;
+        out.add(quad(front, s, u0, v0, u1, v1, 0));
+        out.add(quad(back, s, u1, v0, u0, v1, -1));          // the far face moved onto the front one's plane
     }
 
     /** The quads of one face: quarter {@code q} of the three tile layers of cell (cx, cy), lowest first. */
@@ -161,10 +203,10 @@ public final class TileModel implements DynamicBlockStateModel {
     }
 
     /** The quads of one block, by the face they lie on (Minecraft hides a face against a full neighbour). */
-    private record Part(Map<Direction, List<BakedQuad>> quads, Material.Baked particle) implements BlockStateModelPart {
+    private record Part(Map<Direction, List<BakedQuad>> quads, List<BakedQuad> inside, Material.Baked particle) implements BlockStateModelPart {
         @Override
         public List<BakedQuad> getQuads(Direction direction) {
-            return direction == null ? List.of() : quads.getOrDefault(direction, List.of());
+            return direction == null ? inside : quads.getOrDefault(direction, List.of());
         }
 
         @Override
@@ -184,12 +226,15 @@ public final class TileModel implements DynamicBlockStateModel {
     }
 
     /** {@code "type": "bs2mc:tile"} in the block state file. */
-    public record Unbaked() implements CustomUnbakedBlockStateModel {
-        public static final MapCodec<Unbaked> MAP_CODEC = MapCodec.unit(new Unbaked());
+    public record Unbaked(boolean standee) implements CustomUnbakedBlockStateModel {
+        public static final MapCodec<Unbaked> MAP_CODEC = MapCodec.unit(new Unbaked(false));
+        /** {@code "type": "bs2mc:standee"}. */
+        public static final MapCodec<Unbaked> STANDEE_CODEC = MapCodec.unit(new Unbaked(true));
 
         @Override
         public BlockStateModel bake(ModelBaker baker) {
-            return new TileModel(baker.materials().get(new Material(Identifier.withDefaultNamespace("block/stone")), () -> "bs2mc:tile"));
+            return new TileModel(baker.materials().get(new Material(Identifier.withDefaultNamespace(standee ? "block/oak_leaves" : "block/stone")),
+                    () -> "bs2mc:tile"), standee);
         }
 
         @Override
@@ -197,7 +242,7 @@ public final class TileModel implements DynamicBlockStateModel {
 
         @Override
         public MapCodec<? extends CustomUnbakedBlockStateModel> codec() {
-            return MAP_CODEC;
+            return standee ? STANDEE_CODEC : MAP_CODEC;
         }
     }
 }

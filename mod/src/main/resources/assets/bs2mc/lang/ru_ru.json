@@ -19,5 +19,6 @@
   "message.bs2mc.boss_phase": "%s в ярости — новая фаза!",
   "command.bs2mc.no_map": "Нет файла карты %s — выгрузи её через tools/export-map.mjs",
   "command.bs2mc.built": "Карта %s построена: %s×%s блоков за %s мс",
-  "block.bs2mc.tile": "Тайл"
+  "block.bs2mc.tile": "Тайл",
+  "block.bs2mc.standee": "Стоячая картинка (BS2)"
 }

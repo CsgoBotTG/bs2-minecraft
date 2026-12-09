@@ -13,7 +13,7 @@ import net.minecraft.network.codec.StreamCodec;
  * keeps these ({@link MapPlacements}) and tells clients, whose tile model ({@code client.TileModel}) finds by a
  * block's position which quarter of which tiles it shows. 1 tile = {@link #BLOCKS} × {@link #BLOCKS} blocks.
  */
-public record MapLayout(int mapId, int tilesetId, int ox, int oy, int oz, int width, int height, int[] tiles, int[] tops) {
+public record MapLayout(int mapId, int tilesetId, int ox, int oy, int oz, int width, int height, int[] tiles, int[] tops, int[] standees) {
     public static final int BLOCKS = 2;
     /** In {@link #tops}: the cell has no column (a pit, nothing drawn). */
     public static final int NO_TOP = Integer.MIN_VALUE;
@@ -27,7 +27,8 @@ public record MapLayout(int mapId, int tilesetId, int ox, int oy, int oz, int wi
             Codec.INT.fieldOf("width").forGetter(MapLayout::width),
             Codec.INT.fieldOf("height").forGetter(MapLayout::height),
             Codec.INT_STREAM.xmap(IntStream::toArray, IntStream::of).fieldOf("tiles").forGetter(MapLayout::tiles),
-            Codec.INT_STREAM.xmap(IntStream::toArray, IntStream::of).optionalFieldOf("tops", new int[0]).forGetter(MapLayout::tops)
+            Codec.INT_STREAM.xmap(IntStream::toArray, IntStream::of).optionalFieldOf("tops", new int[0]).forGetter(MapLayout::tops),
+            Codec.INT_STREAM.xmap(IntStream::toArray, IntStream::of).optionalFieldOf("standees", new int[0]).forGetter(MapLayout::standees)
     ).apply(i, MapLayout::new));
 
     public static final StreamCodec<RegistryFriendlyByteBuf, MapLayout> STREAM_CODEC = StreamCodec.of(
@@ -38,6 +39,8 @@ public record MapLayout(int mapId, int tilesetId, int ox, int oy, int oz, int wi
                 for (int t : m.tiles) buf.writeVarInt(t);
                 buf.writeVarInt(m.tops.length);
                 for (int t : m.tops) buf.writeInt(t);
+                buf.writeVarInt(m.standees.length);
+                for (int t : m.standees) buf.writeInt(t);
             },
             buf -> {
                 int map = buf.readVarInt(), ts = buf.readVarInt();
@@ -50,7 +53,11 @@ public record MapLayout(int mapId, int tilesetId, int ox, int oy, int oz, int wi
                 if (n != 0 && n != w * h) throw new IllegalArgumentException("bad map tops " + n);
                 int[] tops = new int[n];
                 for (int k = 0; k < tops.length; k++) tops[k] = buf.readInt();
-                return new MapLayout(map, ts, x, y, z, w, h, t, tops);
+                int ns = buf.readVarInt();
+                if (ns < 0 || ns > 1 << 20) throw new IllegalArgumentException("bad map standees " + ns);
+                int[] st = new int[ns];
+                for (int k = 0; k < ns; k++) st[k] = buf.readInt();
+                return new MapLayout(map, ts, x, y, z, w, h, t, tops, st);
             });
 
     /** Does block column (x, z) lie on this map? */
@@ -85,6 +92,17 @@ public record MapLayout(int mapId, int tilesetId, int ox, int oy, int oz, int wi
     /** The y of the top block of cell (cx, cy)'s column; {@link #NO_TOP} for none or off the map. */
     public int top(int cx, int cy) {
         return inside(cx, cy) && tops.length == width * height ? tops[cx + cy * width] : NO_TOP;   // (older saves: none)
+    }
+
+    /**
+     * The upright picture (a tree, a stump: B-E art stood up, as the VR mod's standees) standing on cell (cx, cy), as an
+     * offset into {@link #standees}, or -1. There each is {cx, cy, y of its lowest block, alone (1: no neighbour in its
+     * row - it also gets a plane across), n, then its n tiles from the foot up}.
+     */
+    public int standeeAt(int cx, int cy) {
+        for (int k = 0; k + 4 < standees.length; k += 5 + standees[k + 4])
+            if (standees[k] == cx && standees[k + 1] == cy) return k;
+        return -1;
     }
 
     /** Which quarter of its cell block column (x, z) is (TilePieces' 0-3). */

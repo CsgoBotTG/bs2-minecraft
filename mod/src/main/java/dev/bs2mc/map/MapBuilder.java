@@ -95,10 +95,53 @@ public final class MapBuilder {
                 }
             }
         }
-        MapLayout layout = new MapLayout(mapId, tilesetId, ox, oy, oz, w, h, tiles, tops);
+        int[] standees = standees(level, json, w, h, ox, oz, tiles, tops);
+        MapLayout layout = new MapLayout(mapId, tilesetId, ox, oy, oz, w, h, tiles, tops, standees);
         MapPlacements.get(level).add(layout);
         for (ServerPlayer pl : level.players()) send(pl);
         return layout;
+    }
+
+    /**
+     * The map's standees (the extractor's {@code stacks}: B-E pictures the VR mod stands up - trees, stumps, posts):
+     * {@code bs2mc:standee} blocks over their foot cell, n tiles = 2n blocks tall, and their tiles taken off the flat
+     * layers of the cells they were drawn on. Returns them for {@link MapLayout#standees}.
+     */
+    private static int[] standees(ServerLevel level, JsonObject json, int w, int h, int ox, int oz, int[] tiles, int[] tops) {
+        if (!json.has("stacks")) return new int[0];
+        JsonArray stacks = json.getAsJsonArray("stacks");
+        java.util.Set<Integer> feet = new java.util.HashSet<>();
+        for (JsonElement e : stacks) feet.add(e.getAsJsonObject().get("x").getAsInt() + e.getAsJsonObject().get("y").getAsInt() * w);
+        BlockState standee = Bs2Mc.STANDEE.get().defaultBlockState();
+        BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
+        java.util.List<Integer> out = new ArrayList<>();
+        java.util.Set<Integer> taken = new java.util.HashSet<>();
+        for (JsonElement e : stacks) {
+            JsonObject st = e.getAsJsonObject();
+            int x = st.get("x").getAsInt(), y = st.get("y").getAsInt();
+            if (x < 0 || y < 0 || x >= w || y >= h || !taken.add(x + y * w)) continue;   // one per cell
+            int top = tops[x + y * w];
+            if (top == MapLayout.NO_TOP) continue;
+            JsonArray t = st.getAsJsonArray("tiles");
+            int n = t.size();
+            if (n == 0) continue;
+            int elev = st.has("elev") ? st.get("elev").getAsInt() : 0;
+            int base = top + 1 + elev * MapLayout.BLOCKS;
+            boolean alone = !feet.contains(x - 1 + y * w) && !feet.contains(x + 1 + y * w);
+            out.add(x); out.add(y); out.add(base); out.add(alone ? 1 : 0); out.add(n);
+            for (int i = 0; i < n; i++) {
+                int id = t.get(i).getAsInt();
+                out.add(id);
+                int row = y - i;                          // drawn on the map at row y - i: not on the floor any more
+                if (id != 0 && row >= 0) for (int z = 0; z < 3; z++) if (tiles[(x + row * w) * 3 + z] == id) tiles[(x + row * w) * 3 + z] = 0;
+            }
+            for (int dx = 0; dx < MapLayout.BLOCKS; dx++) for (int dz = 0; dz < MapLayout.BLOCKS; dz++)
+                for (int k = 0; k < n * MapLayout.BLOCKS; k++) {
+                    p.set(ox + x * MapLayout.BLOCKS + dx, base + k, oz + y * MapLayout.BLOCKS + dz);
+                    if (level.getBlockState(p).isAir()) level.setBlock(p, standee, Block.UPDATE_CLIENTS);
+                }
+        }
+        return out.stream().mapToInt(Integer::intValue).toArray();
     }
 
     /** Tells {@code player} every map built in their level. */
