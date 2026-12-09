@@ -1,0 +1,2033 @@
+{
+ "source": "minecraft_client.26.1.2.jar",
+ "blocks": {
+  "minecraft:acacia_log": {
+   "top": [
+    151,
+    89,
+    55
+   ],
+   "side": [
+    103,
+    97,
+    87
+   ]
+  },
+  "minecraft:acacia_planks": {
+   "top": [
+    168,
+    90,
+    50
+   ],
+   "side": [
+    168,
+    90,
+    50
+   ]
+  },
+  "minecraft:amethyst_block": {
+   "top": [
+    134,
+    98,
+    191
+   ],
+   "side": [
+    134,
+    98,
+    191
+   ]
+  },
+  "minecraft:andesite": {
+   "top": [
+    136,
+    136,
+    137
+   ],
+   "side": [
+    136,
+    136,
+    137
+   ]
+  },
+  "minecraft:bamboo_planks": {
+   "top": [
+    193,
+    173,
+    80
+   ],
+   "side": [
+    193,
+    173,
+    80
+   ]
+  },
+  "minecraft:basalt": {
+   "top": [
+    81,
+    81,
+    86
+   ],
+   "side": [
+    73,
+    73,
+    78
+   ]
+  },
+  "minecraft:birch_log": {
+   "top": [
+    193,
+    179,
+    135
+   ],
+   "side": [
+    217,
+    215,
+    210
+   ]
+  },
+  "minecraft:birch_planks": {
+   "top": [
+    192,
+    175,
+    121
+   ],
+   "side": [
+    192,
+    175,
+    121
+   ]
+  },
+  "minecraft:black_concrete": {
+   "top": [
+    8,
+    10,
+    15
+   ],
+   "side": [
+    8,
+    10,
+    15
+   ]
+  },
+  "minecraft:black_terracotta": {
+   "top": [
+    37,
+    23,
+    16
+   ],
+   "side": [
+    37,
+    23,
+    16
+   ]
+  },
+  "minecraft:black_wool": {
+   "top": [
+    21,
+    21,
+    26
+   ],
+   "side": [
+    21,
+    21,
+    26
+   ]
+  },
+  "minecraft:blackstone": {
+   "top": [
+    42,
+    36,
+    42
+   ],
+   "side": [
+    42,
+    36,
+    41
+   ]
+  },
+  "minecraft:blue_concrete": {
+   "top": [
+    45,
+    47,
+    143
+   ],
+   "side": [
+    45,
+    47,
+    143
+   ]
+  },
+  "minecraft:blue_ice": {
+   "top": [
+    116,
+    168,
+    253
+   ],
+   "side": [
+    116,
+    168,
+    253
+   ]
+  },
+  "minecraft:blue_terracotta": {
+   "top": [
+    74,
+    60,
+    91
+   ],
+   "side": [
+    74,
+    60,
+    91
+   ]
+  },
+  "minecraft:blue_wool": {
+   "top": [
+    53,
+    57,
+    157
+   ],
+   "side": [
+    53,
+    57,
+    157
+   ]
+  },
+  "minecraft:bone_block": {
+   "top": [
+    210,
+    206,
+    179
+   ],
+   "side": [
+    229,
+    226,
+    208
+   ]
+  },
+  "minecraft:bookshelf": {
+   "top": [
+    162,
+    131,
+    79
+   ],
+   "side": [
+    117,
+    95,
+    60
+   ]
+  },
+  "minecraft:bricks": {
+   "top": [
+    151,
+    98,
+    83
+   ],
+   "side": [
+    151,
+    98,
+    83
+   ]
+  },
+  "minecraft:brown_concrete": {
+   "top": [
+    96,
+    60,
+    32
+   ],
+   "side": [
+    96,
+    60,
+    32
+   ]
+  },
+  "minecraft:brown_mushroom_block": {
+   "top": [
+    149,
+    112,
+    81
+   ],
+   "side": [
+    149,
+    112,
+    81
+   ]
+  },
+  "minecraft:brown_terracotta": {
+   "top": [
+    77,
+    51,
+    36
+   ],
+   "side": [
+    77,
+    51,
+    36
+   ]
+  },
+  "minecraft:brown_wool": {
+   "top": [
+    114,
+    72,
+    41
+   ],
+   "side": [
+    114,
+    72,
+    41
+   ]
+  },
+  "minecraft:calcite": {
+   "top": [
+    223,
+    224,
+    221
+   ],
+   "side": [
+    223,
+    224,
+    221
+   ]
+  },
+  "minecraft:cherry_log": {
+   "top": [
+    185,
+    141,
+    137
+   ],
+   "side": [
+    55,
+    33,
+    44
+   ]
+  },
+  "minecraft:cherry_planks": {
+   "top": [
+    227,
+    179,
+    173
+   ],
+   "side": [
+    227,
+    179,
+    173
+   ]
+  },
+  "minecraft:chiseled_stone_bricks": {
+   "top": [
+    120,
+    119,
+    120
+   ],
+   "side": [
+    120,
+    119,
+    120
+   ]
+  },
+  "minecraft:clay": {
+   "top": [
+    161,
+    166,
+    179
+   ],
+   "side": [
+    161,
+    166,
+    179
+   ]
+  },
+  "minecraft:coarse_dirt": {
+   "top": [
+    119,
+    86,
+    59
+   ],
+   "side": [
+    119,
+    86,
+    59
+   ]
+  },
+  "minecraft:cobbled_deepslate": {
+   "top": [
+    77,
+    77,
+    81
+   ],
+   "side": [
+    77,
+    77,
+    81
+   ]
+  },
+  "minecraft:cobblestone": {
+   "top": [
+    128,
+    127,
+    128
+   ],
+   "side": [
+    128,
+    127,
+    128
+   ]
+  },
+  "minecraft:copper_block": {
+   "top": [
+    192,
+    108,
+    80
+   ],
+   "side": [
+    192,
+    108,
+    80
+   ]
+  },
+  "minecraft:cracked_deepslate_bricks": {
+   "top": [
+    65,
+    65,
+    65
+   ],
+   "side": [
+    65,
+    65,
+    65
+   ]
+  },
+  "minecraft:cracked_stone_bricks": {
+   "top": [
+    118,
+    118,
+    118
+   ],
+   "side": [
+    118,
+    118,
+    118
+   ]
+  },
+  "minecraft:crimson_nylium": {
+   "top": [
+    131,
+    31,
+    31
+   ],
+   "side": [
+    107,
+    27,
+    27
+   ]
+  },
+  "minecraft:crimson_planks": {
+   "top": [
+    101,
+    49,
+    71
+   ],
+   "side": [
+    101,
+    49,
+    71
+   ]
+  },
+  "minecraft:crimson_stem": {
+   "top": [
+    113,
+    50,
+    70
+   ],
+   "side": [
+    93,
+    26,
+    30
+   ]
+  },
+  "minecraft:crying_obsidian": {
+   "top": [
+    33,
+    10,
+    60
+   ],
+   "side": [
+    33,
+    10,
+    60
+   ]
+  },
+  "minecraft:cut_red_sandstone": {
+   "top": [
+    181,
+    98,
+    31
+   ],
+   "side": [
+    189,
+    102,
+    32
+   ]
+  },
+  "minecraft:cut_sandstone": {
+   "top": [
+    224,
+    214,
+    170
+   ],
+   "side": [
+    218,
+    206,
+    160
+   ]
+  },
+  "minecraft:cyan_concrete": {
+   "top": [
+    21,
+    119,
+    136
+   ],
+   "side": [
+    21,
+    119,
+    136
+   ]
+  },
+  "minecraft:cyan_terracotta": {
+   "top": [
+    87,
+    91,
+    91
+   ],
+   "side": [
+    87,
+    91,
+    91
+   ]
+  },
+  "minecraft:cyan_wool": {
+   "top": [
+    21,
+    138,
+    145
+   ],
+   "side": [
+    21,
+    138,
+    145
+   ]
+  },
+  "minecraft:dark_oak_log": {
+   "top": [
+    68,
+    45,
+    22
+   ],
+   "side": [
+    60,
+    47,
+    26
+   ]
+  },
+  "minecraft:dark_oak_planks": {
+   "top": [
+    67,
+    43,
+    20
+   ],
+   "side": [
+    67,
+    43,
+    20
+   ]
+  },
+  "minecraft:dark_prismarine": {
+   "top": [
+    52,
+    92,
+    76
+   ],
+   "side": [
+    52,
+    92,
+    76
+   ]
+  },
+  "minecraft:deepslate": {
+   "top": [
+    87,
+    87,
+    89
+   ],
+   "side": [
+    80,
+    80,
+    83
+   ]
+  },
+  "minecraft:deepslate_bricks": {
+   "top": [
+    71,
+    71,
+    71
+   ],
+   "side": [
+    71,
+    71,
+    71
+   ]
+  },
+  "minecraft:deepslate_tiles": {
+   "top": [
+    55,
+    55,
+    55
+   ],
+   "side": [
+    55,
+    55,
+    55
+   ]
+  },
+  "minecraft:diorite": {
+   "top": [
+    189,
+    188,
+    189
+   ],
+   "side": [
+    189,
+    188,
+    189
+   ]
+  },
+  "minecraft:dirt": {
+   "top": [
+    134,
+    96,
+    67
+   ],
+   "side": [
+    134,
+    96,
+    67
+   ]
+  },
+  "minecraft:dried_kelp_block": {
+   "top": [
+    50,
+    59,
+    39
+   ],
+   "side": [
+    38,
+    49,
+    30
+   ]
+  },
+  "minecraft:dripstone_block": {
+   "top": [
+    134,
+    108,
+    93
+   ],
+   "side": [
+    134,
+    108,
+    93
+   ]
+  },
+  "minecraft:end_stone": {
+   "top": [
+    220,
+    223,
+    158
+   ],
+   "side": [
+    220,
+    223,
+    158
+   ]
+  },
+  "minecraft:end_stone_bricks": {
+   "top": [
+    218,
+    224,
+    162
+   ],
+   "side": [
+    218,
+    224,
+    162
+   ]
+  },
+  "minecraft:exposed_copper": {
+   "top": [
+    161,
+    126,
+    104
+   ],
+   "side": [
+    161,
+    126,
+    104
+   ]
+  },
+  "minecraft:granite": {
+   "top": [
+    149,
+    103,
+    86
+   ],
+   "side": [
+    149,
+    103,
+    86
+   ]
+  },
+  "minecraft:gravel": {
+   "top": [
+    132,
+    127,
+    127
+   ],
+   "side": [
+    132,
+    127,
+    127
+   ]
+  },
+  "minecraft:gray_concrete": {
+   "top": [
+    55,
+    58,
+    62
+   ],
+   "side": [
+    55,
+    58,
+    62
+   ]
+  },
+  "minecraft:gray_terracotta": {
+   "top": [
+    58,
+    42,
+    36
+   ],
+   "side": [
+    58,
+    42,
+    36
+   ]
+  },
+  "minecraft:gray_wool": {
+   "top": [
+    63,
+    68,
+    72
+   ],
+   "side": [
+    63,
+    68,
+    72
+   ]
+  },
+  "minecraft:green_concrete": {
+   "top": [
+    73,
+    91,
+    36
+   ],
+   "side": [
+    73,
+    91,
+    36
+   ]
+  },
+  "minecraft:green_terracotta": {
+   "top": [
+    76,
+    83,
+    42
+   ],
+   "side": [
+    76,
+    83,
+    42
+   ]
+  },
+  "minecraft:green_wool": {
+   "top": [
+    85,
+    110,
+    28
+   ],
+   "side": [
+    85,
+    110,
+    28
+   ]
+  },
+  "minecraft:hay_block": {
+   "top": [
+    166,
+    139,
+    12
+   ],
+   "side": [
+    166,
+    136,
+    38
+   ]
+  },
+  "minecraft:honeycomb_block": {
+   "top": [
+    229,
+    148,
+    30
+   ],
+   "side": [
+    229,
+    148,
+    30
+   ]
+  },
+  "minecraft:jungle_log": {
+   "top": [
+    150,
+    109,
+    71
+   ],
+   "side": [
+    85,
+    68,
+    25
+   ]
+  },
+  "minecraft:jungle_planks": {
+   "top": [
+    160,
+    115,
+    81
+   ],
+   "side": [
+    160,
+    115,
+    81
+   ]
+  },
+  "minecraft:light_blue_concrete": {
+   "top": [
+    36,
+    137,
+    199
+   ],
+   "side": [
+    36,
+    137,
+    199
+   ]
+  },
+  "minecraft:light_blue_terracotta": {
+   "top": [
+    113,
+    109,
+    138
+   ],
+   "side": [
+    113,
+    109,
+    138
+   ]
+  },
+  "minecraft:light_blue_wool": {
+   "top": [
+    58,
+    175,
+    217
+   ],
+   "side": [
+    58,
+    175,
+    217
+   ]
+  },
+  "minecraft:light_gray_concrete": {
+   "top": [
+    125,
+    125,
+    115
+   ],
+   "side": [
+    125,
+    125,
+    115
+   ]
+  },
+  "minecraft:light_gray_terracotta": {
+   "top": [
+    135,
+    107,
+    98
+   ],
+   "side": [
+    135,
+    107,
+    98
+   ]
+  },
+  "minecraft:light_gray_wool": {
+   "top": [
+    142,
+    142,
+    135
+   ],
+   "side": [
+    142,
+    142,
+    135
+   ]
+  },
+  "minecraft:lime_concrete": {
+   "top": [
+    94,
+    169,
+    24
+   ],
+   "side": [
+    94,
+    169,
+    24
+   ]
+  },
+  "minecraft:lime_terracotta": {
+   "top": [
+    104,
+    118,
+    53
+   ],
+   "side": [
+    104,
+    118,
+    53
+   ]
+  },
+  "minecraft:lime_wool": {
+   "top": [
+    112,
+    185,
+    26
+   ],
+   "side": [
+    112,
+    185,
+    26
+   ]
+  },
+  "minecraft:magenta_concrete": {
+   "top": [
+    169,
+    48,
+    159
+   ],
+   "side": [
+    169,
+    48,
+    159
+   ]
+  },
+  "minecraft:magenta_terracotta": {
+   "top": [
+    150,
+    88,
+    109
+   ],
+   "side": [
+    150,
+    88,
+    109
+   ]
+  },
+  "minecraft:magenta_wool": {
+   "top": [
+    190,
+    69,
+    180
+   ],
+   "side": [
+    190,
+    69,
+    180
+   ]
+  },
+  "minecraft:mangrove_log": {
+   "top": [
+    103,
+    49,
+    42
+   ],
+   "side": [
+    84,
+    67,
+    41
+   ]
+  },
+  "minecraft:mangrove_planks": {
+   "top": [
+    118,
+    54,
+    49
+   ],
+   "side": [
+    118,
+    54,
+    49
+   ]
+  },
+  "minecraft:moss_block": {
+   "top": [
+    89,
+    110,
+    45
+   ],
+   "side": [
+    89,
+    110,
+    45
+   ]
+  },
+  "minecraft:mossy_cobblestone": {
+   "top": [
+    110,
+    118,
+    95
+   ],
+   "side": [
+    110,
+    118,
+    95
+   ]
+  },
+  "minecraft:mossy_stone_bricks": {
+   "top": [
+    115,
+    121,
+    105
+   ],
+   "side": [
+    115,
+    121,
+    105
+   ]
+  },
+  "minecraft:mud": {
+   "top": [
+    60,
+    57,
+    61
+   ],
+   "side": [
+    60,
+    57,
+    61
+   ]
+  },
+  "minecraft:mud_bricks": {
+   "top": [
+    137,
+    104,
+    79
+   ],
+   "side": [
+    137,
+    104,
+    79
+   ]
+  },
+  "minecraft:mushroom_stem": {
+   "top": [
+    203,
+    197,
+    186
+   ],
+   "side": [
+    203,
+    197,
+    186
+   ]
+  },
+  "minecraft:mycelium": {
+   "top": [
+    111,
+    99,
+    101
+   ],
+   "side": [
+    114,
+    88,
+    72
+   ]
+  },
+  "minecraft:nether_bricks": {
+   "top": [
+    44,
+    22,
+    26
+   ],
+   "side": [
+    44,
+    22,
+    26
+   ]
+  },
+  "minecraft:nether_wart_block": {
+   "top": [
+    115,
+    3,
+    2
+   ],
+   "side": [
+    115,
+    3,
+    2
+   ]
+  },
+  "minecraft:netherrack": {
+   "top": [
+    98,
+    38,
+    38
+   ],
+   "side": [
+    98,
+    38,
+    38
+   ]
+  },
+  "minecraft:oak_log": {
+   "top": [
+    151,
+    122,
+    73
+   ],
+   "side": [
+    109,
+    85,
+    51
+   ]
+  },
+  "minecraft:oak_planks": {
+   "top": [
+    162,
+    131,
+    79
+   ],
+   "side": [
+    162,
+    131,
+    79
+   ]
+  },
+  "minecraft:obsidian": {
+   "top": [
+    15,
+    11,
+    25
+   ],
+   "side": [
+    15,
+    11,
+    25
+   ]
+  },
+  "minecraft:orange_concrete": {
+   "top": [
+    224,
+    97,
+    1
+   ],
+   "side": [
+    224,
+    97,
+    1
+   ]
+  },
+  "minecraft:orange_terracotta": {
+   "top": [
+    162,
+    84,
+    38
+   ],
+   "side": [
+    162,
+    84,
+    38
+   ]
+  },
+  "minecraft:orange_wool": {
+   "top": [
+    241,
+    118,
+    20
+   ],
+   "side": [
+    241,
+    118,
+    20
+   ]
+  },
+  "minecraft:oxidized_copper": {
+   "top": [
+    82,
+    163,
+    133
+   ],
+   "side": [
+    82,
+    163,
+    133
+   ]
+  },
+  "minecraft:packed_ice": {
+   "top": [
+    142,
+    180,
+    250
+   ],
+   "side": [
+    142,
+    180,
+    250
+   ]
+  },
+  "minecraft:packed_mud": {
+   "top": [
+    142,
+    107,
+    80
+   ],
+   "side": [
+    142,
+    107,
+    80
+   ]
+  },
+  "minecraft:pale_moss_block": {
+   "top": [
+    107,
+    112,
+    105
+   ],
+   "side": [
+    107,
+    112,
+    105
+   ]
+  },
+  "minecraft:pale_oak_log": {
+   "top": [
+    199,
+    189,
+    188
+   ],
+   "side": [
+    88,
+    78,
+    75
+   ]
+  },
+  "minecraft:pale_oak_planks": {
+   "top": [
+    228,
+    218,
+    216
+   ],
+   "side": [
+    228,
+    218,
+    216
+   ]
+  },
+  "minecraft:pink_concrete": {
+   "top": [
+    214,
+    101,
+    143
+   ],
+   "side": [
+    214,
+    101,
+    143
+   ]
+  },
+  "minecraft:pink_terracotta": {
+   "top": [
+    162,
+    78,
+    79
+   ],
+   "side": [
+    162,
+    78,
+    79
+   ]
+  },
+  "minecraft:pink_wool": {
+   "top": [
+    238,
+    141,
+    172
+   ],
+   "side": [
+    238,
+    141,
+    172
+   ]
+  },
+  "minecraft:podzol": {
+   "top": [
+    92,
+    63,
+    24
+   ],
+   "side": [
+    123,
+    88,
+    57
+   ]
+  },
+  "minecraft:polished_andesite": {
+   "top": [
+    132,
+    135,
+    134
+   ],
+   "side": [
+    132,
+    135,
+    134
+   ]
+  },
+  "minecraft:polished_basalt": {
+   "top": [
+    99,
+    99,
+    101
+   ],
+   "side": [
+    89,
+    88,
+    92
+   ]
+  },
+  "minecraft:polished_blackstone": {
+   "top": [
+    53,
+    49,
+    57
+   ],
+   "side": [
+    53,
+    49,
+    57
+   ]
+  },
+  "minecraft:polished_blackstone_bricks": {
+   "top": [
+    48,
+    43,
+    50
+   ],
+   "side": [
+    48,
+    43,
+    50
+   ]
+  },
+  "minecraft:polished_deepslate": {
+   "top": [
+    72,
+    73,
+    73
+   ],
+   "side": [
+    72,
+    73,
+    73
+   ]
+  },
+  "minecraft:polished_diorite": {
+   "top": [
+    193,
+    193,
+    195
+   ],
+   "side": [
+    193,
+    193,
+    195
+   ]
+  },
+  "minecraft:polished_granite": {
+   "top": [
+    154,
+    107,
+    89
+   ],
+   "side": [
+    154,
+    107,
+    89
+   ]
+  },
+  "minecraft:polished_tuff": {
+   "top": [
+    98,
+    104,
+    100
+   ],
+   "side": [
+    98,
+    104,
+    100
+   ]
+  },
+  "minecraft:prismarine": {
+   "top": [
+    98,
+    162,
+    146
+   ],
+   "side": [
+    98,
+    162,
+    146
+   ]
+  },
+  "minecraft:prismarine_bricks": {
+   "top": [
+    99,
+    172,
+    158
+   ],
+   "side": [
+    99,
+    172,
+    158
+   ]
+  },
+  "minecraft:purple_concrete": {
+   "top": [
+    100,
+    32,
+    156
+   ],
+   "side": [
+    100,
+    32,
+    156
+   ]
+  },
+  "minecraft:purple_terracotta": {
+   "top": [
+    118,
+    70,
+    86
+   ],
+   "side": [
+    118,
+    70,
+    86
+   ]
+  },
+  "minecraft:purple_wool": {
+   "top": [
+    122,
+    42,
+    173
+   ],
+   "side": [
+    122,
+    42,
+    173
+   ]
+  },
+  "minecraft:purpur_block": {
+   "top": [
+    170,
+    126,
+    170
+   ],
+   "side": [
+    170,
+    126,
+    170
+   ]
+  },
+  "minecraft:quartz_block": {
+   "top": [
+    236,
+    230,
+    223
+   ],
+   "side": [
+    236,
+    230,
+    223
+   ]
+  },
+  "minecraft:quartz_bricks": {
+   "top": [
+    235,
+    229,
+    222
+   ],
+   "side": [
+    235,
+    229,
+    222
+   ]
+  },
+  "minecraft:red_concrete": {
+   "top": [
+    142,
+    33,
+    33
+   ],
+   "side": [
+    142,
+    33,
+    33
+   ]
+  },
+  "minecraft:red_mushroom_block": {
+   "top": [
+    200,
+    47,
+    45
+   ],
+   "side": [
+    200,
+    47,
+    45
+   ]
+  },
+  "minecraft:red_nether_bricks": {
+   "top": [
+    70,
+    7,
+    9
+   ],
+   "side": [
+    70,
+    7,
+    9
+   ]
+  },
+  "minecraft:red_sand": {
+   "top": [
+    191,
+    103,
+    33
+   ],
+   "side": [
+    191,
+    103,
+    33
+   ]
+  },
+  "minecraft:red_sandstone": {
+   "top": [
+    181,
+    98,
+    31
+   ],
+   "side": [
+    187,
+    99,
+    29
+   ]
+  },
+  "minecraft:red_terracotta": {
+   "top": [
+    143,
+    61,
+    47
+   ],
+   "side": [
+    143,
+    61,
+    47
+   ]
+  },
+  "minecraft:red_wool": {
+   "top": [
+    161,
+    39,
+    35
+   ],
+   "side": [
+    161,
+    39,
+    35
+   ]
+  },
+  "minecraft:resin_bricks": {
+   "top": [
+    206,
+    88,
+    24
+   ],
+   "side": [
+    206,
+    88,
+    24
+   ]
+  },
+  "minecraft:rooted_dirt": {
+   "top": [
+    144,
+    104,
+    77
+   ],
+   "side": [
+    144,
+    104,
+    77
+   ]
+  },
+  "minecraft:sand": {
+   "top": [
+    219,
+    207,
+    163
+   ],
+   "side": [
+    219,
+    207,
+    163
+   ]
+  },
+  "minecraft:sandstone": {
+   "top": [
+    224,
+    214,
+    170
+   ],
+   "side": [
+    216,
+    203,
+    156
+   ]
+  },
+  "minecraft:sculk": {
+   "top": [
+    13,
+    28,
+    34
+   ],
+   "side": [
+    13,
+    28,
+    34
+   ]
+  },
+  "minecraft:smooth_basalt": {
+   "top": [
+    73,
+    72,
+    78
+   ],
+   "side": [
+    73,
+    72,
+    78
+   ]
+  },
+  "minecraft:smooth_quartz": {
+   "top": [
+    237,
+    230,
+    224
+   ],
+   "side": [
+    237,
+    230,
+    224
+   ]
+  },
+  "minecraft:smooth_sandstone": {
+   "top": [
+    224,
+    214,
+    170
+   ],
+   "side": [
+    224,
+    214,
+    170
+   ]
+  },
+  "minecraft:smooth_stone": {
+   "top": [
+    159,
+    159,
+    159
+   ],
+   "side": [
+    168,
+    168,
+    168
+   ]
+  },
+  "minecraft:snow_block": {
+   "top": [
+    249,
+    254,
+    254
+   ],
+   "side": [
+    249,
+    254,
+    254
+   ]
+  },
+  "minecraft:soul_soil": {
+   "top": [
+    76,
+    58,
+    47
+   ],
+   "side": [
+    76,
+    58,
+    47
+   ]
+  },
+  "minecraft:spruce_log": {
+   "top": [
+    109,
+    80,
+    47
+   ],
+   "side": [
+    59,
+    38,
+    17
+   ]
+  },
+  "minecraft:spruce_planks": {
+   "top": [
+    115,
+    85,
+    49
+   ],
+   "side": [
+    115,
+    85,
+    49
+   ]
+  },
+  "minecraft:stone": {
+   "top": [
+    126,
+    126,
+    126
+   ],
+   "side": [
+    126,
+    126,
+    126
+   ]
+  },
+  "minecraft:stone_bricks": {
+   "top": [
+    122,
+    122,
+    122
+   ],
+   "side": [
+    122,
+    122,
+    122
+   ]
+  },
+  "minecraft:stripped_acacia_log": {
+   "top": [
+    166,
+    91,
+    52
+   ],
+   "side": [
+    175,
+    93,
+    60
+   ]
+  },
+  "minecraft:stripped_birch_log": {
+   "top": [
+    191,
+    172,
+    116
+   ],
+   "side": [
+    197,
+    176,
+    118
+   ]
+  },
+  "minecraft:stripped_cherry_log": {
+   "top": [
+    221,
+    165,
+    158
+   ],
+   "side": [
+    215,
+    145,
+    149
+   ]
+  },
+  "minecraft:stripped_dark_oak_log": {
+   "top": [
+    66,
+    44,
+    23
+   ],
+   "side": [
+    73,
+    57,
+    36
+   ]
+  },
+  "minecraft:stripped_jungle_log": {
+   "top": [
+    166,
+    123,
+    82
+   ],
+   "side": [
+    171,
+    133,
+    85
+   ]
+  },
+  "minecraft:stripped_mangrove_log": {
+   "top": [
+    109,
+    44,
+    43
+   ],
+   "side": [
+    120,
+    54,
+    48
+   ]
+  },
+  "minecraft:stripped_oak_log": {
+   "top": [
+    160,
+    130,
+    77
+   ],
+   "side": [
+    177,
+    144,
+    86
+   ]
+  },
+  "minecraft:stripped_pale_oak_log": {
+   "top": [
+    235,
+    227,
+    226
+   ],
+   "side": [
+    246,
+    238,
+    237
+   ]
+  },
+  "minecraft:stripped_spruce_log": {
+   "top": [
+    113,
+    87,
+    50
+   ],
+   "side": [
+    116,
+    90,
+    52
+   ]
+  },
+  "minecraft:terracotta": {
+   "top": [
+    152,
+    94,
+    68
+   ],
+   "side": [
+    152,
+    94,
+    68
+   ]
+  },
+  "minecraft:tuff": {
+   "top": [
+    108,
+    109,
+    103
+   ],
+   "side": [
+    108,
+    109,
+    103
+   ]
+  },
+  "minecraft:tuff_bricks": {
+   "top": [
+    98,
+    103,
+    95
+   ],
+   "side": [
+    98,
+    103,
+    95
+   ]
+  },
+  "minecraft:warped_nylium": {
+   "top": [
+    43,
+    114,
+    101
+   ],
+   "side": [
+    73,
+    62,
+    60
+   ]
+  },
+  "minecraft:warped_planks": {
+   "top": [
+    43,
+    105,
+    99
+   ],
+   "side": [
+    43,
+    105,
+    99
+   ]
+  },
+  "minecraft:warped_stem": {
+   "top": [
+    53,
+    110,
+    110
+   ],
+   "side": [
+    58,
+    59,
+    78
+   ]
+  },
+  "minecraft:warped_wart_block": {
+   "top": [
+    23,
+    120,
+    121
+   ],
+   "side": [
+    23,
+    120,
+    121
+   ]
+  },
+  "minecraft:weathered_copper": {
+   "top": [
+    108,
+    153,
+    110
+   ],
+   "side": [
+    108,
+    153,
+    110
+   ]
+  },
+  "minecraft:white_concrete": {
+   "top": [
+    207,
+    213,
+    214
+   ],
+   "side": [
+    207,
+    213,
+    214
+   ]
+  },
+  "minecraft:white_terracotta": {
+   "top": [
+    210,
+    178,
+    161
+   ],
+   "side": [
+    210,
+    178,
+    161
+   ]
+  },
+  "minecraft:white_wool": {
+   "top": [
+    234,
+    236,
+    237
+   ],
+   "side": [
+    234,
+    236,
+    237
+   ]
+  },
+  "minecraft:yellow_concrete": {
+   "top": [
+    241,
+    175,
+    21
+   ],
+   "side": [
+    241,
+    175,
+    21
+   ]
+  },
+  "minecraft:yellow_terracotta": {
+   "top": [
+    186,
+    133,
+    35
+   ],
+   "side": [
+    186,
+    133,
+    35
+   ]
+  },
+  "minecraft:yellow_wool": {
+   "top": [
+    249,
+    198,
+    40
+   ],
+   "side": [
+    249,
+    198,
+    40
+   ]
+  }
+ }
+}

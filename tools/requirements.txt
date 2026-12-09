@@ -1,0 +1,3 @@
+mcschematic==11.4.4
+nbtlib>=2.0
+Pillow>=10
