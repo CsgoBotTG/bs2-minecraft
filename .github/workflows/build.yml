@@ -34,6 +34,11 @@ jobs:
       - name: Build with Gradle
         run: ./gradlew build
 
+      # Starts a real Minecraft server, runs the mod's GameTests (src/main/java/dev/bs2mc/test), exits.
+      # A failed test makes the exit code non-zero, so the run turns red.
+      - name: Run GameTests
+        run: ./gradlew runGameTestServer
+
       - name: Upload jar
         uses: actions/upload-artifact@v4
         with:

@@ -2,6 +2,7 @@ package dev.bs2mc;
 
 import com.mojang.logging.LogUtils;
 import dev.bs2mc.block.BonfireBlock;
+import dev.bs2mc.test.Bs2McGameTests;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.BlockItem;
@@ -62,6 +63,7 @@ public class Bs2Mc {
         BLOCKS.register(modEventBus);
         ITEMS.register(modEventBus);
         TABS.register(modEventBus);
+        Bs2McGameTests.register(modEventBus);
         LOGGER.info("BS2 Minecraft loaded");
     }
 }
