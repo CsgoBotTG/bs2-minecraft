@@ -22,6 +22,7 @@ const { MapGrid, render2D, loadTilesetImages } = await import(SRC + 'mapmesh.js'
 const { TileDrawer, TS } = await import(SRC + 'tiles.js');
 const { analyzeMapState } = await import('./lib/mapstate.mjs');
 const { PLAYER_BLOCK_REGIONS } = await import(SRC + 'mapanalysis.js');
+const { loadScriptData } = await import(SRC + 'scriptdata.js');
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const OUT = path.resolve(process.env.BS2_OUT_DIR || path.join(here, '../out/maps'));
@@ -74,6 +75,7 @@ function describeEvent(ev, ana, w) {
   if (codes.has(301)) kinds.push('battle');
   if (codes.has(401)) kinds.push('talk');
   if (codes.has(302)) kinds.push('shop');
+  if ((ev.pages || []).some(pg => /篝火/.test(pg.graphic?.character_name || ''))) kinds.push('bonfire');   // the bonfire sprite (!_篝火)
   return {
     id: ev.id, name: ev.name, x: ev.x, y: ev.y, pages: ev.pages?.length || 0, kinds,
     graphic: p.graphic ? { character: p.graphic.character_name || '', index: p.graphic.character_index || 0, tile: p.graphic.tile_id || 0, direction: p.graphic.direction } : null,
@@ -118,7 +120,7 @@ async function tileColors(grid, ids) {
 }
 
 // ---------------------------------------------------------------------------
-export async function exportMap(mapId, arrivals, { png2d = true } = {}) {
+export async function exportMap(mapId, arrivals, { png2d = true, bonfires = [] } = {}) {
   const map = await loadMap(mapId);
   map.__id = mapId;
   const tileset = $data.tilesets[map.tileset_id];
@@ -170,6 +172,9 @@ export async function exportMap(mapId, arrivals, { png2d = true } = {}) {
     cells,
     stacks: rep.stacks, boxes: rep.boxes, lying: rep.lying,
     exits: ana.exits, falls: ana.falls, jumps: ana.jumps, lifts: ana.lifts,
+    // the bonfire travel list's places on this map (the game's script KURE ShortMove): where one arrives, its name and the
+    // switch that shows it - the bonfire itself is the event with kind 'bonfire' next to it
+    bonfires: bonfires.filter(b => b.mapId === mapId).map(b => ({ index: b.index, name: b.name, x: b.x, y: b.y, dir: b.dir, switchId: b.switchId })),
     events: events.map(ev => describeEvent(ev, ana, grid.w)),
     tileColors: await tileColors(grid, usedTiles),
     stats: rep.stats,
@@ -242,11 +247,12 @@ async function main() {
   if (!ids.length) { console.log('usage: export-map.mjs --list [filter] | --all | <mapId>...'); process.exit(1); }
   console.log('scanning arrival points...');
   const arrivals = await scanArrivals();
+  const { bonfires } = await loadScriptData();
   let ok = 0, failed = 0;
   for (const id of ids) {
     const t0 = Date.now();
     try {
-      const m = await exportMap(id, arrivals, { png2d: !flags.has('--no-2d') });
+      const m = await exportMap(id, arrivals, { png2d: !flags.has('--no-2d'), bonfires });
       const solid = m.cells.filter(c => c.solid).length, pits = m.cells.filter(c => c.pit).length, empty = m.cells.filter(c => c.empty).length;
       console.log(`Map${String(id).padStart(3, '0')} ${m.width}x${m.height} solid=${solid} pits=${pits} empty=${empty} floor=${m.floorRange.join('..')} top<=${m.maxTop} events=${m.events.length} (${Date.now() - t0} ms) ${m.name}${m.missingSheets.length ? '  [no RTP: ' + m.missingSheets.join(', ') + ']' : ''}`);
       ok++;

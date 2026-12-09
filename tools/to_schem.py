@@ -16,7 +16,8 @@ What each cell becomes (cell fields: CLAUDE.md 4.1):
   water (A1)     a water block at the surface
   prop           a passable-looking cell the original blocks (a barrel, a trunk): one tile high column of its colour
   region 50      BLACK SOULS II's invisible wall: barrier blocks, 3 high
-  markers        carpets on the floor: magenta = exit (Transfer Player), red = battle event, lime = arrival point
+  markers        carpets on the floor: magenta = exit (Transfer Player), red = battle event, lime = arrival point;
+                 a campfire where a bonfire event stands
 Colours -> blocks: nearest vanilla block by CIE Lab distance (block_colors.json, from gen_block_colors.py).
 This is the preview look (CLAUDE.md 9.2); the mod itself will use the original tiles as textures.
 """
@@ -27,7 +28,8 @@ HERE = Path(__file__).resolve().parent
 A1, A2 = 2048, 2816
 BLOCK_REGIONS = {50}
 FALLBACK = {'floor': 'minecraft:coarse_dirt', 'solid': 'minecraft:stone', 'prop': 'minecraft:spruce_planks'}
-MARK = {'exit': 'minecraft:magenta_carpet', 'battle': 'minecraft:red_carpet', 'seed': 'minecraft:lime_carpet'}
+MARK = {'exit': 'minecraft:magenta_carpet', 'battle': 'minecraft:red_carpet', 'seed': 'minecraft:lime_carpet',
+        'bonfire': 'minecraft:campfire'}
 
 
 def is_water(t):
@@ -128,18 +130,20 @@ def build(m, scale=2, palette=None):
             stats['props'] = stats.get('props', 0) + 1
 
     # markers on the floor (only where nothing stands)
-    def mark(x, y, block):
+    def mark(x, y, block, one=False):
         c = at(x, y)
         if c is None or c['solid'] or c['pit'] or c.get('empty'):
             return
         stand = top_of(c) + 1
-        for dx in range(scale):
-            for dz in range(scale):
+        for dx in range(1 if one else scale):
+            for dz in range(1 if one else scale):
                 k = (x * scale + dx, stand, y * scale + dz)
                 if k not in blocks:
                     blocks[k] = block
     for ev in m['events']:
-        if 'exit' in ev['kinds']:
+        if 'bonfire' in ev['kinds']:
+            mark(ev['x'], ev['y'], MARK['bonfire'], one=True)
+        elif 'exit' in ev['kinds']:
             mark(ev['x'], ev['y'], MARK['exit'])
         elif 'battle' in ev['kinds']:
             mark(ev['x'], ev['y'], MARK['battle'])
