@@ -1,0 +1,13 @@
+{
+  "name": "bs2mc-tools",
+  "private": true,
+  "type": "module",
+  "description": "Map extractor: BLACK SOULS II (RPG Maker VX Ace) maps -> per-cell JSON, using the VR mod's own analysis code",
+  "scripts": {
+    "export-map": "node --import ./lib/register.mjs export-map.mjs"
+  },
+  "dependencies": {
+    "@napi-rs/canvas": "^0.1.65",
+    "three": "0.170.0"
+  }
+}
