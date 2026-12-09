@@ -62,6 +62,7 @@ public class BonfireBlock extends Block {
     public static void rest(ServerLevel level, BlockPos bonfire, ServerPlayer player) {
         player.setHealth(player.getMaxHealth());
         player.clearFire();
+        dev.bs2mc.combat.PlayerStates.clear(player);           // poison, bleeding... all gone (VX Ace: recover all)
         // respawn where the player stands now (a free spot beside the bonfire); forced: no bed needed there
         var spot = LevelData.RespawnData.of(level.dimension(), player.blockPosition(), player.getYRot(), 0.0F);
         player.setRespawnPosition(new ServerPlayer.RespawnConfig(spot, true), false);

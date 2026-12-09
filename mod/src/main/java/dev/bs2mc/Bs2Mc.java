@@ -106,6 +106,14 @@ public class Bs2Mc {
             var p = event.getEntity();
             if (!p.level().isClientSide()) PlayerCombat.recordSwing(p, p.level().getGameTime(), p.getAttackStrengthScale(0.5F));
         });
+        // the game's states on players (poison...): they run out, hurt every turn, and go with death
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.tick.PlayerTickEvent.Post event) -> {
+            if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer sp) dev.bs2mc.combat.PlayerStates.tick(sp);
+        });
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.living.LivingDeathEvent event) -> {
+            if (event.getEntity() instanceof net.minecraft.world.entity.player.Player p && !p.level().isClientSide())
+                dev.bs2mc.combat.PlayerStates.clear(p);
+        });
         modEventBus.addListener(EvadePayload::register);
         Bs2McGameTests.register(modEventBus);
         DevShot.register();                              // development only (-Dbs2mc.devShot=true)

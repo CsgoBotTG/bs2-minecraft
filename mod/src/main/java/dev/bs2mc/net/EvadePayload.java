@@ -27,7 +27,9 @@ public record EvadePayload() implements CustomPacketPayload {
 
     /** Registers the mod's network messages (version "1": client and server must have the same). */
     public static void register(RegisterPayloadHandlersEvent event) {
-        event.registrar("1").playToServer(TYPE, CODEC, EvadePayload::handle);
+        event.registrar("1")
+                .playToServer(TYPE, CODEC, EvadePayload::handle)
+                .playToClient(StatesPayload.TYPE, StatesPayload.CODEC, StatesPayload::handle);
     }
 
     /** On the server's main thread. */

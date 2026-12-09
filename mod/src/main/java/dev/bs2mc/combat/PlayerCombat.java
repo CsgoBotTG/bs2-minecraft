@@ -110,7 +110,8 @@ public final class PlayerCombat {
     /**
      * A blow from {@code attacker} reaches {@code p}: dodge, guard or take {@code damage} (Minecraft health).
      *
-     * @param blockable a guard holds it (heavy blows and spells on the floor are not)
+     * @param blockable a plain guard holds it (heavy blows and spells on the floor are not; a perfect guard holds those
+     *                  too - VR damage.js parryable)
      * @param certain   a sure hit: i-frames do not help
      */
     public static Outcome takeBlow(ServerLevel level, Player p, LivingEntity attacker, float damage, boolean blockable, boolean certain) {
@@ -120,13 +121,17 @@ public final class PlayerCombat {
             level.sendParticles(ParticleTypes.CLOUD, p.getX(), p.getY() + 0.3, p.getZ(), 6, 0.3, 0.1, 0.3, 0.02);
             return Outcome.EVADED;
         }
-        if (blockable && guarding(p) && facing(p, attacker.position())) {
+        if (guarding(p) && facing(p, attacker.position())) {
             if (now - s.guardStart <= PERFECT_TICKS) {
                 p.heal(p.getMaxHealth() * PERFECT_HEAL);
                 s.powerUntil = now + POWER_TICKS;
                 level.playSound(null, p.getX(), p.getY(), p.getZ(), SoundEvents.ANVIL_LAND, SoundSource.PLAYERS, 0.6F, 1.8F);
                 level.sendParticles(ParticleTypes.ENCHANTED_HIT, p.getX(), p.getY() + 1.2, p.getZ(), 16, 0.4, 0.4, 0.4, 0.2);
                 return Outcome.PERFECT;
+            }
+            if (!blockable) {                          // pink: through a plain guard
+                hurt(level, p, attacker, damage);
+                return Outcome.HIT;
             }
             level.playSound(null, p.getX(), p.getY(), p.getZ(), SoundEvents.SHIELD_BLOCK, SoundSource.PLAYERS, 1.0F, 0.9F);
             hurt(level, p, attacker, damage * GUARD_MULT);

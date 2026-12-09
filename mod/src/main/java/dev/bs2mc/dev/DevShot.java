@@ -51,6 +51,11 @@ public final class DevShot {
         staged = true;
         ServerPlayer player = server.getPlayerList().getPlayers().get(0);
         ServerLevel level = player.level();
+        // states on the player (the list in the corner of the screen): poison and frostbite, when the game is there
+        for (int id : new int[] {2, 162}) {
+            var st = dev.bs2mc.data.Bs2Game.state(id);
+            if (st != null) dev.bs2mc.combat.PlayerStates.add(level, player, st, level.getRandom());
+        }
         var source = server.createCommandSourceStack().withSuppressedOutput();
         for (String cmd : new String[] {
                 "time set noon", "weather clear", "kill @e[type=bs2mc:enemy]",

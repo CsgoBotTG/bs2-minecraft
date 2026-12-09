@@ -4,10 +4,12 @@ import dev.bs2mc.combat.AttackZone;
 import dev.bs2mc.combat.Formula;
 import dev.bs2mc.combat.Moves;
 import dev.bs2mc.combat.PlayerCombat;
+import dev.bs2mc.combat.PlayerStates;
 import dev.bs2mc.combat.TelegraphData;
 import dev.bs2mc.data.Bs2Game;
 import dev.bs2mc.data.EnemyData;
 import dev.bs2mc.data.SkillData;
+import dev.bs2mc.data.StateData;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Random;
@@ -286,11 +288,17 @@ public class EnemyCombatGoal extends Goal {
         double drained = 0;                                   // HP taken, in the game's units (an HP drain gives it back)
         for (Player pl : level.getEntitiesOfClass(Player.class, box, pl -> pl.isAlive() && !pl.isSpectator())) {
             if (!z.contains(pl.getX(), pl.getZ(), pl.getBbWidth() / 2.0)) continue;
-            int[] hero = Bs2Game.heroParams(Bs2Game.REFERENCE_LEVEL);
+            int[] hero = PlayerStates.withRates(Bs2Game.heroParams(Bs2Game.REFERENCE_LEVEL), pl);
             double raw = rawDamage(s, me, hero) * p.hits();
             float dmg = (float) (raw / hero[0] * pl.getMaxHealth());
             PlayerCombat.Outcome got = PlayerCombat.takeBlow(level, pl, enemy, dmg, p.blockable(), p.certain());
             double share = got == PlayerCombat.Outcome.HIT ? 1 : got == PlayerCombat.Outcome.GUARDED ? PlayerCombat.GUARD_MULT : 0;
+            if (got == PlayerCombat.Outcome.HIT && raw > 0) PlayerStates.struck(pl, level.getGameTime(), enemy.getRandom());
+            // the states the skill adds come with it (VR: even when it does no damage), not past a perfect guard or a dodge
+            if (share > 0) for (SkillData.Effect e : s.addsStates()) {
+                StateData st = Bs2Game.state(e.dataId());
+                if (st != null) PlayerStates.tryAdd(level, pl, st, e.value1(), enemy.getRandom());
+            }
             if (share > 0 && (s.damageType() == 5 || p.look() == Moves.Look.DRAIN)) drainStream(level, pl);
             drained += raw * share;
         }

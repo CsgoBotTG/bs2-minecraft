@@ -12,5 +12,6 @@
   "command.bs2mc.spawned": "Появился %s (враг %s)",
   "key.bs2mc.evade": "Уклонение (рывок)",
   "key.category.bs2mc.combat": "BLACK SOULS II",
-  "message.bs2mc.enemies_back": "%s отдохнул у костра. Враги вернулись: %s"
+  "message.bs2mc.enemies_back": "%s отдохнул у костра. Враги вернулись: %s",
+  "hud.bs2mc.state_seconds": "%s  %s с"
 }

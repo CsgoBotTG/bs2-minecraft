@@ -35,6 +35,7 @@ public final class DevShotClient {
             mc.player.setPos(10.5, 100.0, 5.0);
             mc.player.setYRot(65.0F);
             mc.player.setXRot(8.0F);
+            mc.options.hideGui = false;                  // the side shot shows the HUD (the states in the corner)
         }
         if (ticks == 200) shot(mc, "side");
         if (ticks == 230) {

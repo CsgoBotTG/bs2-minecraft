@@ -18,6 +18,7 @@ public final class Bs2Game {
     private static String problem = "";
     private static List<EnemyData> enemies;
     private static List<SkillData> skills;
+    private static List<StateData> states;
     private static int[][] heroParams;
 
     /**
@@ -58,6 +59,7 @@ public final class Bs2Game {
         problem = "";
         enemies = null;
         skills = null;
+        states = null;
         heroParams = null;
     }
 
@@ -91,6 +93,28 @@ public final class Bs2Game {
             }
         }
         return skills;
+    }
+
+    /** All states, index = state id. Empty when the game is not available. */
+    public static synchronized List<StateData> states() {
+        if (states == null) {
+            states = List.of();
+            GameFiles f = files();
+            if (f != null) {
+                try {
+                    states = StateData.loadAll(f);
+                } catch (IOException | RuntimeException e) {
+                    LOGGER.error("Could not read States.rvdata2", e);
+                }
+            }
+        }
+        return states;
+    }
+
+    /** One state by id, or null. */
+    public static StateData state(int id) {
+        List<StateData> all = states();
+        return id > 0 && id < all.size() ? all.get(id) : null;
     }
 
     /**

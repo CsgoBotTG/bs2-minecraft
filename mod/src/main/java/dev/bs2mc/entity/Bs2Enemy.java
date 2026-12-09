@@ -339,7 +339,7 @@ public class Bs2Enemy extends Monster {
             attacker = p;
             float strength = PlayerCombat.swingStrength(p, now);
             float power = PlayerCombat.damageMult(p, now);
-            damage *= power;
+            damage *= power * (float) dev.bs2mc.combat.PlayerStates.paramRate(p, 2);   // a state on the player: ATK ×
             // how hard it hit, for the groggy gauge: Minecraft's own scale of a half-charged swing, and the rest as for damage
             grogMult = power * (0.2 + 0.8 * strength * strength);
             boolean strong = strength >= STRONG_SWING;

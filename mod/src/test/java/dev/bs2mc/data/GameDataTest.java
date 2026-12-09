@@ -87,6 +87,18 @@ class GameDataTest {
         // no gauge: 42 immune to the stun (feature 14), 69 more with a rate of 0 (feature 13)
         assertEquals(111, enemies.stream().filter(e -> e != null && e.stunRate() == 0).count());
 
+        List<StateData> states = StateData.loadAll(game);
+        StateData poison = states.get(2);
+        assertEquals("Яд", poison.name());
+        assertEquals(-0.02, poison.hpRegen(), 1e-9);              // 2% of max HP a turn
+        assertEquals(10, poison.minTurns());
+        assertEquals(" был отравлен!", poison.message1());
+        assertEquals(0.8, states.get(162).paramRate(5), 1e-9);    // frostbite: MDF x0.8
+        assertTrue(states.get(6).removeByDamage());               // a blow wakes from sleep
+        // enemies' skills bring states: 13 (stun) the most, then bleeding (26)
+        long poisoners = skills.stream().filter(k -> k != null && k.addsStates().stream().anyMatch(e -> e.dataId() == 2)).count();
+        assertTrue(poisoners > 0, "some skills poison");
+
         int[][] hero = HeroData.readParams(game);
         assertArrayEquals(new int[] {900, 180, 27, 27, 27, 27, 55, 55}, hero[Bs2Game.REFERENCE_LEVEL]);
         assertArrayEquals(new int[] {5350, 1070, 138, 138, 138, 138, 277, 277}, hero[99]);

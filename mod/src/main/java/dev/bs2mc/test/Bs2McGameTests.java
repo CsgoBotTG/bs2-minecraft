@@ -4,6 +4,9 @@ import com.mojang.authlib.GameProfile;
 import dev.bs2mc.Bs2Mc;
 import dev.bs2mc.combat.Moves;
 import dev.bs2mc.combat.PlayerCombat;
+import dev.bs2mc.combat.PlayerStates;
+import dev.bs2mc.block.BonfireBlock;
+import java.util.List;
 import dev.bs2mc.data.Bs2Game;
 import dev.bs2mc.entity.Bs2Enemy;
 import dev.bs2mc.entity.EnemyRoster;
@@ -69,6 +72,8 @@ public final class Bs2McGameTests {
             FUNCTIONS.register("groggy_gauge_stuns", () -> Bs2McGameTests::groggyGaugeStuns);
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> LOB =
             FUNCTIONS.register("lob_lands_where_player_stood", () -> Bs2McGameTests::lobLandsWherePlayerStood);
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> STATES =
+            FUNCTIONS.register("states_on_player", () -> Bs2McGameTests::statesOnPlayer);
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> REST_RESPAWNS =
             FUNCTIONS.register("bonfire_brings_enemies_back", () -> Bs2McGameTests::bonfireBringsEnemiesBack);
 
@@ -94,6 +99,8 @@ public final class Bs2McGameTests {
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
         event.registerTest(id("lob_lands_where_player_stood"), new FunctionGameTestInstance(LOB.getKey(),
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 120, 0, true)));
+        event.registerTest(id("states_on_player"), new FunctionGameTestInstance(STATES.getKey(),
+                new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 300, 0, true)));
         event.registerTest(id("bonfire_brings_enemies_back"), new FunctionGameTestInstance(REST_RESPAWNS.getKey(),
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
         event.registerTest(id("enemy_strikes_in_zone"), new FunctionGameTestInstance(STRIKE.getKey(),
@@ -264,6 +271,10 @@ public final class Bs2McGameTests {
         heavy.startUsingItem(InteractionHand.MAIN_HAND);
         PlayerCombat.startGuard(heavy, now - 20);
         expect(helper, PlayerCombat.takeBlow(level, heavy, enemy, 6.0F, false, false), PlayerCombat.Outcome.HIT, "a heavy blow through the guard");
+        Player parry = swordsman(helper, 3.5, 90);
+        parry.startUsingItem(InteractionHand.MAIN_HAND);
+        PlayerCombat.startGuard(parry, now);
+        expect(helper, PlayerCombat.takeBlow(level, parry, enemy, 6.0F, false, false), PlayerCombat.Outcome.PERFECT, "a perfect guard stops even a heavy blow");
         helper.succeed();
     }
 
@@ -327,6 +338,39 @@ public final class Bs2McGameTests {
             helper.assertTrue(stayed.getHealth() < stayed.getMaxHealth(), "the bottle should hit the one who stayed");
             helper.getLevel().getServer().getPlayerList().remove(player);
             helper.getLevel().getServer().getPlayerList().remove(stayed);
+        });
+    }
+
+    /**
+     * The game's states on a player: a poison takes its share of max HP every turn (6 s) but never the last point;
+     * a frostbite lowers MDF while it lasts; a blow wakes from sleep; a bonfire's rest clears them all.
+     */
+    private static void statesOnPlayer(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        for (int x = -1; x <= 1; x++) for (int z = -1; z <= 1; z++) helper.setBlock(new BlockPos(x, 0, z), Blocks.STONE);
+        ServerPlayer player = survivalPlayerInLevel(helper, new Vec3(0.5, 1, 0.5));
+        var poison = new dev.bs2mc.data.StateData(2, "Яд", 0, 10, 10, 1, false, 100, " был отравлен!", " очищается от яда.",
+                List.of(new dev.bs2mc.data.StateData.Feature(22, 7, -0.6)));
+        var frost = new dev.bs2mc.data.StateData(162, "Обморожение", 0, 3, 4, 2, false, 100, "", "",
+                List.of(new dev.bs2mc.data.StateData.Feature(21, 5, 0.8)));
+        var sleep = new dev.bs2mc.data.StateData(6, "Сон", 4, 3, 5, 1, true, 100, " засыпает!", " пробуждается!", List.of());
+        var rnd = level.getRandom();
+        PlayerStates.add(level, player, poison, rnd);
+        PlayerStates.add(level, player, frost, rnd);
+        PlayerStates.add(level, player, sleep, rnd);
+        helper.assertTrue(Math.abs(PlayerStates.paramRate(player, 5) - 0.8) < 1e-9, "frostbite: MDF x0.8");
+        PlayerStates.struck(player, level.getGameTime(), rnd);
+        helper.assertTrue(!PlayerStates.has(player, 6), "a blow wakes the player");
+        helper.assertTrue(PlayerStates.has(player, 2), "but does not cure the poison");
+        helper.onEachTick(() -> PlayerStates.tick(player));      // (a test player's own ticks may not run)
+        long start = level.getGameTime();
+        helper.succeedWhen(() -> {
+            helper.assertTrue(level.getGameTime() - start > 2 * 20 * dev.bs2mc.data.StateData.TURN_SECONDS, "two turns have not passed");
+            // 20 HP: -12 after the first turn, then only down to 1
+            helper.assertTrue(Math.abs(player.getHealth() - 1.0F) < 1e-3, "poison leaves 1 HP, health " + player.getHealth());
+            BonfireBlock.rest(level, helper.absolutePos(BlockPos.ZERO), player);
+            helper.assertTrue(PlayerStates.states(player).isEmpty(), "a bonfire's rest clears every state");
+            helper.getLevel().getServer().getPlayerList().remove(player);
         });
     }
 
