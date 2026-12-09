@@ -23,9 +23,17 @@ public final class StatesHud {
     private static void render(GuiGraphicsExtractor g, net.minecraft.client.DeltaTracker delta) {
         var list = StatesPayload.shown;
         Minecraft mc = Minecraft.getInstance();
-        if (list.isEmpty() || mc.player == null || mc.options.hideGui) return;
+        if (mc.player == null || mc.options.hideGui) return;
         var font = mc.font;
         int y = 6;
+        // the stamina bar (VR: green, red while winded), hidden when full out of a fight
+        var st = dev.bs2mc.net.StaminaPayload.shown;
+        if (st.show() && !mc.player.isCreative() && !mc.player.isSpectator()) {
+            int w = 100, fillW = Math.round(w * Math.clamp(st.stamina(), 0F, 1F));
+            g.fill(4, 4, 6 + w, 11, 0x90000000);
+            g.fill(5, 5, 5 + fillW, 10, st.winded() ? 0xFFC04030 : 0xFF50C050);
+            y = 16;
+        }
         for (StatesPayload.Entry e : list) {
             var line = e.seconds() >= 0
                     ? net.minecraft.network.chat.Component.translatable("hud.bs2mc.state_seconds", e.name(), e.seconds())

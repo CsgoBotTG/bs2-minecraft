@@ -108,7 +108,10 @@ public class Bs2Mc {
         });
         // the game's states on players (poison...): they run out, hurt every turn, and go with death
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.tick.PlayerTickEvent.Post event) -> {
-            if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer sp) dev.bs2mc.combat.PlayerStates.tick(sp);
+            if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer sp) {
+                dev.bs2mc.combat.PlayerStates.tick(sp);
+                PlayerCombat.tick(sp);
+            }
         });
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.living.LivingDeathEvent event) -> {
             if (event.getEntity() instanceof net.minecraft.world.entity.player.Player p && !p.level().isClientSide())

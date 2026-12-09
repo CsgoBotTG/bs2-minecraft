@@ -72,6 +72,8 @@ public final class Bs2McGameTests {
             FUNCTIONS.register("groggy_gauge_stuns", () -> Bs2McGameTests::groggyGaugeStuns);
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> PARTY_HITS =
             FUNCTIONS.register("party_hits_all_land", () -> Bs2McGameTests::partyHitsAllLand);
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> STAMINA =
+            FUNCTIONS.register("stamina_runs_out", () -> Bs2McGameTests::staminaRunsOut);
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> LOB =
             FUNCTIONS.register("lob_lands_where_player_stood", () -> Bs2McGameTests::lobLandsWherePlayerStood);
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> STATES =
@@ -90,6 +92,9 @@ public final class Bs2McGameTests {
 
     private static void onRegisterTests(RegisterGameTestsEvent event) {
         var environment = event.registerEnvironment(id("default"));
+        // tests that share the level's enemy roster or let the fog close on players around get a batch of their own: Minecraft runs the tests of one batch (environment) at once, and the batches one by one
+        var aloneRoster = event.registerEnvironment(id("alone_roster"));
+        var aloneArena = event.registerEnvironment(id("alone_arena"));
         // "minecraft:empty" is vanilla's 1x1x1 test structure; the test places its own blocks.
         event.registerTest(id("bonfire_rest"), new FunctionGameTestInstance(BONFIRE_REST.getKey(),
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
@@ -98,6 +103,8 @@ public final class Bs2McGameTests {
         event.registerTest(id("guard_and_perfect_guard"), new FunctionGameTestInstance(GUARD.getKey(),
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
         event.registerTest(id("evade_iframes"), new FunctionGameTestInstance(EVADE.getKey(),
+                new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
+        event.registerTest(id("stamina_runs_out"), new FunctionGameTestInstance(STAMINA.getKey(),
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
         event.registerTest(id("party_hits_all_land"), new FunctionGameTestInstance(PARTY_HITS.getKey(),
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
@@ -108,9 +115,9 @@ public final class Bs2McGameTests {
         event.registerTest(id("states_on_player"), new FunctionGameTestInstance(STATES.getKey(),
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 300, 0, true)));
         event.registerTest(id("boss_arena_fog"), new FunctionGameTestInstance(ARENA.getKey(),
-                new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 160, 0, true)));
+                new TestData<>(aloneArena, Identifier.withDefaultNamespace("empty"), 160, 0, true)));
         event.registerTest(id("bonfire_brings_enemies_back"), new FunctionGameTestInstance(REST_RESPAWNS.getKey(),
-                new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
+                new TestData<>(aloneRoster, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
         event.registerTest(id("enemy_strikes_in_zone"), new FunctionGameTestInstance(STRIKE.getKey(),
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 120, 0, true)));
         // Needs the game's files: only where they are (dev runs read ../gamedata; GitHub Actions has none).
@@ -214,6 +221,21 @@ public final class Bs2McGameTests {
     private static void tough(Bs2Enemy enemy) {
         enemy.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MAX_HEALTH).setBaseValue(1000.0);
         enemy.setHealth(1000.0F);
+    }
+
+    /** Ten plain swings use the whole bar (VR: 0.1 each); a dodge then fails; it comes back after the pause. */
+    private static void staminaRunsOut(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        Player p = helper.makeMockPlayer(GameType.SURVIVAL);
+        long now = level.getGameTime();
+        for (int i = 0; i < 10; i++) PlayerCombat.recordSwing(p, now - 20 + i, 0.5F);
+        helper.assertTrue(PlayerCombat.stamina(p) <= PlayerCombat.EMPTY_STAMINA, "ten blows empty it, left " + PlayerCombat.stamina(p));
+        helper.assertTrue(PlayerCombat.damageMult(p, now) == 0.5F, "the last of the stamina hits for half");
+        helper.assertFalse(PlayerCombat.evade(p, now), "no dodge without stamina");
+        PlayerCombat.refill(p);
+        helper.assertTrue(PlayerCombat.evade(p, now), "a dodge with it");
+        helper.assertTrue(Math.abs(PlayerCombat.stamina(p) - (1 - PlayerCombat.DODGE_STAMINA)) < 1e-9, "a dodge costs 0.15");
+        helper.succeed();
     }
 
     private static void partyHitsAllLand(GameTestHelper helper) {
@@ -371,21 +393,29 @@ public final class Bs2McGameTests {
         Bs2Enemy enemy = helper.spawn(Bs2Mc.ENEMY.get(), new Vec3(0.5, 1, 0.5));
         ServerPlayer player = survivalPlayerInLevel(helper, new Vec3(3.5, 1, 0.5));
         ServerPlayer stayed = survivalPlayerInLevel(helper, new Vec3(3.5, 1, 0.5));
-        helper.onEachTick(() -> { player.setDeltaMovement(Vec3.ZERO); stayed.setDeltaMovement(Vec3.ZERO); });
+        enemy.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.FOLLOW_RANGE).setBaseValue(8.0);   // not other tests' players
+        // both are pinned where they stand (two players on one spot push each other apart)
+        Vec3 spot = helper.absoluteVec(new Vec3(3.5, 1, 0.5)), away = helper.absoluteVec(new Vec3(3.5, 1, 6.5));
+        long t0 = helper.getLevel().getGameTime();
+        helper.onEachTick(() -> {
+            Vec3 at = helper.getLevel().getGameTime() - t0 >= 2 ? away : spot;
+            player.teleportTo(at.x, at.y, at.z);
+            stayed.teleportTo(spot.x, spot.y, spot.z);
+            player.setDeltaMovement(Vec3.ZERO);
+            stayed.setDeltaMovement(Vec3.ZERO);
+        });
         var bottle = new dev.bs2mc.data.SkillData(78, "lob", 1, "a.atk * 4 - b.def * 2", 20, 1, 1, 0, 1, "");
         enemy.forceAction(player, bottle);
         helper.assertTrue(enemy.phase() == Bs2Enemy.Phase.WINDUP, "winds up at once");
         helper.assertTrue(enemy.telegraph().radius() < 3.0, "a small circle where the player stands, r " + enemy.telegraph().radius());
-        helper.runAfterDelay(2, () -> {
-            Vec3 away = helper.absoluteVec(new Vec3(3.5, 1, 6.5));
-            player.teleportTo(away.x, away.y, away.z);
-        });
         helper.succeedWhen(() -> {
-            helper.assertTrue(enemy.phase() == Bs2Enemy.Phase.RECOVER, "the bottle has not landed yet, phase " + enemy.phase());
+            helper.assertTrue(enemy.phase() == Bs2Enemy.Phase.RECOVER, "the bottle has not landed yet, phase " + enemy.phase()
+                    + " (moved " + player.getHealth() + ", stayed " + stayed.getHealth() + ", target " + enemy.getTarget() + ")");
             helper.assertTrue(player.getHealth() >= player.getMaxHealth(), "the bottle should miss the player who stepped away");
             helper.assertTrue(stayed.getHealth() < stayed.getMaxHealth(), "the bottle should hit the one who stayed");
             helper.getLevel().getServer().getPlayerList().remove(player);
             helper.getLevel().getServer().getPlayerList().remove(stayed);
+            enemy.discard();
         });
     }
 

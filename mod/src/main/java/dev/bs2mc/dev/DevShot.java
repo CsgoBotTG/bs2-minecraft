@@ -56,9 +56,12 @@ public final class DevShot {
             var st = dev.bs2mc.data.Bs2Game.state(id);
             if (st != null) dev.bs2mc.combat.PlayerStates.add(level, player, st, level.getRandom());
         }
+        // some stamina spent: its bar in the corner
+        for (int k = 0; k < 4; k++) dev.bs2mc.combat.PlayerCombat.recordSwing(player, level.getGameTime() - 10 + k, 0.5F);
         var source = server.createCommandSourceStack().withSuppressedOutput();
         for (String cmd : new String[] {
                 "time set noon", "weather clear", "kill @e[type=bs2mc:enemy]",
+                "forceload add -12 -4 12 22",                   // the scene's chunks, wherever the world's spawn is
                 "fill -12 99 -4 12 99 22 minecraft:grass_block",
                 "fill -12 100 -4 12 110 22 minecraft:air",
                 "tp " + player.getScoreboardName() + " 0.5 100 0.5 0 8"}) {

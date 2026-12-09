@@ -36,6 +36,22 @@ public final class PlayerCombat {
     /** A guard holds blows from within this angle of where the player looks (each side, degrees). */
     public static final double GUARD_ARC = 100;
 
+    // stamina (VR combat/common.js), 0-1: what each thing costs and how long before any comes back (s)
+    public static final double BLOW_STAMINA = 0.1, CHARGED_STAMINA = 0.2, BLOW_WAIT = 0.7;
+    public static final double DODGE_STAMINA = 0.15, DODGE_WAIT = 0.6;
+    public static final double GUARD_STAMINA = 0.05, GUARD_WAIT = 1.0;
+    public static final double PERFECT_STAMINA = 0.3;
+    /** Running in a fight, a second; run out, one walks until {@link #RUN_AGAIN} has come back. */
+    public static final double RUN_STAMINA = 0.15, RUN_WAIT = 0.3, RUN_AGAIN = 0.3;
+    /** Back a second, after the wait and not while the guard is up. */
+    public static final double STAMINA_REGEN = 0.45;
+    /** At or below: too little for a dodge or a guard; running it down to here pauses it {@link #EMPTY_WAIT} s. */
+    public static final double EMPTY_STAMINA = 0.05, EMPTY_WAIT = 1.5;
+    /** A fight: an enemy of the mod is after the player within this many blocks. */
+    public static final double FIGHT_RANGE = 24;
+    private static final net.minecraft.resources.Identifier WINDED =
+            net.minecraft.resources.Identifier.fromNamespaceAndPath("bs2mc", "winded");
+
     /** What became of a blow. */
     public enum Outcome { EVADED, PERFECT, GUARDED, HIT }
 
@@ -46,6 +62,10 @@ public final class PlayerCombat {
         long powerUntil = Long.MIN_VALUE;
         long swingTick = Long.MIN_VALUE;
         float swingStrength = 1.0F;
+        double stamina = 1.0;
+        long staminaWait = Long.MIN_VALUE;
+        boolean winded, inFight;
+        float sentStamina = -1;
     }
 
     private static final Map<Player, State> STATES = new WeakHashMap<>();
@@ -66,10 +86,11 @@ public final class PlayerCombat {
         return p.isUsingItem() && p.getUseItem().getItem() instanceof KnightSwordItem;
     }
 
-    /** Dodge now, if it is ready: i-frames begin. Returns false while it cools down. */
+    /** Dodge now, if it is ready: i-frames begin. Returns false while it cools down or stamina is out. */
     public static boolean evade(Player p, long now) {
         State s = state(p);
-        if (now < s.evadeReady) return false;
+        if (now < s.evadeReady || s.stamina <= EMPTY_STAMINA) return false;
+        useStamina(s, now, DODGE_STAMINA, DODGE_WAIT);
         s.iframesUntil = now + IFRAME_TICKS;
         s.evadeReady = now + EVADE_COOLDOWN;
         return true;
@@ -79,16 +100,77 @@ public final class PlayerCombat {
         return now < state(p).iframesUntil;
     }
 
-    /** ×1.5 while the perfect guard's reward lasts, else 1. */
+    /** ×1.5 while the perfect guard's reward lasts, else 1; ×0.5 more on the last of the stamina (VR). */
     public static float damageMult(Player p, long now) {
-        return now < state(p).powerUntil ? POWER_MULT : 1.0F;
+        State s = state(p);
+        return (now < s.powerUntil ? POWER_MULT : 1.0F) * (s.stamina > 0.1 ? 1.0F : 0.5F);
     }
 
-    /** A swing began (before Minecraft resets the attack's charge): how charged it was, 0-1. */
+    /** A swing began (before Minecraft resets the attack's charge): how charged it was, 0-1. It costs stamina. */
     public static void recordSwing(Player p, long now, float strength) {
         State s = state(p);
+        boolean fresh = s.swingTick != now;              // one swing a tick, however many it reaches, pays
         s.swingTick = now;
         s.swingStrength = strength;
+        if (fresh) useStamina(s, now, strength >= dev.bs2mc.entity.Bs2Enemy.STRONG_SWING ? CHARGED_STAMINA : BLOW_STAMINA, BLOW_WAIT);
+    }
+
+    // ---- stamina ------------------------------------------------------------------------------------------------
+
+    /** The player's stamina, 0-1. */
+    public static double stamina(Player p) {
+        return state(p).stamina;
+    }
+
+    /** Tests and the bonfire: full again. */
+    public static void refill(Player p) {
+        State s = state(p);
+        s.stamina = 1.0;
+        s.staminaWait = Long.MIN_VALUE;
+        s.winded = false;
+    }
+
+    /** VR useStamina: spend {@code n}, none back for {@code wait} s - {@link #EMPTY_WAIT} if this ran it out. */
+    private static void useStamina(State s, long now, double n, double wait) {
+        double had = s.stamina;
+        s.stamina = Math.max(0, had - n);
+        if (had > EMPTY_STAMINA && s.stamina <= EMPTY_STAMINA) wait = Math.max(wait, EMPTY_WAIT);
+        s.staminaWait = Math.max(s.staminaWait, now + Math.round(wait * 20));
+    }
+
+    /**
+     * Each server tick: running in a fight wears it down (run out: winded, no running until {@link #RUN_AGAIN});
+     * after the wait it comes back, not while guarding. The client is told when it shows a change.
+     */
+    public static void tick(net.minecraft.server.level.ServerPlayer p) {
+        long now = p.level().getGameTime();
+        State s = state(p);
+        if (now % 10 == 0) {
+            s.inFight = !p.isCreative() && !p.isSpectator() && !p.level().getEntitiesOfClass(dev.bs2mc.entity.Bs2Enemy.class,
+                    p.getBoundingBox().inflate(FIGHT_RANGE), e -> e.isAlive() && e.getTarget() == p).isEmpty();
+        }
+        if (s.inFight && p.isSprinting() && !s.winded) {
+            useStamina(s, now, RUN_STAMINA / 20, RUN_WAIT);
+            if (s.stamina <= 0) s.winded = true;
+        }
+        if (now >= s.staminaWait && !guarding(p)) s.stamina = Math.min(1, s.stamina + STAMINA_REGEN / 20);
+        if (s.winded && (s.stamina >= RUN_AGAIN || !s.inFight)) s.winded = false;
+        // winded: a sprint is no faster than a walk (Minecraft's sprint is +30% speed; the client moves the player)
+        var speed = p.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED);
+        boolean slow = s.winded && p.isSprinting();
+        if (speed != null && slow != speed.hasModifier(WINDED)) {
+            if (slow) speed.addTransientModifier(new net.minecraft.world.entity.ai.attributes.AttributeModifier(WINDED, -0.3 / 1.3,
+                    net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL));
+            else speed.removeModifier(WINDED);
+        }
+        float shown = (float) (Math.round(s.stamina * 50) / 50.0);
+        if (shown != s.sentStamina || now % 40 == 0) {
+            s.sentStamina = shown;
+            if (p.connection.hasChannel(dev.bs2mc.net.StaminaPayload.TYPE)) {
+                net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(p,
+                        new dev.bs2mc.net.StaminaPayload(shown, s.inFight || shown < 1, s.winded));
+            }
+        }
     }
 
     /** How charged the player's blow of this tick was (1 when unknown: a blow not from a swing). */
@@ -125,6 +207,7 @@ public final class PlayerCombat {
             if (now - s.guardStart <= PERFECT_TICKS) {
                 p.heal(p.getMaxHealth() * PERFECT_HEAL);
                 s.powerUntil = now + POWER_TICKS;
+                s.stamina = Math.min(1, s.stamina + PERFECT_STAMINA);
                 level.playSound(null, p.getX(), p.getY(), p.getZ(), SoundEvents.ANVIL_LAND, SoundSource.PLAYERS, 0.6F, 1.8F);
                 level.sendParticles(ParticleTypes.ENCHANTED_HIT, p.getX(), p.getY() + 1.2, p.getZ(), 16, 0.4, 0.4, 0.4, 0.2);
                 return Outcome.PERFECT;
@@ -133,6 +216,12 @@ public final class PlayerCombat {
                 hurt(level, p, attacker, damage);
                 return Outcome.HIT;
             }
+            if (s.stamina <= EMPTY_STAMINA) {          // no stamina to hold it: the guard breaks
+                level.playSound(null, p.getX(), p.getY(), p.getZ(), SoundEvents.SHIELD_BREAK.value(), SoundSource.PLAYERS, 1.0F, 1.0F);
+                hurt(level, p, attacker, damage);
+                return Outcome.HIT;
+            }
+            useStamina(s, now, GUARD_STAMINA, GUARD_WAIT);
             level.playSound(null, p.getX(), p.getY(), p.getZ(), SoundEvents.SHIELD_BLOCK, SoundSource.PLAYERS, 1.0F, 0.9F);
             hurt(level, p, attacker, damage * GUARD_MULT);
             return Outcome.GUARDED;
