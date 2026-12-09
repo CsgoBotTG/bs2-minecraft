@@ -67,7 +67,7 @@ public class Bs2Mc {
      * starting hitbox; each enemy then takes the size of its picture.
      */
     public static final DeferredHolder<EntityType<?>, EntityType<Bs2Enemy>> ENEMY = ENTITIES.registerEntityType("enemy",
-            Bs2Enemy::new, MobCategory.MONSTER, b -> b.sized(0.8F, 2.4F).clientTrackingRange(10));
+            Bs2Enemy::new, MobCategory.MONSTER, b -> b.sized(0.8F, 2.4F).clientTrackingRange(10).updateInterval(1));   // every tick: a lunge must read on time
 
     /** Bonfire (костёр): rest to heal and set the respawn point - BLACK SOULS II's checkpoint. */
     public static final DeferredBlock<BonfireBlock> BONFIRE = BLOCKS.registerBlock("bonfire", BonfireBlock::new,

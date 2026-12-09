@@ -70,6 +70,8 @@ public final class Bs2McGameTests {
 
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> GROGGY =
             FUNCTIONS.register("groggy_gauge_stuns", () -> Bs2McGameTests::groggyGaugeStuns);
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> PARTY_HITS =
+            FUNCTIONS.register("party_hits_all_land", () -> Bs2McGameTests::partyHitsAllLand);
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> LOB =
             FUNCTIONS.register("lob_lands_where_player_stood", () -> Bs2McGameTests::lobLandsWherePlayerStood);
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> STATES =
@@ -96,6 +98,8 @@ public final class Bs2McGameTests {
         event.registerTest(id("guard_and_perfect_guard"), new FunctionGameTestInstance(GUARD.getKey(),
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
         event.registerTest(id("evade_iframes"), new FunctionGameTestInstance(EVADE.getKey(),
+                new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
+        event.registerTest(id("party_hits_all_land"), new FunctionGameTestInstance(PARTY_HITS.getKey(),
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
         event.registerTest(id("groggy_gauge_stuns"), new FunctionGameTestInstance(GROGGY.getKey(),
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
@@ -176,6 +180,7 @@ public final class Bs2McGameTests {
     private static void breakAndBigAttack(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         Bs2Enemy enemy = helper.spawnWithNoFreeWill(Bs2Mc.ENEMY.get(), new Vec3(0.5, 1, 0.5));
+        tough(enemy);
         Player player = helper.makeMockPlayer(GameType.SURVIVAL);
         long now = level.getGameTime();
 
@@ -188,14 +193,15 @@ public final class Bs2McGameTests {
         helper.assertTrue(enemy.phase() == Bs2Enemy.Phase.WINDUP, "a weak swing does not break, phase " + enemy.phase());
 
         PlayerCombat.recordSwing(player, now, 1.0F);
-        enemy.invulnerableTime = 0;
+        enemy.forgetHits();
         enemy.hurtServer(level, level.damageSources().playerAttack(player), 1.0F);
         helper.assertTrue(enemy.phase() == Bs2Enemy.Phase.STAGGER, "a charged swing breaks, phase " + enemy.phase());
 
-        float before = enemy.getHealth();
-        enemy.invulnerableTime = 0;
+        double before = enemy.hp(), base = enemy.playerBlowBase(player);
+        enemy.forgetHits();
         enemy.hurtServer(level, level.damageSources().playerAttack(player), 2.0F);
-        helper.assertTrue(Math.abs(before - enemy.getHealth() - 4.0F) < 1e-3, "big attack doubles 2 -> 4, lost " + (before - enemy.getHealth()));
+        double lost = before - enemy.hp();
+        helper.assertTrue(lost >= 2 * base * 0.79 && lost <= 2 * base * 1.21, "big attack doubles the game's blow " + base + ", lost " + lost);
         helper.assertTrue(enemy.phase() == Bs2Enemy.Phase.RECOVER, "the big attack ends the stagger, phase " + enemy.phase());
         helper.succeed();
     }
@@ -204,9 +210,47 @@ public final class Bs2McGameTests {
      * Groggy: weak swings never Break, but each takes at most a tenth of the gauge; about ten of them empty it, and the
      * enemy is broken on its next tick (staggered) - even one whose Break rate is 0 would be.
      */
+    /** Tests without the game: the default enemy (200 HP) falls to one blow of the hero (208); this one has 10000. */
+    private static void tough(Bs2Enemy enemy) {
+        enemy.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MAX_HEALTH).setBaseValue(1000.0);
+        enemy.setHealth(1000.0F);
+    }
+
+    private static void partyHitsAllLand(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        Bs2Enemy enemy = helper.spawnWithNoFreeWill(Bs2Mc.ENEMY.get(), new Vec3(0.5, 1, 0.5));
+        tough(enemy);
+        long now = level.getGameTime();
+        // three players hit it in one tick: all three land (Minecraft's 10 ticks of mercy would eat two)
+        for (int i = 0; i < 3; i++) {
+            Player p = helper.makeMockPlayer(GameType.SURVIVAL);
+            PlayerCombat.recordSwing(p, now, 0.5F);
+            float before = enemy.getHealth();
+            enemy.hurtServer(level, level.damageSources().playerAttack(p), 1.0F);
+            helper.assertTrue(enemy.getHealth() < before, "player " + (i + 1) + " of 3 hits in the same tick");
+            if (i == 0) {
+                before = enemy.getHealth();
+                enemy.hurtServer(level, level.damageSources().playerAttack(p), 1.0F);
+                helper.assertTrue(enemy.getHealth() == before, "the same player again at once does not");
+            }
+        }
+        // a boss: one blow takes at most 8% of its HP however strong the player
+        Bs2Enemy boss = helper.spawnWithNoFreeWill(Bs2Mc.ENEMY.get(), new Vec3(3.5, 1, 0.5));
+        boss.setBoss(true);
+        Player p = helper.makeMockPlayer(GameType.SURVIVAL);
+        PlayerCombat.recordSwing(p, now, 1.0F);
+        double before = boss.hp();
+        boss.hurtServer(level, level.damageSources().playerAttack(p), 1.0F);
+        double lost = before - boss.hp();
+        helper.assertTrue(lost > 0 && lost <= boss.maxHp() * Bs2Enemy.BOSS_HIT_CAP + 1e-3, "a boss loses at most 8% a blow, lost " + lost + " of " + boss.maxHp());
+        boss.setBoss(false);
+        helper.succeed();
+    }
+
     private static void groggyGaugeStuns(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         Bs2Enemy enemy = helper.spawnWithNoFreeWill(Bs2Mc.ENEMY.get(), new Vec3(0.5, 1, 0.5));
+        tough(enemy);
         Player player = helper.makeMockPlayer(GameType.SURVIVAL);
         long now = level.getGameTime();
         double max = enemy.groggyMax();
@@ -221,7 +265,7 @@ public final class Bs2McGameTests {
         int blows = 1;
         while (enemy.groggy() > 0 && blows < 20) {
             PlayerCombat.recordSwing(player, now, 0.5F);
-            enemy.invulnerableTime = 0;
+            enemy.forgetHits();
             enemy.hurtServer(level, level.damageSources().playerAttack(player), 0.05F);
             blows++;
         }

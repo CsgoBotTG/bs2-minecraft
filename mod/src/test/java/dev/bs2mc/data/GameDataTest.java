@@ -102,6 +102,10 @@ class GameDataTest {
         int[][] hero = HeroData.readParams(game);
         assertArrayEquals(new int[] {900, 180, 27, 27, 27, 27, 55, 55}, hero[Bs2Game.REFERENCE_LEVEL]);
         assertArrayEquals(new int[] {5350, 1070, 138, 138, 138, 138, 277, 277}, hero[99]);
+        // the player's plain blow (design doc): a hero of 10 with the reference weapon (ATK 27 + 25) on Frederick (DEF 30)
+        int[] a = hero[Bs2Game.REFERENCE_LEVEL].clone();
+        a[2] += dev.bs2mc.combat.Groggy.REFERENCE_WEAPON_ATK;
+        assertEquals(148, dev.bs2mc.combat.Formula.parse(skills.get(1).formula()).eval(a, enemies.get(10).params()), 1e-9);
     }
 
     @Test

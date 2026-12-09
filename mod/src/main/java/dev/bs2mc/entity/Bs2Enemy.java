@@ -59,6 +59,19 @@ public class Bs2Enemy extends Monster {
      * Minecraft's at this rate: the Headless Hollow's 180 HP are 18 Minecraft health (9 hearts).
      */
     public static final double STAT_SCALE = 0.1;
+    /** Minecraft keeps max health within 1024: a bigger enemy shows its game HP at a smaller rate ({@link #hpScale()}). */
+    public static final double MC_HP_CAP = 1000.0;
+    /**
+     * Real-time HP (design doc, «HP врага»): the game's HP × class × party. An ATB fight of 30-40 turns is over in
+     * half a minute in real time, so elites (HP ≥ {@link #ELITE_HP}) get ×2.5 and bosses ×6; each more player in
+     * the fight adds 0.3 / 0.45 / 0.6 of it (the VR mod: bosses ×(1 + 0.6·(N−1)) by the peak number of players).
+     */
+    public static final double ELITE_HP = 10000, K_ELITE = 2.5, K_BOSS = 6.0;
+    public static final double C_NORMAL = 0.3, C_ELITE = 0.45, C_BOSS = 0.6;
+    /** One blow takes at most this share of a boss's HP (a big attack: the second) - over-levelling shortens a fight, never ends it in a blow. */
+    public static final double BOSS_HIT_CAP = 0.08, BOSS_BIG_HIT_CAP = 0.12;
+    /** The same attacker hits it again after this many ticks (VR HIT_AGAIN 0.45 s), in place of Minecraft's 10 ticks for anyone. */
+    public static final int HIT_AGAIN = 9;
 
     private static final EntityDataAccessor<Integer> ENEMY_ID = SynchedEntityData.defineId(Bs2Enemy.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<String> BATTLER = SynchedEntityData.defineId(Bs2Enemy.class, EntityDataSerializers.STRING);
@@ -67,6 +80,8 @@ public class Bs2Enemy extends Monster {
     private static final EntityDataAccessor<Float> PICTURE_W = SynchedEntityData.defineId(Bs2Enemy.class, EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Float> PICTURE_H = SynchedEntityData.defineId(Bs2Enemy.class, EntityDataSerializers.FLOAT);
     /** The fight's phase ({@link Phase#ordinal()}), which clients show: the wind-up leans in, a stagger reels. */
+    /** Minecraft health per game HP (synced: the damage numbers are in game units). */
+    private static final EntityDataAccessor<Float> HP_SCALE = SynchedEntityData.defineId(Bs2Enemy.class, EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Byte> PHASE = SynchedEntityData.defineId(Bs2Enemy.class, EntityDataSerializers.BYTE);
     private static final EntityDataAccessor<Boolean> BOSS = SynchedEntityData.defineId(Bs2Enemy.class, EntityDataSerializers.BOOLEAN);
     /**
@@ -122,6 +137,8 @@ public class Bs2Enemy extends Monster {
     /** The players inside the fog (server). */
     private final java.util.Set<java.util.UUID> inArena = new java.util.HashSet<>();
     private int arenaEmpty;
+    /** When each player last hit it (game time), for {@link #HIT_AGAIN}. */
+    private final java.util.Map<java.util.UUID, Long> hitBy = new java.util.HashMap<>();
 
     /** A number that flies up from the enemy when it takes damage (client side; BS2's units: Minecraft health / 0.1). */
     public record DamagePopup(int amount, int tick, boolean big) {}
@@ -144,7 +161,8 @@ public class Bs2Enemy extends Monster {
                 .add(Attributes.MAX_HEALTH, 20.0)
                 .add(Attributes.ATTACK_DAMAGE, 3.0)
                 .add(Attributes.MOVEMENT_SPEED, 0.23)
-                .add(Attributes.FOLLOW_RANGE, 24.0);
+                .add(Attributes.FOLLOW_RANGE, 24.0)
+                .add(Attributes.KNOCKBACK_RESISTANCE, 1.0);  // no Minecraft knockback: pushes come from the moves only
     }
 
     /** AI: goals with priorities (lower runs first). Close in on the nearest player and fight; wander otherwise. */
@@ -176,6 +194,7 @@ public class Bs2Enemy extends Monster {
         builder.define(ARENA_Y, 0.0F);
         builder.define(ARENA_Z, 0.0F);
         builder.define(ARENA_R, 0.0F);
+        builder.define(HP_SCALE, (float) STAT_SCALE);
     }
 
     /**
@@ -194,11 +213,10 @@ public class Bs2Enemy extends Monster {
         float[] size = billboardSize(e.battlerName());
         this.entityData.set(PICTURE_W, size[0]);
         this.entityData.set(PICTURE_H, size[1]);
-        this.getAttribute(Attributes.MAX_HEALTH).setBaseValue(Math.max(1.0, e.mhp() * STAT_SCALE));
         this.getAttribute(Attributes.ATTACK_DAMAGE).setBaseValue(e.atk() * STAT_SCALE);
         this.getAttribute(Attributes.ARMOR).setBaseValue(Math.min(30.0, e.def() * STAT_SCALE));
         this.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(moveSpeed(e.agi()));
-        if (heal) this.setHealth(this.getMaxHealth());
+        applyHp(heal);
         this.refreshDimensions();
         return true;
     }
@@ -234,6 +252,54 @@ public class Bs2Enemy extends Monster {
         return new float[] {w * BLOCKS_PER_METER, h * BLOCKS_PER_METER};
     }
 
+    // ---- real-time HP --------------------------------------------------------------------------------------------
+
+    /** The players its HP is made for (the peak of the fight; 1 again after a rest). */
+    private int party = 1;
+
+    /** Minecraft health per game HP. */
+    public double hpScale() {
+        return this.entityData.get(HP_SCALE);
+    }
+
+    /** Its HP and max HP in game units (real-time: class and party included). */
+    public double hp() { return this.getHealth() / hpScale(); }
+    public double maxHp() { return this.getMaxHealth() / hpScale(); }
+
+    /** The class factor: ×6 a boss, ×2.5 an elite, ×1 the rest. */
+    static double classMult(int mhp, boolean boss) {
+        return boss ? K_BOSS : mhp >= ELITE_HP ? K_ELITE : 1.0;
+    }
+
+    /** The party factor for {@code n} players: 1 + c·(n − 1). */
+    static double partyMult(int mhp, boolean boss, int n) {
+        double c = boss ? C_BOSS : mhp >= ELITE_HP ? C_ELITE : C_NORMAL;
+        return 1.0 + c * (Math.max(1, n) - 1);
+    }
+
+    public int party() { return party; }
+
+    /** More players joined the fight: more HP and groggy, the share of each that is left kept. Never shrinks mid-fight. */
+    public void growParty(int n) {
+        if (n <= party) return;
+        party = n;
+        applyHp(false);
+        grogOf = -1;                                      // the gauge is worked out again, its share kept
+    }
+
+    /** Max health from the game's HP × class × party; {@code heal}: full, else the same share of it as before. */
+    void applyHp(boolean heal) {
+        EnemyData e = Bs2Game.enemy(enemyId());
+        if (e == null) return;
+        double game = Math.max(1, e.mhp() * classMult(e.mhp(), isBoss()) * partyMult(e.mhp(), isBoss(), party));
+        double mc = Mth.clamp(game * STAT_SCALE, 1.0, MC_HP_CAP);
+        float frac = this.getMaxHealth() > 0 ? Mth.clamp(this.getHealth() / this.getMaxHealth(), 0F, 1F) : 1F;
+        this.getAttribute(Attributes.MAX_HEALTH).setBaseValue(mc);
+        this.entityData.set(HP_SCALE, (float) (mc / game));
+        if (heal) this.setHealth((float) mc);
+        else if (this.isAlive()) this.setHealth(Math.max(Float.MIN_VALUE, (float) (mc * frac)));
+    }
+
     public int enemyId() { return this.entityData.get(ENEMY_ID); }
     public String battler() { return this.entityData.get(BATTLER); }
     public int hue() { return this.entityData.get(HUE); }
@@ -264,7 +330,12 @@ public class Bs2Enemy extends Monster {
 
     /** A boss: bigger areas, a shorter Break window and a health bar at the top of the screen. */
     public void setBoss(boolean boss) {
+        boolean was = isBoss();
         this.entityData.set(BOSS, boss);
+        if (was != boss) {
+            applyHp(false);
+            grogOf = -1;
+        }
         if (!boss && bossEvent != null) bossEvent.removeAllPlayers();
     }
 
@@ -274,7 +345,7 @@ public class Bs2Enemy extends Monster {
         if (e != null) return e.params().clone();
         int atk = (int) Math.round(this.getAttributeValue(Attributes.ATTACK_DAMAGE) / STAT_SCALE);
         int def = (int) Math.round(this.getAttributeValue(Attributes.ARMOR) / STAT_SCALE);
-        return new int[] {(int) Math.round(this.getMaxHealth() / STAT_SCALE), 0, atk, def, atk, def, 50, 0};
+        return new int[] {(int) Math.round(maxHp()), 0, atk, def, atk, def, 50, 0};
     }
 
     /** The enemy's actions with their ratings, or just the plain attack when the game is not available. */
@@ -300,6 +371,9 @@ public class Bs2Enemy extends Monster {
             this.entityData.set(ARENA_R, 0.0F);
             inArena.clear();
         }
+        party = 1;
+        applyHp(true);
+        grogOf = -1;
         this.setHealth(this.getMaxHealth());
         this.setTarget(null);
         this.setLastHurtByMob(null);
@@ -368,31 +442,43 @@ public class Bs2Enemy extends Monster {
     public boolean hurtServer(ServerLevel level, DamageSource source, float damage) {
         Player attacker = null;
         double grogMult = 0;
-        if (source.getEntity() instanceof Player p && source.getDirectEntity() == p) {
+        if (source.getEntity() instanceof Player p) {
+            if (source.getDirectEntity() != p) return false;  // arrows and the like: only the game's weapons hurt its enemies
             long now = level.getGameTime();
+            Long last = hitBy.get(p.getUUID());
+            if (last != null && now - last < HIT_AGAIN && now >= last) return false;
             attacker = p;
             float strength = PlayerCombat.swingStrength(p, now);
             float power = PlayerCombat.damageMult(p, now);
-            damage *= power * (float) dev.bs2mc.combat.PlayerStates.paramRate(p, 2);   // a state on the player: ATK ×
-            // how hard it hit, for the groggy gauge: Minecraft's own scale of a half-charged swing, and the rest as for damage
-            grogMult = power * (0.2 + 0.8 * strength * strength);
+            // the game's own attack formula (skill 1) with the player's stats (states included) against this enemy's
+            double game = playerBlow(p, this.getRandom()) * power;
+            // how hard it hit: Minecraft's own scale of a half-charged swing
+            double charge = 0.2 + 0.8 * strength * strength;
+            game *= charge;
+            grogMult = power * charge;
             boolean strong = strength >= STRONG_SWING;
+            boolean big = false;
             Phase ph = phase();
             if (ph == Phase.STAGGER) {
                 if (strong) {
-                    damage *= 2;
+                    game *= 2;
+                    big = true;
                     bigAttack(level);
                 }
             } else if (this.getTarget() == null) {
-                damage *= 2;                                  // a backstab
+                game *= 2;                                    // a backstab
                 grogMult *= 2;
             } else if (ph == Phase.GUARD) {
-                damage *= GUARDED_MULT;
+                game *= GUARDED_MULT;
                 grogMult *= GUARDED_MULT;
                 if (strong && breakOpen()) breakEnemy();
             } else if (strong && breakOpen()) {
                 breakEnemy();
             }
+            if (isBoss()) game = Math.min(game, maxHp() * (big ? BOSS_BIG_HIT_CAP : BOSS_HIT_CAP));
+            damage = (float) (Math.max(1, game) * hpScale());
+            hitBy.put(p.getUUID(), now);
+            this.invulnerableTime = 0;                        // three players hitting in one tick all land (HIT_AGAIN is per player)
         }
         boolean hurt = super.hurtServer(level, source, damage);
         if (hurt && attacker != null && this.isAlive()) groggyHit(level, playerAttack(), 0, grogMult);
@@ -401,7 +487,42 @@ public class Bs2Enemy extends Monster {
 
     /** The player's ATK for the groggy gauge (until players have their own stats: the reference hero and weapon). */
     static int playerAttack() {
-        return Bs2Game.heroParams(Bs2Game.REFERENCE_LEVEL)[2] + Groggy.REFERENCE_WEAPON_ATK;
+        return playerParams()[2];
+    }
+
+    /** The player's eight parameters (until players have levels and gear: the reference hero with the reference weapon). */
+    public static int[] playerParams() {
+        int[] a = Bs2Game.heroParams(Bs2Game.REFERENCE_LEVEL);
+        a[2] += Groggy.REFERENCE_WEAPON_ATK;
+        return a;
+    }
+
+    private static dev.bs2mc.data.SkillData attackSkill() {
+        dev.bs2mc.data.SkillData s = Bs2Game.skill(1);
+        return s != null && dev.bs2mc.combat.Formula.parse(s.formula()) != null ? s : dev.bs2mc.combat.Moves.PLAIN_ATTACK;
+    }
+
+    /** A plain blow of {@code p} on this enemy in game HP, before its random spread: the game's attack (skill 1). */
+    public double playerBlowBase(Player p) {
+        return Math.max(0, dev.bs2mc.combat.Formula.parse(attackSkill().formula())
+                .eval(dev.bs2mc.combat.PlayerStates.withRates(playerParams(), p), params()));
+    }
+
+    /** {@link #playerBlowBase} with the skill's spread (VX Ace: ± variance %). */
+    double playerBlow(Player p, net.minecraft.util.RandomSource rnd) {
+        double v = playerBlowBase(p);
+        return Math.max(0, v + (rnd.nextDouble() * 2 - 1) * v * attackSkill().variance() / 100.0);
+    }
+
+    /** Tests: forget who hit it when, so the next blow lands whatever {@link #HIT_AGAIN} says. */
+    public void forgetHits() {
+        hitBy.clear();
+    }
+
+    /** No Minecraft armour on top of the game's DEF, which the formulas already take. */
+    @Override
+    public int getArmorValue() {
+        return 0;
     }
 
     // ---- the groggy gauge ----------------------------------------------------------------------------------------
@@ -412,7 +533,8 @@ public class Bs2Enemy extends Monster {
         if (grogOf != id) {
             EnemyData e = Bs2Game.enemy(id);
             double frac = grogMax > 0 ? Mth.clamp(grog / grogMax, 0, 1) : 1;
-            grogMax = Groggy.max(params(), e != null ? e.stunRate() : 1.0);
+            int[] ps = params();
+            grogMax = Groggy.max(ps, e != null ? e.stunRate() : 1.0) * partyMult(ps[0], isBoss(), party);
             grog = grogMax * frac;
             grogOf = id;
             if (grogMax <= 0) grogDown = false;
@@ -493,7 +615,7 @@ public class Bs2Enemy extends Monster {
         if (this.level().isClientSide()) {
             float hp = this.getHealth();
             if (lastHealth >= 0 && hp < lastHealth - 1e-3) {
-                int amount = Math.max(1, Math.round((lastHealth - hp) / (float) STAT_SCALE));
+                int amount = Math.max(1, (int) Math.round((lastHealth - hp) / hpScale()));
                 popups.addLast(new DamagePopup(amount, this.tickCount, phase() == Phase.RECOVER && lastPhase == Phase.STAGGER));
                 while (popups.size() > 6) popups.removeFirst();
             }
@@ -600,8 +722,17 @@ public class Bs2Enemy extends Monster {
     protected void customServerAiStep(ServerLevel level) {
         super.customServerAiStep(level);
         tickGroggy(level);
+        if (this.tickCount % 20 == 0) {
+            if (hitBy.size() > 8) hitBy.values().removeIf(t -> level.getGameTime() - t > HIT_AGAIN);
+            if (!isBoss() && this.getTarget() != null) {
+                // the party it fights: players within 32 blocks once it is after someone
+                int n = level.getEntitiesOfClass(Player.class, this.getBoundingBox().inflate(32), Bs2Enemy::fighter).size();
+                growParty(n);
+            }
+        }
         if (!isBoss()) return;
         tickArena(level);
+        growParty(inArena.size());
         if (bossEvent == null) {
             bossEvent = new ServerBossEvent(this.getUUID(), this.getDisplayName(), BossEvent.BossBarColor.RED, BossEvent.BossBarOverlay.PROGRESS);
         }
@@ -653,6 +784,7 @@ public class Bs2Enemy extends Monster {
         output.putFloat("PictureW", pictureWidth());
         output.putFloat("PictureH", pictureHeight());
         output.putBoolean("Boss", isBoss());
+        output.putInt("Party", party);
     }
 
     @Override
@@ -663,6 +795,7 @@ public class Bs2Enemy extends Monster {
         this.entityData.set(PICTURE_W, input.getFloatOr("PictureW", pictureWidth()));
         this.entityData.set(PICTURE_H, input.getFloatOr("PictureH", pictureHeight()));
         this.entityData.set(BOSS, input.getBooleanOr("Boss", false));
+        party = Math.max(1, input.getIntOr("Party", 1));
         int id = input.getIntOr("EnemyId", 0);
         if (!setEnemy(id, false)) this.entityData.set(ENEMY_ID, id);   // no game here: keep what was saved
     }

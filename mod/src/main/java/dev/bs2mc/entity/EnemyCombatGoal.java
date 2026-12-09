@@ -275,7 +275,7 @@ public class EnemyCombatGoal extends Goal {
         if (enemy.style == Moves.Style.HEAL) {
             Formula f = Formula.parse(s.formula());
             double v = f == null ? 0 : Math.max(0, f.eval(me, me));
-            enemy.heal((float) (v * Bs2Enemy.STAT_SCALE));
+            enemy.heal((float) (v * enemy.hpScale()));
             level.sendParticles(ParticleTypes.HAPPY_VILLAGER, enemy.getX(), enemy.getY() + enemy.getBbHeight() * 0.5, enemy.getZ(), 12, 0.4, 0.6, 0.4, 0);
             return;
         }
@@ -304,7 +304,7 @@ public class EnemyCombatGoal extends Goal {
         }
         // HP drain (VX Ace damage type 5): what it took flows back into it
         if (s.damageType() == 5 && drained > 0) {
-            enemy.heal((float) (drained * Bs2Enemy.STAT_SCALE));
+            enemy.heal((float) (drained * enemy.hpScale()));
             level.sendParticles(ParticleTypes.HEART, enemy.getX(), enemy.getY() + enemy.getBbHeight() * 0.8, enemy.getZ(), 3, 0.3, 0.2, 0.3, 0);
         }
     }
