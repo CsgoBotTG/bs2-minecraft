@@ -11,10 +11,12 @@ import dev.bs2mc.data.SkillData;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Random;
+import net.minecraft.core.particles.DustParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.player.Player;
@@ -206,12 +208,17 @@ public class EnemyCombatGoal extends Goal {
         enemy.getNavigation().stop();
         enemy.windupAge += DT;
         Moves.Plan p = enemy.plan;
-        // a sure hit keeps turning to the player; a shot's line too, until it flies
-        if (target != null && p != null && (p.certain() || p.shot())) {
+        // a sure hit keeps turning to the player, a shot's line too, until it flies; an area on the player's spot stays
+        // where it was laid - but one that follows does, and a death circle does until a moment before it strikes
+        boolean keepOn = p != null && (p.onTarget()
+                ? p.follow() || (p.lockAt() >= 0 && enemy.timer > p.lockAt())
+                : p.certain() || p.shot());
+        if (target != null && keepOn) {
             enemy.aim = Math.atan2(target.getZ() - enemy.getZ(), target.getX() - enemy.getX());
             enemy.zone = zone(level, target);
             publish(false);
         }
+        if (p != null && p.look() == Moves.Look.LOB && enemy.zone != null && enemy.timer <= Moves.LOB_FLIGHT) lobFlight(level, enemy.zone);
         double lookX = enemy.getX() + Math.cos(enemy.aim) * 4, lookZ = enemy.getZ() + Math.sin(enemy.aim) * 4;
         enemy.getLookControl().setLookAt(lookX, enemy.getEyeY(), lookZ, 30.0F, 30.0F);
         if (enemy.timer > 0) return;
@@ -242,6 +249,21 @@ public class EnemyCombatGoal extends Goal {
         return true;
     }
 
+    /**
+     * The bottle / jar / stone in the air (VR throwLob): it leaves the hand {@link Moves#LOB_FLIGHT} s before the blow
+     * and comes down on the marked spot as it lands - a few motes along its arc each tick.
+     */
+    private void lobFlight(ServerLevel level, AttackZone z) {
+        double t = Mth.clamp(1 - enemy.timer / Moves.LOB_FLIGHT, 0, 1);
+        if (t <= DT / Moves.LOB_FLIGHT + 1e-6) level.playSound(null, enemy.getX(), enemy.getY(), enemy.getZ(), SoundEvents.WITCH_THROW, SoundSource.HOSTILE, 1.0F, 0.9F);
+        double fx = enemy.getX(), fy = enemy.getY() + enemy.getBbHeight() * 0.75, fz = enemy.getZ();
+        double ty = floorY(enemy.plan) + 0.2;
+        double h = 1.6 + Math.hypot(z.x() - fx, z.z() - fz) * 0.25;
+        double x = Mth.lerp(t, fx, z.x()), zz = Mth.lerp(t, fz, z.z());
+        double y = Mth.lerp(t, fy, ty) + 4 * h * t * (1 - t);
+        level.sendParticles(new DustParticleOptions(0xD8C8A0, 1.8F), x, y, zz, 3, 0.05, 0.05, 0.05, 0);
+    }
+
     // ---- the blow ---------------------------------------------------------------------------------------------
 
     private void strike(ServerLevel level) {
@@ -261,12 +283,35 @@ public class EnemyCombatGoal extends Goal {
         strikeEffects(level, p, z, y);
         double reach = z.radius() + 2;
         AABB box = new AABB(z.x() - reach, y - 2, z.z() - reach, z.x() + reach, y + enemy.getBbHeight() + 2, z.z() + reach);
+        double drained = 0;                                   // HP taken, in the game's units (an HP drain gives it back)
         for (Player pl : level.getEntitiesOfClass(Player.class, box, pl -> pl.isAlive() && !pl.isSpectator())) {
             if (!z.contains(pl.getX(), pl.getZ(), pl.getBbWidth() / 2.0)) continue;
             int[] hero = Bs2Game.heroParams(Bs2Game.REFERENCE_LEVEL);
-            float dmg = (float) (rawDamage(s, me, hero) * p.hits() / hero[0] * pl.getMaxHealth());
-            PlayerCombat.takeBlow(level, pl, enemy, dmg, p.blockable(), p.certain());
+            double raw = rawDamage(s, me, hero) * p.hits();
+            float dmg = (float) (raw / hero[0] * pl.getMaxHealth());
+            PlayerCombat.Outcome got = PlayerCombat.takeBlow(level, pl, enemy, dmg, p.blockable(), p.certain());
+            double share = got == PlayerCombat.Outcome.HIT ? 1 : got == PlayerCombat.Outcome.GUARDED ? PlayerCombat.GUARD_MULT : 0;
+            if (share > 0 && (s.damageType() == 5 || p.look() == Moves.Look.DRAIN)) drainStream(level, pl);
+            drained += raw * share;
         }
+        // HP drain (VX Ace damage type 5): what it took flows back into it
+        if (s.damageType() == 5 && drained > 0) {
+            enemy.heal((float) (drained * Bs2Enemy.STAT_SCALE));
+            level.sendParticles(ParticleTypes.HEART, enemy.getX(), enemy.getY() + enemy.getBbHeight() * 0.8, enemy.getZ(), 3, 0.3, 0.2, 0.3, 0);
+        }
+    }
+
+    /** Life drawn out of the player into the enemy (VR drainStream): red motes along the way. */
+    private void drainStream(ServerLevel level, Player pl) {
+        double fx = pl.getX(), fy = pl.getY() + pl.getBbHeight() * 0.6, fz = pl.getZ();
+        double tx = enemy.getX(), ty = enemy.getY() + enemy.getBbHeight() * 0.6, tz = enemy.getZ();
+        int n = (int) Math.clamp(Math.hypot(tx - fx, tz - fz) * 2, 4, 40);
+        for (int i = 0; i <= n; i++) {
+            double t = i / (double) n;
+            level.sendParticles(new DustParticleOptions(0xC01830, 1.2F), Mth.lerp(t, fx, tx), Mth.lerp(t, fy, ty) + Math.sin(t * Math.PI) * 0.6,
+                    Mth.lerp(t, fz, tz), 1, 0.05, 0.05, 0.05, 0);
+        }
+        level.playSound(null, tx, ty, tz, SoundEvents.SOUL_ESCAPE.value(), SoundSource.HOSTILE, 1.0F, 0.7F);
     }
 
     /** The skill's formula against the hero, with its random spread (VX Ace: ± variance %); HP damage only. */
@@ -285,6 +330,32 @@ public class EnemyCombatGoal extends Goal {
     }
 
     private void strikeEffects(ServerLevel level, Moves.Plan p, AttackZone z, double y) {
+        switch (p.look()) {
+            case LOB -> {                                     // it lands and bursts
+                level.sendParticles(ParticleTypes.SPLASH, z.x(), y + 0.3, z.z(), 40, z.radius() * 0.4, 0.1, z.radius() * 0.4, 0.2);
+                level.sendParticles(new DustParticleOptions(0xD8C8A0, 2.0F), z.x(), y + 0.4, z.z(), 20, z.radius() * 0.35, 0.2, z.radius() * 0.35, 0);
+                level.playSound(null, z.x(), y, z.z(), SoundEvents.SPLASH_POTION_BREAK, SoundSource.HOSTILE, 1.0F, 0.8F);
+                return;
+            }
+            case DEATH -> {                                   // the dark circle closes
+                level.sendParticles(ParticleTypes.SQUID_INK, z.x(), y + 0.4, z.z(), 30, z.radius() * 0.35, 0.3, z.radius() * 0.35, 0.05);
+                level.sendParticles(ParticleTypes.SOUL, z.x(), y + 0.5, z.z(), 12, z.radius() * 0.3, 0.4, z.radius() * 0.3, 0.02);
+                level.playSound(null, z.x(), y, z.z(), SoundEvents.WITHER_SHOOT, SoundSource.HOSTILE, 0.8F, 0.6F);
+                return;
+            }
+            case GUN, KNIFE -> {                              // fast: a flash at the muzzle, a streak along the line
+                boolean gun = p.look() == Moves.Look.GUN;
+                double fy = enemy.getY() + enemy.getBbHeight() * 0.6;
+                if (gun) level.sendParticles(new DustParticleOptions(0xFFD890, 2.5F), enemy.getX() + Math.cos(z.aim()) * 0.6, fy,
+                        enemy.getZ() + Math.sin(z.aim()) * 0.6, 6, 0.05, 0.05, 0.05, 0);
+                for (double d = 0.6; d < z.radius(); d += 0.35)
+                    level.sendParticles(new DustParticleOptions(0xFFF0C0, 0.7F), z.x() + Math.cos(z.aim()) * d, fy, z.z() + Math.sin(z.aim()) * d, 1, 0, 0, 0, 0);
+                if (gun) level.playSound(null, enemy.getX(), enemy.getY(), enemy.getZ(), SoundEvents.FIREWORK_ROCKET_BLAST, SoundSource.HOSTILE, 1.5F, 0.6F);
+                else level.playSound(null, enemy.getX(), enemy.getY(), enemy.getZ(), SoundEvents.TRIDENT_THROW.value(), SoundSource.HOSTILE, 1.0F, 1.3F);
+                return;
+            }
+            default -> { }
+        }
         switch (z.shape()) {
             case SECTOR -> {
                 for (int i = 0; i < 5; i++) {

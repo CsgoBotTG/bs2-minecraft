@@ -67,6 +67,8 @@ public final class Bs2McGameTests {
 
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> GROGGY =
             FUNCTIONS.register("groggy_gauge_stuns", () -> Bs2McGameTests::groggyGaugeStuns);
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> LOB =
+            FUNCTIONS.register("lob_lands_where_player_stood", () -> Bs2McGameTests::lobLandsWherePlayerStood);
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> REST_RESPAWNS =
             FUNCTIONS.register("bonfire_brings_enemies_back", () -> Bs2McGameTests::bonfireBringsEnemiesBack);
 
@@ -90,6 +92,8 @@ public final class Bs2McGameTests {
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
         event.registerTest(id("groggy_gauge_stuns"), new FunctionGameTestInstance(GROGGY.getKey(),
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
+        event.registerTest(id("lob_lands_where_player_stood"), new FunctionGameTestInstance(LOB.getKey(),
+                new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 120, 0, true)));
         event.registerTest(id("bonfire_brings_enemies_back"), new FunctionGameTestInstance(REST_RESPAWNS.getKey(),
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
         event.registerTest(id("enemy_strikes_in_zone"), new FunctionGameTestInstance(STRIKE.getKey(),
@@ -296,6 +300,33 @@ public final class Bs2McGameTests {
         helper.succeedWhen(() -> {
             helper.assertTrue(player.getHealth() < player.getMaxHealth(), "the blow has not landed yet");
             helper.getLevel().getServer().getPlayerList().remove(player);
+        });
+    }
+
+    /**
+     * A thrown bottle (skill 78, the game's "lob" look) comes down where the player stood as it was wound up: the
+     * player steps away, the bottle lands in the spot - on a second player who stayed there, not on the first.
+     */
+    private static void lobLandsWherePlayerStood(GameTestHelper helper) {
+        for (int x = -2; x <= 6; x++) for (int z = -3; z <= 7; z++) helper.setBlock(new BlockPos(x, 0, z), Blocks.STONE);
+        Bs2Enemy enemy = helper.spawn(Bs2Mc.ENEMY.get(), new Vec3(0.5, 1, 0.5));
+        ServerPlayer player = survivalPlayerInLevel(helper, new Vec3(3.5, 1, 0.5));
+        ServerPlayer stayed = survivalPlayerInLevel(helper, new Vec3(3.5, 1, 0.5));
+        helper.onEachTick(() -> { player.setDeltaMovement(Vec3.ZERO); stayed.setDeltaMovement(Vec3.ZERO); });
+        var bottle = new dev.bs2mc.data.SkillData(78, "lob", 1, "a.atk * 4 - b.def * 2", 20, 1, 1, 0, 1, "");
+        enemy.forceAction(player, bottle);
+        helper.assertTrue(enemy.phase() == Bs2Enemy.Phase.WINDUP, "winds up at once");
+        helper.assertTrue(enemy.telegraph().radius() < 3.0, "a small circle where the player stands, r " + enemy.telegraph().radius());
+        helper.runAfterDelay(2, () -> {
+            Vec3 away = helper.absoluteVec(new Vec3(3.5, 1, 6.5));
+            player.teleportTo(away.x, away.y, away.z);
+        });
+        helper.succeedWhen(() -> {
+            helper.assertTrue(enemy.phase() == Bs2Enemy.Phase.RECOVER, "the bottle has not landed yet, phase " + enemy.phase());
+            helper.assertTrue(player.getHealth() >= player.getMaxHealth(), "the bottle should miss the player who stepped away");
+            helper.assertTrue(stayed.getHealth() < stayed.getMaxHealth(), "the bottle should hit the one who stayed");
+            helper.getLevel().getServer().getPlayerList().remove(player);
+            helper.getLevel().getServer().getPlayerList().remove(stayed);
         });
     }
 

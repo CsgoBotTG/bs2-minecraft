@@ -53,6 +53,37 @@ class MovesTest {
         assertNull(Moves.plan(skill(59, 3, "500", 0, 11, 0, 1), Moves.Style.HEAL, false, 0.4));
     }
 
+    /** The game's own looks (bs2ids.js LOOK, by skill number): lobs, guns, death circles; wait and shot lists. */
+    @Test
+    void specialLooks() {
+        SkillData gun = skill(17, 1, "a.atk * 4", 1, 1, 0, 1);         // a physical single blow, but a gun
+        assertEquals(Moves.Look.GUN, Moves.look(gun));
+        assertEquals(Moves.Style.PROJECTILE, Moves.style(gun));
+        Moves.Plan shot = Moves.plan(gun, Moves.Style.PROJECTILE, false, 0.4);
+        assertEquals(AttackZone.Shape.LINE, shot.shape());
+        assertEquals(1.1, shot.width(), 1e-9);                          // narrower than a spell's 1.4
+        assertTrue(shot.blockable());
+
+        SkillData lob = skill(78, 1, "a.atk * 4", 1, 1, 0, 1);
+        Moves.Plan thrown = Moves.plan(lob, Moves.style(lob), false, 0.4);
+        assertEquals(AttackZone.Shape.CIRCLE, thrown.shape());
+        assertTrue(thrown.onTarget());
+        assertFalse(thrown.follow());
+        assertFalse(thrown.blockable());
+        assertEquals(1.7, thrown.radius(), 1e-9);
+
+        SkillData death = skill(121, 1, "a.mat * 4", 2, 1, 0, 1);
+        Moves.Plan circle = Moves.plan(death, Moves.style(death), true, 0.4);
+        assertEquals(Moves.DEATH_LOCK, circle.lockAt(), 1e-9);
+        assertEquals(2.2, circle.radius(), 1e-9);
+        assertTrue(circle.onTarget());
+
+        assertEquals(Moves.Look.DRAIN, Moves.look(skill(23, 5, "a.mat * 2", 2, 1, 0, 1)));
+        assertEquals(Moves.Look.NONE, Moves.look(Moves.PLAIN_ATTACK));
+        assertEquals(Moves.Style.WAIT, Moves.style(skill(222, 1, "100", 1, 1, 0, 1)));
+        assertEquals(Moves.Style.PROJECTILE, Moves.style(skill(57, 1, "a.atk * 4", 1, 1, 0, 1)));
+    }
+
     @Test
     void windup() {
         // a plain blow of an enemy with AGI 40: 1.1 s × 90/90

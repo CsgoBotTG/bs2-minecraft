@@ -1,7 +1,9 @@
 package dev.bs2mc.combat;
 
 import dev.bs2mc.data.SkillData;
+import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -15,6 +17,45 @@ public final class Moves {
 
     /** What an enemy does with a skill. */
     public enum Style { WAIT, GUARD, HEAL, BUFF, DEBUFF, PROJECTILE, AREA, MELEE }
+
+    /**
+     * How an enemy's skill shows (VR combat/enemies.js skillLook, by the game's skill numbers - bs2ids.js LOOK): a bottle,
+     * jar or stone thrown in an arc onto where the player stood ({@code LOB}); a shot from a gun, fast ({@code GUN}); a
+     * knife or hook thrown straight ({@code KNIFE}); a death spell's dark circle that keeps to the player and settles a
+     * moment before it strikes ({@code DEATH}); life drawn out of the player into the enemy ({@code DRAIN}).
+     */
+    public enum Look { NONE, LOB, GUN, KNIFE, DEATH, DRAIN }
+
+    /** bs2ids.js LOOK: BLACK SOULS II's skill numbers (the same in every translation of the game). */
+    private static final Map<Integer, Look> LOOKS = Map.ofEntries(
+            Map.entry(17, Look.GUN), Map.entry(18, Look.GUN), Map.entry(19, Look.GUN), Map.entry(20, Look.GUN),
+            Map.entry(23, Look.DRAIN), Map.entry(49, Look.DRAIN), Map.entry(50, Look.DRAIN), Map.entry(78, Look.LOB),
+            Map.entry(121, Look.DEATH), Map.entry(141, Look.DRAIN), Map.entry(145, Look.DEATH), Map.entry(154, Look.DRAIN),
+            Map.entry(174, Look.DRAIN), Map.entry(201, Look.LOB), Map.entry(202, Look.LOB), Map.entry(207, Look.DEATH),
+            Map.entry(229, Look.DRAIN), Map.entry(232, Look.DRAIN), Map.entry(245, Look.LOB), Map.entry(255, Look.KNIFE),
+            Map.entry(310, Look.DEATH), Map.entry(313, Look.DEATH), Map.entry(374, Look.DRAIN), Map.entry(376, Look.DRAIN),
+            Map.entry(389, Look.DRAIN), Map.entry(418, Look.GUN), Map.entry(419, Look.GUN), Map.entry(505, Look.LOB),
+            Map.entry(507, Look.LOB), Map.entry(512, Look.DEATH), Map.entry(549, Look.GUN), Map.entry(554, Look.GUN),
+            Map.entry(607, Look.KNIFE), Map.entry(608, Look.LOB), Map.entry(653, Look.DRAIN), Map.entry(656, Look.KNIFE),
+            Map.entry(782, Look.GUN), Map.entry(788, Look.KNIFE), Map.entry(789, Look.DEATH), Map.entry(798, Look.GUN),
+            Map.entry(800, Look.GUN), Map.entry(875, Look.GUN), Map.entry(876, Look.GUN), Map.entry(877, Look.GUN),
+            Map.entry(925, Look.DRAIN), Map.entry(941, Look.DEATH), Map.entry(954, Look.KNIFE), Map.entry(955, Look.LOB),
+            Map.entry(963, Look.GUN), Map.entry(964, Look.GUN), Map.entry(965, Look.GUN), Map.entry(966, Look.GUN));
+    /** bs2ids.js SKILLS.wait: skills an enemy only "waits and sees" with. */
+    private static final Set<Integer> WAIT_SKILLS = Set.of(7, 222, 223, 307, 323, 364, 370, 687, 787);
+    /** bs2ids.js SKILLS.shot: skills that fly as a shot whatever their hit type. */
+    private static final Set<Integer> SHOT_SKILLS = Set.of(14, 18, 19, 20, 57, 79, 88, 101, 165, 505, 840, 875, 878, 880,
+            881, 882, 888, 889, 891, 892, 893, 902, 963, 964, 965);
+
+    /** How the skill shows ({@link Look}). */
+    public static Look look(SkillData s) {
+        return s == null ? Look.NONE : LOOKS.getOrDefault(s.id(), Look.NONE);
+    }
+
+    /** A lob flies this long before it lands, so it leaves the hand this long before the blow (VR LOB_FLIGHT, s). */
+    public static final double LOB_FLIGHT = 0.55;
+    /** A death circle settles this long before it strikes (s): get out then. */
+    public static final double DEATH_LOCK = 0.6;
 
     /** The plain attack (skill 1), for when the game is not available (an enemy of tests, of the CI server). */
     public static final SkillData PLAIN_ATTACK = new SkillData(1, "Attack", 1, "a.atk * 4 - b.def * 2", 20, 1, 1, 0, 1, "");
@@ -32,18 +73,26 @@ public final class Moves {
      * @param blockable a guard stops it (halves it; a perfect guard stops it all)
      * @param heavy    a heavy blow (atk x6 and more): slower to come
      * @param shot     a shot along a line, which walls stop
+     * @param look     how it shows ({@link Look})
+     * @param lockAt   an area on the target follows it until this many seconds are left, then stays (-1: it never does)
      */
     public record Plan(AttackZone.Shape shape, double radius, double half, double width, boolean onTarget, boolean follow,
-                       boolean certain, boolean blockable, boolean heavy, boolean shot, int hits) {}
+                       boolean certain, boolean blockable, boolean heavy, boolean shot, int hits, Look look, double lockAt) {
+        public Plan(AttackZone.Shape shape, double radius, double half, double width, boolean onTarget, boolean follow,
+                    boolean certain, boolean blockable, boolean heavy, boolean shot, int hits) {
+            this(shape, radius, half, width, onTarget, follow, certain, blockable, heavy, shot, hits, Look.NONE, -1);
+        }
+    }
 
     /** skilljudge.js style(): wait (skill 7), guard (skill 2), heal / buff on its side, debuff, or a blow. */
     public static Style style(SkillData s) {
-        if (s == null || s.id() == 7) return Style.WAIT;
+        if (s == null || WAIT_SKILLS.contains(s.id())) return Style.WAIT;
         if (s.id() == 2) return Style.GUARD;
         int dmg = s.damageType();
         if (s.scope() >= 7 && s.scope() <= 11) return dmg == 3 ? Style.HEAL : Style.BUFF;
         if (dmg != 1 && dmg != 2 && dmg != 5 && dmg != 6) return s.scope() >= 1 && s.scope() <= 6 ? Style.DEBUFF : Style.WAIT;
-        if (s.hitType() == 2) return Style.PROJECTILE;
+        Look look = look(s);
+        if (s.hitType() == 2 || look == Look.GUN || look == Look.KNIFE || SHOT_SKILLS.contains(s.id())) return Style.PROJECTILE;
         if (s.scope() == 2) return Style.AREA;
         return Style.MELEE;
     }
@@ -81,16 +130,23 @@ public final class Moves {
         return t;
     }
 
-    /**
-     * The area of a blow (planAttack, without the game's special looks - lobs, guns, death circles - which need its
-     * skill lists: TODO). {@code body} is the enemy's radius in metres.
-     */
+    /** The area of a blow (planAttack). {@code body} is the enemy's radius in metres. */
     public static Plan plan(SkillData s, Style style, boolean boss, double body) {
         boolean certain = s.hitType() == 0;
         int hits = hits(s);
         boolean magic = s.hitType() == 2 || (certain && style != Style.MELEE);
         boolean blow = style == Style.MELEE || style == Style.AREA || style == Style.PROJECTILE || style == Style.DEBUFF;
         if (!blow) return null;
+        Look look = look(s);
+        // thrown in an arc onto where the player stands as it winds up: step out of it; no guard holds it
+        if (look == Look.LOB)
+            return new Plan(AttackZone.Shape.CIRCLE, (boss ? 2.4 : 1.7) + (s.scope() == 2 ? 1 : 0), 0, 0, true, false, certain, false, false, false, hits, look, -1);
+        // a death spell's dark circle keeps to the player until a moment before it strikes: get out then
+        if (look == Look.DEATH && style != Style.MELEE)
+            return new Plan(AttackZone.Shape.CIRCLE, boss ? 2.2 : 1.6, 0, 0, true, false, certain, false, false, false, hits, look, DEATH_LOCK);
+        // a gun fires along a narrow line even when it cannot miss; a guard holds it
+        if ((look == Look.GUN || look == Look.KNIFE) && style == Style.PROJECTILE && s.scope() == 1)
+            return new Plan(AttackZone.Shape.LINE, 20, 0, boss ? 1.6 : 1.1, false, false, certain, true, false, true, hits, look, -1);
         // a sure hit covers a wide circle around the enemy: run out of it while it charges, or take it on the guard
         if (certain) return new Plan(AttackZone.Shape.CIRCLE, (boss ? 14 : 8.0) + body, 0, 0, false, false, true, true, false, false, hits);
         boolean heavy = heavy(s);
@@ -100,9 +156,9 @@ public final class Moves {
         if (style == Style.MELEE) return new Plan(AttackZone.Shape.SECTOR, body + (boss ? 3.6 : 2.4), boss ? 1.3 : 1.15, 0, false, false, false, false, true, false, hits);
         if (style == Style.AREA && !magic) return new Plan(AttackZone.Shape.CIRCLE, (boss ? 6.5 : 4.0) + body, 0, 0, false, false, false, !heavy, heavy, false, hits);
         if (style == Style.AREA || s.scope() == 2)
-            return new Plan(AttackZone.Shape.CIRCLE, boss ? 4.6 : 3.2, 0, 0, true, false, false, false, false, false, hits);
+            return new Plan(AttackZone.Shape.CIRCLE, boss ? 4.6 : 3.2, 0, 0, true, false, false, false, false, false, hits, look, -1);
         // a shot: its line shows the whole way it can fly (up to the first wall)
-        return new Plan(AttackZone.Shape.LINE, 20, 0, boss ? 2.0 : 1.4, false, false, false, true, false, true, hits);
+        return new Plan(AttackZone.Shape.LINE, 20, 0, boss ? 2.0 : 1.4, false, false, false, true, false, true, hits, look, -1);
     }
 
     /**
