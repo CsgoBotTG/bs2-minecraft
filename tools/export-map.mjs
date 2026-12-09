@@ -18,7 +18,8 @@ import { createCanvas } from '@napi-rs/canvas';
 const SRC = '../vendor/bs2vr/BLACKSOULS_VR/app/src/';
 const { initAssets, resolveImage } = await import(SRC + 'assets.js');   // (-> lib/assets-node.mjs, see lib/hooks.mjs)
 const { $data, loadDatabase, loadMap, mapName } = await import(SRC + 'data.js');
-const { MapGrid, render2D } = await import(SRC + 'mapmesh.js');
+const { MapGrid, render2D, loadTilesetImages } = await import(SRC + 'mapmesh.js');
+const { TileDrawer, TS } = await import(SRC + 'tiles.js');
 const { analyzeMapState } = await import('./lib/mapstate.mjs');
 const { PLAYER_BLOCK_REGIONS } = await import(SRC + 'mapanalysis.js');
 
@@ -83,6 +84,40 @@ function describeEvent(ev, ana, w) {
 }
 
 // ---------------------------------------------------------------------------
+// Colours for the block palette (phase 2), drawn by the mod's own tile painter (autotiles included):
+//  - per cell: the mean colour of what the game draws beneath the characters there (render2D 'under': ground, walls,
+//    low decor - no tree crowns and other tiles flagged to be drawn over the characters), opaque pixels only
+//  - per tile id: the mean colour of that tile alone, and how much of the 32x32 it covers (0..1)
+// A tile whose sheet is missing (RTP) draws nothing: no colour.
+const mean = (px, W, x0, y0, w, h) => {
+  let r = 0, g = 0, b = 0, n = 0;
+  for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) {
+    const i = (y * W + x) * 4;
+    if (px[i + 3] < 128) continue;
+    r += px[i]; g += px[i + 1]; b += px[i + 2]; n++;
+  }
+  return n ? { rgb: [Math.round(r / n), Math.round(g / n), Math.round(b / n)], cover: n / (w * h) } : null;
+};
+async function cellColors(grid) {
+  const c = await render2D(grid, 1, 'under');
+  const px = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+  return (x, y) => mean(px, c.width, x * TS, y * TS, TS, TS);
+}
+async function tileColors(grid, ids) {
+  const drawer = new TileDrawer(await loadTilesetImages(grid.tileset), grid.flags);
+  const c = createCanvas(TS, TS), g = c.getContext('2d');
+  const out = {};
+  for (const id of [...ids].sort((a, b) => a - b)) {
+    if (!id) continue;
+    g.clearRect(0, 0, TS, TS);
+    drawer.draw(g, id, 0, 0);
+    const m = mean(g.getImageData(0, 0, TS, TS).data, TS, 0, 0, TS, TS);
+    out[id] = m ? [...m.rgb, Math.round(m.cover * 100) / 100] : null;
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
 export async function exportMap(mapId, arrivals, { png2d = true } = {}) {
   const map = await loadMap(mapId);
   map.__id = mapId;
@@ -94,6 +129,8 @@ export async function exportMap(mapId, arrivals, { png2d = true } = {}) {
   const KIND = { [M.SOLID_WALL]: 'wall', [M.SOLID_MASS]: 'mass', [M.SOLID_VOID]: 'void', [M.SOLID_RAIL]: 'rail', [M.SOLID_LOW]: 'low' };
   const r3 = v => (Number.isFinite(v) ? Math.round(v * 1000) / 1000 : null);
 
+  const colorAt = await cellColors(grid);
+  const usedTiles = new Set();
   const cells = [];
   let minF = Infinity, maxF = -Infinity, maxTop = -Infinity;
   for (let y = 0; y < grid.h; y++) for (let x = 0; x < grid.w; x++) {
@@ -107,6 +144,9 @@ export async function exportMap(mapId, arrivals, { png2d = true } = {}) {
       tiles: [grid.tile(x, y, 0), grid.tile(x, y, 1), grid.tile(x, y, 2)], region,
       pass: grid.anyPassable(x, y) && !PLAYER_BLOCK_REGIONS.includes(region),
     };
+    for (const t of cell.tiles) usedTiles.add(t);
+    const col = colorAt(x, y);
+    if (col) { cell.rgb = col.rgb; if (col.cover < 0.98) cell.cover = Math.round(col.cover * 100) / 100; }
     if (empty) cell.empty = true;                                   // nothing drawn here: the void around a map
     if (solid) {                                                    // how the mod stands it: kind, bottom and top (tiles)
       cell.kind = KIND[M.solid[i]] || 'solid';
@@ -131,6 +171,7 @@ export async function exportMap(mapId, arrivals, { png2d = true } = {}) {
     stacks: rep.stacks, boxes: rep.boxes, lying: rep.lying,
     exits: ana.exits, falls: ana.falls, jumps: ana.jumps, lifts: ana.lifts,
     events: events.map(ev => describeEvent(ev, ana, grid.w)),
+    tileColors: await tileColors(grid, usedTiles),
     stats: rep.stats,
   };
   fs.mkdirSync(OUT, { recursive: true });
