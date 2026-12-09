@@ -17,6 +17,16 @@ public final class Bs2Game {
     private static GameFiles files;
     private static String problem = "";
     private static List<EnemyData> enemies;
+    private static List<SkillData> skills;
+    private static int[][] heroParams;
+
+    /**
+     * Until players have levels of their own (CLAUDE.md §9.7) the enemies' formulas take the hero at this level as
+     * their target: BS2's hero class at level 10 has 900 HP, 27 DEF.
+     */
+    public static final int REFERENCE_LEVEL = 10;
+    /** The hero's parameters at {@link #REFERENCE_LEVEL} when the game is not available. */
+    static final int[] DEFAULT_HERO = {900, 180, 27, 27, 27, 27, 55, 55};
 
     private Bs2Game() {}
 
@@ -47,6 +57,8 @@ public final class Bs2Game {
         files = null;
         problem = "";
         enemies = null;
+        skills = null;
+        heroParams = null;
     }
 
     /** All enemies, index = enemy id (index 0 and unused ids are null). Empty when the game is not available. */
@@ -63,6 +75,48 @@ public final class Bs2Game {
             }
         }
         return enemies;
+    }
+
+    /** All skills, index = skill id. Empty when the game is not available. */
+    public static synchronized List<SkillData> skills() {
+        if (skills == null) {
+            skills = List.of();
+            GameFiles f = files();
+            if (f != null) {
+                try {
+                    skills = SkillData.loadAll(f);
+                } catch (IOException | RuntimeException e) {
+                    LOGGER.error("Could not read Skills.rvdata2", e);
+                }
+            }
+        }
+        return skills;
+    }
+
+    /**
+     * The hero's (actor 1's class) eight parameters at {@code level} (1-99): mhp mmp atk def mat mdf agi luk,
+     * from Classes.rvdata2; {@link #DEFAULT_HERO} when the game is not available.
+     */
+    public static synchronized int[] heroParams(int level) {
+        if (heroParams == null) {
+            heroParams = new int[0][];
+            GameFiles f = files();
+            if (f != null) {
+                try {
+                    heroParams = HeroData.readParams(f);
+                } catch (IOException | RuntimeException e) {
+                    LOGGER.error("Could not read the hero's parameters", e);
+                }
+            }
+        }
+        if (level < 1 || level >= heroParams.length || heroParams[level] == null) return DEFAULT_HERO.clone();
+        return heroParams[level].clone();
+    }
+
+    /** One skill by id, or null. */
+    public static SkillData skill(int id) {
+        List<SkillData> all = skills();
+        return id > 0 && id < all.size() ? all.get(id) : null;
     }
 
     /** One enemy by id, or null. */

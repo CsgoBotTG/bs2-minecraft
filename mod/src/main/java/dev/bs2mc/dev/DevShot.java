@@ -2,6 +2,7 @@ package dev.bs2mc.dev;
 
 import com.mojang.logging.LogUtils;
 import dev.bs2mc.Bs2Mc;
+import dev.bs2mc.combat.Moves;
 import dev.bs2mc.entity.Bs2Enemy;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
@@ -16,7 +17,8 @@ import org.slf4j.Logger;
 /**
  * Development only, off unless the JVM runs with {@code -Dbs2mc.devShot=true} (the {@code runClientShot} Gradle task):
  * stages a scene for an automatic look at the mod without a person at the screen - a grass platform, noon,
- * and three enemies in a row in front of the player. {@link DevShotClient} then takes screenshots and quits.
+ * and three enemies in a row in front of the player: the first keeps winding up its blow (its area on the floor), the
+ * second stands staggered by a Break. {@link DevShotClient} then takes screenshots and quits.
  * Players never have the property set, so in their game this class does nothing.
  */
 public final class DevShot {
@@ -27,6 +29,8 @@ public final class DevShot {
 
     private static int ticks;
     private static boolean staged;
+    private static Bs2Enemy fighter;
+    private static ServerPlayer watcher;
 
     private DevShot() {}
 
@@ -35,6 +39,8 @@ public final class DevShot {
     }
 
     private static void serverTick(MinecraftServer server) {
+        // the first enemy winds up again and again, so a screenshot finds its telegraph on the floor
+        if (fighter != null && fighter.isAlive() && fighter.phase() == Bs2Enemy.Phase.CHASE) fighter.forceAction(watcher, Moves.PLAIN_ATTACK);
         if (staged || server.getPlayerList().getPlayers().isEmpty() || ++ticks < 20) return;
         staged = true;
         ServerPlayer player = server.getPlayerList().getPlayers().get(0);
@@ -52,8 +58,13 @@ public final class DevShot {
             if (enemy == null) continue;
             enemy.snapTo(new Vec3(-4.5 + 5 * i, 100, 8.5), 180.0F, 0.0F);
             boolean ok = enemy.setEnemy(ENEMIES[i], true);
-            enemy.setNoAi(true);
+            enemy.setNoAi(i != 0);
             level.addFreshEntity(enemy);
+            if (i == 0) {
+                fighter = enemy;
+                watcher = player;
+            }
+            if (i == 1) enemy.breakEnemy();                 // (no AI: its stagger never wears off)
             LOGGER.info("devShot: enemy {} ({}) ok={} size {}x{}", ENEMIES[i], enemy.battler(), ok, enemy.pictureWidth(), enemy.pictureHeight());
         }
         LOGGER.info("devShot: scene staged at {}", BlockPos.containing(player.position()));

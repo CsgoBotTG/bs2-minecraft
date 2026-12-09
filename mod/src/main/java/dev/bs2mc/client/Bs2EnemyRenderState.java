@@ -10,6 +10,10 @@ public class Bs2EnemyRenderState extends EntityRenderState {
     public float width = 1.0F;
     public float height = 2.0F;
     public boolean hurt;
+    /** The fight's phase (Bs2Enemy.Phase): a wind-up glows red, a Break reels it in gold, a guard is blue. */
+    public dev.bs2mc.entity.Bs2Enemy.Phase phase = dev.bs2mc.entity.Bs2Enemy.Phase.CHASE;
+    /** Seconds of world time, for pulsing. */
+    public float time;
     /** 0 while alive, then 0..1 over the death animation. */
     public float dying;
 }

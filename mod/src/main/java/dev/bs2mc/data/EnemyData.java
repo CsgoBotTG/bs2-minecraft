@@ -13,7 +13,17 @@ import java.util.List;
  * @param params      mhp, mmp, atk, def, mat, mdf, agi, luk (max HP/MP, attack, defense, magic attack/defense, agility, luck)
  */
 public record EnemyData(int id, String name, String battlerName, int battlerHue, int[] params,
-                        int exp, int gold, int hit, int eva, String note) {
+                        int exp, int gold, int hit, int eva, String note, List<Action> actions,
+                        double breakRate) {
+    /** The Break state (8, "stunned"): how readily the enemy takes it - 0 when it never does (feature 13 / 14). */
+    public static final int BREAK_STATE = 8;
+
+    /**
+     * One entry of the enemy's action pattern (RPG::Enemy::Action): use {@code skillId} with weight {@code rating}
+     * (1-10) when the condition holds - type 0 always, 1 turn, 2 HP %, 3 MP %, 4 state, 5 party level, 6 switch.
+     */
+    public record Action(int skillId, int rating, int conditionType, double param1, double param2) {}
+
     public int mhp() { return params[0]; }
     public int mmp() { return params[1]; }
     public int atk() { return params[2]; }
@@ -36,7 +46,19 @@ public record EnemyData(int id, String name, String battlerName, int battlerHue,
         var list = e.list("params");
         for (int i = 0; i < params.length && i < list.size(); i++)
             params[i] = list.get(i) instanceof Number n ? n.intValue() : 0;
+        List<Action> actions = new ArrayList<>();
+        for (Object o : e.list("actions")) {
+            if (o instanceof RObject a)
+                actions.add(new Action(a.i("skill_id"), a.i("rating"), a.i("condition_type"), a.d("condition_param1"), a.d("condition_param2")));
+        }
+        // features: code 13 = a state's rate (x value), 14 = immune to a state
+        double breakRate = 1.0;
+        for (Object o : e.list("features")) {
+            if (!(o instanceof RObject f) || f.i("data_id") != BREAK_STATE) continue;
+            if (f.i("code") == 13) breakRate *= f.d("value");
+            if (f.i("code") == 14) breakRate = 0;
+        }
         return new EnemyData(e.i("id"), e.s("name"), e.s("battler_name"), e.i("battler_hue"), params,
-                e.i("exp"), e.i("gold"), e.i("hit"), e.i("eva"), e.s("note"));
+                e.i("exp"), e.i("gold"), e.i("hit"), e.i("eva"), e.s("note"), List.copyOf(actions), breakRate);
     }
 }

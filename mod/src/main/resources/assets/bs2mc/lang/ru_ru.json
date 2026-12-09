@@ -9,5 +9,7 @@
   "command.bs2mc.game": "BLACK SOULS II: %s (врагов: %s)",
   "command.bs2mc.enemies": "Найдено: %s, показано: %s",
   "command.bs2mc.no_enemy": "Нет врага с id %s",
-  "command.bs2mc.spawned": "Появился %s (враг %s)"
+  "command.bs2mc.spawned": "Появился %s (враг %s)",
+  "key.bs2mc.evade": "Уклонение (рывок)",
+  "key.category.bs2mc.combat": "BLACK SOULS II"
 }

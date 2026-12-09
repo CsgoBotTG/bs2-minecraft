@@ -20,7 +20,7 @@ import net.minecraft.world.entity.EntitySpawnReason;
  * <pre>
  * /bs2 game              where the game copy is and whether it was read
  * /bs2 enemies [text]    enemies whose name contains the text (id, name, HP)
- * /bs2 enemy &lt;id&gt;        spawn that enemy where you stand (operators only)
+ * /bs2 enemy &lt;id&gt; [boss] spawn that enemy where you stand (operators only); "boss": with a boss's areas and health bar
  * /bs2 reload            read the game folder again (operators only)
  * </pre>
  */
@@ -37,7 +37,9 @@ public final class Bs2Commands {
                 .then(Commands.literal("enemy")
                         .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                         .then(Commands.argument("id", IntegerArgumentType.integer(1))
-                                .executes(ctx -> spawn(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "id")))))
+                                .executes(ctx -> spawn(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "id"), false))
+                                .then(Commands.literal("boss")
+                                        .executes(ctx -> spawn(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "id"), true)))))
                 .then(Commands.literal("reload")
                         .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                         .executes(ctx -> reload(ctx.getSource()))));
@@ -67,7 +69,7 @@ public final class Bs2Commands {
         return found.size();
     }
 
-    private static int spawn(CommandSourceStack source, int id) {
+    private static int spawn(CommandSourceStack source, int id, boolean boss) {
         if (Bs2Game.files() == null) return game(source);
         EnemyData data = Bs2Game.enemy(id);
         if (data == null) {
@@ -78,6 +80,7 @@ public final class Bs2Commands {
         if (enemy == null) return 0;
         enemy.snapTo(source.getPosition(), source.getRotation().y, 0.0F);
         enemy.setEnemy(id, true);
+        enemy.setBoss(boss);
         enemy.setPersistenceRequired();
         source.getLevel().addFreshEntity(enemy);
         source.sendSuccess(() -> Component.translatable("command.bs2mc.spawned", data.name(), id), true);

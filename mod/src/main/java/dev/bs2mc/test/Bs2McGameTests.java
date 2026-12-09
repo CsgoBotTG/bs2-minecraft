@@ -1,18 +1,34 @@
 package dev.bs2mc.test;
 
+import com.mojang.authlib.GameProfile;
 import dev.bs2mc.Bs2Mc;
+import dev.bs2mc.combat.Moves;
+import dev.bs2mc.combat.PlayerCombat;
 import dev.bs2mc.data.Bs2Game;
 import dev.bs2mc.entity.Bs2Enemy;
+import io.netty.channel.ChannelHandler;
+import io.netty.channel.embedded.EmbeddedChannel;
+import java.util.UUID;
 import java.util.function.Consumer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.FunctionGameTestInstance;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.TestData;
+import net.minecraft.network.Connection;
+import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.resources.Identifier;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.util.ProblemReporter;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.level.storage.TagValueInput;
 import net.minecraft.world.level.storage.TagValueOutput;
 import net.neoforged.bus.api.IEventBus;
@@ -39,6 +55,15 @@ public final class Bs2McGameTests {
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> ENEMY_FROM_GAME =
             FUNCTIONS.register("enemy_from_game", () -> Bs2McGameTests::enemyFromGame);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> BREAK =
+            FUNCTIONS.register("break_and_big_attack", () -> Bs2McGameTests::breakAndBigAttack);
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> GUARD =
+            FUNCTIONS.register("guard_and_perfect_guard", () -> Bs2McGameTests::guardAndPerfectGuard);
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> EVADE =
+            FUNCTIONS.register("evade_iframes", () -> Bs2McGameTests::evadeIframes);
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> STRIKE =
+            FUNCTIONS.register("enemy_strikes_in_zone", () -> Bs2McGameTests::enemyStrikesInZone);
+
     private Bs2McGameTests() {}
 
     public static void register(IEventBus modEventBus) {
@@ -51,6 +76,14 @@ public final class Bs2McGameTests {
         // "minecraft:empty" is vanilla's 1x1x1 test structure; the test places its own blocks.
         event.registerTest(id("bonfire_rest"), new FunctionGameTestInstance(BONFIRE_REST.getKey(),
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
+        event.registerTest(id("break_and_big_attack"), new FunctionGameTestInstance(BREAK.getKey(),
+                new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
+        event.registerTest(id("guard_and_perfect_guard"), new FunctionGameTestInstance(GUARD.getKey(),
+                new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
+        event.registerTest(id("evade_iframes"), new FunctionGameTestInstance(EVADE.getKey(),
+                new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
+        event.registerTest(id("enemy_strikes_in_zone"), new FunctionGameTestInstance(STRIKE.getKey(),
+                new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 120, 0, true)));
         // Needs the game's files: only where they are (dev runs read ../gamedata; GitHub Actions has none).
         if (Bs2Game.files() != null) {
             event.registerTest(id("enemy_from_game"), new FunctionGameTestInstance(ENEMY_FROM_GAME.getKey(),
@@ -107,6 +140,135 @@ public final class Bs2McGameTests {
         helper.assertTrue(copy.getHealth() == 30.0F && copy.getMaxHealth() == 70.0F, "wounds survive saving, got " + copy.getHealth());
         helper.assertTrue(Math.abs(copy.getBbHeight() - h) < 1e-4, "size survives saving");
         helper.succeed();
+    }
+
+    // ---- the fight ------------------------------------------------------------------------------------------
+
+    /**
+     * Break: a weak swing during a wind-up does not break it, a charged one does (stagger); a charged swing on the
+     * staggered enemy is the big attack - double damage - and it gets up.
+     */
+    private static void breakAndBigAttack(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        Bs2Enemy enemy = helper.spawnWithNoFreeWill(Bs2Mc.ENEMY.get(), new Vec3(0.5, 1, 0.5));
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        long now = level.getGameTime();
+
+        enemy.forceAction(player, Moves.PLAIN_ATTACK);
+        helper.assertTrue(enemy.phase() == Bs2Enemy.Phase.WINDUP, "forced action winds up, phase " + enemy.phase());
+        helper.assertTrue(enemy.breakOpen(), "a fresh wind-up is open to Break");
+
+        PlayerCombat.recordSwing(player, now, 0.3F);
+        enemy.hurtServer(level, level.damageSources().playerAttack(player), 1.0F);
+        helper.assertTrue(enemy.phase() == Bs2Enemy.Phase.WINDUP, "a weak swing does not break, phase " + enemy.phase());
+
+        PlayerCombat.recordSwing(player, now, 1.0F);
+        enemy.invulnerableTime = 0;
+        enemy.hurtServer(level, level.damageSources().playerAttack(player), 1.0F);
+        helper.assertTrue(enemy.phase() == Bs2Enemy.Phase.STAGGER, "a charged swing breaks, phase " + enemy.phase());
+
+        float before = enemy.getHealth();
+        enemy.invulnerableTime = 0;
+        enemy.hurtServer(level, level.damageSources().playerAttack(player), 2.0F);
+        helper.assertTrue(Math.abs(before - enemy.getHealth() - 4.0F) < 1e-3, "big attack doubles 2 -> 4, lost " + (before - enemy.getHealth()));
+        helper.assertTrue(enemy.phase() == Bs2Enemy.Phase.RECOVER, "the big attack ends the stagger, phase " + enemy.phase());
+        helper.succeed();
+    }
+
+    /** A mock player standing at (x, 1, 0.5) of the test, with the knight sword, looking along {@code yaw}. */
+    private static Player swordsman(GameTestHelper helper, double x, float yaw) {
+        Player p = helper.makeMockPlayer(GameType.SURVIVAL);
+        Vec3 at = helper.absoluteVec(new Vec3(x, 1, 0.5));
+        p.snapTo(at.x, at.y, at.z, yaw, 0.0F);
+        p.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Bs2Mc.KNIGHT_SWORD.get()));
+        return p;
+    }
+
+    /**
+     * Guard: an enemy's blow from in front does half to a guarding player, nothing at all to one whose guard went up
+     * just now (perfect guard: +20% health, blows ×1.5), and full to one guarding the other way.
+     */
+    private static void guardAndPerfectGuard(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        long now = level.getGameTime();
+        Bs2Enemy enemy = helper.spawnWithNoFreeWill(Bs2Mc.ENEMY.get(), new Vec3(0.5, 1, 0.5));
+        // yaw 90 looks towards -x, at the enemy
+        Player plain = swordsman(helper, 3.5, 90), guard = swordsman(helper, 3.5, 90), perfect = swordsman(helper, 3.5, 90),
+                away = swordsman(helper, 3.5, -90);
+        for (Player p : new Player[] {guard, perfect, away}) {
+            p.startUsingItem(InteractionHand.MAIN_HAND);
+            helper.assertTrue(PlayerCombat.guarding(p), "holding use with the knight sword guards");
+        }
+        PlayerCombat.startGuard(guard, now - 20);
+        PlayerCombat.startGuard(away, now - 20);
+        PlayerCombat.startGuard(perfect, now);
+        perfect.setHealth(10.0F);
+
+        expect(helper, PlayerCombat.takeBlow(level, plain, enemy, 6.0F, true, false), PlayerCombat.Outcome.HIT, "no guard");
+        expect(helper, PlayerCombat.takeBlow(level, guard, enemy, 6.0F, true, false), PlayerCombat.Outcome.GUARDED, "guard");
+        expect(helper, PlayerCombat.takeBlow(level, perfect, enemy, 6.0F, true, false), PlayerCombat.Outcome.PERFECT, "perfect guard");
+        expect(helper, PlayerCombat.takeBlow(level, away, enemy, 6.0F, true, false), PlayerCombat.Outcome.HIT, "guard facing away");
+
+        float lostPlain = 20.0F - plain.getHealth(), lostGuard = 20.0F - guard.getHealth();
+        helper.assertTrue(lostPlain > 0 && Math.abs(lostGuard * 2 - lostPlain) < 1e-3, "guard halves: " + lostGuard + " of " + lostPlain);
+        helper.assertTrue(Math.abs(perfect.getHealth() - 14.0F) < 1e-3, "perfect guard: no damage, +4 health, got " + perfect.getHealth());
+        helper.assertTrue(PlayerCombat.damageMult(perfect, now) == PlayerCombat.POWER_MULT, "perfect guard gives power");
+        helper.assertTrue(PlayerCombat.damageMult(guard, now) == 1.0F, "a plain guard does not");
+
+        Player heavy = swordsman(helper, 3.5, 90);
+        heavy.startUsingItem(InteractionHand.MAIN_HAND);
+        PlayerCombat.startGuard(heavy, now - 20);
+        expect(helper, PlayerCombat.takeBlow(level, heavy, enemy, 6.0F, false, false), PlayerCombat.Outcome.HIT, "a heavy blow through the guard");
+        helper.succeed();
+    }
+
+    /** Evade: i-frames make a blow miss, but not a sure hit; the next dodge waits for its cool-down. */
+    private static void evadeIframes(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        long now = level.getGameTime();
+        Bs2Enemy enemy = helper.spawnWithNoFreeWill(Bs2Mc.ENEMY.get(), new Vec3(0.5, 1, 0.5));
+        Player p = swordsman(helper, 3.5, 90);
+        helper.assertTrue(PlayerCombat.evade(p, now), "first dodge");
+        helper.assertTrue(!PlayerCombat.evade(p, now + 1), "no second dodge during the cool-down");
+        expect(helper, PlayerCombat.takeBlow(level, p, enemy, 6.0F, true, false), PlayerCombat.Outcome.EVADED, "dodged blow");
+        helper.assertTrue(p.getHealth() == 20.0F, "a dodged blow does nothing");
+        expect(helper, PlayerCombat.takeBlow(level, p, enemy, 6.0F, true, true), PlayerCombat.Outcome.HIT, "a sure hit ignores i-frames");
+        helper.assertTrue(PlayerCombat.evade(p, now + PlayerCombat.EVADE_COOLDOWN), "dodge again after the cool-down");
+        helper.succeed();
+    }
+
+    private static void expect(GameTestHelper helper, PlayerCombat.Outcome got, PlayerCombat.Outcome want, String what) {
+        helper.assertTrue(got == want, what + ": expected " + want + ", got " + got);
+    }
+
+    /**
+     * The whole loop: an enemy winds up its plain attack (a long fan in front of it) at a player 3 blocks off, and
+     * when the wind-up runs out the player inside takes damage.
+     */
+    private static void enemyStrikesInZone(GameTestHelper helper) {
+        for (int x = -2; x <= 6; x++) for (int z = -3; z <= 3; z++) helper.setBlock(new BlockPos(x, 0, z), Blocks.STONE);
+        Bs2Enemy enemy = helper.spawn(Bs2Mc.ENEMY.get(), new Vec3(0.5, 1, 0.5));
+        ServerPlayer player = survivalPlayerInLevel(helper, new Vec3(3.5, 1, 0.5));
+        helper.onEachTick(() -> player.setDeltaMovement(Vec3.ZERO));
+        enemy.forceAction(player, Moves.PLAIN_ATTACK);
+        helper.assertTrue(enemy.phase() == Bs2Enemy.Phase.WINDUP, "winds up at once");
+        helper.succeedWhen(() -> {
+            helper.assertTrue(player.getHealth() < player.getMaxHealth(), "the blow has not landed yet");
+            helper.getLevel().getServer().getPlayerList().remove(player);
+        });
+    }
+
+    /** A real server player in the level (in survival: it can be hurt), like vanilla's mock one, which is creative. */
+    private static ServerPlayer survivalPlayerInLevel(GameTestHelper helper, Vec3 relative) {
+        CommonListenerCookie cookie = CommonListenerCookie.createInitial(new GameProfile(UUID.randomUUID(), "test-swordsman"), false);
+        ServerPlayer player = new ServerPlayer(helper.getLevel().getServer(), helper.getLevel(), cookie.gameProfile(), cookie.clientInformation());
+        Connection connection = new Connection(PacketFlow.SERVERBOUND);
+        new EmbeddedChannel(new ChannelHandler[] {connection});
+        helper.getLevel().getServer().getPlayerList().placeNewPlayer(connection, player, cookie);
+        player.setGameMode(GameType.SURVIVAL);
+        Vec3 at = helper.absoluteVec(relative);
+        player.teleportTo(at.x, at.y, at.z);
+        return player;
     }
 
     private static Identifier id(String path) {

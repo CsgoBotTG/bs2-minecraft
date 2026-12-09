@@ -34,6 +34,8 @@ public class Bs2EnemyRenderer extends EntityRenderer<Bs2Enemy, Bs2EnemyRenderSta
         state.width = enemy.pictureWidth();
         state.height = enemy.pictureHeight();
         state.hurt = enemy.hurtTime > 0;
+        state.phase = enemy.phase();
+        state.time = (enemy.tickCount + partialTicks) / 20.0F;
         state.dying = enemy.deathTime > 0 ? Math.min(1.0F, (enemy.deathTime + partialTicks) / 20.0F) : 0.0F;
     }
 
@@ -42,24 +44,42 @@ public class Bs2EnemyRenderer extends EntityRenderer<Bs2Enemy, Bs2EnemyRenderSta
         poseStack.pushPose();
         // Face the camera: a quad in the XY plane looks along +Z; turned by 180° - camera yaw it looks back at the camera.
         poseStack.mulPose(Axis.YP.rotationDegrees(180.0F - camera.yRot));
+        // staggered: it reels, leaning to one side and back (the VR mod tilts it as well)
+        if (state.phase == Bs2Enemy.Phase.STAGGER) poseStack.mulPose(Axis.ZP.rotationDegrees(8.0F * (float) Math.sin(state.time * 6.0F)));
         float visible = 1.0F - state.dying;              // dying: shrink downwards into the floor
         poseStack.scale(state.width, state.height * visible, 1.0F);
         int overlay = OverlayTexture.pack(0.0F, state.hurt);
         int light = state.lightCoords;
+        int color = tint(state);
         float vTop = state.dying;                        // cut the picture from the top as it sinks
         collector.submitCustomGeometry(poseStack, RenderTypes.entityCutout(state.texture), (pose, buffer) -> {
-            vertex(buffer, pose, -0.5F, 0.0F, 0.0F, 1.0F, overlay, light);
-            vertex(buffer, pose, 0.5F, 0.0F, 1.0F, 1.0F, overlay, light);
-            vertex(buffer, pose, 0.5F, 1.0F, 1.0F, vTop, overlay, light);
-            vertex(buffer, pose, -0.5F, 1.0F, 0.0F, vTop, overlay, light);
+            vertex(buffer, pose, -0.5F, 0.0F, 0.0F, 1.0F, color, overlay, light);
+            vertex(buffer, pose, 0.5F, 0.0F, 1.0F, 1.0F, color, overlay, light);
+            vertex(buffer, pose, 0.5F, 1.0F, 1.0F, vTop, color, overlay, light);
+            vertex(buffer, pose, -0.5F, 1.0F, 0.0F, vTop, color, overlay, light);
         });
         poseStack.popPose();
         super.submit(state, poseStack, collector, camera);   // name tag
     }
 
-    private static void vertex(VertexConsumer buffer, PoseStack.Pose pose, float x, float y, float u, float v, int overlay, int light) {
+    /** The picture's colour (multiplied in, ARGB): a wind-up pulses red, a stagger is gold, a guard blue. */
+    static int tint(Bs2EnemyRenderState state) {
+        float k = 0.5F + 0.5F * (float) Math.sin(state.time * 12.0F);
+        return switch (state.phase) {
+            case WINDUP -> rgb(1.0F, 0.75F - 0.25F * k, 0.75F - 0.25F * k);
+            case STAGGER -> rgb(1.0F, 0.9F, 0.45F);
+            case GUARD -> rgb(0.7F, 0.8F, 1.0F);
+            default -> -1;
+        };
+    }
+
+    private static int rgb(float r, float g, float b) {
+        return 0xFF000000 | Math.round(r * 255) << 16 | Math.round(g * 255) << 8 | Math.round(b * 255);
+    }
+
+    private static void vertex(VertexConsumer buffer, PoseStack.Pose pose, float x, float y, float u, float v, int color, int overlay, int light) {
         buffer.addVertex(pose, x, y, 0.0F)
-                .setColor(-1)
+                .setColor(color)
                 .setUv(u, v)
                 .setOverlay(overlay)
                 .setLight(light)

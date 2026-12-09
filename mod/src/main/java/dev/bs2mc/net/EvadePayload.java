@@ -1,0 +1,38 @@
+package dev.bs2mc.net;
+
+import dev.bs2mc.Bs2Mc;
+import dev.bs2mc.combat.PlayerCombat;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.entity.player.Player;
+import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
+import net.neoforged.neoforge.network.handling.IPayloadContext;
+
+/**
+ * "I dodge" - sent by a client when its player presses the evade key (a payload is a small custom network message).
+ * The client moves its own player (it is in charge of its movement); the server only grants the invincibility
+ * frames, so a blow landing during them misses ({@link PlayerCombat#evade}).
+ */
+public record EvadePayload() implements CustomPacketPayload {
+    public static final Type<EvadePayload> TYPE = new Type<>(Identifier.fromNamespaceAndPath(Bs2Mc.MODID, "evade"));
+    /** Nothing to write: the message itself is the news. */
+    public static final StreamCodec<RegistryFriendlyByteBuf, EvadePayload> CODEC = StreamCodec.unit(new EvadePayload());
+
+    @Override
+    public Type<EvadePayload> type() {
+        return TYPE;
+    }
+
+    /** Registers the mod's network messages (version "1": client and server must have the same). */
+    public static void register(RegisterPayloadHandlersEvent event) {
+        event.registrar("1").playToServer(TYPE, CODEC, EvadePayload::handle);
+    }
+
+    /** On the server's main thread. */
+    private static void handle(EvadePayload payload, IPayloadContext context) {
+        Player player = context.player();
+        PlayerCombat.evade(player, player.level().getGameTime());
+    }
+}

@@ -2,9 +2,12 @@ package dev.bs2mc;
 
 import com.mojang.logging.LogUtils;
 import dev.bs2mc.block.BonfireBlock;
+import dev.bs2mc.combat.PlayerCombat;
 import dev.bs2mc.command.Bs2Commands;
 import dev.bs2mc.dev.DevShot;
 import dev.bs2mc.entity.Bs2Enemy;
+import dev.bs2mc.item.KnightSwordItem;
+import dev.bs2mc.net.EvadePayload;
 import dev.bs2mc.test.Bs2McGameTests;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
@@ -24,6 +27,7 @@ import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.entity.EntityAttributeCreationEvent;
+import net.neoforged.neoforge.event.entity.player.AttackEntityEvent;
 import net.neoforged.neoforge.registries.DeferredBlock;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredItem;
@@ -62,10 +66,10 @@ public class Bs2Mc {
     public static final DeferredItem<BlockItem> BONFIRE_ITEM = ITEMS.registerSimpleBlockItem("bonfire", BONFIRE);
 
     /**
-     * A first weapon (placeholder until weapons come from the game's Weapons.rvdata2).
-     * sword(material, damage, speed): attack damage and speed on top of the material's (iron: +2 damage).
+     * A first weapon (placeholder until weapons come from the game's Weapons.rvdata2): strikes, and guards while the
+     * use button is held. sword(material, damage, speed): attack damage and speed on top of the material's (iron: +2).
      */
-    public static final DeferredItem<Item> KNIGHT_SWORD = ITEMS.registerItem("knight_sword", Item::new,
+    public static final DeferredItem<KnightSwordItem> KNIGHT_SWORD = ITEMS.registerItem("knight_sword", KnightSwordItem::new,
             p -> p.sword(ToolMaterial.IRON, 3.0F, -2.4F));
 
     public static final DeferredHolder<CreativeModeTab, CreativeModeTab> TAB = TABS.register("main", () -> CreativeModeTab.builder()
@@ -86,6 +90,12 @@ public class Bs2Mc {
         modEventBus.addListener((EntityAttributeCreationEvent event) -> event.put(ENEMY.get(), Bs2Enemy.createAttributes().build()));
         // game events (not loading steps) arrive on NeoForge.EVENT_BUS
         NeoForge.EVENT_BUS.addListener((RegisterCommandsEvent event) -> Bs2Commands.register(event.getDispatcher()));
+        // a swing begins: remember how charged it was (Minecraft resets the charge before the blow lands)
+        NeoForge.EVENT_BUS.addListener((AttackEntityEvent event) -> {
+            var p = event.getEntity();
+            if (!p.level().isClientSide()) PlayerCombat.recordSwing(p, p.level().getGameTime(), p.getAttackStrengthScale(0.5F));
+        });
+        modEventBus.addListener(EvadePayload::register);
         Bs2McGameTests.register(modEventBus);
         DevShot.register();                              // development only (-Dbs2mc.devShot=true)
         LOGGER.info("BS2 Minecraft loaded");

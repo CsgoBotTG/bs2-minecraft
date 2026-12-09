@@ -15,6 +15,7 @@ import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 public class Bs2McClient {
     public Bs2McClient(IEventBus modEventBus) {
         modEventBus.addListener(Bs2McClient::registerRenderers);
+        EvadeKey.register(modEventBus);
         DevShotClient.register();                        // development only (-Dbs2mc.devShot=true)
     }
 

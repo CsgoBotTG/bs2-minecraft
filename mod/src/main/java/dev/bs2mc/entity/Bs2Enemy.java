@@ -1,23 +1,35 @@
 package dev.bs2mc.entity;
 
+import dev.bs2mc.combat.Moves;
+import dev.bs2mc.combat.PlayerCombat;
 import dev.bs2mc.data.Bs2Game;
 import dev.bs2mc.data.EnemyData;
 import dev.bs2mc.data.GameFiles;
 import dev.bs2mc.data.Pictures;
 import java.io.IOException;
+import java.util.List;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.server.level.ServerBossEvent;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
+import net.minecraft.world.BossEvent;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.FloatGoal;
 import net.minecraft.world.entity.ai.goal.LookAtPlayerGoal;
-import net.minecraft.world.entity.ai.goal.MeleeAttackGoal;
 import net.minecraft.world.entity.ai.goal.RandomLookAroundGoal;
 import net.minecraft.world.entity.ai.goal.WaterAvoidingRandomStrollGoal;
 import net.minecraft.world.entity.ai.goal.target.HurtByTargetGoal;
@@ -51,6 +63,35 @@ public class Bs2Enemy extends Monster {
     /** The picture's size in the world, in blocks. */
     private static final EntityDataAccessor<Float> PICTURE_W = SynchedEntityData.defineId(Bs2Enemy.class, EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Float> PICTURE_H = SynchedEntityData.defineId(Bs2Enemy.class, EntityDataSerializers.FLOAT);
+    /** The fight's phase ({@link Phase#ordinal()}), which clients show: the wind-up leans in, a stagger reels. */
+    private static final EntityDataAccessor<Byte> PHASE = SynchedEntityData.defineId(Bs2Enemy.class, EntityDataSerializers.BYTE);
+    private static final EntityDataAccessor<Boolean> BOSS = SynchedEntityData.defineId(Bs2Enemy.class, EntityDataSerializers.BOOLEAN);
+
+    /**
+     * The VR mod's enemy states (combat/enemies.js): closing in, winding up a blow (its area on the floor), getting
+     * its breath back, staggered by a Break (open to the big attack), guarding (blows do 30%).
+     */
+    public enum Phase { CHASE, WINDUP, RECOVER, STAGGER, GUARD }
+
+    /** VR: a Break leaves it staggered this long (s). */
+    public static final double STAGGER_TIME = 2.2;
+    /** VR (BREAK_WINDOW): a wind-up can be broken in its first 1.5 s, a boss's in its first 0.8 s. */
+    public static final double BREAK_WINDOW = 1.5, BREAK_WINDOW_BOSS = 0.8;
+    /** Blows on a guarding enemy do this much (VR damage.js). */
+    public static final float GUARDED_MULT = 0.3F;
+    /** A charged swing: Minecraft's attack indicator at least this full. */
+    public static final float STRONG_SWING = 0.9F;
+
+    // the fight, on the server (EnemyCombatGoal runs it)
+    double timer, timer0, cooldown, aim, windupAge;
+    int comboStep, comboLen;
+    dev.bs2mc.data.SkillData skill;
+    Moves.Style style;
+    Moves.Plan plan;
+    dev.bs2mc.combat.AttackZone zone;
+    private ServerBossEvent bossEvent;
+    /** Set in registerGoals, which Mob's constructor calls (so: no initializer here, it would run after and wipe it). */
+    private EnemyCombatGoal combat;
 
     public Bs2Enemy(EntityType<? extends Bs2Enemy> type, Level level) {
         super(type, level);
@@ -65,11 +106,12 @@ public class Bs2Enemy extends Monster {
                 .add(Attributes.FOLLOW_RANGE, 24.0);
     }
 
-    /** AI: goals with priorities (lower runs first). Walk to the nearest player and hit; wander otherwise. */
+    /** AI: goals with priorities (lower runs first). Close in on the nearest player and fight; wander otherwise. */
     @Override
     protected void registerGoals() {
         this.goalSelector.addGoal(0, new FloatGoal(this));
-        this.goalSelector.addGoal(2, new MeleeAttackGoal(this, 1.0, false));
+        combat = new EnemyCombatGoal(this);
+        this.goalSelector.addGoal(2, combat);
         this.goalSelector.addGoal(7, new WaterAvoidingRandomStrollGoal(this, 0.8));
         this.goalSelector.addGoal(8, new LookAtPlayerGoal(this, Player.class, 8.0F));
         this.goalSelector.addGoal(8, new RandomLookAroundGoal(this));
@@ -85,6 +127,8 @@ public class Bs2Enemy extends Monster {
         builder.define(HUE, 0);
         builder.define(PICTURE_W, 1.0F * BLOCKS_PER_METER);
         builder.define(PICTURE_H, 1.8F * BLOCKS_PER_METER);
+        builder.define(PHASE, (byte) 0);
+        builder.define(BOSS, false);
     }
 
     /**
@@ -106,10 +150,19 @@ public class Bs2Enemy extends Monster {
         this.getAttribute(Attributes.MAX_HEALTH).setBaseValue(Math.max(1.0, e.mhp() * STAT_SCALE));
         this.getAttribute(Attributes.ATTACK_DAMAGE).setBaseValue(e.atk() * STAT_SCALE);
         this.getAttribute(Attributes.ARMOR).setBaseValue(Math.min(30.0, e.def() * STAT_SCALE));
-        this.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(0.2 + Math.min(e.agi(), 200) / 2000.0);
+        this.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(moveSpeed(e.agi()));
         if (heal) this.setHealth(this.getMaxHealth());
         this.refreshDimensions();
         return true;
+    }
+
+    /**
+     * The VR mod's walking speed, clamp(1.25 + AGI / 70, 1.3, 3.4) m/s, as Minecraft's movement attribute. A mob walks
+     * about 44 × attribute² blocks a second (ground friction eats the rest), so attribute = √(blocks per second / 44).
+     */
+    static double moveSpeed(int agi) {
+        double mps = Mth.clamp(1.25 + agi / 70.0, 1.3, 3.4);
+        return Math.sqrt(mps * BLOCKS_PER_METER / 44.0);
     }
 
     /**
@@ -139,6 +192,137 @@ public class Bs2Enemy extends Monster {
     public int hue() { return this.entityData.get(HUE); }
     public float pictureWidth() { return this.entityData.get(PICTURE_W); }
     public float pictureHeight() { return this.entityData.get(PICTURE_H); }
+    public boolean isBoss() { return this.entityData.get(BOSS); }
+
+    public Phase phase() {
+        Phase[] all = Phase.values();
+        int i = this.entityData.get(PHASE);
+        return i >= 0 && i < all.length ? all[i] : Phase.CHASE;
+    }
+
+    void setPhase(Phase p) {
+        this.entityData.set(PHASE, (byte) p.ordinal());
+    }
+
+    /** A boss: bigger areas, a shorter Break window and a health bar at the top of the screen. */
+    public void setBoss(boolean boss) {
+        this.entityData.set(BOSS, boss);
+        if (!boss && bossEvent != null) bossEvent.removeAllPlayers();
+    }
+
+    /** The enemy's eight parameters (mhp mmp atk def mat mdf agi luk): from the game, else made up from its attributes. */
+    public int[] params() {
+        EnemyData e = Bs2Game.enemy(enemyId());
+        if (e != null) return e.params().clone();
+        int atk = (int) Math.round(this.getAttributeValue(Attributes.ATTACK_DAMAGE) / STAT_SCALE);
+        int def = (int) Math.round(this.getAttributeValue(Attributes.ARMOR) / STAT_SCALE);
+        return new int[] {(int) Math.round(this.getMaxHealth() / STAT_SCALE), 0, atk, def, atk, def, 50, 0};
+    }
+
+    /** The enemy's actions with their ratings, or just the plain attack when the game is not available. */
+    List<EnemyData.Action> actions() {
+        EnemyData e = Bs2Game.enemy(enemyId());
+        if (e != null && !e.actions().isEmpty()) return e.actions();
+        return List.of(new EnemyData.Action(1, 5, 0, 0, 0));
+    }
+
+    /**
+     * Force Action (the event command 339, and tests): wind up {@code skill} at {@code target} now, whatever it was doing.
+     */
+    public void forceAction(LivingEntity target, dev.bs2mc.data.SkillData skill) {
+        if (this.level() instanceof ServerLevel level && combat != null) {
+            this.setTarget(target);
+            combat.begin(level, target, skill);
+        }
+    }
+
+    /** Can a Break stagger it at all? (Its rate of state 8 is above 0.) */
+    public boolean breakable() {
+        EnemyData e = Bs2Game.enemy(enemyId());
+        return e == null || e.breakRate() > 0;
+    }
+
+    /** Is it open to a Break now: guarding, or early in a wind-up? */
+    public boolean breakOpen() {
+        Phase p = phase();
+        if (!breakable()) return false;
+        return p == Phase.GUARD || (p == Phase.WINDUP && windupAge <= (isBoss() ? BREAK_WINDOW_BOSS : BREAK_WINDOW));
+    }
+
+    /** Break (BS2's command): the blow it winds up is lost, and it stands open for {@link #STAGGER_TIME}. */
+    public void breakEnemy() {
+        setPhase(Phase.STAGGER);
+        timer = STAGGER_TIME;
+        comboStep = 0;
+        plan = null;
+        zone = null;
+        this.getNavigation().stop();
+        if (this.level() instanceof ServerLevel level) {
+            level.playSound(null, getX(), getY(), getZ(), SoundEvents.ANVIL_LAND, SoundSource.HOSTILE, 0.8F, 0.5F);
+            level.sendParticles(ParticleTypes.CRIT, getX(), getY() + getBbHeight() * 0.6, getZ(), 24, getBbWidth() * 0.4, getBbHeight() * 0.3, getBbWidth() * 0.4, 0.3);
+        }
+    }
+
+    /**
+     * A blow on it (combat/damage.js playerHitEnemy): the perfect guard's power; a charged swing early in a wind-up or on
+     * a guard breaks it; a charged swing on a staggered one is the big attack (×2, and it gets up); a guard takes 70%
+     * off; one that has not noticed the player yet takes a backstab (×2).
+     */
+    @Override
+    public boolean hurtServer(ServerLevel level, DamageSource source, float damage) {
+        if (source.getEntity() instanceof Player p && source.getDirectEntity() == p) {
+            long now = level.getGameTime();
+            damage *= PlayerCombat.damageMult(p, now);
+            boolean strong = PlayerCombat.swingStrength(p, now) >= STRONG_SWING;
+            Phase ph = phase();
+            if (ph == Phase.STAGGER) {
+                if (strong) {
+                    damage *= 2;
+                    bigAttack(level);
+                }
+            } else if (this.getTarget() == null) {
+                damage *= 2;                                  // a backstab
+            } else if (ph == Phase.GUARD) {
+                damage *= GUARDED_MULT;
+                if (strong && breakOpen()) breakEnemy();
+            } else if (strong && breakOpen()) {
+                breakEnemy();
+            }
+        }
+        return super.hurtServer(level, source, damage);
+    }
+
+    /** The big attack the Break opened: a heavy crunch, gold sparks, and the enemy gets up. */
+    private void bigAttack(ServerLevel level) {
+        level.playSound(null, getX(), getY(), getZ(), SoundEvents.PLAYER_ATTACK_CRIT, SoundSource.PLAYERS, 1.0F, 0.6F);
+        level.sendParticles(new net.minecraft.core.particles.DustParticleOptions(0xFFC070, 1.6F), getX(), getY() + getBbHeight() * 0.5, getZ(), 24, 0.5, 0.5, 0.5, 0);
+        level.sendParticles(ParticleTypes.ENCHANTED_HIT, getX(), getY() + getBbHeight() * 0.5, getZ(), 30, 0.4, 0.4, 0.4, 0.5);
+        setPhase(Phase.RECOVER);
+        timer = 0.5;
+    }
+
+    @Override
+    protected void customServerAiStep(ServerLevel level) {
+        super.customServerAiStep(level);
+        if (!isBoss()) return;
+        if (bossEvent == null) {
+            bossEvent = new ServerBossEvent(this.getUUID(), this.getDisplayName(), BossEvent.BossBarColor.RED, BossEvent.BossBarOverlay.PROGRESS);
+        }
+        bossEvent.setProgress(this.getHealth() / this.getMaxHealth());
+        if (this.tickCount % 10 == 0) {
+            // the bar shows to the party close by (the VR mod's boss fight: everyone in it)
+            for (ServerPlayer p : level.players()) {
+                boolean near = p.isAlive() && p.distanceToSqr(this) < 32 * 32;
+                if (near) bossEvent.addPlayer(p); else bossEvent.removePlayer(p);
+            }
+        }
+    }
+
+    @Override
+    public void remove(Entity.RemovalReason reason) {
+        if (bossEvent != null) bossEvent.removeAllPlayers();
+        super.remove(reason);
+    }
 
     /**
      * The hitbox: as tall as the picture, narrower than it (arms, wings and weapons stick out of the body;
@@ -171,6 +355,7 @@ public class Bs2Enemy extends Monster {
         output.putInt("BattlerHue", hue());
         output.putFloat("PictureW", pictureWidth());
         output.putFloat("PictureH", pictureHeight());
+        output.putBoolean("Boss", isBoss());
     }
 
     @Override
@@ -180,6 +365,7 @@ public class Bs2Enemy extends Monster {
         this.entityData.set(HUE, input.getIntOr("BattlerHue", 0));
         this.entityData.set(PICTURE_W, input.getFloatOr("PictureW", pictureWidth()));
         this.entityData.set(PICTURE_H, input.getFloatOr("PictureH", pictureHeight()));
+        this.entityData.set(BOSS, input.getBooleanOr("Boss", false));
         int id = input.getIntOr("EnemyId", 0);
         if (!setEnemy(id, false)) this.entityData.set(ENEMY_ID, id);   // no game here: keep what was saved
     }

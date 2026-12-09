@@ -64,6 +64,30 @@ class GameDataTest {
     }
 
     @Test
+    void skillsActionsAndHero() throws IOException {
+        List<SkillData> skills = SkillData.loadAll(game);
+        assertEquals(1000, skills.size());
+        SkillData attack = skills.get(1);
+        assertEquals("a.atk * 4 - b.def * 2", attack.formula());
+        assertEquals(20, attack.variance());
+        assertEquals(1, attack.hitType());
+        assertEquals("500", skills.get(54).formula());
+        assertEquals("a.atk * 8 - b.def * 2", skills.get(55).formula());
+
+        List<EnemyData> enemies = EnemyData.loadAll(game);
+        EnemyData knight = enemies.get(3);
+        assertEquals(List.of(2, 54, 55), knight.actions().stream().map(EnemyData.Action::skillId).toList());
+        assertEquals(List.of(5, 5, 9), knight.actions().stream().map(EnemyData.Action::rating).toList());
+        assertEquals(0.01, knight.breakRate(), 1e-9);              // Break only while it charges (VR: x10000 then)
+        assertEquals(0, enemies.get(10).breakRate());              // a boss no Break staggers
+        assertEquals(322, enemies.stream().filter(e -> e != null && e.breakRate() == 0).count());
+
+        int[][] hero = HeroData.readParams(game);
+        assertArrayEquals(new int[] {900, 180, 27, 27, 27, 27, 55, 55}, hero[Bs2Game.REFERENCE_LEVEL]);
+        assertArrayEquals(new int[] {5350, 1070, 138, 138, 138, 138, 277, 277}, hero[99]);
+    }
+
+    @Test
     void databaseFiles() throws IOException {
         List<?> tilesets = assertInstanceOf(List.class, game.loadData("Tilesets"));
         assertEquals(181, tilesets.size());
