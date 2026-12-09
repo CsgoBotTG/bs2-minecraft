@@ -1,0 +1,67 @@
+package dev.bs2mc;
+
+import com.mojang.logging.LogUtils;
+import dev.bs2mc.block.BonfireBlock;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.CreativeModeTab;
+import net.minecraft.world.item.CreativeModeTabs;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ToolMaterial;
+import net.minecraft.world.level.block.SoundType;
+import net.minecraft.world.level.material.MapColor;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.common.Mod;
+import net.neoforged.neoforge.registries.DeferredBlock;
+import net.neoforged.neoforge.registries.DeferredHolder;
+import net.neoforged.neoforge.registries.DeferredItem;
+import net.neoforged.neoforge.registries.DeferredRegister;
+import org.slf4j.Logger;
+
+/**
+ * The mod's entry point. NeoForge creates this class when the game loads the mod (the id must match neoforge.mods.toml).
+ *
+ * Terms:
+ *  - registry: Minecraft's list of everything of one kind (blocks, items...), each under an id like "bs2mc:bonfire".
+ *  - DeferredRegister: NeoForge's helper that adds our entries to a registry at the right moment of loading.
+ *  - mod event bus: where NeoForge announces loading steps to this mod (the registers listen on it).
+ */
+@Mod(Bs2Mc.MODID)
+public class Bs2Mc {
+    public static final String MODID = "bs2mc";
+    public static final Logger LOGGER = LogUtils.getLogger();
+
+    public static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks(MODID);
+    public static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(MODID);
+    public static final DeferredRegister<CreativeModeTab> TABS = DeferredRegister.create(Registries.CREATIVE_MODE_TAB, MODID);
+
+    /** Bonfire (костёр): rest to heal and set the respawn point - BLACK SOULS II's checkpoint. */
+    public static final DeferredBlock<BonfireBlock> BONFIRE = BLOCKS.registerBlock("bonfire", BonfireBlock::new,
+            p -> p.mapColor(MapColor.PODZOL).strength(-1.0F, 3600000.0F)    // unbreakable, like bedrock (adventure world)
+                    .sound(SoundType.WOOD).lightLevel(state -> 15).noOcclusion());
+    public static final DeferredItem<BlockItem> BONFIRE_ITEM = ITEMS.registerSimpleBlockItem("bonfire", BONFIRE);
+
+    /**
+     * A first weapon (placeholder until weapons come from the game's Weapons.rvdata2).
+     * sword(material, damage, speed): attack damage and speed on top of the material's (iron: +2 damage).
+     */
+    public static final DeferredItem<Item> KNIGHT_SWORD = ITEMS.registerItem("knight_sword", Item::new,
+            p -> p.sword(ToolMaterial.IRON, 3.0F, -2.4F));
+
+    public static final DeferredHolder<CreativeModeTab, CreativeModeTab> TAB = TABS.register("main", () -> CreativeModeTab.builder()
+            .title(Component.translatable("itemGroup.bs2mc"))
+            .withTabsBefore(CreativeModeTabs.COMBAT)
+            .icon(() -> BONFIRE_ITEM.get().getDefaultInstance())
+            .displayItems((params, output) -> {
+                output.accept(BONFIRE_ITEM.get());
+                output.accept(KNIGHT_SWORD.get());
+            }).build());
+
+    public Bs2Mc(IEventBus modEventBus) {
+        BLOCKS.register(modEventBus);
+        ITEMS.register(modEventBus);
+        TABS.register(modEventBus);
+        LOGGER.info("BS2 Minecraft loaded");
+    }
+}

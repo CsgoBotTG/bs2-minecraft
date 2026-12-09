@@ -1,0 +1,90 @@
+package dev.bs2mc.block;
+
+import com.mojang.serialization.MapCodec;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ClientboundSetSubtitleTextPacket;
+import net.minecraft.network.protocol.game.ClientboundSetTitleTextPacket;
+import net.minecraft.network.protocol.game.ClientboundSetTitlesAnimationPacket;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.storage.LevelData;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.phys.shapes.VoxelShape;
+
+/**
+ * Bonfire (костёр). Right-click (use) it to rest:
+ *  - health back to full, burning put out;
+ *  - the respawn point moves here (where the player stands), so death brings you back to this bonfire;
+ *  - "BONFIRE LIT" on screen, as in the VR mod.
+ * Later (CLAUDE.md section 9): resting respawns the enemies for the whole party, bonfires become travel points,
+ * and the bonfires of the game's maps are placed by the map builder.
+ */
+public class BonfireBlock extends Block {
+    public static final MapCodec<BonfireBlock> CODEC = simpleCodec(BonfireBlock::new);
+    private static final VoxelShape SHAPE = Block.column(16.0, 0.0, 7.0);     // as low as a campfire
+
+    public BonfireBlock(Properties properties) {
+        super(properties);
+    }
+
+    @Override
+    protected MapCodec<? extends Block> codec() {
+        return CODEC;
+    }
+
+    @Override
+    protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
+        return SHAPE;
+    }
+
+    @Override
+    protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
+        if (level instanceof ServerLevel serverLevel && player instanceof ServerPlayer sp) {
+            rest(serverLevel, pos, sp);
+        }
+        return InteractionResult.SUCCESS;
+    }
+
+    /** Resting at a bonfire (server side). */
+    public static void rest(ServerLevel level, BlockPos bonfire, ServerPlayer player) {
+        player.setHealth(player.getMaxHealth());
+        player.clearFire();
+        // respawn where the player stands now (a free spot beside the bonfire); forced: no bed needed there
+        var spot = LevelData.RespawnData.of(level.dimension(), player.blockPosition(), player.getYRot(), 0.0F);
+        player.setRespawnPosition(new ServerPlayer.RespawnConfig(spot, true), false);
+        player.connection.send(new ClientboundSetTitlesAnimationPacket(10, 50, 20));
+        player.connection.send(new ClientboundSetTitleTextPacket(Component.translatable("message.bs2mc.bonfire_lit")));
+        player.connection.send(new ClientboundSetSubtitleTextPacket(Component.translatable("message.bs2mc.bonfire_rest")));
+        level.playSound(null, bonfire, SoundEvents.FIRECHARGE_USE, SoundSource.BLOCKS, 1.0F, 0.8F);
+        level.sendParticles(ParticleTypes.FLAME, bonfire.getX() + 0.5, bonfire.getY() + 0.6, bonfire.getZ() + 0.5, 30, 0.3, 0.4, 0.3, 0.02);
+        // TODO(CLAUDE.md 9.11): respawn the enemies of the whole party once enemies exist
+    }
+
+    /** Client side, every few ticks: the fire's crackle and sparks (as a campfire). */
+    @Override
+    public void animateTick(BlockState state, Level level, BlockPos pos, RandomSource random) {
+        if (random.nextInt(10) == 0) {
+            level.playLocalSound(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, SoundEvents.CAMPFIRE_CRACKLE,
+                    SoundSource.BLOCKS, 0.5F + random.nextFloat(), random.nextFloat() * 0.7F + 0.6F, false);
+        }
+        if (random.nextInt(3) == 0) {
+            level.addParticle(ParticleTypes.FLAME, pos.getX() + 0.3 + random.nextDouble() * 0.4, pos.getY() + 0.5,
+                    pos.getZ() + 0.3 + random.nextDouble() * 0.4, 0.0, 0.02, 0.0);
+        }
+        if (random.nextInt(4) == 0) {
+            level.addParticle(ParticleTypes.SMOKE, pos.getX() + 0.5, pos.getY() + 0.8, pos.getZ() + 0.5, 0.0, 0.05, 0.0);
+        }
+    }
+}
