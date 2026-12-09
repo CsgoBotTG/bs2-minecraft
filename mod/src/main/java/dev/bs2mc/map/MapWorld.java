@@ -65,7 +65,36 @@ public final class MapWorld {
     }
 
     /** A player's tick (every 4th): on an exit cell they did not just arrive on, the party goes where it leads. */
+    /**
+     * Proportions. The maps are 2 blocks a tile, and the game's hero is about 1.45 tiles tall (furniture 1-2 tiles, walls
+     * 2-4): a 1.8-block player stood below a tile and everything looked huge. On a map the player is 1.6 times bigger
+     * (2.9 blocks, 1 wide: through a one-tile way), steps up 2 blocks without jumping (a stair step, a one-tile ledge;
+     * step height does not grow with the scale) and goes 1.6 times as fast (the hero's ~3.5 tiles a second). Off the
+     * maps all of it goes away. Textures, maps, combat numbers and saves stay as they are.
+     */
+    static final Identifier SIZE = Identifier.fromNamespaceAndPath(Bs2Mc.MODID, "map_scale");
+    static final double SIZE_UP = 0.6, STEP_UP = 1.5, PACE_UP = 0.6;
+
+    private static void proportions(ServerPlayer player, boolean on) {
+        var scale = player.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.SCALE);
+        if (scale == null || scale.hasModifier(SIZE) == on) return;
+        var mult = net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.ADD_MULTIPLIED_BASE;
+        var add = net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.ADD_VALUE;
+        var step = player.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.STEP_HEIGHT);
+        var pace = player.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED);
+        if (on) {
+            scale.addOrUpdateTransientModifier(new net.minecraft.world.entity.ai.attributes.AttributeModifier(SIZE, SIZE_UP, mult));
+            if (step != null) step.addOrUpdateTransientModifier(new net.minecraft.world.entity.ai.attributes.AttributeModifier(SIZE, STEP_UP, add));
+            if (pace != null) pace.addOrUpdateTransientModifier(new net.minecraft.world.entity.ai.attributes.AttributeModifier(SIZE, PACE_UP, mult));
+        } else {
+            scale.removeModifier(SIZE);
+            if (step != null) step.removeModifier(SIZE);
+            if (pace != null) pace.removeModifier(SIZE);
+        }
+    }
+
     public static void tick(ServerPlayer player) {
+        proportions(player, player.level().dimension() == WONDERLAND);
         if (player.tickCount % 4 != 0 || player.level().dimension() != WONDERLAND || player.isSpectator()) return;
         ServerLevel level = (ServerLevel) player.level();
         int bx = player.getBlockX(), bz = player.getBlockZ();
