@@ -58,6 +58,8 @@ neoForge {
         clientShot {
             client()
             systemProperty 'bs2mc.devShot', 'true'
+            // -PshotMap=44: a map built from the game instead of the enemies
+            systemProperty 'bs2mc.devShotMap', (project.findProperty('shotMap') ?: '0').toString()
             programArguments.addAll '--quickPlaySingleplayer', 'bs2shot'
         }
 
@@ -88,6 +90,9 @@ neoForge {
         configureEach {
             // Dev runs read the repository's own copy of the game (../gamedata); players set gameDir in the config instead.
             systemProperty 'bs2mc.gameDir', file('../gamedata').absolutePath
+            systemProperty 'bs2mc.mapsDir', file('../out/maps').absolutePath
+            // file names of the game are Japanese: without a UTF-8 locale (bare Linux containers) Java cannot open them
+            environment 'LC_ALL', 'C.UTF-8'
             // Recommended logging data for a userdev environment
             // The markers can be added/remove as needed separated by commas.
             // "SCAN": For mods scan.

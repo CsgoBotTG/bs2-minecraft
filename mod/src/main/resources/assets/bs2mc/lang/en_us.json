@@ -16,5 +16,8 @@
   "hud.bs2mc.state_seconds": "%s  %ss",
   "message.bs2mc.arena_closed": "The fog closes in",
   "message.bs2mc.arena_won": "VICTORY ACHIEVED - the fog lifts",
-  "message.bs2mc.boss_phase": "%s rages - a new phase!"
+  "message.bs2mc.boss_phase": "%s rages - a new phase!",
+  "command.bs2mc.no_map": "No map file %s - export it with tools/export-map.mjs",
+  "command.bs2mc.built": "Map %s built: %s×%s blocks in %s ms",
+  "block.bs2mc.tile": "Tile"
 }

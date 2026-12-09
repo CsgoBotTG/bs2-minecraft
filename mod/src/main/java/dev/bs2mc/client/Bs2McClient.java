@@ -17,6 +17,13 @@ public class Bs2McClient {
         modEventBus.addListener(Bs2McClient::registerRenderers);
         EvadeKey.register(modEventBus);
         StatesHud.register(modEventBus);
+        // the maps built from the game: their tiles - the pack of sheets, the block model, the layouts from the server
+        modEventBus.addListener((net.neoforged.neoforge.client.event.RegisterBlockStateModels event) ->
+                event.registerModel(net.minecraft.resources.Identifier.fromNamespaceAndPath(dev.bs2mc.Bs2Mc.MODID, "tile"), TileModel.Unbaked.MAP_CODEC));
+        modEventBus.addListener((net.neoforged.neoforge.event.AddPackFindersEvent event) -> {
+            if (event.getPackType() == net.minecraft.server.packs.PackType.CLIENT_RESOURCES) event.addRepositorySource(TilePack::load);
+        });
+        dev.bs2mc.net.MapLayoutPayload.receiver = ClientMaps::set;
         DevShotClient.register();                        // development only (-Dbs2mc.devShot=true)
     }
 

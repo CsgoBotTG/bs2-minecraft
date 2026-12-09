@@ -60,6 +60,7 @@ public final class Bs2Game {
         enemies = null;
         skills = null;
         states = null;
+        tilesets = null;
         heroParams = null;
     }
 
@@ -96,6 +97,29 @@ public final class Bs2Game {
     }
 
     /** All states, index = state id. Empty when the game is not available. */
+    private static List<TilesetData> tilesets;
+
+    /** Tilesets.rvdata2 (index = tileset id; empty without the game). */
+    public static synchronized List<TilesetData> tilesets() {
+        if (tilesets == null) {
+            tilesets = List.of();
+            GameFiles f = files();
+            if (f != null) {
+                try {
+                    tilesets = TilesetData.loadAll(f);
+                } catch (IOException | RuntimeException e) {
+                    LOGGER.error("Could not read Tilesets.rvdata2", e);
+                }
+            }
+        }
+        return tilesets;
+    }
+
+    public static TilesetData tileset(int id) {
+        List<TilesetData> all = tilesets();
+        return id >= 0 && id < all.size() ? all.get(id) : null;
+    }
+
     public static synchronized List<StateData> states() {
         if (states == null) {
             states = List.of();

@@ -1,0 +1,94 @@
+package dev.bs2mc.map;
+
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
+import java.util.stream.IntStream;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.codec.StreamCodec;
+
+/**
+ * A map of the game built in the world: which map, its tileset, where its north-west corner is (block x, the floor's
+ * y, block z), its size in tiles and the three tile layers of every cell ({@code tiles[(x + y·w)·3 + z]}). The server
+ * keeps these ({@link MapPlacements}) and tells clients, whose tile model ({@code client.TileModel}) finds by a
+ * block's position which quarter of which tiles it shows. 1 tile = {@link #BLOCKS} × {@link #BLOCKS} blocks.
+ */
+public record MapLayout(int mapId, int tilesetId, int ox, int oy, int oz, int width, int height, int[] tiles, int[] tops) {
+    public static final int BLOCKS = 2;
+    /** In {@link #tops}: the cell has no column (a pit, nothing drawn). */
+    public static final int NO_TOP = Integer.MIN_VALUE;
+
+    public static final Codec<MapLayout> CODEC = RecordCodecBuilder.create(i -> i.group(
+            Codec.INT.fieldOf("map").forGetter(MapLayout::mapId),
+            Codec.INT.fieldOf("tileset").forGetter(MapLayout::tilesetId),
+            Codec.INT.fieldOf("x").forGetter(MapLayout::ox),
+            Codec.INT.fieldOf("y").forGetter(MapLayout::oy),
+            Codec.INT.fieldOf("z").forGetter(MapLayout::oz),
+            Codec.INT.fieldOf("width").forGetter(MapLayout::width),
+            Codec.INT.fieldOf("height").forGetter(MapLayout::height),
+            Codec.INT_STREAM.xmap(IntStream::toArray, IntStream::of).fieldOf("tiles").forGetter(MapLayout::tiles),
+            Codec.INT_STREAM.xmap(IntStream::toArray, IntStream::of).optionalFieldOf("tops", new int[0]).forGetter(MapLayout::tops)
+    ).apply(i, MapLayout::new));
+
+    public static final StreamCodec<RegistryFriendlyByteBuf, MapLayout> STREAM_CODEC = StreamCodec.of(
+            (buf, m) -> {
+                buf.writeVarInt(m.mapId); buf.writeVarInt(m.tilesetId);
+                buf.writeInt(m.ox); buf.writeInt(m.oy); buf.writeInt(m.oz);
+                buf.writeVarInt(m.width); buf.writeVarInt(m.height);
+                for (int t : m.tiles) buf.writeVarInt(t);
+                buf.writeVarInt(m.tops.length);
+                for (int t : m.tops) buf.writeInt(t);
+            },
+            buf -> {
+                int map = buf.readVarInt(), ts = buf.readVarInt();
+                int x = buf.readInt(), y = buf.readInt(), z = buf.readInt();
+                int w = buf.readVarInt(), h = buf.readVarInt();
+                if (w <= 0 || h <= 0 || w > 1000 || h > 1000) throw new IllegalArgumentException("bad map size " + w + "x" + h);
+                int[] t = new int[w * h * 3];
+                for (int k = 0; k < t.length; k++) t[k] = buf.readVarInt();
+                int n = buf.readVarInt();
+                if (n != 0 && n != w * h) throw new IllegalArgumentException("bad map tops " + n);
+                int[] tops = new int[n];
+                for (int k = 0; k < tops.length; k++) tops[k] = buf.readInt();
+                return new MapLayout(map, ts, x, y, z, w, h, t, tops);
+            });
+
+    /** Does block column (x, z) lie on this map? */
+    public boolean covers(int x, int z) {
+        return x >= ox && z >= oz && x < ox + width * BLOCKS && z < oz + height * BLOCKS;
+    }
+
+    /** Tile of layer {@code layer} (0-2) of the cell under block column (x, z). */
+    public int tileAt(int x, int z, int layer) {
+        int cx = Math.floorDiv(x - ox, BLOCKS), cy = Math.floorDiv(z - oz, BLOCKS);
+        return tiles[(cx + cy * width) * 3 + layer];
+    }
+
+    /** Cell (column, row) of block column (x, z): {cx, cy}. */
+    public int cellX(int x) {
+        return Math.floorDiv(x - ox, BLOCKS);
+    }
+
+    public int cellY(int z) {
+        return Math.floorDiv(z - oz, BLOCKS);
+    }
+
+    public boolean inside(int cx, int cy) {
+        return cx >= 0 && cy >= 0 && cx < width && cy < height;
+    }
+
+    /** Tile of layer {@code layer} of cell (cx, cy), which must be {@link #inside}. */
+    public int tile(int cx, int cy, int layer) {
+        return tiles[(cx + cy * width) * 3 + layer];
+    }
+
+    /** The y of the top block of cell (cx, cy)'s column; {@link #NO_TOP} for none or off the map. */
+    public int top(int cx, int cy) {
+        return inside(cx, cy) && tops.length == width * height ? tops[cx + cy * width] : NO_TOP;   // (older saves: none)
+    }
+
+    /** Which quarter of its cell block column (x, z) is (TilePieces' 0-3). */
+    public int quarterAt(int x, int z) {
+        return Math.floorMod(z - oz, BLOCKS) * 2 + Math.floorMod(x - ox, BLOCKS);
+    }
+}

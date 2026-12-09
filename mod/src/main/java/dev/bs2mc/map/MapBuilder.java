@@ -1,0 +1,109 @@
+package dev.bs2mc.map;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import dev.bs2mc.Bs2Config;
+import dev.bs2mc.Bs2Mc;
+import dev.bs2mc.net.MapLayoutPayload;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.neoforged.fml.loading.FMLPaths;
+import net.neoforged.neoforge.network.PacketDistributor;
+
+/**
+ * Builds a map of the game in the world from the extractor's JSON (tools/export-map.mjs: per cell its floor height,
+ * solid columns with base and top, pits, and its three tiles): 1 tile = 2×2 blocks, heights in tiles × 2. Every block
+ * is {@code bs2mc:tile}; the client paints it with its cell's tiles.
+ */
+public final class MapBuilder {
+    /** Under the lowest floor this many more blocks of ground. */
+    public static final int GROUND = 2;
+    /** Above every column this many blocks are cleared (grass, the last build). */
+    public static final int CLEAR = 4;
+
+    private MapBuilder() {}
+
+    /**
+     * Where the extractor's JSON is: {@code -Dbs2mc.mapsDir} (dev runs: the repository's out/maps), else
+     * {@code <game folder>/bs2mc-maps}, else {@code bs2mc/maps} in Minecraft's folder.
+     */
+    public static Path mapsDir() {
+        String dir = System.getProperty("bs2mc.mapsDir", "");
+        if (!dir.isBlank()) return Path.of(dir);
+        Path inGame = Bs2Config.gameDir().resolve("bs2mc-maps");
+        return Files.isDirectory(inGame) ? inGame : FMLPaths.GAMEDIR.get().resolve("bs2mc").resolve("maps");
+    }
+
+    public static Path jsonOf(int mapId) {
+        return mapsDir().resolve(String.format("Map%03d.json", mapId));
+    }
+
+    /**
+     * Builds map {@code mapId} with its north-west corner at {@code corner} (whose y is the floor of height 0: one
+     * stands there) and tells everyone in the level.
+     *
+     * @return the layout built
+     */
+    public static MapLayout build(ServerLevel level, int mapId, BlockPos corner) throws IOException {
+        JsonObject json = JsonParser.parseString(Files.readString(jsonOf(mapId), StandardCharsets.UTF_8)).getAsJsonObject();
+        int w = json.get("width").getAsInt(), h = json.get("height").getAsInt();
+        int tilesetId = json.has("tileset") && json.get("tileset").isJsonObject()
+                ? json.getAsJsonObject("tileset").get("id").getAsInt() : json.get("tileset").getAsInt();
+        int[] tiles = new int[w * h * 3], tops = new int[w * h];
+        BlockState tile = Bs2Mc.TILE.get().defaultBlockState(), air = Blocks.AIR.defaultBlockState();
+        int ox = corner.getX(), oy = corner.getY(), oz = corner.getZ();
+        int lowest = Integer.MAX_VALUE;
+        List<int[]> columns = new ArrayList<>();             // x, y (cell), top block y; or no top: a pit / nothing
+        for (JsonElement e : json.getAsJsonArray("cells")) {
+            JsonObject c = e.getAsJsonObject();
+            int x = c.get("x").getAsInt(), y = c.get("y").getAsInt();
+            JsonArray t = c.getAsJsonArray("tiles");
+            for (int z = 0; z < 3 && z < t.size(); z++) tiles[(x + y * w) * 3 + z] = t.get(z).getAsInt();
+            boolean empty = c.has("empty") && c.get("empty").getAsBoolean();
+            boolean pit = c.has("pit") && c.get("pit").getAsBoolean();
+            boolean solid = c.has("solid") && c.get("solid").getAsBoolean();
+            double height = solid && c.has("top") ? c.get("top").getAsDouble() : c.has("floor") ? c.get("floor").getAsDouble() : 0;
+            int top = oy - 1 + (int) Math.round(height * MapLayout.BLOCKS);
+            boolean none = empty || (pit && !solid);
+            columns.add(new int[] {x, y, none ? Integer.MIN_VALUE : top});
+            tops[x + y * w] = none ? MapLayout.NO_TOP : top;
+            if (!none) lowest = Math.min(lowest, top);
+        }
+        int bottom = (lowest == Integer.MAX_VALUE ? oy - 1 : Math.min(lowest, oy - 1)) - GROUND;
+        BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
+        for (int[] col : columns) {
+            int top = col[2];
+            for (int dx = 0; dx < MapLayout.BLOCKS; dx++) for (int dz = 0; dz < MapLayout.BLOCKS; dz++) {
+                int bx = ox + col[0] * MapLayout.BLOCKS + dx, bz = oz + col[1] * MapLayout.BLOCKS + dz;
+                int to = top == Integer.MIN_VALUE ? bottom - 1 : top;
+                for (int y = bottom; y <= to; y++) level.setBlock(p.set(bx, y, bz), tile, Block.UPDATE_CLIENTS);
+                for (int y = Math.max(to + 1, bottom); y <= Math.max(to, oy) + CLEAR; y++) {
+                    p.set(bx, y, bz);
+                    if (!level.getBlockState(p).isAir()) level.setBlock(p, air, Block.UPDATE_CLIENTS);
+                }
+            }
+        }
+        MapLayout layout = new MapLayout(mapId, tilesetId, ox, oy, oz, w, h, tiles, tops);
+        MapPlacements.get(level).add(layout);
+        for (ServerPlayer pl : level.players()) send(pl);
+        return layout;
+    }
+
+    /** Tells {@code player} every map built in their level. */
+    public static void send(ServerPlayer player) {
+        if (!player.connection.hasChannel(MapLayoutPayload.TYPE)) return;
+        PacketDistributor.sendToPlayer(player, new MapLayoutPayload(MapPlacements.get(player.level()).maps()));
+    }
+}

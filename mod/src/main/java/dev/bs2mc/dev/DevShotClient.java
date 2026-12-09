@@ -30,8 +30,15 @@ public final class DevShotClient {
         if (mc.screen != null && ++waited < 2400) return;
         ticks++;
         if (ticks == 1) mc.options.hideGui = true;
+        if (DevShot.MAP > 0 && ticks == 100) {           // the map from above its south edge, looking north and down
+            mc.player.setYRot(180.0F);
+            mc.player.setXRot(40.0F);
+        }
         if (ticks == 140) shot(mc, "front");
-        if (ticks == 150) {                              // to the right of the row, looking along it (west)
+        if (DevShot.MAP > 0 && ticks == 150) {           // down on the floor, near the middle
+            mc.player.setPos(mc.player.getX() * 0.6, 103.0, mc.player.getZ() * 0.45);
+            mc.player.setXRot(15.0F);
+        } else if (ticks == 150) {                       // to the right of the row, looking along it (west)
             mc.player.setPos(10.5, 100.0, 5.0);
             mc.player.setYRot(65.0F);
             mc.player.setXRot(8.0F);

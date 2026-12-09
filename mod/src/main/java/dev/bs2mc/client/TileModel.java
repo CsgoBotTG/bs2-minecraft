@@ -1,0 +1,203 @@
+package dev.bs2mc.client;
+
+import com.mojang.serialization.MapCodec;
+import dev.bs2mc.data.Bs2Game;
+import dev.bs2mc.data.TilesetData;
+import dev.bs2mc.map.MapLayout;
+import dev.bs2mc.map.TilePieces;
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.model.geom.builders.UVPair;
+import net.minecraft.client.renderer.Sheets;
+import net.minecraft.client.renderer.block.BlockAndTintGetter;
+import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
+import net.minecraft.client.renderer.block.dispatch.BlockStateModelPart;
+import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
+import net.minecraft.client.renderer.texture.TextureAtlas;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.resources.model.ModelBaker;
+import net.minecraft.client.resources.model.geometry.BakedQuad;
+import net.minecraft.client.resources.model.sprite.Material;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.data.AtlasIds;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.block.state.BlockState;
+import net.neoforged.neoforge.client.model.DynamicBlockStateModel;
+import net.neoforged.neoforge.client.model.block.CustomUnbakedBlockStateModel;
+import org.joml.Vector3f;
+
+/**
+ * The look of {@code bs2mc:tile}: by the block's position, the map built there ({@link ClientMaps}), its cell and the
+ * quarter of the cell the block is; each face shows that quarter of the cell's three tile layers, one over the other
+ * (pieces cut from the tileset sheets of the generated pack, {@link TilePack}). Off any map, or without the game, it
+ * is plain stone.
+ */
+public final class TileModel implements DynamicBlockStateModel {
+    private final Material.Baked fallback;
+    private final Part stone;
+
+    private TileModel(Material.Baked fallback) {
+        this.fallback = fallback;
+        Map<Direction, List<BakedQuad>> q = new EnumMap<>(Direction.class);
+        for (Direction d : Direction.values()) q.put(d, List.of(quad(d, fallback.sprite(), 0, 0, 1, 1, 0)));
+        this.stone = new Part(q, fallback);
+    }
+
+    @Override
+    public void collectParts(BlockAndTintGetter level, BlockPos pos, BlockState state, RandomSource random, List<BlockStateModelPart> parts) {
+        MapLayout m = ClientMaps.at(pos.getX(), pos.getZ());
+        TilesetData ts = m == null ? null : Bs2Game.tileset(m.tilesetId());
+        if (ts == null) {
+            parts.add(stone);
+            return;
+        }
+        int x = pos.getX(), y = pos.getY(), z = pos.getZ();
+        int cx = m.cellX(x), cy = m.cellY(z);
+        int xq = Math.floorMod(x - m.ox(), MapLayout.BLOCKS), zq = Math.floorMod(z - m.oz(), MapLayout.BLOCKS);
+        Map<Direction, List<BakedQuad>> quads = new EnumMap<>(Direction.class);
+        for (Direction d : Direction.values()) {
+            int artX = cx, artY = cy, q = zq * 2 + xq;
+            if (d.getAxis().isHorizontal()) {
+                // A side face: the game draws a wall's face on the rows under its top, so the face hangs the art of
+                // the cells above this one: from the floor in front of the face up, row cy, cy-1, cy-2...
+                int nx = cx, ny = cy;
+                if (d == Direction.SOUTH && zq == 1) ny++;
+                else if (d == Direction.NORTH && zq == 0) ny--;
+                else if (d == Direction.EAST && xq == 1) nx++;
+                else if (d == Direction.WEST && xq == 0) nx--;
+                if (nx != cx || ny != cy) {
+                    int base = m.top(nx, ny);
+                    if (base == MapLayout.NO_TOP) base = m.oy() - 1;
+                    int k = Math.max(0, y - base - 1);             // blocks above the floor in front
+                    int row = cy - k / MapLayout.BLOCKS;
+                    if (row >= 0) artY = row;
+                    int across = switch (d) {                      // left/right half, as seen from outside
+                        case SOUTH -> xq;
+                        case NORTH -> 1 - xq;
+                        case EAST -> 1 - zq;
+                        default -> zq;
+                    };
+                    q = (k % 2 == 1 ? 0 : 2) + across;             // the upper or lower half of the tile
+                }
+            }
+            List<BakedQuad> list = layers(m, ts, artX, artY, q, d);
+            quads.put(d, list.isEmpty() ? stone.getQuads(d) : list);
+        }
+        parts.add(new Part(quads, fallback));
+    }
+
+    /** The quads of one face: quarter {@code q} of the three tile layers of cell (cx, cy), lowest first. */
+    private static List<BakedQuad> layers(MapLayout m, TilesetData ts, int cx, int cy, int q, Direction d) {
+        int[] at = new int[2];
+        List<BakedQuad> list = new ArrayList<>(3);
+        for (int layer = 0; layer < 3; layer++) {
+            int sheet = TilePieces.piece(m.tile(cx, cy, layer), q, at);
+            if (sheet < 0 || sheet >= ts.sheets().size() || ts.sheets().get(sheet).isEmpty()) continue;
+            TextureAtlasSprite s = sheet(ts.sheets().get(sheet));
+            if (s == null) continue;
+            float w = s.contents().width(), h = s.contents().height();
+            if (at[0] + 16 > w || at[1] + 16 > h) continue;
+            // each layer a hair off the face, so the upper ones (decor) win over the floor instead of flickering
+            list.add(quad(d, s, at[0] / w, at[1] / h, (at[0] + 16) / w, (at[1] + 16) / h, list.size() * 0.002F));
+        }
+        return list;
+    }
+
+    @Override
+    public Material.Baked particleMaterial() {
+        return fallback;
+    }
+
+    @Override
+    public int materialFlags() {
+        return 0;
+    }
+
+    // ---- the sheets in the block atlas ----------------------------------------------------------------------------
+
+    private static volatile TextureAtlas atlasSeen;
+    private static final Map<String, TextureAtlasSprite> SHEETS = new ConcurrentHashMap<>();
+
+    /** A sheet's sprite in the block atlas, or null when the pack has no such picture. */
+    private static TextureAtlasSprite sheet(String name) {
+        TextureAtlas atlas = Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS);
+        if (atlas != atlasSeen) {                          // resources were reloaded: a new atlas
+            SHEETS.clear();
+            atlasSeen = atlas;
+        }
+        TextureAtlasSprite s = SHEETS.computeIfAbsent(name, n -> atlas.getSprite(
+                Identifier.fromNamespaceAndPath(dev.bs2mc.Bs2Mc.MODID, "block/sheet/" + TilesetData.sheetKey(n))));
+        return s == atlas.missingSprite() ? null : s;
+    }
+
+    // ---- quads ----------------------------------------------------------------------------------------------------
+
+    /** One face of the unit cube showing (u0, v0)-(u1, v1) of {@code sprite} (0-1 of it): up is north, as on the map. */
+    private static BakedQuad quad(Direction d, TextureAtlasSprite sprite, float u0, float v0, float u1, float v1, float lift) {
+        // corners in Minecraft's own order (FaceInfo): top left, bottom left, bottom right, top right of the picture
+        float[][] c = switch (d) {
+            case DOWN -> new float[][] {{0, 0, 1}, {0, 0, 0}, {1, 0, 0}, {1, 0, 1}};
+            case UP -> new float[][] {{0, 1, 0}, {0, 1, 1}, {1, 1, 1}, {1, 1, 0}};
+            case NORTH -> new float[][] {{1, 1, 0}, {1, 0, 0}, {0, 0, 0}, {0, 1, 0}};
+            case SOUTH -> new float[][] {{0, 1, 1}, {0, 0, 1}, {1, 0, 1}, {1, 1, 1}};
+            case WEST -> new float[][] {{0, 1, 0}, {0, 0, 0}, {0, 0, 1}, {0, 1, 1}};
+            case EAST -> new float[][] {{1, 1, 1}, {1, 0, 1}, {1, 0, 0}, {1, 1, 0}};
+        };
+        float[][] uv = {{u0, v0}, {u0, v1}, {u1, v1}, {u1, v0}};
+        long[] packed = new long[4];
+        for (int i = 0; i < 4; i++) packed[i] = UVPair.pack(sprite.getU(uv[i][0]), sprite.getV(uv[i][1]));
+        BakedQuad.MaterialInfo info = new BakedQuad.MaterialInfo(sprite, ChunkSectionLayer.CUTOUT, Sheets.cutoutBlockItemSheet(), -1, true, 0);
+        Vector3f[] v = new Vector3f[4];
+        for (int i = 0; i < 4; i++)
+            v[i] = new Vector3f(c[i][0] + d.getStepX() * lift, c[i][1] + d.getStepY() * lift, c[i][2] + d.getStepZ() * lift);
+        return new BakedQuad(v[0], v[1], v[2], v[3],
+                packed[0], packed[1], packed[2], packed[3], d, info);
+    }
+
+    /** The quads of one block, by the face they lie on (Minecraft hides a face against a full neighbour). */
+    private record Part(Map<Direction, List<BakedQuad>> quads, Material.Baked particle) implements BlockStateModelPart {
+        @Override
+        public List<BakedQuad> getQuads(Direction direction) {
+            return direction == null ? List.of() : quads.getOrDefault(direction, List.of());
+        }
+
+        @Override
+        public boolean useAmbientOcclusion() {
+            return true;
+        }
+
+        @Override
+        public Material.Baked particleMaterial() {
+            return particle;
+        }
+
+        @Override
+        public int materialFlags() {
+            return 0;
+        }
+    }
+
+    /** {@code "type": "bs2mc:tile"} in the block state file. */
+    public record Unbaked() implements CustomUnbakedBlockStateModel {
+        public static final MapCodec<Unbaked> MAP_CODEC = MapCodec.unit(new Unbaked());
+
+        @Override
+        public BlockStateModel bake(ModelBaker baker) {
+            return new TileModel(baker.materials().get(new Material(Identifier.withDefaultNamespace("block/stone")), () -> "bs2mc:tile"));
+        }
+
+        @Override
+        public void resolveDependencies(Resolver resolver) {}
+
+        @Override
+        public MapCodec<? extends CustomUnbakedBlockStateModel> codec() {
+            return MAP_CODEC;
+        }
+    }
+}

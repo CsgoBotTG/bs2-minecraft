@@ -23,6 +23,8 @@ import org.slf4j.Logger;
  */
 public final class DevShot {
     public static final boolean ON = Boolean.getBoolean("bs2mc.devShot");
+    /** With {@code -Dbs2mc.devShotMap=N}: instead of the enemies, map N built from the game (tiles as blocks). */
+    public static final int MAP = Integer.getInteger("bs2mc.devShotMap", 0);
     private static final Logger LOGGER = LogUtils.getLogger();
     /** Enemy ids: Headless Knight (picture "4"), Frederick the Fearsome (boss, "13-1"), Puppy ("47-1", hue 150). */
     static final int[] ENEMIES = {3, 10, 50};
@@ -51,6 +53,10 @@ public final class DevShot {
         staged = true;
         ServerPlayer player = server.getPlayerList().getPlayers().get(0);
         ServerLevel level = player.level();
+        if (MAP > 0) {
+            stageMap(server, player, level);
+            return;
+        }
         // states on the player (the list in the corner of the screen): poison and frostbite, when the game is there
         for (int id : new int[] {2, 162}) {
             var st = dev.bs2mc.data.Bs2Game.state(id);
@@ -86,5 +92,20 @@ public final class DevShot {
             LOGGER.info("devShot: enemy {} ({}) ok={} size {}x{}", ENEMIES[i], enemy.battler(), ok, enemy.pictureWidth(), enemy.pictureHeight());
         }
         LOGGER.info("devShot: scene staged at {}", BlockPos.containing(player.position()));
+    }
+
+    /** The map at (0, 100, 0): its chunks loaded, built, the player at its first entrance. */
+    private static void stageMap(MinecraftServer server, ServerPlayer player, ServerLevel level) {
+        var source = server.createCommandSourceStack().withSuppressedOutput();
+        for (String cmd : new String[] {"time set noon", "weather clear", "kill @e[type=bs2mc:enemy]", "forceload add -16 -16 300 360",
+                "gamemode spectator " + player.getScoreboardName()})          // floats where it is put
+            server.getCommands().performPrefixedCommand(source, cmd);
+        try {
+            var m = dev.bs2mc.map.MapBuilder.build(level, MAP, new BlockPos(0, 100, 0));
+            player.teleportTo(m.width(), 100 + 40, m.height() * 2 + 20);
+            LOGGER.info("devShot: map {} built, {}x{} tiles", MAP, m.width(), m.height());
+        } catch (Exception e) {
+            LOGGER.error("devShot: map {} failed", MAP, e);
+        }
     }
 }

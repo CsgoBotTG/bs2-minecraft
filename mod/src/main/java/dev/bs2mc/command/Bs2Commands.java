@@ -23,6 +23,7 @@ import net.minecraft.world.entity.EntitySpawnReason;
  * /bs2 enemies [text]    enemies whose name contains the text (id, name, HP)
  * /bs2 enemy &lt;id&gt; [boss] spawn that enemy where you stand (operators only); "boss": with a boss's areas and health bar
  * /bs2 reload            read the game folder again (operators only)
+ * /bs2 build &lt;map&gt;       build map &lt;map&gt; of the game with its north-west corner here (operators only)
  * </pre>
  */
 public final class Bs2Commands {
@@ -41,9 +42,32 @@ public final class Bs2Commands {
                                 .executes(ctx -> spawn(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "id"), false))
                                 .then(Commands.literal("boss")
                                         .executes(ctx -> spawn(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "id"), true)))))
+                .then(Commands.literal("build")
+                        .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                        .then(Commands.argument("map", IntegerArgumentType.integer(1, 999))
+                                .executes(ctx -> build(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "map")))))
                 .then(Commands.literal("reload")
                         .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                         .executes(ctx -> reload(ctx.getSource()))));
+    }
+
+    private static int build(CommandSourceStack source, int mapId) {
+        java.nio.file.Path json = dev.bs2mc.map.MapBuilder.jsonOf(mapId);
+        if (!java.nio.file.Files.isRegularFile(json)) {
+            source.sendFailure(Component.translatable("command.bs2mc.no_map", json.toString()));
+            return 0;
+        }
+        try {
+            net.minecraft.core.BlockPos at = net.minecraft.core.BlockPos.containing(source.getPosition());
+            long t0 = System.nanoTime();
+            var m = dev.bs2mc.map.MapBuilder.build(source.getLevel(), mapId, at);
+            long ms = (System.nanoTime() - t0) / 1_000_000;
+            source.sendSuccess(() -> Component.translatable("command.bs2mc.built", mapId, m.width() * 2, m.height() * 2, ms), true);
+            return 1;
+        } catch (java.io.IOException | RuntimeException e) {
+            source.sendFailure(Component.literal(e.toString()));
+            return 0;
+        }
     }
 
     private static int game(CommandSourceStack source) {
