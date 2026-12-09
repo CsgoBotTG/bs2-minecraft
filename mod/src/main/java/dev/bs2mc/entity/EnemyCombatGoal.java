@@ -4,13 +4,13 @@ import dev.bs2mc.combat.AttackZone;
 import dev.bs2mc.combat.Formula;
 import dev.bs2mc.combat.Moves;
 import dev.bs2mc.combat.PlayerCombat;
+import dev.bs2mc.combat.TelegraphData;
 import dev.bs2mc.data.Bs2Game;
 import dev.bs2mc.data.EnemyData;
 import dev.bs2mc.data.SkillData;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Random;
-import net.minecraft.core.particles.DustParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
@@ -175,7 +175,10 @@ public class EnemyCombatGoal extends Goal {
         enemy.windupAge = 0;
         enemy.aim = Math.atan2(target.getZ() - enemy.getZ(), target.getX() - enemy.getX());
         enemy.zone = zone(level, target);
+        enemy.windupStart = level.getGameTime();
+        enemy.windupEnd = enemy.windupStart + Math.round(enemy.timer0 * 20);
         enemy.setPhase(Bs2Enemy.Phase.WINDUP);
+        publish(true);
     }
 
     /** The plan laid on the floor, in blocks: where the enemy stands now (or the target, for a spell on the floor). */
@@ -207,10 +210,10 @@ public class EnemyCombatGoal extends Goal {
         if (target != null && p != null && (p.certain() || p.shot())) {
             enemy.aim = Math.atan2(target.getZ() - enemy.getZ(), target.getX() - enemy.getX());
             enemy.zone = zone(level, target);
+            publish(false);
         }
         double lookX = enemy.getX() + Math.cos(enemy.aim) * 4, lookZ = enemy.getZ() + Math.sin(enemy.aim) * 4;
         enemy.getLookControl().setLookAt(lookX, enemy.getEyeY(), lookZ, 30.0F, 30.0F);
-        if (enemy.tickCount % 2 == 0) telegraph(level);
         if (enemy.timer > 0) return;
         strike(level);
         if (enemy.phase() != Bs2Enemy.Phase.WINDUP) return;     // (something ended it)
@@ -304,61 +307,21 @@ public class EnemyCombatGoal extends Goal {
 
     // ---- the telegraph -----------------------------------------------------------------------------------------
 
-    /** The area on the floor: its outline, and a second one growing from the enemy as the blow comes (the fill). */
-    private void telegraph(ServerLevel level) {
+    /**
+     * Tells clients where the blow will land (Bs2Enemy's synched telegraph): they draw the area on the floor and fill it
+     * as the blow comes. A following area is sent again only when it moved enough to see.
+     */
+    private void publish(boolean force) {
         Moves.Plan p = enemy.plan;
         AttackZone z = enemy.zone;
         if (p == null || z == null) return;
-        int color = p.certain() ? PURPLE : p.blockable() ? RED : PINK;
-        DustParticleOptions edge = new DustParticleOptions(color, 1.2F);
-        DustParticleOptions fill = new DustParticleOptions(color, 0.8F);
-        double y = floorY(p);
-        double done = enemy.timer0 <= 0 ? 1 : Math.min(1, 1 - enemy.timer / enemy.timer0);
-        switch (z.shape()) {
-            case SECTOR -> {
-                arc(level, edge, z, z.radius(), y);
-                for (int side = -1; side <= 1; side += 2) {
-                    double a = z.aim() + side * z.half();
-                    for (double d = 0.8; d < z.radius(); d += 0.8) dot(level, edge, z.x() + Math.cos(a) * d, y, z.z() + Math.sin(a) * d);
-                }
-                arc(level, fill, z, z.radius() * done, y);
-            }
-            case CIRCLE -> {
-                ring(level, edge, z.x(), z.z(), z.radius(), y);
-                ring(level, fill, z.x(), z.z(), z.radius() * done, y);
-            }
-            case LINE -> {
-                double c = Math.cos(z.aim()), s = Math.sin(z.aim()), w = z.width() / 2;
-                for (double d = 0; d <= z.radius(); d += 0.8) {
-                    dot(level, edge, z.x() + c * d - s * w, y, z.z() + s * d + c * w);
-                    dot(level, edge, z.x() + c * d + s * w, y, z.z() + s * d - c * w);
-                }
-                double d = z.radius() * done;
-                for (double k = -w; k <= w; k += 0.4) dot(level, fill, z.x() + c * d - s * k, y, z.z() + s * d + c * k);
-            }
-        }
-    }
-
-    private static void arc(ServerLevel level, DustParticleOptions dust, AttackZone z, double r, double y) {
-        if (r < 0.3) return;
-        int n = Math.max(3, (int) Math.ceil(r * z.half() * 2 / 0.7));
-        for (int i = 0; i <= n; i++) {
-            double a = z.aim() - z.half() + 2 * z.half() * i / n;
-            dot(level, dust, z.x() + Math.cos(a) * r, y, z.z() + Math.sin(a) * r);
-        }
-    }
-
-    private static void ring(ServerLevel level, DustParticleOptions dust, double x, double zc, double r, double y) {
-        if (r < 0.3) return;
-        int n = Math.min(72, Math.max(8, (int) Math.ceil(2 * Math.PI * r / 0.8)));
-        for (int i = 0; i < n; i++) {
-            double a = 2 * Math.PI * i / n;
-            dot(level, dust, x + Math.cos(a) * r, y, zc + Math.sin(a) * r);
-        }
-    }
-
-    private static void dot(ServerLevel level, DustParticleOptions dust, double x, double y, double z) {
-        // (force: shown far off and whatever the player's particle setting - the telegraph is how a blow is dodged)
-        level.sendParticles(dust, true, true, x, y, z, 1, 0, 0, 0, 0);
+        TelegraphData old = enemy.telegraph();
+        if (!force && !old.none()
+                && Math.abs(AttackZone.angleDiff(old.aim(), z.aim())) < 0.04
+                && Math.hypot(old.x() - z.x(), old.z() - z.z()) < 0.2
+                && Math.abs(old.radius() - z.radius()) < 0.3) return;
+        TelegraphData t = new TelegraphData(z.shape().ordinal() + 1, z.x(), z.z(), floorY(p), z.aim(), z.radius(), z.half(), z.width(),
+                p.certain() ? PURPLE : p.blockable() ? RED : PINK, enemy.windupStart, enemy.windupEnd);
+        enemy.setTelegraph(t);
     }
 }

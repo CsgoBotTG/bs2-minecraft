@@ -3,6 +3,7 @@ package dev.bs2mc;
 import com.mojang.logging.LogUtils;
 import dev.bs2mc.block.BonfireBlock;
 import dev.bs2mc.combat.PlayerCombat;
+import dev.bs2mc.combat.TelegraphData;
 import dev.bs2mc.command.Bs2Commands;
 import dev.bs2mc.dev.DevShot;
 import dev.bs2mc.entity.Bs2Enemy;
@@ -11,6 +12,7 @@ import dev.bs2mc.net.EvadePayload;
 import dev.bs2mc.test.Bs2McGameTests;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.syncher.EntityDataSerializer;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.item.BlockItem;
@@ -32,6 +34,7 @@ import net.neoforged.neoforge.registries.DeferredBlock;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredItem;
 import net.neoforged.neoforge.registries.DeferredRegister;
+import net.neoforged.neoforge.registries.NeoForgeRegistries;
 import org.slf4j.Logger;
 
 /**
@@ -51,6 +54,13 @@ public class Bs2Mc {
     public static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(MODID);
     public static final DeferredRegister<CreativeModeTab> TABS = DeferredRegister.create(Registries.CREATIVE_MODE_TAB, MODID);
     public static final DeferredRegister.Entities ENTITIES = DeferredRegister.createEntities(MODID);
+    /** How our own kinds of entity data travel to clients (an enemy's telegraph). */
+    public static final DeferredRegister<EntityDataSerializer<?>> DATA_SERIALIZERS =
+            DeferredRegister.create(NeoForgeRegistries.Keys.ENTITY_DATA_SERIALIZERS, MODID);
+
+    static {
+        DATA_SERIALIZERS.register("telegraph", () -> TelegraphData.SERIALIZER);
+    }
 
     /**
      * Any enemy of the game: which one is chosen per entity (Bs2Enemy#setEnemy). The size here is only the
@@ -87,6 +97,7 @@ public class Bs2Mc {
         ITEMS.register(modEventBus);
         TABS.register(modEventBus);
         ENTITIES.register(modEventBus);
+        DATA_SERIALIZERS.register(modEventBus);
         modEventBus.addListener((EntityAttributeCreationEvent event) -> event.put(ENEMY.get(), Bs2Enemy.createAttributes().build()));
         // game events (not loading steps) arrive on NeoForge.EVENT_BUS
         NeoForge.EVENT_BUS.addListener((RegisterCommandsEvent event) -> Bs2Commands.register(event.getDispatcher()));

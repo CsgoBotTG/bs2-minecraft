@@ -35,12 +35,20 @@ public class Bs2EnemyRenderer extends EntityRenderer<Bs2Enemy, Bs2EnemyRenderSta
         state.height = enemy.pictureHeight();
         state.hurt = enemy.hurtTime > 0;
         state.phase = enemy.phase();
+        Telegraph.read(enemy.telegraph(), enemy.level().getGameTime(), partialTicks, state.telegraph);
         state.time = (enemy.tickCount + partialTicks) / 20.0F;
         state.dying = enemy.deathTime > 0 ? Math.min(1.0F, (enemy.deathTime + partialTicks) / 20.0F) : 0.0F;
     }
 
+    /** An enemy whose body is out of view may still lay its blow across the screen: then it is drawn anyway. */
+    @Override
+    protected boolean affectedByCulling(Bs2Enemy enemy) {
+        return enemy.telegraph().none();
+    }
+
     @Override
     public void submit(Bs2EnemyRenderState state, PoseStack poseStack, SubmitNodeCollector collector, CameraRenderState camera) {
+        Telegraph.submit(state.telegraph, state.x, state.y, state.z, poseStack, collector);
         poseStack.pushPose();
         // Face the camera: a quad in the XY plane looks along +Z; turned by 180° - camera yaw it looks back at the camera.
         poseStack.mulPose(Axis.YP.rotationDegrees(180.0F - camera.yRot));

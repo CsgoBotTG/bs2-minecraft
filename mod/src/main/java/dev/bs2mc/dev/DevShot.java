@@ -40,14 +40,14 @@ public final class DevShot {
 
     private static void serverTick(MinecraftServer server) {
         // the first enemy winds up again and again, so a screenshot finds its telegraph on the floor
-        if (fighter != null && fighter.isAlive() && fighter.phase() == Bs2Enemy.Phase.CHASE) fighter.forceAction(watcher, Moves.PLAIN_ATTACK);
+        if (fighter != null && fighter.isAlive() && fighter.phase() != Bs2Enemy.Phase.WINDUP) fighter.forceAction(watcher, Moves.PLAIN_ATTACK);
         if (staged || server.getPlayerList().getPlayers().isEmpty() || ++ticks < 20) return;
         staged = true;
         ServerPlayer player = server.getPlayerList().getPlayers().get(0);
         ServerLevel level = player.level();
         var source = server.createCommandSourceStack().withSuppressedOutput();
         for (String cmd : new String[] {
-                "time set noon", "weather clear",
+                "time set noon", "weather clear", "kill @e[type=bs2mc:enemy]",
                 "fill -12 99 -4 12 99 22 minecraft:grass_block",
                 "fill -12 100 -4 12 110 22 minecraft:air",
                 "tp " + player.getScoreboardName() + " 0.5 100 0.5 0 8"}) {

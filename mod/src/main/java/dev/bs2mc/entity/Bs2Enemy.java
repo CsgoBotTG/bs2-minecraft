@@ -2,6 +2,7 @@ package dev.bs2mc.entity;
 
 import dev.bs2mc.combat.Moves;
 import dev.bs2mc.combat.PlayerCombat;
+import dev.bs2mc.combat.TelegraphData;
 import dev.bs2mc.data.Bs2Game;
 import dev.bs2mc.data.EnemyData;
 import dev.bs2mc.data.GameFiles;
@@ -66,6 +67,10 @@ public class Bs2Enemy extends Monster {
     /** The fight's phase ({@link Phase#ordinal()}), which clients show: the wind-up leans in, a stagger reels. */
     private static final EntityDataAccessor<Byte> PHASE = SynchedEntityData.defineId(Bs2Enemy.class, EntityDataSerializers.BYTE);
     private static final EntityDataAccessor<Boolean> BOSS = SynchedEntityData.defineId(Bs2Enemy.class, EntityDataSerializers.BOOLEAN);
+    /**
+     * The area of the blow being wound up, for clients to draw on the floor ({@link TelegraphData#NONE} when none).
+     */
+    private static final EntityDataAccessor<TelegraphData> TELEGRAPH = SynchedEntityData.defineId(Bs2Enemy.class, TelegraphData.SERIALIZER);
 
     /**
      * The VR mod's enemy states (combat/enemies.js): closing in, winding up a blow (its area on the floor), getting
@@ -84,6 +89,7 @@ public class Bs2Enemy extends Monster {
 
     // the fight, on the server (EnemyCombatGoal runs it)
     double timer, timer0, cooldown, aim, windupAge;
+    long windupStart, windupEnd;
     int comboStep, comboLen;
     dev.bs2mc.data.SkillData skill;
     Moves.Style style;
@@ -129,6 +135,7 @@ public class Bs2Enemy extends Monster {
         builder.define(PICTURE_H, 1.8F * BLOCKS_PER_METER);
         builder.define(PHASE, (byte) 0);
         builder.define(BOSS, false);
+        builder.define(TELEGRAPH, TelegraphData.NONE);
     }
 
     /**
@@ -202,6 +209,16 @@ public class Bs2Enemy extends Monster {
 
     void setPhase(Phase p) {
         this.entityData.set(PHASE, (byte) p.ordinal());
+        if (p != Phase.WINDUP && !telegraph().none()) this.entityData.set(TELEGRAPH, TelegraphData.NONE);
+    }
+
+    /** The blow's area on the floor ({@link #TELEGRAPH}); NONE when it winds nothing up. */
+    public TelegraphData telegraph() {
+        return this.entityData.get(TELEGRAPH);
+    }
+
+    void setTelegraph(TelegraphData tag) {
+        this.entityData.set(TELEGRAPH, tag);
     }
 
     /** A boss: bigger areas, a shorter Break window and a health bar at the top of the screen. */
