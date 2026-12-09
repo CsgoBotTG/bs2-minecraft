@@ -49,7 +49,7 @@ final class Telegraph {
         out.progress = t1 <= t0 ? 1F : (float) Math.max(0, Math.min(1, (gameTime + partialTicks - t0) / (double) (t1 - t0)));
     }
 
-    private static Identifier white() {
+    static Identifier white() {
         if (!whiteMade) {
             whiteMade = true;
             NativeImage image = new NativeImage(1, 1, false);

@@ -29,7 +29,7 @@ public final class DevShot {
 
     private static int ticks;
     private static boolean staged;
-    private static Bs2Enemy fighter;
+    private static Bs2Enemy fighter, target;
     private static ServerPlayer watcher;
 
     private DevShot() {}
@@ -41,6 +41,9 @@ public final class DevShot {
     private static void serverTick(MinecraftServer server) {
         // the first enemy winds up again and again, so a screenshot finds its telegraph on the floor
         if (fighter != null && fighter.isAlive() && fighter.phase() != Bs2Enemy.Phase.WINDUP) fighter.forceAction(watcher, Moves.PLAIN_ATTACK);
+        // the third takes a blow now and then: its health bar and damage numbers show
+        if (target != null && target.isAlive() && target.tickCount % 10 == 0 && target.level() instanceof ServerLevel tl)
+            target.hurtServer(tl, tl.damageSources().generic(), 3.0F + target.getRandom().nextInt(4));
         if (staged || server.getPlayerList().getPlayers().isEmpty() || ++ticks < 20) return;
         staged = true;
         ServerPlayer player = server.getPlayerList().getPlayers().get(0);
@@ -64,7 +67,8 @@ public final class DevShot {
                 fighter = enemy;
                 watcher = player;
             }
-            if (i == 1) enemy.breakEnemy();                 // (no AI: its stagger never wears off)
+            if (i == 1) enemy.breakEnemy();
+            if (i == 2) target = enemy;                 // (no AI: its stagger never wears off)
             LOGGER.info("devShot: enemy {} ({}) ok={} size {}x{}", ENEMIES[i], enemy.battler(), ok, enemy.pictureWidth(), enemy.pictureHeight());
         }
         LOGGER.info("devShot: scene staged at {}", BlockPos.containing(player.position()));

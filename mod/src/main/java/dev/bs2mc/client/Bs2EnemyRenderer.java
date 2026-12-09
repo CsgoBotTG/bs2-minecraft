@@ -35,6 +35,13 @@ public class Bs2EnemyRenderer extends EntityRenderer<Bs2Enemy, Bs2EnemyRenderSta
         state.height = enemy.pictureHeight();
         state.hurt = enemy.hurtTime > 0;
         state.phase = enemy.phase();
+        state.health = enemy.getMaxHealth() > 0 ? Math.max(0F, enemy.getHealth() / enemy.getMaxHealth()) : 0F;
+        state.showBar = !enemy.isBoss() && state.health < 1F && enemy.deathTime == 0;
+        state.popups.clear();
+        for (Bs2Enemy.DamagePopup p : enemy.popups()) {
+            float age = (enemy.tickCount - p.tick() + partialTicks) / Bs2Enemy.POPUP_TICKS;
+            if (age < 1F) state.popups.add(new Bs2EnemyRenderState.Popup(Integer.toString(p.amount()), age, p.big() ? 0xFFB030 : 0xFFE0A0));
+        }
         Telegraph.read(enemy.telegraph(), enemy.level().getGameTime(), partialTicks, state.telegraph);
         state.time = (enemy.tickCount + partialTicks) / 20.0F;
         state.dying = enemy.deathTime > 0 ? Math.min(1.0F, (enemy.deathTime + partialTicks) / 20.0F) : 0.0F;
@@ -67,7 +74,51 @@ public class Bs2EnemyRenderer extends EntityRenderer<Bs2Enemy, Bs2EnemyRenderSta
             vertex(buffer, pose, -0.5F, 1.0F, 0.0F, vTop, color, overlay, light);
         });
         poseStack.popPose();
+        if (state.showBar) submitBar(state, poseStack, collector, camera);
+        if (!state.popups.isEmpty()) submitPopups(state, poseStack, collector, camera);
         super.submit(state, poseStack, collector, camera);   // name tag
+    }
+
+    /**
+     * The health bar over the picture (VR: e.drawBar): dark back, red health - gold while staggered by a Break.
+     */
+    private static void submitBar(Bs2EnemyRenderState state, PoseStack poseStack, SubmitNodeCollector collector, CameraRenderState camera) {
+        poseStack.pushPose();
+        poseStack.translate(0.0F, state.height * (1.0F - state.dying) + 0.35F, 0.0F);
+        poseStack.mulPose(Axis.YP.rotationDegrees(180.0F - camera.yRot));
+        float w = Math.max(0.8F, Math.min(1.6F, state.width * 0.6F)), h = 0.09F, left = -w / 2;
+        int back = 0xC0101010, front = state.phase == Bs2Enemy.Phase.STAGGER ? 0xFFFFC030 : 0xFFD02020;
+        collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(Telegraph.white()), (pose, buffer) -> {
+            quad(buffer, pose, left - 0.03F, -0.03F, w + 0.06F, h + 0.06F, 0.0F, back);
+            quad(buffer, pose, left, 0.0F, w * state.health, h, 0.01F, front);
+        });
+        poseStack.popPose();
+    }
+
+    private static void quad(VertexConsumer b, PoseStack.Pose pose, float x, float y, float w, float h, float z, int color) {
+        for (float[] v : new float[][] {{x, y}, {x + w, y}, {x + w, y + h}, {x, y + h}})
+            b.addVertex(pose, v[0], v[1], z).setColor(color).setUv(0.5F, 0.5F).setOverlay(OverlayTexture.NO_OVERLAY)
+                    .setLight(0xF000F0).setNormal(pose, 0.0F, 1.0F, 0.0F);
+    }
+
+    /** Damage numbers: they jump up from the enemy's middle and fade (VR: popup), in the game's units. */
+    private static void submitPopups(Bs2EnemyRenderState state, PoseStack poseStack, SubmitNodeCollector collector, CameraRenderState camera) {
+        var font = net.minecraft.client.Minecraft.getInstance().font;
+        int i = 0;
+        for (Bs2EnemyRenderState.Popup p : state.popups) {
+            poseStack.pushPose();
+            float rise = 1.0F - (1.0F - p.age()) * (1.0F - p.age());          // fast, then slowing
+            poseStack.translate((i % 3 - 1) * 0.25F, state.height * 0.6F + rise * 0.9F, 0.0F);
+            poseStack.mulPose(camera.orientation);
+            float scale = 0.035F * (p.age() < 0.15F ? 1.0F + (0.15F - p.age()) * 3F : 1.0F);
+            poseStack.scale(scale, -scale, scale);
+            var text = net.minecraft.network.chat.Component.literal(p.text()).getVisualOrderText();
+            int alpha = Math.round(255 * Math.min(1.0F, (1.0F - p.age()) * 3F));
+            if (alpha > 8) collector.submitText(poseStack, -font.width(text) / 2.0F, 0.0F, text, true,
+                    net.minecraft.client.gui.Font.DisplayMode.NORMAL, 0xF000F0, alpha << 24 | p.color(), 0, 0);
+            poseStack.popPose();
+            i++;
+        }
     }
 
     /** The picture's colour (multiplied in, ARGB): a wind-up pulses red, a stagger is gold, a guard blue. */

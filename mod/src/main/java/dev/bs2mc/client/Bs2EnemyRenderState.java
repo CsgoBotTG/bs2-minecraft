@@ -14,6 +14,14 @@ public class Bs2EnemyRenderState extends EntityRenderState {
     public dev.bs2mc.entity.Bs2Enemy.Phase phase = dev.bs2mc.entity.Bs2Enemy.Phase.CHASE;
     /** The blow's area on the floor (shape 0: none). */
     public final Telegraph.State telegraph = new Telegraph.State();
+    /** Health 0..1, and whether to show the bar over it (hurt, not a boss - a boss has its bar at the top). */
+    public float health = 1F;
+    public boolean showBar;
+    /** Damage numbers in the air: text, how far up they flew (0..1), colour. */
+    public final java.util.List<Popup> popups = new java.util.ArrayList<>();
+
+    public record Popup(String text, float age, int color) {}
+
     /** Seconds of world time, for pulsing. */
     public float time;
     /** 0 while alive, then 0..1 over the death animation. */

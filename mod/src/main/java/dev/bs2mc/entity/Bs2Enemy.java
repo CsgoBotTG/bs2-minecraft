@@ -96,6 +96,15 @@ public class Bs2Enemy extends Monster {
     Moves.Plan plan;
     dev.bs2mc.combat.AttackZone zone;
     private ServerBossEvent bossEvent;
+
+    /** A number that flies up from the enemy when it takes damage (client side; BS2's units: Minecraft health / 0.1). */
+    public record DamagePopup(int amount, int tick, boolean big) {}
+
+    /** Client side: the health it had last tick and the damage numbers now in the air (the newest last). */
+    private float lastHealth = -1;
+    private final java.util.ArrayDeque<DamagePopup> popups = new java.util.ArrayDeque<>();
+    /** How long a damage number stays up (ticks). */
+    public static final int POPUP_TICKS = 22;
     /** Set in registerGoals, which Mob's constructor calls (so: no initializer here, it would run after and wipe it). */
     private EnemyCombatGoal combat;
 
@@ -316,6 +325,29 @@ public class Bs2Enemy extends Monster {
         level.sendParticles(ParticleTypes.ENCHANTED_HIT, getX(), getY() + getBbHeight() * 0.5, getZ(), 30, 0.4, 0.4, 0.4, 0.5);
         setPhase(Phase.RECOVER);
         timer = 0.5;
+    }
+
+    @Override
+    public void tick() {
+        super.tick();
+        if (this.level().isClientSide()) {
+            float hp = this.getHealth();
+            if (lastHealth >= 0 && hp < lastHealth - 1e-3) {
+                int amount = Math.max(1, Math.round((lastHealth - hp) / (float) STAT_SCALE));
+                popups.addLast(new DamagePopup(amount, this.tickCount, phase() == Phase.RECOVER && lastPhase == Phase.STAGGER));
+                while (popups.size() > 6) popups.removeFirst();
+            }
+            lastHealth = hp;
+            lastPhase = phase();
+            while (!popups.isEmpty() && this.tickCount - popups.peekFirst().tick() > POPUP_TICKS) popups.removeFirst();
+        }
+    }
+
+    private Phase lastPhase = Phase.CHASE;
+
+    /** Client side: the damage numbers in the air, oldest first. */
+    public java.util.Collection<DamagePopup> popups() {
+        return popups;
     }
 
     @Override
