@@ -11,5 +11,6 @@
   "command.bs2mc.no_enemy": "No enemy with id %s",
   "command.bs2mc.spawned": "Spawned %s (enemy %s)",
   "key.bs2mc.evade": "Evade (dodge)",
-  "key.category.bs2mc.combat": "BLACK SOULS II"
+  "key.category.bs2mc.combat": "BLACK SOULS II",
+  "message.bs2mc.enemies_back": "%s rested at a bonfire. Enemies return: %s"
 }

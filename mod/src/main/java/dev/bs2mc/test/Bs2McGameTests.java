@@ -6,6 +6,7 @@ import dev.bs2mc.combat.Moves;
 import dev.bs2mc.combat.PlayerCombat;
 import dev.bs2mc.data.Bs2Game;
 import dev.bs2mc.entity.Bs2Enemy;
+import dev.bs2mc.entity.EnemyRoster;
 import io.netty.channel.ChannelHandler;
 import io.netty.channel.embedded.EmbeddedChannel;
 import java.util.UUID;
@@ -64,6 +65,9 @@ public final class Bs2McGameTests {
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> STRIKE =
             FUNCTIONS.register("enemy_strikes_in_zone", () -> Bs2McGameTests::enemyStrikesInZone);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> REST_RESPAWNS =
+            FUNCTIONS.register("bonfire_brings_enemies_back", () -> Bs2McGameTests::bonfireBringsEnemiesBack);
+
     private Bs2McGameTests() {}
 
     public static void register(IEventBus modEventBus) {
@@ -81,6 +85,8 @@ public final class Bs2McGameTests {
         event.registerTest(id("guard_and_perfect_guard"), new FunctionGameTestInstance(GUARD.getKey(),
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
         event.registerTest(id("evade_iframes"), new FunctionGameTestInstance(EVADE.getKey(),
+                new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
+        event.registerTest(id("bonfire_brings_enemies_back"), new FunctionGameTestInstance(REST_RESPAWNS.getKey(),
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
         event.registerTest(id("enemy_strikes_in_zone"), new FunctionGameTestInstance(STRIKE.getKey(),
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 120, 0, true)));
@@ -256,6 +262,47 @@ public final class Bs2McGameTests {
             helper.assertTrue(player.getHealth() < player.getMaxHealth(), "the blow has not landed yet");
             helper.getLevel().getServer().getPlayerList().remove(player);
         });
+    }
+
+    /**
+     * CLAUDE.md 9.11: resting at a bonfire brings the beaten field enemies back at home and sends the living ones home
+     * healed; a beaten boss stays beaten.
+     */
+    private static void bonfireBringsEnemiesBack(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        EnemyRoster roster = EnemyRoster.get(level);
+        Bs2Enemy fallen = helper.spawnWithNoFreeWill(Bs2Mc.ENEMY.get(), new Vec3(2.5, 1, 0.5));
+        Bs2Enemy wounded = helper.spawnWithNoFreeWill(Bs2Mc.ENEMY.get(), new Vec3(4.5, 1, 0.5));
+        Bs2Enemy boss = helper.spawnWithNoFreeWill(Bs2Mc.ENEMY.get(), new Vec3(6.5, 1, 0.5));
+        boss.setBoss(true);
+        for (Bs2Enemy e : new Bs2Enemy[] {fallen, wounded, boss}) roster.add(e);
+        Vec3 fallenHome = fallen.position(), woundedHome = wounded.position();
+        java.util.UUID fallenId = fallen.getUUID();
+
+        fallen.kill(level);
+        boss.kill(level);
+        wounded.setHealth(5.0F);
+        wounded.teleportTo(woundedHome.x + 3, woundedHome.y, woundedHome.z);
+        helper.assertTrue(roster.entries().stream().filter(EnemyRoster.Entry::dead).count() >= 2, "deaths are on the roster");
+
+        helper.setBlock(BlockPos.ZERO, Bs2Mc.BONFIRE.get());
+        @SuppressWarnings("removal")
+        ServerPlayer player = helper.makeMockServerPlayerInLevel();
+        try {
+            helper.useBlock(BlockPos.ZERO, player);
+        } finally {
+            level.getServer().getPlayerList().remove(player);
+        }
+
+        var back = level.getEntitiesOfClass(Bs2Enemy.class, new net.minecraft.world.phys.AABB(fallenHome, fallenHome).inflate(0.5),
+                e -> e.isAlive() && !e.getUUID().equals(fallenId));
+        helper.assertTrue(back.size() == 1, "the fallen enemy is back at home, found " + back.size());
+        helper.assertTrue(wounded.getHealth() == wounded.getMaxHealth(), "the living one is healed, " + wounded.getHealth());
+        helper.assertTrue(wounded.position().distanceTo(woundedHome) < 0.01, "and back home, at " + wounded.position());
+        helper.assertTrue(roster.entries().stream().anyMatch(e -> e.boss() && e.dead()), "the boss stays beaten");
+        helper.assertTrue(level.getEntitiesOfClass(Bs2Enemy.class, boss.getBoundingBox().inflate(1), Bs2Enemy::isAlive).isEmpty(),
+                "no boss came back");
+        helper.succeed();
     }
 
     /** A real server player in the level (in survival: it can be hurt), like vanilla's mock one, which is creative. */

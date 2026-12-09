@@ -1,6 +1,7 @@
 package dev.bs2mc.block;
 
 import com.mojang.serialization.MapCodec;
+import dev.bs2mc.entity.EnemyRoster;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.Component;
@@ -69,7 +70,12 @@ public class BonfireBlock extends Block {
         player.connection.send(new ClientboundSetSubtitleTextPacket(Component.translatable("message.bs2mc.bonfire_rest")));
         level.playSound(null, bonfire, SoundEvents.FIRECHARGE_USE, SoundSource.BLOCKS, 1.0F, 0.8F);
         level.sendParticles(ParticleTypes.FLAME, bonfire.getX() + 0.5, bonfire.getY() + 0.6, bonfire.getZ() + 0.5, 30, 0.3, 0.4, 0.3, 0.02);
-        // TODO(CLAUDE.md 9.11): respawn the enemies of the whole party once enemies exist
+        // the party's enemies come back (CLAUDE.md 9.11): every placed enemy of this level, for everyone
+        int back = EnemyRoster.get(level).rest(level);
+        if (back > 0) {
+            for (ServerPlayer p : level.players())
+                p.sendSystemMessage(Component.translatable("message.bs2mc.enemies_back", player.getDisplayName(), back), true);
+        }
     }
 
     /** Client side, every few ticks: the fire's crackle and sparks (as a campfire). */

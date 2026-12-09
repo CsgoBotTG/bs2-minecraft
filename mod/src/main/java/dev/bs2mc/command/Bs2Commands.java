@@ -8,6 +8,7 @@ import dev.bs2mc.data.Bs2Game;
 import dev.bs2mc.data.EnemyData;
 import dev.bs2mc.data.GameFiles;
 import dev.bs2mc.entity.Bs2Enemy;
+import dev.bs2mc.entity.EnemyRoster;
 import java.util.List;
 import java.util.Locale;
 import net.minecraft.commands.CommandSourceStack;
@@ -83,6 +84,7 @@ public final class Bs2Commands {
         enemy.setBoss(boss);
         enemy.setPersistenceRequired();
         source.getLevel().addFreshEntity(enemy);
+        EnemyRoster.get(source.getLevel()).add(enemy);        // a field enemy: a bonfire's rest brings it back
         source.sendSuccess(() -> Component.translatable("command.bs2mc.spawned", data.name(), id), true);
         return 1;
     }

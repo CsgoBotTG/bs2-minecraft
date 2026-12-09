@@ -38,6 +38,7 @@ import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 
@@ -259,6 +260,31 @@ public class Bs2Enemy extends Monster {
         if (this.level() instanceof ServerLevel level && combat != null) {
             this.setTarget(target);
             combat.begin(level, target, skill);
+        }
+    }
+
+    /** A bonfire's rest (EnemyRoster): healed, the fight forgotten, back where it was placed. */
+    public void backHome(Vec3 home, float yaw) {
+        this.setHealth(this.getMaxHealth());
+        this.setTarget(null);
+        this.setLastHurtByMob(null);
+        this.getNavigation().stop();
+        setPhase(Phase.CHASE);
+        plan = null;
+        zone = null;
+        comboStep = 0;
+        this.teleportTo(home.x, home.y, home.z);
+        this.setYRot(yaw);
+        this.setYHeadRot(yaw);
+    }
+
+    /** A placed field enemy falls: its roster remembers, so a bonfire's rest can bring it back. */
+    @Override
+    public void die(DamageSource source) {
+        super.die(source);
+        if (this.level() instanceof ServerLevel level) {
+            EnemyRoster roster = EnemyRoster.get(level);
+            if (roster.has(this.getUUID())) roster.died(this.getUUID());
         }
     }
 

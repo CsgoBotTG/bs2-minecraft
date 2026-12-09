@@ -11,5 +11,6 @@
   "command.bs2mc.no_enemy": "Нет врага с id %s",
   "command.bs2mc.spawned": "Появился %s (враг %s)",
   "key.bs2mc.evade": "Уклонение (рывок)",
-  "key.category.bs2mc.combat": "BLACK SOULS II"
+  "key.category.bs2mc.combat": "BLACK SOULS II",
+  "message.bs2mc.enemies_back": "%s отдохнул у костра. Враги вернулись: %s"
 }
