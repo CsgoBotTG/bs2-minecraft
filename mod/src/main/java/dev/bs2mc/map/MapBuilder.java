@@ -36,12 +36,17 @@ public final class MapBuilder {
     private MapBuilder() {}
 
     /**
-     * Where the extractor's JSON is: {@code -Dbs2mc.mapsDir} (dev runs: the repository's out/maps), else
-     * {@code <game folder>/bs2mc-maps}, else {@code bs2mc/maps} in Minecraft's folder.
+     * Where the extractor's JSON is: {@code -Dbs2mc.mapsDir} (dev runs), the config's mapsDir, out/maps beside the
+     * game folder (the repository: gamedata and out side by side), {@code <game folder>/bs2mc-maps}, or
+     * {@code bs2mc/maps} in Minecraft's folder.
      */
     public static Path mapsDir() {
         String dir = System.getProperty("bs2mc.mapsDir", "");
         if (!dir.isBlank()) return Path.of(dir);
+        if (Bs2Config.mapsDir() != null) return Bs2Config.mapsDir();
+        // the game is the repository's gamedata: the extractor wrote the maps to out/maps beside it
+        Path repo = Bs2Config.gameDir().toAbsolutePath().normalize().resolveSibling("out").resolve("maps");
+        if (Files.isDirectory(repo)) return repo;
         Path inGame = Bs2Config.gameDir().resolve("bs2mc-maps");
         return Files.isDirectory(inGame) ? inGame : FMLPaths.GAMEDIR.get().resolve("bs2mc").resolve("maps");
     }

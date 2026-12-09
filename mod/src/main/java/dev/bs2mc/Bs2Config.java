@@ -22,6 +22,12 @@ public final class Bs2Config {
             .comment("Optional: RPG Maker VX Ace RTP folder (with Graphics/Tilesets). Empty: <game folder>/RTP if it exists.")
             .define("rtpDir", "");
 
+    public static final ModConfigSpec.ConfigValue<String> MAPS_DIR = BUILDER
+            .comment("Folder with the map files (MapNNN.json) made by the extractor tools/export-map.mjs.",
+                    "Empty: out/maps next to the game folder (when the game is the repository's gamedata),",
+                    "else <game folder>/bs2mc-maps, else bs2mc/maps in the Minecraft folder.")
+            .define("mapsDir", "");
+
     public static final ModConfigSpec SPEC = BUILDER.build();
 
     private Bs2Config() {}
@@ -36,6 +42,12 @@ public final class Bs2Config {
     public static Path rtpDir() {
         String dir = SPEC.isLoaded() ? RTP_DIR.get() : "";
         if (dir.isBlank()) dir = System.getenv().getOrDefault("BS2_RTP_DIR", "");
+        return dir.isBlank() ? null : Path.of(dir.trim().replace("\"", ""));
+    }
+
+    /** The map files' folder as set in the config, or null. */
+    public static Path mapsDir() {
+        String dir = SPEC.isLoaded() ? MAPS_DIR.get() : "";
         return dir.isBlank() ? null : Path.of(dir.trim().replace("\"", ""));
     }
 }
