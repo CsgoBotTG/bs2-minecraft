@@ -39,7 +39,10 @@ public class EnemyCombatGoal extends Goal {
     /** At most this many enemies wind up at one player at once (VR: attacking < 2). */
     private static final int MAX_ATTACKERS = 2;
     /** Telegraph colours: a blow a guard holds; one it does not (heavy, a spell on the floor); a sure hit. */
-    private static final int RED = 0xFF3020, PINK = 0xFF5FD0, PURPLE = 0x9A4CFF;
+    /** The VR mod's four (damage.js markLook): a guard holds / only a perfect guard / no dodge / neither. */
+    private static final int ORANGE = 0xFF6A1A, PINK = 0xFF5FD0, PURPLE = 0x9A4CFF, CRIMSON = 0xB0001E;
+    /** The edge flashes and clicks this long before the blow (s; the client's Telegraph.FLASH_TICKS). */
+    private static final double Telegraph_FLASH = 4 * DT;
 
     private final Bs2Enemy enemy;
     private final Random rnd = new Random();
@@ -155,9 +158,11 @@ public class EnemyCombatGoal extends Goal {
         enemy.comboStep = 0;
         enemy.getNavigation().stop();
         switch (enemy.style) {
-            case WAIT -> {                                   // VX Ace's "wait and see": its turn passes
+            case WAIT -> {                                   // VX Ace's "wait and see" (Cackle): a long opening, and it shows
                 enemy.setPhase(Bs2Enemy.Phase.RECOVER);
-                enemy.timer = 0.8;
+                enemy.timer = Moves.WAIT_OPENING;
+                level.playSound(null, enemy.getX(), enemy.getY(), enemy.getZ(), SoundEvents.WITCH_CELEBRATE, SoundSource.HOSTILE, 1.0F, 0.8F);
+                level.sendParticles(ParticleTypes.WAX_OFF, enemy.getX(), enemy.getY() + enemy.getBbHeight() * 0.7, enemy.getZ(), 14, 0.4, 0.5, 0.4, 0.5);
                 return;
             }
             case GUARD -> {
@@ -170,7 +175,12 @@ public class EnemyCombatGoal extends Goal {
         }
         int agi = enemy.params()[6];
         enemy.plan = Moves.plan(s, enemy.style, enemy.isBoss(), enemy.getBbWidth() / 2.0 / M);
-        enemy.timer0 = Moves.windupTime(s, enemy.style, agi) * Moves.beat(enemy.plan, false, rnd);
+        boolean execution = enemy.plan != null && Moves.executes(s);
+        if (execution) enemy.plan = enemy.plan.asExecution();
+        double t = Moves.windupTime(s, enemy.style, agi) * Moves.beat(enemy.plan, false, rnd);
+        if (enemy.bossPhase() > 0) t *= 0.85;                // its later phase: faster, never too fast to read
+        enemy.timer0 = Math.max(execution ? Moves.EXECUTION_WINDUP : Moves.MIN_WINDUP, t);
+        if (execution) level.playSound(null, enemy.getX(), enemy.getY(), enemy.getZ(), SoundEvents.WITHER_AMBIENT, SoundSource.HOSTILE, 1.2F, 0.6F);
         startWindup(level, target);
     }
 
@@ -223,12 +233,17 @@ public class EnemyCombatGoal extends Goal {
         if (p != null && p.look() == Moves.Look.LOB && enemy.zone != null && enemy.timer <= Moves.LOB_FLIGHT) lobFlight(level, enemy.zone);
         double lookX = enemy.getX() + Math.cos(enemy.aim) * 4, lookZ = enemy.getZ() + Math.sin(enemy.aim) * 4;
         enemy.getLookControl().setLookAt(lookX, enemy.getEyeY(), lookZ, 30.0F, 30.0F);
-        if (enemy.timer > 0) return;
+        if (enemy.timer > 0) {
+            // a click as the edge flashes, a moment before the blow: the cue for a perfect guard
+            if (enemy.timer <= Telegraph_FLASH && enemy.timer + DT > Telegraph_FLASH)
+                level.playSound(null, enemy.getX(), enemy.getY(), enemy.getZ(), SoundEvents.NOTE_BLOCK_HAT.value(), SoundSource.HOSTILE, 1.0F, 1.6F);
+            return;
+        }
         strike(level);
         if (enemy.phase() != Bs2Enemy.Phase.WINDUP) return;     // (something ended it)
         if (!chainNext(level, target)) {
             enemy.setPhase(Bs2Enemy.Phase.RECOVER);
-            enemy.timer = 0.55 + rnd.nextDouble() * 0.4;
+            enemy.timer = Moves.recoverTime(p) + rnd.nextDouble() * 0.2;
             enemy.plan = null;
             enemy.zone = null;
         }
@@ -246,7 +261,7 @@ public class EnemyCombatGoal extends Goal {
             enemy.comboStep = 0;
             return false;
         }
-        enemy.timer0 = (0.42 + rnd.nextDouble() * 0.18) * Moves.beat(p, true, rnd);
+        enemy.timer0 = Math.max(Moves.MIN_COMBO_WINDUP, (0.42 + rnd.nextDouble() * 0.18) * Moves.beat(p, true, rnd));
         startWindup(level, target);
         return true;
     }
@@ -291,6 +306,11 @@ public class EnemyCombatGoal extends Goal {
             int[] hero = PlayerStates.withRates(Bs2Game.heroParams(Bs2Game.REFERENCE_LEVEL), pl);
             double raw = rawDamage(s, me, hero) * p.hits();
             float dmg = (float) (raw / hero[0] * pl.getMaxHealth());
+            if (Moves.executes(s)) {                       // an execution: death below 30% of HP, else 60% of max HP
+                dmg = pl.getHealth() < pl.getMaxHealth() * Moves.EXECUTION_KILL_BELOW ? pl.getHealth() + 1000F
+                        : (float) (pl.getMaxHealth() * Moves.EXECUTION_SHARE);
+                raw = dmg / pl.getMaxHealth() * hero[0];
+            }
             PlayerCombat.Outcome got = PlayerCombat.takeBlow(level, pl, enemy, dmg, p.blockable(), p.certain());
             double share = got == PlayerCombat.Outcome.HIT ? 1 : got == PlayerCombat.Outcome.GUARDED ? PlayerCombat.GUARD_MULT : 0;
             if (got == PlayerCombat.Outcome.HIT && raw > 0) PlayerStates.struck(pl, level.getGameTime(), enemy.getRandom());
@@ -400,7 +420,7 @@ public class EnemyCombatGoal extends Goal {
                 && Math.hypot(old.x() - z.x(), old.z() - z.z()) < 0.2
                 && Math.abs(old.radius() - z.radius()) < 0.3) return;
         TelegraphData t = new TelegraphData(z.shape().ordinal() + 1, z.x(), z.z(), floorY(p), z.aim(), z.radius(), z.half(), z.width(),
-                p.certain() ? PURPLE : p.blockable() ? RED : PINK, enemy.windupStart, enemy.windupEnd);
+                p.certain() ? (p.blockable() ? PURPLE : CRIMSON) : p.blockable() ? ORANGE : PINK, enemy.windupStart, enemy.windupEnd);
         enemy.setTelegraph(t);
     }
 }

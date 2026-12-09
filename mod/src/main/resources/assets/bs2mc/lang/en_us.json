@@ -15,5 +15,6 @@
   "message.bs2mc.enemies_back": "%s rested at a bonfire. Enemies return: %s",
   "hud.bs2mc.state_seconds": "%s  %ss",
   "message.bs2mc.arena_closed": "The fog closes in",
-  "message.bs2mc.arena_won": "VICTORY ACHIEVED - the fog lifts"
+  "message.bs2mc.arena_won": "VICTORY ACHIEVED - the fog lifts",
+  "message.bs2mc.boss_phase": "%s rages - a new phase!"
 }

@@ -30,7 +30,11 @@ final class Telegraph {
         double x, z, y, aim, radius, half, width;
         int color;
         float progress;
+        /** The last {@link #FLASH_TICKS} before the blow: the edge flashes white (the cue for a perfect guard). */
+        boolean flash;
     }
+
+    static final int FLASH_TICKS = 4;
 
     private Telegraph() {}
 
@@ -47,6 +51,7 @@ final class Telegraph {
         out.color = t.color() & 0xFFFFFF;
         long t0 = t.start(), t1 = t.end();
         out.progress = t1 <= t0 ? 1F : (float) Math.max(0, Math.min(1, (gameTime + partialTicks - t0) / (double) (t1 - t0)));
+        out.flash = t1 - (gameTime + partialTicks) <= FLASH_TICKS;
     }
 
     static Identifier white() {
@@ -67,7 +72,7 @@ final class Telegraph {
         if (t.shape == 0) return;
         float ox = (float) (t.x - ex), oz = (float) (t.z - ez), y = (float) (t.y - ey) + 0.06F;
         float ye = y + 0.02F;                               // the edge a little above (no flicker where layers meet)
-        int faint = argb(0.3F, t.color), fill = argb(0.6F, t.color), edge = argb(0.95F, t.color);
+        int faint = argb(0.3F, t.color), fill = argb(0.6F, t.color), edge = argb(1.0F, t.flash ? 0xFFF4E0 : t.color);
         collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(white()), (pose, buffer) -> {
             float r = (float) t.radius, p = t.progress;
             switch (t.shape) {

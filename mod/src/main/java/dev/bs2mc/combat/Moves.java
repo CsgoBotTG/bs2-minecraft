@@ -82,6 +82,40 @@ public final class Moves {
                     boolean certain, boolean blockable, boolean heavy, boolean shot, int hits) {
             this(shape, radius, half, width, onTarget, follow, certain, blockable, heavy, shot, hits, Look.NONE, -1);
         }
+
+        /** The same area as an execution: a sure, heavy blow a plain guard does not hold (crimson). */
+        public Plan asExecution() {
+            return new Plan(shape, radius, half, width, onTarget, follow, true, false, true, shot, 1, look, lockAt);
+        }
+    }
+
+    /** The game's death state: a skill that adds it is an instant-death skill. */
+    public static final int DEATH_STATE = 1;
+    /**
+     * An instant death (Frederick's Decapitate: 30%) never kills out of the blue (design doc): it becomes an execution -
+     * crimson, at least {@link #EXECUTION_WINDUP} s to see it coming, and it kills only one below
+     * {@link #EXECUTION_KILL_BELOW} of their HP; anyone else loses {@link #EXECUTION_SHARE} of their max HP.
+     */
+    public static final double EXECUTION_WINDUP = 2.0, EXECUTION_KILL_BELOW = 0.3, EXECUTION_SHARE = 0.6;
+
+    public static boolean executes(SkillData s) {
+        if (s == null) return false;
+        for (SkillData.Effect e : s.effects()) if (e.code() == 21 && e.dataId() == DEATH_STATE && e.value1() > 0) return true;
+        return false;
+    }
+
+    /** The shortest wind-up anyone can answer (s): a first blow, a blow in a string (reaction time plus a friend's ping). */
+    public static final double MIN_WINDUP = 0.6, MIN_COMBO_WINDUP = 0.4;
+    /** After a blow it stands open this long (s): a plain one, a heavy (pink) one, a sure heavy (crimson) one. */
+    public static final double RECOVER_PLAIN = 0.8, RECOVER_HEAVY = 1.5, RECOVER_CRIMSON = 2.0;
+    /** A "wait and see" (Cackle and the like): a gift of an opening, as long as a crimson one's. */
+    public static final double WAIT_OPENING = 2.0;
+
+    /** How long it stands open after the blow of {@code p}. */
+    public static double recoverTime(Plan p) {
+        if (p == null) return RECOVER_PLAIN;
+        if (p.certain() && !p.blockable()) return RECOVER_CRIMSON;
+        return p.heavy() || !p.blockable() ? RECOVER_HEAVY : RECOVER_PLAIN;
     }
 
     /** skilljudge.js style(): wait (skill 7), guard (skill 2), heal / buff on its side, debuff, or a blow. */

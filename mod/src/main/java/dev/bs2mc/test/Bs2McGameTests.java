@@ -58,6 +58,10 @@ public final class Bs2McGameTests {
 
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> ENEMY_FROM_GAME =
             FUNCTIONS.register("enemy_from_game", () -> Bs2McGameTests::enemyFromGame);
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> EXECUTION =
+            FUNCTIONS.register("execution_spares_the_healthy", () -> Bs2McGameTests::executionSparesTheHealthy);
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> BOSS_PHASE =
+            FUNCTIONS.register("frederick_roars_at_half", () -> Bs2McGameTests::frederickRoarsAtHalf);
 
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> BREAK =
             FUNCTIONS.register("break_and_big_attack", () -> Bs2McGameTests::breakAndBigAttack);
@@ -92,9 +96,12 @@ public final class Bs2McGameTests {
 
     private static void onRegisterTests(RegisterGameTestsEvent event) {
         var environment = event.registerEnvironment(id("default"));
-        // tests that share the level's enemy roster or let the fog close on players around get a batch of their own: Minecraft runs the tests of one batch (environment) at once, and the batches one by one
+        // tests that share the level's enemy roster, close the fog on players around or have enemies with a will of their
+        // own (they would go after other tests' players) get a batch each: the tests of one batch run at once, batches in turn: Minecraft runs the tests of one batch (environment) at once, and the batches one by one
         var aloneRoster = event.registerEnvironment(id("alone_roster"));
         var aloneArena = event.registerEnvironment(id("alone_arena"));
+        var aloneLob = event.registerEnvironment(id("alone_lob"));
+        var aloneExecution = event.registerEnvironment(id("alone_execution"));
         // "minecraft:empty" is vanilla's 1x1x1 test structure; the test places its own blocks.
         event.registerTest(id("bonfire_rest"), new FunctionGameTestInstance(BONFIRE_REST.getKey(),
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
@@ -111,7 +118,7 @@ public final class Bs2McGameTests {
         event.registerTest(id("groggy_gauge_stuns"), new FunctionGameTestInstance(GROGGY.getKey(),
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
         event.registerTest(id("lob_lands_where_player_stood"), new FunctionGameTestInstance(LOB.getKey(),
-                new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 120, 0, true)));
+                new TestData<>(aloneLob, Identifier.withDefaultNamespace("empty"), 120, 0, true)));
         event.registerTest(id("states_on_player"), new FunctionGameTestInstance(STATES.getKey(),
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 300, 0, true)));
         event.registerTest(id("boss_arena_fog"), new FunctionGameTestInstance(ARENA.getKey(),
@@ -121,10 +128,63 @@ public final class Bs2McGameTests {
         event.registerTest(id("enemy_strikes_in_zone"), new FunctionGameTestInstance(STRIKE.getKey(),
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 120, 0, true)));
         // Needs the game's files: only where they are (dev runs read ../gamedata; GitHub Actions has none).
+        event.registerTest(id("execution_spares_the_healthy"), new FunctionGameTestInstance(EXECUTION.getKey(),
+                new TestData<>(aloneExecution, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
         if (Bs2Game.files() != null) {
+            event.registerTest(id("frederick_roars_at_half"), new FunctionGameTestInstance(BOSS_PHASE.getKey(),
+                    new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
             event.registerTest(id("enemy_from_game"), new FunctionGameTestInstance(ENEMY_FROM_GAME.getKey(),
                     new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
         }
+    }
+
+    /**
+     * An instant-death skill is an execution: crimson, 2 s at least; one at full health loses 60% of max HP, one below
+     * 30% dies.
+     */
+    private static void executionSparesTheHealthy(GameTestHelper helper) {
+        for (int x = -1; x <= 4; x++) for (int z = -1; z <= 1; z++) helper.setBlock(new BlockPos(x, 0, z), Blocks.STONE);
+        Bs2Enemy enemy = helper.spawn(Bs2Mc.ENEMY.get(), new Vec3(0.5, 1, 0.5));   // its AI runs the wind-up
+        ServerPlayer healthy = survivalPlayerInLevel(helper, new Vec3(2.0, 1, 0.5)), weak = survivalPlayerInLevel(helper, new Vec3(2.0, 1, 0.8));
+        Vec3 at1 = helper.absoluteVec(new Vec3(2.0, 1, 0.5)), at2 = helper.absoluteVec(new Vec3(2.0, 1, 0.8));
+        helper.onEachTick(() -> {                         // pinned: two players side by side push each other apart
+            if (healthy.isAlive()) healthy.teleportTo(at1.x, at1.y, at1.z);
+            if (weak.isAlive()) weak.teleportTo(at2.x, at2.y, at2.z);
+        });
+        var behead = new dev.bs2mc.data.SkillData(151, "behead", 1, "a.atk * 3 - b.def * 2", 20, 1, 1, 0, 1, "",
+                List.of(new dev.bs2mc.data.SkillData.Effect(21, 1, 0.3, 0)));
+        helper.assertTrue(Moves.executes(behead), "an instant death is an execution");
+        weak.setHealth(5.0F);
+        enemy.forceAction(healthy, behead);
+        var tg = enemy.telegraph();
+        helper.assertTrue(tg.end() - tg.start() >= 40, "2 s to see it coming, " + (tg.end() - tg.start()) + " ticks");
+        helper.assertTrue((tg.color() & 0xFFFFFF) == 0xB0001E, "crimson, " + Integer.toHexString(tg.color()));
+        helper.succeedWhen(() -> {
+            helper.assertTrue(enemy.phase() != Bs2Enemy.Phase.WINDUP, "not struck yet");
+            helper.assertTrue(Math.abs(healthy.getHealth() - 8.0F) < 0.01F, "full health: 60% of 20 lost, health " + healthy.getHealth());
+            helper.assertTrue(weak.isDeadOrDying(), "below 30%: dead, health " + weak.getHealth());
+            helper.getLevel().getServer().getPlayerList().remove(healthy);
+            helper.getLevel().getServer().getPlayerList().remove(weak);
+        });
+    }
+
+    /** Frederick (enemy 10) at half HP opens Decapitate: a roar first - unhurt meanwhile, the phase named. */
+    private static void frederickRoarsAtHalf(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        Bs2Enemy boss = helper.spawnWithNoFreeWill(Bs2Mc.ENEMY.get(), new Vec3(0.5, 1, 0.5));
+        helper.assertTrue(boss.setEnemy(10, true), "enemy 10 should exist");
+        boss.setBoss(true);
+        helper.assertTrue(boss.maxHp() > 29999 && boss.maxHp() < 30001, "a boss: 5000 × 6 HP, got " + boss.maxHp());
+        boss.setHealth(boss.getMaxHealth() * 0.502F);   // one blow (148 ± 20% of 30000) takes it under half
+        Player p = helper.makeMockPlayer(GameType.SURVIVAL);
+        PlayerCombat.recordSwing(p, level.getGameTime(), 1.0F);
+        boss.hurtServer(level, level.damageSources().playerAttack(p), 1.0F);
+        helper.assertTrue(boss.bossPhase() == 1, "half HP crossed: phase 2, got " + boss.bossPhase());
+        float hp = boss.getHealth();
+        boss.forgetHits();
+        helper.assertFalse(boss.hurtServer(level, level.damageSources().playerAttack(p), 1.0F) && boss.getHealth() < hp, "unhurt while it roars");
+        boss.setBoss(false);
+        helper.succeed();
     }
 
     /** Resting at a bonfire heals to full and sets a forced respawn point in this dimension. */
@@ -529,6 +589,8 @@ public final class Bs2McGameTests {
         new EmbeddedChannel(new ChannelHandler[] {connection});
         helper.getLevel().getServer().getPlayerList().placeNewPlayer(connection, player, cookie);
         player.setGameMode(GameType.SURVIVAL);
+        // a player whose client has not "loaded" yet takes no harm (Minecraft gives it a while); this one has none
+        player.connection.handleAcceptPlayerLoad(new net.minecraft.network.protocol.game.ServerboundPlayerLoadedPacket());
         Vec3 at = helper.absoluteVec(relative);
         player.teleportTo(at.x, at.y, at.z);
         return player;

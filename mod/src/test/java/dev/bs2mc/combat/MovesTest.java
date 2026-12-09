@@ -53,6 +53,19 @@ class MovesTest {
         assertNull(Moves.plan(skill(59, 3, "500", 0, 11, 0, 1), Moves.Style.HEAL, false, 0.4));
     }
 
+    /** An instant death becomes a crimson execution; the opening after a blow grows with its weight. */
+    @Test
+    void executionsAndOpenings() {
+        var behead = new dev.bs2mc.data.SkillData(151, "behead", 1, "a.atk * 3 - b.def * 2", 20, 1, 1, 0, 1, "",
+                java.util.List.of(new dev.bs2mc.data.SkillData.Effect(21, 1, 0.3, 0)));
+        assertTrue(Moves.executes(behead));
+        assertFalse(Moves.executes(Moves.PLAIN_ATTACK));
+        Moves.Plan plan = Moves.plan(behead, Moves.style(behead), false, 0.4).asExecution();
+        assertTrue(plan.certain() && !plan.blockable() && plan.heavy());
+        assertEquals(Moves.RECOVER_CRIMSON, Moves.recoverTime(plan));
+        assertEquals(Moves.RECOVER_PLAIN, Moves.recoverTime(Moves.plan(Moves.PLAIN_ATTACK, Moves.Style.MELEE, false, 0.4)));
+    }
+
     /** The game's own looks (bs2ids.js LOOK, by skill number): lobs, guns, death circles; wait and shot lists. */
     @Test
     void specialLooks() {

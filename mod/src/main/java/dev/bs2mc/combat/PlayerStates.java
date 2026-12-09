@@ -64,6 +64,7 @@ public final class PlayerStates {
 
     /** A blow brings {@code st} with chance {@code chance} (0-1, the skill's effect): rolled here. */
     public static boolean tryAdd(ServerLevel level, Player p, StateData st, double chance, RandomSource rnd) {
+        if (st.id() == dev.bs2mc.combat.Moves.DEATH_STATE) return false;   // instant death is an execution (Moves.executes)
         if (rnd.nextDouble() >= chance * CHANCE) return false;
         add(level, p, st, rnd);
         return true;

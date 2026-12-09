@@ -137,6 +137,12 @@ public class Bs2Enemy extends Monster {
     /** The players inside the fog (server). */
     private final java.util.Set<java.util.UUID> inArena = new java.util.HashSet<>();
     private int arenaEmpty;
+    /** A boss's phase: how many of its HP lines it has crossed; a roar (no harm done to it) until this game time. */
+    private int bossPhase;
+    private long roarUntil;
+    /** The roar at a new phase: this long, pushing players this far away. */
+    public static final int ROAR_TICKS = 40;
+    public static final double ROAR_PUSH = 6.0;
     /** When each player last hit it (game time), for {@link #HIT_AGAIN}. */
     private final java.util.Map<java.util.UUID, Long> hitBy = new java.util.HashMap<>();
 
@@ -372,6 +378,8 @@ public class Bs2Enemy extends Monster {
             inArena.clear();
         }
         party = 1;
+        bossPhase = 0;
+        roarUntil = 0;
         applyHp(true);
         grogOf = -1;
         this.setHealth(this.getMaxHealth());
@@ -442,6 +450,7 @@ public class Bs2Enemy extends Monster {
     public boolean hurtServer(ServerLevel level, DamageSource source, float damage) {
         Player attacker = null;
         double grogMult = 0;
+        if (level.getGameTime() < roarUntil && !source.is(net.minecraft.tags.DamageTypeTags.BYPASSES_INVULNERABILITY)) return false;
         if (source.getEntity() instanceof Player p) {
             if (source.getDirectEntity() != p) return false;  // arrows and the like: only the game's weapons hurt its enemies
             long now = level.getGameTime();
@@ -482,7 +491,50 @@ public class Bs2Enemy extends Monster {
         }
         boolean hurt = super.hurtServer(level, source, damage);
         if (hurt && attacker != null && this.isAlive()) groggyHit(level, playerAttack(), 0, grogMult);
+        if (hurt && this.isAlive()) checkBossPhase(level);
         return hurt;
+    }
+
+    // ---- a boss's phases ------------------------------------------------------------------------------------------
+
+    public int bossPhase() { return bossPhase; }
+
+    /** The HP shares below which more of its actions open (the action condition "HP ≤ X%"), highest first. */
+    double[] phaseLines() {
+        return actions().stream().filter(a -> a.conditionType() == 2 && a.param2() > 0 && a.param2() < 1)
+                .map(EnemyData.Action::param2).distinct().sorted(java.util.Comparator.reverseOrder())
+                .mapToDouble(Double::doubleValue).toArray();
+    }
+
+    /**
+     * A boss's HP crossed a line where its later actions open (Frederick: 50%): it roars - 2 s, unhurt, pushing everyone
+     * back, the new phase named on screen - so the new mode never comes without warning (design doc, the bosses).
+     */
+    private void checkBossPhase(ServerLevel level) {
+        if (!isBoss()) return;
+        double[] lines = phaseLines();
+        double frac = this.getHealth() / this.getMaxHealth();
+        if (bossPhase >= lines.length || frac > lines[bossPhase]) return;
+        while (bossPhase < lines.length && frac <= lines[bossPhase]) bossPhase++;
+        roarUntil = level.getGameTime() + ROAR_TICKS;
+        setPhase(Phase.RECOVER);
+        timer = ROAR_TICKS / 20.0;
+        plan = null;
+        zone = null;
+        comboStep = 0;
+        level.playSound(null, getX(), getY(), getZ(), SoundEvents.RAVAGER_ROAR, SoundSource.HOSTILE, 1.5F, 0.7F);
+        level.sendParticles(ParticleTypes.SONIC_BOOM, getX(), getY() + getBbHeight() * 0.5, getZ(), 1, 0, 0, 0, 0);
+        level.sendParticles(ParticleTypes.CLOUD, getX(), getY() + 0.2, getZ(), 40, ROAR_PUSH * 0.4, 0.1, ROAR_PUSH * 0.4, 0.1);
+        for (ServerPlayer p : level.players()) {
+            double dx = p.getX() - getX(), dz = p.getZ() - getZ(), d = Math.hypot(dx, dz);
+            if (fighter(p) && d < ROAR_PUSH) {
+                double k = 1.2 * (1 - d / ROAR_PUSH) + 0.4;
+                p.push(dx / Math.max(d, 0.1) * k, 0.3, dz / Math.max(d, 0.1) * k);
+                p.hurtMarked = true;                      // the client moves the player: tell it
+            }
+            if (p.distanceToSqr(this) < 32 * 32)
+                p.sendSystemMessage(Component.translatable("message.bs2mc.boss_phase", this.getDisplayName()), true);
+        }
     }
 
     /** The player's ATK for the groggy gauge (until players have their own stats: the reference hero and weapon). */
