@@ -78,6 +78,8 @@ neoForge {
 
         // applies to all the run configs above
         configureEach {
+            // Dev runs read the repository's own copy of the game (../gamedata); players set gameDir in the config instead.
+            systemProperty 'bs2mc.gameDir', file('../gamedata').absolutePath
             // Recommended logging data for a userdev environment
             // The markers can be added/remove as needed separated by commas.
             // "SCAN": For mods scan.
@@ -111,6 +113,10 @@ configurations {
 }
 
 dependencies {
+    // JUnit 5: plain Java unit tests in src/test/java (run by ./gradlew test, part of build)
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.11.4'
+
     // Example optional mod dependency with JEI
     // The JEI API is declared for compile time use, while the full JEI artifact is used at runtime
     // compileOnly "mezz.jei:jei-${mc_version}-common-api:${jei_version}"
@@ -169,6 +175,12 @@ publishing {
             url "file://${project.projectDir}/repo"
         }
     }
+}
+
+tasks.named('test', Test) {
+    useJUnitPlatform()
+    // Tests that need the game's files read ../gamedata and are skipped where it is missing (GitHub Actions).
+    systemProperty 'bs2mc.gameDir', file('../gamedata').absolutePath
 }
 
 tasks.withType(JavaCompile).configureEach {

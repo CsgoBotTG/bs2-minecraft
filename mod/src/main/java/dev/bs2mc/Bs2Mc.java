@@ -13,6 +13,8 @@ import net.minecraft.world.item.ToolMaterial;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.material.MapColor;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.ModContainer;
+import net.neoforged.fml.config.ModConfig;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.registries.DeferredBlock;
 import net.neoforged.neoforge.registries.DeferredHolder;
@@ -59,7 +61,8 @@ public class Bs2Mc {
                 output.accept(KNIGHT_SWORD.get());
             }).build());
 
-    public Bs2Mc(IEventBus modEventBus) {
+    public Bs2Mc(IEventBus modEventBus, ModContainer modContainer) {
+        modContainer.registerConfig(ModConfig.Type.COMMON, Bs2Config.SPEC);
         BLOCKS.register(modEventBus);
         ITEMS.register(modEventBus);
         TABS.register(modEventBus);
