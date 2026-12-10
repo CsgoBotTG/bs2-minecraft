@@ -7,6 +7,7 @@
 //   node tools/inspect/rv.mjs script <name>      one Ruby script in full (name as `scripts` lists it)
 //   node tools/inspect/rv.mjs db Items 1 [2 3]   entries of a database file (Actors, Classes, Items, Weapons, Armors,
 //                                                Enemies, Skills, States, Troops, Animations, System...) as JSON
+//   node tools/inspect/rv.mjs parallax [ids|all] the maps' background pictures (parallax: the sky in 3D)
 //   node tools/inspect/rv.mjs maps [id]          the map tree (MapInfos): id, name in the editor | name on screen
 //   node tools/inspect/rv.mjs switch 28 [var]    where switch 28 (or with "var": variable 28) is set (121/122) or checked
 //                                                (page conditions, 111) over every map and common event
@@ -126,6 +127,16 @@ switch (cmd) {
     const [file, ...ids] = args;
     const d = load(file);
     for (const id of ids.length ? ids.map(Number) : [1]) console.log(id, json(Array.isArray(d) ? d[id] : d));
+    break;
+  }
+  case 'parallax': {    // the maps' background pictures (parallax): name, shown, loops, scroll
+    const ids = args.length && args[0] !== 'all' ? args.map(Number)
+      : fs.readdirSync(path.join(GAME, 'Data')).filter(f => /^Map\d{3}\.rvdata2$/.test(f)).map(f => +f.slice(3, 6));
+    for (const id of ids) {
+      const m = load(mapFile(id)), n = str(at(m, 'parallax_name')) || '';
+      if (n || args.length) console.log(id, n || '-', at(m, 'parallax_show') ? 'show' : 'hidden',
+        `loop ${+!!at(m, 'parallax_loop_x')}${+!!at(m, 'parallax_loop_y')}`, `sx ${at(m, 'parallax_sx')} sy ${at(m, 'parallax_sy')}`);
+    }
     break;
   }
   case 'maps': {
