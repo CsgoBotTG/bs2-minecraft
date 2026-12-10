@@ -15,11 +15,12 @@
 import fs from 'fs';
 import path from 'path';
 import zlib from 'zlib';
-import { fileURLToPath } from 'url';
+import { fileURLToPath, pathToFileURL } from 'url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '../..');
-const { loadMarshal, bytesToString } = await import(path.join(root, 'vendor/bs2vr/BLACKSOULS_VR/app/src/marshal.js'));
+// pathToFileURL: on Windows a bare absolute path is not a valid ESM specifier ('c:' scheme error).
+const { loadMarshal, bytesToString } = await import(pathToFileURL(path.join(root, 'vendor/bs2vr/BLACKSOULS_VR/app/src/marshal.js')).href);
 const GAME = path.resolve(process.env.BS2_GAME_DIR || path.join(root, 'gamedata'));
 const SLICE = [1, 7, 44, 45, 110, 161, 163, 164, 185];
 
