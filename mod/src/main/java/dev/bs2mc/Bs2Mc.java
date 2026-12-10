@@ -178,8 +178,10 @@ public class Bs2Mc {
                 dev.bs2mc.map.MapBuilder.tick(event.getServer());
             });
         // the maps: the first ones queued as the server starts, then built in the background (MapBuilder.tick)
-        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.server.ServerStartedEvent event) ->
-                dev.bs2mc.map.MapBuilder.prebuild(event.getServer()));
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.server.ServerStartedEvent event) -> {
+            dev.bs2mc.combat.Tune.load(event.getServer());
+            dev.bs2mc.map.MapBuilder.prebuild(event.getServer());
+        });
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.server.ServerStoppedEvent event) ->
             {
                 dev.bs2mc.story.StoryRunner.reset();

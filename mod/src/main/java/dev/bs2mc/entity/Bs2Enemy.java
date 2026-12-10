@@ -244,7 +244,7 @@ public class Bs2Enemy extends Monster {
      */
     static double moveSpeed(int agi) {
         double mps = Mth.clamp(1.25 + agi / 70.0, 1.3, 3.4);
-        return Math.sqrt(mps * BLOCKS_PER_METER / 44.0);
+        return Math.sqrt(mps * BLOCKS_PER_METER / 44.0) * dev.bs2mc.combat.Tune.get("enemySpeed");
     }
 
     /**
@@ -297,6 +297,14 @@ public class Bs2Enemy extends Monster {
     public int party() { return party; }
 
     /** More players joined the fight: more HP and groggy, the share of each that is left kept. Never shrinks mid-fight. */
+    /** The balance knobs changed (combat.Tune): HP (same share) and speed again. */
+    public void retune() {
+        EnemyData e = Bs2Game.enemy(enemyId());
+        if (e == null) return;
+        this.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(moveSpeed(e.agi()));
+        applyHp(false);
+    }
+
     public void growParty(int n) {
         if (n <= party) return;
         party = n;
@@ -308,7 +316,7 @@ public class Bs2Enemy extends Monster {
     void applyHp(boolean heal) {
         EnemyData e = Bs2Game.enemy(enemyId());
         if (e == null) return;
-        double game = Math.max(1, e.mhp() * classMult(e.mhp(), isBoss()) * partyMult(e.mhp(), isBoss(), party));
+        double game = Math.max(1, e.mhp() * classMult(e.mhp(), isBoss()) * partyMult(e.mhp(), isBoss(), party) * dev.bs2mc.combat.Tune.get("enemyHp"));
         double mc = Mth.clamp(game * STAT_SCALE, 1.0, MC_HP_CAP);
         float frac = this.getMaxHealth() > 0 ? Mth.clamp(this.getHealth() / this.getMaxHealth(), 0F, 1F) : 1F;
         this.getAttribute(Attributes.MAX_HEALTH).setBaseValue(mc);
@@ -598,7 +606,7 @@ public class Bs2Enemy extends Monster {
                 breakEnemy();
             }
             if (isBoss()) game = Math.min(game, maxHp() * (big ? BOSS_BIG_HIT_CAP : BOSS_HIT_CAP));
-            damage = (float) (Math.max(1, game) * hpScale());
+            damage = (float) (Math.max(1, game * dev.bs2mc.combat.Tune.get("playerDamage")) * hpScale());
             hitBy.put(p.getUUID(), now);
             this.invulnerableTime = 0;                        // three players hitting in one tick all land (HIT_AGAIN is per player)
         }

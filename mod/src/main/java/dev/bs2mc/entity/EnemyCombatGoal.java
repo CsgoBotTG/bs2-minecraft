@@ -196,7 +196,7 @@ public class EnemyCombatGoal extends Goal {
         enemy.plan = Moves.plan(s, enemy.style, enemy.isBoss(), enemy.getBbWidth() / 2.0 / M);
         boolean execution = enemy.plan != null && Moves.executes(s);
         if (execution) enemy.plan = enemy.plan.asExecution();
-        double t = Moves.windupTime(s, enemy.style, agi) * Moves.beat(enemy.plan, false, rnd);
+        double t = Moves.windupTime(s, enemy.style, agi) * Moves.beat(enemy.plan, false, rnd) * dev.bs2mc.combat.Tune.get("windup");
         if (enemy.bossPhase() > 0) t *= 0.85;                // its later phase: faster, never too fast to read
         enemy.timer0 = Math.max(execution ? Moves.EXECUTION_WINDUP : Moves.MIN_WINDUP, t);
         if (execution) level.playSound(null, enemy.getX(), enemy.getY(), enemy.getZ(), SoundEvents.WITHER_AMBIENT, SoundSource.HOSTILE, 1.2F, 0.6F);
@@ -457,7 +457,7 @@ public class EnemyCombatGoal extends Goal {
         enemy.moveParts.clear();
         enemy.moveHits.clear();
         enemy.aim = Math.atan2(target.getZ() - enemy.getZ(), target.getX() - enemy.getX());
-        double t = plan.windup() * (enemy.bossPhase() > 0 ? 0.85 : 1);
+        double t = plan.windup() * (enemy.bossPhase() > 0 ? 0.85 : 1) * dev.bs2mc.combat.Tune.get("windup");
         enemy.windupStart = level.getGameTime();
         enemy.windupEnd = enemy.windupStart + Math.round(t * 20);
         enemy.windupAge = 0;

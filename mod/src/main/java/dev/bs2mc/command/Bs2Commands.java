@@ -71,6 +71,14 @@ public final class Bs2Commands {
                                 .then(Commands.argument("event", IntegerArgumentType.integer(1))
                                         .executes(ctx -> dev.bs2mc.story.StoryRunner.debugAnimation(ctx.getSource().getServer(),
                                                 IntegerArgumentType.getInteger(ctx, "id"), IntegerArgumentType.getInteger(ctx, "event"))))))
+                .then(Commands.literal("tune")                    // balance knobs for a playtest (combat.Tune), kept with the world
+                        .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                        .executes(ctx -> tune(ctx.getSource(), null, 0))
+                        .then(Commands.argument("key", StringArgumentType.word())
+                                .suggests((c, b) -> net.minecraft.commands.SharedSuggestionProvider.suggest(dev.bs2mc.combat.Tune.KEYS.keySet(), b))
+                                .then(Commands.argument("value", com.mojang.brigadier.arguments.DoubleArgumentType.doubleArg(0.05, 20))
+                                        .executes(ctx -> tune(ctx.getSource(), StringArgumentType.getString(ctx, "key"),
+                                                com.mojang.brigadier.arguments.DoubleArgumentType.getDouble(ctx, "value"))))))
                 .then(Commands.literal("story")
                         .executes(ctx -> {
                             String w = dev.bs2mc.story.StoryRunner.where();
@@ -326,6 +334,29 @@ public final class Bs2Commands {
         var st = dev.bs2mc.story.StoryState.get(source.getServer());
         st.add('i', id, Math.max(count, -st.count('i', id)));
         source.sendSuccess(() -> Component.literal("BS2: item " + id + " x" + st.count('i', id)), false);
+        return 1;
+    }
+
+    /** {@code /bs2 tune [key value]}: the knobs listed, or one set (enemies about re-read their HP and speed). */
+    private static int tune(CommandSourceStack src, String key, double value) {
+        var server = src.getServer();
+        if (key != null) {
+            if (!dev.bs2mc.combat.Tune.KEYS.containsKey(key)) {
+                src.sendFailure(Component.literal("BS2: no knob " + key + " (" + String.join(", ", dev.bs2mc.combat.Tune.KEYS.keySet()) + ")"));
+                return 0;
+            }
+            dev.bs2mc.combat.Tune.set(server, key, value);
+            int n = 0;
+            for (var level : server.getAllLevels())
+                for (var e : level.getEntities(dev.bs2mc.Bs2Mc.ENEMY.get(), x -> true)) { e.retune(); n++; }
+            int m = n;
+            src.sendSuccess(() -> Component.literal("BS2: " + key + " = " + value + " (" + m + " enemies updated)"), true);
+            return 1;
+        }
+        StringBuilder b = new StringBuilder("BS2 tune (1 = as made):");
+        for (var e : dev.bs2mc.combat.Tune.KEYS.entrySet())
+            b.append("\n  ").append(e.getKey()).append(" = ").append(dev.bs2mc.combat.Tune.get(e.getKey())).append(" - ").append(e.getValue());
+        src.sendSuccess(() -> Component.literal(b.toString()), false);
         return 1;
     }
 }

@@ -231,6 +231,7 @@ public final class PlayerCombat {
     }
 
     private static void hurt(ServerLevel level, Player p, LivingEntity attacker, float damage) {
+        damage *= (float) Tune.get("enemyDamage");
         if (damage <= 0) return;
         p.invulnerableTime = 0;                      // blows in a string come faster than Minecraft's 0.5 s of mercy
         p.hurtServer(level, level.damageSources().mobAttack(attacker), damage);
