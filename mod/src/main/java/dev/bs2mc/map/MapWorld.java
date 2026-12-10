@@ -143,7 +143,9 @@ public final class MapWorld {
      */
     private static boolean fellOff(ServerPlayer player) {
         var safe = SAFE.get(player.getUUID());
-        if (safe == null || player.getY() > safe.y - FALL_OFF || dev.bs2mc.story.StoryRunner.busy()) return false;
+        if (safe == null || player.getY() > safe.y - FALL_OFF) return false;
+        // (a fall event of the story takes them itself; far below the map, though, nothing will)
+        if (dev.bs2mc.story.StoryRunner.busy() && player.getY() > safe.y - FALL_OFF * 4) return false;
         if (player.getY() > safe.y - FALL_OFF * 2 && player.getDeltaMovement().y > -0.1) return false;
         player.resetFallDistance();
         player.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);

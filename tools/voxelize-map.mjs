@@ -536,11 +536,19 @@ class Writer {
   done() { return this.buf.subarray(0, this.n); }
 }
 
+/** The first part of the game (the prologue 7 and its maps, the Crash room 1, the Rabbit hole 51-55, the Library of
+ * Dreams 101, Lutwidge 2 with the fog park 6, the asylum 12, upper Lutwidge 8; the forest 44/161 with Ganover station
+ * 45/163/164): `voxelize-map.mjs start`, for a video card the whole game's atlas is too big for. */
+const START_MAPS = [7, 110, 97, 98, 99, 185, 121, 190, 191, 192, 188, 189, 195, 186, 187, 388, 390, 389, 391, 1, 51, 52, 54,
+  136, 53, 55, 132, 101, 152, 198, 215, 100, 181, 2, 5, 166, 56, 131, 4, 3, 59, 58, 130, 6, 12, 8, 44, 45, 161, 163, 164];
+
 async function main() {
-  const ids = process.argv.slice(2).map(Number).filter(n => n > 0);
-  if (!ids.length) { console.log('usage: voxelize-map.mjs <mapId>...'); process.exit(1); }
+  const args = process.argv.slice(2);
+  if (!args.length) { console.log('usage: voxelize-map.mjs --all | start | <mapId>...'); process.exit(1); }
   await initAssets();
   await loadDatabase();
+  const ids = args[0] === '--all' ? [...$data.mapInfos.keys()].sort((a, b) => a - b)
+    : args.flatMap(a => a === 'start' ? START_MAPS : [Number(a)]).filter(n => n > 0);
   const arrivals = await scanArrivals();
   const { bonfires } = await loadScriptData();
   for (const id of ids) {

@@ -17,7 +17,7 @@ cd tools
 npm install
 .\setup-maps.bat
 ```
-`setup-maps.bat` выгружает 51 карту среза (~1–2 мин). В `mod\run\config\bs2mc-common.toml` (или `config\` лаунчера) —
+`setup-maps.bat` выгружает все 410 карт (~7 мин; `setup-maps.bat start` — только 51 карту начала). В `mod\run\config\bs2mc-common.toml` (или `config\` лаунчера) —
 `gameDir` = полный путь к `gamedata` репозитория. Запуск: `cd ..\mod; .\gradlew.bat runClient`.
 
 Если что-то пошло не так — **скопируй последние ~50 строк `mod\run\logs\latest.log`** в сообщение: там строки

@@ -71,26 +71,72 @@ public final class MapBuilder {
      * At the server's start: every map whose .vox is there and is not built yet is built now (once per world - then it
      * is kept), so that walking into a big one later does not stop the game for a second.
      */
+    /** Maps to build in the background, the next ones first (see {@link #tick}). */
+    private static final java.util.Deque<Integer> QUEUE = new java.util.ArrayDeque<>();
+    private static final java.util.Set<Integer> QUEUED = new java.util.HashSet<>();
+    private static final java.util.Map<java.util.UUID, Integer> NEAR = new java.util.HashMap<>();
+    /** The map a new game starts on (the prologue). */
+    private static final int START_MAP = 7;
+
+    /**
+     * The server started: the whole game has hundreds of maps (~0.2 s each), so none is built now. The new game's
+     * first map and the maps next to it, and then the maps next to wherever the party is, are built in the
+     * background one at a time ({@link #tick}); a map the party goes to before that is built then ({@link MapWorld#ensure}).
+     */
     public static void prebuild(net.minecraft.server.MinecraftServer server) {
+        QUEUE.clear();
+        QUEUED.clear();
+        NEAR.clear();
+        near(START_MAP);
+    }
+
+    /** Map {@code mapId} and the maps its exits lead to, to be built soon (before the ones queued so far). */
+    public static void near(int mapId) {
+        java.util.List<Integer> next = new java.util.ArrayList<>();
+        next.add(mapId);
+        for (MapExits.Exit e : MapExits.of(mapId)) if (!next.contains(e.toMap())) next.add(e.toMap());
+        for (int i = next.size() - 1; i >= 0; i--) {
+            int id = next.get(i);
+            if (!Files.isRegularFile(voxOf(id))) continue;
+            if (QUEUED.remove(id)) QUEUE.remove(id);
+            QUEUE.addFirst(id);
+            QUEUED.add(id);
+        }
+    }
+
+    /** Every server tick: the party's maps noticed, and one queued map built every half a second. */
+    public static void tick(net.minecraft.server.MinecraftServer server) {
+        if (server.getTickCount() % 10 != 0) return;
         ServerLevel level = server.getLevel(MapWorld.WONDERLAND);
-        if (level == null || !Files.isDirectory(mapsDir())) return;
-        java.util.Set<Integer> built = new java.util.HashSet<>();
-        for (MapLayout m : MapPlacements.get(level).maps()) if (current(m)) built.add(m.mapId());
-        try (var files = Files.list(mapsDir())) {
-            for (Path f : files.toList()) {
-                var name = f.getFileName().toString();
-                if (!name.matches("Map\\d{3}\\.vox")) continue;
-                int id = Integer.parseInt(name.substring(3, 6));
-                if (built.contains(id)) continue;
-                try {
-                    MapWorld.ensure(level, id);
-                } catch (IOException | RuntimeException e) {
-                    com.mojang.logging.LogUtils.getLogger().warn("BS2: could not build map {}: {}", id, e.toString());
+        if (level == null) return;
+        if (server.getTickCount() % 40 == 0) {
+            for (var p : server.getPlayerList().getPlayers()) {
+                if (p.level() != level) continue;
+                for (MapLayout m : MapPlacements.get(level).maps()) {
+                    if (!m.covers(p.getBlockX(), p.getBlockZ())) continue;
+                    Integer was = NEAR.put(p.getUUID(), m.mapId());
+                    if (was == null || was != m.mapId()) near(m.mapId());
+                    break;
                 }
             }
-        } catch (IOException e) {
-            com.mojang.logging.LogUtils.getLogger().warn("BS2: maps folder {}: {}", mapsDir(), e.toString());
         }
+        while (!QUEUE.isEmpty()) {
+            int id = QUEUE.pollFirst();
+            QUEUED.remove(id);
+            boolean done = false;
+            for (MapLayout m : MapPlacements.get(level).maps()) if (m.mapId() == id && current(m)) { done = true; break; }
+            if (done) continue;
+            try {
+                MapWorld.ensure(level, id);
+            } catch (IOException | RuntimeException e) {
+                com.mojang.logging.LogUtils.getLogger().warn("BS2: could not build map {}: {}", id, e.toString());
+            }
+            return;
+        }
+    }
+
+    private static Path voxOf(int mapId) {
+        return mapsDir().resolve(String.format("Map%03d.vox", mapId));
     }
 
     public static Path jsonOf(int mapId) {

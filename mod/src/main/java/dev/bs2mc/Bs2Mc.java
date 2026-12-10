@@ -158,8 +158,9 @@ public class Bs2Mc {
                 dev.bs2mc.story.StoryRunner.tick(event.getServer());
                 dev.bs2mc.story.MapEvents.tick(event.getServer());
                 dev.bs2mc.story.PartyDeath.tick(event.getServer());
+                dev.bs2mc.map.MapBuilder.tick(event.getServer());
             });
-        // the maps there are, built while the server starts (not when the party first walks in: a big one takes a second)
+        // the maps: the first ones queued as the server starts, then built in the background (MapBuilder.tick)
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.server.ServerStartedEvent event) ->
                 dev.bs2mc.map.MapBuilder.prebuild(event.getServer()));
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.server.ServerStoppedEvent event) ->
