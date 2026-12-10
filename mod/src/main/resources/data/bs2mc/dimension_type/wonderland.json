@@ -1,7 +1,7 @@
 {
   "ambient_light": 0.5,
   "attributes": {
-    "minecraft:visual/ambient_light_color": "#5e5a66",
+    "minecraft:visual/ambient_light_color": "#a29eae",
     "minecraft:visual/fog_color": "#030305",
     "minecraft:visual/sky_color": "#030305",
     "minecraft:visual/sky_light_factor": 1.0

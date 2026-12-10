@@ -46,6 +46,7 @@ public final class MapEvents {
         PLACES.clear();
         for (MapEventEntity e : LIVE.values()) if (!e.isRemoved()) e.discard();     // (a new game: set up again)
         LIVE.clear();
+        LIGHTS.clear();
         NOTICED.clear();
         partyMaps = Set.of();
         EventMotion.reset();
@@ -110,7 +111,9 @@ public final class MapEvents {
                 // (a boss fight: its arena hides the map's other figures, as the VR mod's - the boss's own picture
                 // was standing twice, as an event and as the enemy; doors stay)
                 boolean arena = StoryBattle.bossOn(mapId) && !sheet.isEmpty() && !DOOR.matcher(sheet).find();
-                if (page == null || arena || StoryRunner.battling(mapId, pl.id()) || Symbols.beaten(e, page) || st.transparent || (st.graphic == null && page.tileId() > 0) || sheet.isEmpty()) ent.show("", 0, 2, 1, false);
+                boolean hidden = page == null || arena || StoryRunner.battling(mapId, pl.id()) || Symbols.beaten(e, page) || st.transparent || (st.graphic == null && page.tileId() > 0) || sheet.isEmpty();
+                light(level, key, ent, !hidden && LIGHT_SHEET.matcher(sheet).find() && !(sheet.contains("Flame") && index >= 6));
+                if (hidden) ent.show("", 0, 2, 1, false);
                 else {
                     ent.show(sheet, index, st.dir, page.pattern(), page.priority() == 1 && !st.through && page.trigger() == 0);
                     boolean moving = page.moveType() > 0 || st.cellX() != e.x() || st.cellY() != e.y();
@@ -125,6 +128,32 @@ public final class MapEvents {
 
     /** A dead body by its event's name or its sheet's (死体 corpse, 遺体, 骸 bones, Damage sheets: the fallen). */
     private static final java.util.regex.Pattern CORPSE_NAME = java.util.regex.Pattern.compile("死体|遺体|骸|首無し|Damage\\d|corpse", java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    /** Fires of the game (bonfires, torches, lamps, a fireplace): they light what is round them, warm. */
+    private static final java.util.regex.Pattern LIGHT_SHEET = java.util.regex.Pattern.compile("篝火|Flame|灯|燭|fireplace|[Tt]orch|[Cc]andle");
+    private static final Map<Long, net.minecraft.core.BlockPos> LIGHTS = new HashMap<>();
+    private static final int LIGHT_LEVEL = 13;
+
+    /** A light block (invisible, no collision) where a fire of the game burns; taken away when it goes out. */
+    private static void light(ServerLevel level, long key, MapEventEntity ent, boolean on) {
+        net.minecraft.core.BlockPos was = LIGHTS.get(key);
+        net.minecraft.core.BlockPos at = null;
+        if (on) {
+            net.minecraft.core.BlockPos b = net.minecraft.core.BlockPos.containing(ent.getX(), ent.getY() + 0.5, ent.getZ());
+            for (int k = 0; k < 3 && at == null; k++, b = b.above()) {
+                var bs = level.getBlockState(b);
+                if (bs.isAir() || bs.is(net.minecraft.world.level.block.Blocks.LIGHT)) at = b;
+            }
+        }
+        if (java.util.Objects.equals(was, at)) return;
+        if (was != null && level.getBlockState(was).is(net.minecraft.world.level.block.Blocks.LIGHT))
+            level.setBlock(was, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 2);
+        if (at != null) {
+            level.setBlock(at, net.minecraft.world.level.block.Blocks.LIGHT.defaultBlockState()
+                    .setValue(net.minecraft.world.level.block.LightBlock.LEVEL, LIGHT_LEVEL), 2);
+            LIGHTS.put(key, at);
+        } else LIGHTS.remove(key);
+    }
 
     /** Writing on the floor: blood, signs. */
     private static final java.util.regex.Pattern NOTE_SHEET = java.util.regex.Pattern.compile("血|サイン|sign", java.util.regex.Pattern.CASE_INSENSITIVE);

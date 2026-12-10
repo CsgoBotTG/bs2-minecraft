@@ -239,10 +239,20 @@ export async function voxelizeMap(mapId, arrivals) {
   let bare = 0, ramped = 0;
   for (let y = y0; y < y0 + sy; y++) for (let z = 0; z < sz; z++) for (let x = 0; x < sx; x++) {
     if (!solid[vi(x, y, z)]) continue;
-    if (rampY[x + z * sx] > -Infinity && y + 1 > rampY[x + z * sx] - 1.01) { ramped++; continue; }   // (a step under a ramp: nothing of it shows)
+    // a step under a ramp: its top and the faces between steps are under the slope (they would poke through it); its
+    // underside and the stair's outer sides show (else the stair is seen through from below and from the side)
+    const underRamp = rampY[x + z * sx] > -Infinity && y + 1 > rampY[x + z * sx] - 1.01;
+    if (underRamp) ramped++;
     for (let d = 0; d < 6; d++) {
       const D = DIRS[d];
       if (isSolid(x + D[0], y + D[1], z + D[2])) continue;
+      if (underRamp) {
+        if (D[1] > 0) continue;
+        if (D[1] === 0) {
+          const nx = x + D[0], nz = z + D[2];
+          if (nx >= 0 && nz >= 0 && nx < sx && nz < sz && rampY[nx + nz * sx] > -Infinity) continue;
+        }
+      }
       const cen = [x + 0.5 + D[0] * 0.5, y + 0.5 + D[1] * 0.5, z + 0.5 + D[2] * 0.5];
       const [, a, b] = AX[d];
       const cand = index[d].get(Math.floor(cen[a]) * 65536 + Math.floor(cen[b])) || [];
