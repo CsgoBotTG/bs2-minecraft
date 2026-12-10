@@ -120,6 +120,11 @@ public final class PartyDeath {
         return true;
     }
 
+    /** Whether the party has wiped and is not up yet (the wipe's countdown runs). */
+    static boolean wipePending() {
+        return wipeIn >= 0;
+    }
+
     /** The story's Game Over (353): everyone falls at once - the wipe. */
     public static void gameOver(MinecraftServer server) {
         for (ServerPlayer p : alive(server)) died(p);
@@ -178,6 +183,7 @@ public final class PartyDeath {
             ServerLevel w = server.getLevel(MapWorld.WONDERLAND);
             if (w != null) dev.bs2mc.entity.EnemyRoster.get(w).rest(w);
             Symbols.comeBack(StoryState.get(server));
+            StoryBattle.abandonAll();                   // (a fight the story does not let one lose is over: no boss left standing)
             if (StoryRunner.runCommon(server, DEATH_EVENT)) return;
         }
         Rest r = Rest.get(server);

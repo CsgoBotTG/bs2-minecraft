@@ -24,7 +24,7 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
         Identifier texture;
         float u0, v0, u1, v1, w, h, yaw;
         int mode, dir, index, pattern;
-        boolean single, rowsFixed;
+        boolean single, rowsFixed, corpse, note;
         float drop;
         int cols, rows;
         boolean shown;
@@ -64,7 +64,9 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
         // rows that are not one thing seen from four sides keep the event's own row (sprites.js): things ('!'),
         // corpses (the rows of their sheets are different drawings), rows left empty, things lying, and someone below
         // the player who does not move (a fallen body drawn in 2D)
-        s.rowsFixed = s.mode != MapEventEntity.BILLBOARD || sheet.matches("^[!$]*!.*") || CORPSE.matcher(bare).find()
+        s.note = e.note();
+        s.corpse = s.mode == MapEventEntity.BILLBOARD && (e.corpse() || CORPSE.matcher(bare).find());
+        s.rowsFixed = s.corpse || s.mode != MapEventEntity.BILLBOARD || sheet.matches("^[!$]*!.*") || CORPSE.matcher(bare).find()
                 || (info != null && !info.views()[ci]) || (e.priority() == 0 && !e.moving()) || e.posed();
         s.dir = e.dir();
         s.index = e.index();
@@ -90,6 +92,9 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
         if (s.mode == MapEventEntity.BILLBOARD) {
             poseStack.translate(0.0F, -s.drop, 0.0F);
             poseStack.mulPose(Axis.YP.rotationDegrees(180.0F - camera.yRot));
+            // a dead body lies back on the floor (its 2D drawing is a body seen from above): leaning away from the
+            // camera, so it reads as lying there from any side, still a picture, not a flat decal
+            if (s.corpse) poseStack.mulPose(Axis.XP.rotationDegrees(CORPSE_LEAN));
         }
         if (s.mode == MapEventEntity.BILLBOARD && !s.rowsFixed) {
             // the side the camera sees: its facing turned into the camera's frame, where the camera looks from the south
@@ -112,7 +117,23 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
         float u0 = col / (float) s.cols, u1 = (col + 1) / (float) s.cols, v0 = row / (float) s.rows, v1 = (row + 1) / (float) s.rows;
         poseStack.scale(s.w, s.h, 1.0F);
         if (s.mode == MapEventEntity.LYING) poseStack.translate(0.0F, -0.5F, 0.0F);   // (lying: centred on its spot)
-        int light = s.lightCoords;
+        int light = s.note ? 0xF000F0 : s.lightCoords;    // (writing to read: never lost in the dark)
+        if (s.note) {
+            // its glow: the drawing again, added on, a little larger, slowly pulsing
+            float k = 0.55F + 0.45F * (float) Math.sin(s.ageInTicks * 0.12F);
+            int c = 0xFF000000 | ((int) (255 * k) << 16) | ((int) (60 * k) << 8) | (int) (60 * k);
+            poseStack.pushPose();
+            poseStack.translate(0.0F, 0.5F, 0.01F);
+            poseStack.scale(1.25F, 1.25F, 1.0F);
+            poseStack.translate(0.0F, -0.5F, 0.0F);
+            collector.submitCustomGeometry(poseStack, RenderTypes.eyes(s.texture), (pose, buffer) -> {
+                vertex(buffer, pose, -0.5F, 0.0F, u0, v1, light, c);
+                vertex(buffer, pose, 0.5F, 0.0F, u1, v1, light, c);
+                vertex(buffer, pose, 0.5F, 1.0F, u1, v0, light, c);
+                vertex(buffer, pose, -0.5F, 1.0F, u0, v0, light, c);
+            });
+            poseStack.popPose();
+        }
         collector.submitCustomGeometry(poseStack, RenderTypes.entityCutout(s.texture), (pose, buffer) -> {
             vertex(buffer, pose, -0.5F, 0.0F, u0, v1, light);
             vertex(buffer, pose, 0.5F, 0.0F, u1, v1, light);
@@ -145,6 +166,8 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
         super.submit(s, poseStack, collector, camera);      // (its balloon: a roaming monster's "!")
     }
 
+    /** How far a corpse leans back from upright (degrees). */
+    private static final float CORPSE_LEAN = -62.0F;
     private static final java.util.regex.Pattern CORPSE = java.util.regex.Pattern.compile("死体|Damage\\d|骸骨");
     private static final java.util.regex.Pattern FLAT = java.util.regex.Pattern.compile("血|足跡|footprint|魔法陣|hexagram", java.util.regex.Pattern.CASE_INSENSITIVE);
 
@@ -163,7 +186,11 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
     }
 
     private static void vertex(VertexConsumer buffer, PoseStack.Pose pose, float x, float y, float u, float v, int light) {
-        buffer.addVertex(pose, x, y, 0.0F).setColor(-1).setUv(u, v).setOverlay(OverlayTexture.NO_OVERLAY)
+        vertex(buffer, pose, x, y, u, v, light, -1);
+    }
+
+    private static void vertex(VertexConsumer buffer, PoseStack.Pose pose, float x, float y, float u, float v, int light, int color) {
+        buffer.addVertex(pose, x, y, 0.0F).setColor(color).setUv(u, v).setOverlay(OverlayTexture.NO_OVERLAY)
                 .setLight(light).setNormal(pose, 0.0F, 1.0F, 0.0F);
     }
 }

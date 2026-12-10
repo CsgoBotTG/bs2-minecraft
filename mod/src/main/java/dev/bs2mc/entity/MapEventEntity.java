@@ -74,6 +74,17 @@ public class MapEventEntity extends Entity {
     public boolean through() { return (entityData.get(LOOK) & 4) != 0; }
     public boolean moving() { return (entityData.get(LOOK) & 8) != 0; }
     public boolean posed() { return (entityData.get(LOOK) & 16) != 0; }
+    /** A dead body (the event is named so, or its sheet is one): drawn lying back on the floor, never standing in the air. */
+    public boolean corpse() { return (entityData.get(LOOK) & 32) != 0; }
+
+    /** Something to read lying on the floor (an action page that shows text): it glows. */
+    public boolean note() { return (entityData.get(LOOK) & 64) != 0; }
+
+    /** (server) ... and {@code corpse}, {@code note}. */
+    public void look(int priority, boolean through, boolean moving, boolean posed, boolean corpse, boolean note) {
+        int v = (priority & 3) | (through ? 4 : 0) | (moving ? 8 : 0) | (posed ? 16 : 0) | (corpse ? 32 : 0) | (note ? 64 : 0);
+        if (v != entityData.get(LOOK)) entityData.set(LOOK, v);
+    }
 
     /** (server) Balloon icon {@code id} over it (Graphics/System/Balloon.png, row id-1) for its animation's time. */
     public void balloon(int id) {
@@ -91,6 +102,12 @@ public class MapEventEntity extends Entity {
     public void tick() {
         super.tick();
         if (!level().isClientSide() && balloonTicks > 0 && --balloonTicks == 0) entityData.set(BALLOON, 0);
+        // a message left on the floor (blood writing): faint red sparks rising off it, so it is seen from afar
+        if (level().isClientSide() && note() && !sheet().isEmpty() && tickCount % 6 == 0) {
+            var r = getRandom();
+            level().addParticle(new net.minecraft.core.particles.DustParticleOptions(0xD01818, 0.9F),
+                    getX() + (r.nextDouble() - 0.5) * 1.4, getY() + 0.1, getZ() + (r.nextDouble() - 0.5) * 1.4, 0.0, 0.04, 0.0);
+        }
     }
 
     @Override

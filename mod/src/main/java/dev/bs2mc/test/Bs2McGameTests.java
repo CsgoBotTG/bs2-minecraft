@@ -798,6 +798,45 @@ public final class Bs2McGameTests {
         si.tick();
         helper.assertValueEqual(listed, java.util.List.of("[Key, Rose]", "a\nb[]"), "the item list, then the text");
         helper.assertFalse(si.running(), "went on after the text");
+        // joined choices (the game's script 選択肢拡張, the Cheshire cat's gift): two 102s in a row are one list of six,
+        // one item is picked, and an item whose if(...) is false is left out
+        java.util.List<String> offered = new java.util.ArrayList<>();
+        java.util.List<dev.bs2mc.story.StoryData.Cmd> gift = java.util.List.of(
+                cmd(102, 0, java.util.List.of("A", "B", "C", "D"), 0),
+                cmd(402, 0, 0, "A"), cmd(122, 1, 8, 8, 1, 0, 1), cmd(0, 1),
+                cmd(402, 0, 1, "B"), cmd(122, 1, 8, 8, 1, 0, 2), cmd(0, 1),
+                cmd(402, 0, 2, "C"), cmd(122, 1, 8, 8, 1, 0, 4), cmd(0, 1),
+                cmd(402, 0, 3, "D"), cmd(122, 1, 8, 8, 1, 0, 8), cmd(0, 1),
+                cmd(404, 0),
+                cmd(102, 0, java.util.List.of("E", "if(s[999])F"), 0),
+                cmd(402, 0, 0, "E"), cmd(122, 1, 8, 8, 1, 0, 16), cmd(0, 1),
+                cmd(402, 0, 1, "F"), cmd(122, 1, 8, 8, 1, 0, 32), cmd(0, 1),
+                cmd(404, 0),
+                cmd(122, 0, 9, 9, 0, 0, 1),
+                cmd(0, 0));
+        var gi = new dev.bs2mc.story.Interpreter(new dev.bs2mc.story.Interpreter.Host() {
+            public dev.bs2mc.story.StoryState state() { return state; }
+            public void message(String face, int faceIndex, int position, String text, java.util.List<String> choices, int cancel) {
+                offered.add(String.valueOf(choices));
+            }
+            public void transfer(int mapId, int x, int y, int dir) {}
+        }, 1, 5, gift);
+        gi.tick();
+        helper.assertValueEqual(offered, java.util.List.of("[A, B, C, D, E]"), "one list of the joined choices, F hidden");
+        gi.answer(1);
+        gi.tick();
+        helper.assertValueEqual(state.var(8), 2, "only B given");
+        helper.assertValueEqual(state.var(9), 1, "went on after the choices");
+        var gi2 = new dev.bs2mc.story.Interpreter(new dev.bs2mc.story.Interpreter.Host() {
+            public dev.bs2mc.story.StoryState state() { return state; }
+            public void message(String face, int faceIndex, int position, String text, java.util.List<String> choices, int cancel) {}
+            public void transfer(int mapId, int x, int y, int dir) {}
+        }, 1, 6, gift);
+        state.setVar(8, 0);
+        gi2.tick();
+        gi2.answer(4);
+        gi2.tick();
+        helper.assertValueEqual(state.var(8), 16, "only E (from the second list) given");
         state.setFlag("noMenu", null);
         // the game's Ruby lines (CE 221, 223 and the like): variables, the conditional, a loop, a call it does not know
         java.util.Map<Integer, Integer> vars = new java.util.HashMap<>(java.util.Map.of(38, 55, 204, 3, 14, 2));

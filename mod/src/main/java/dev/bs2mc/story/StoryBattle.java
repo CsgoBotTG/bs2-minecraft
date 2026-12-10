@@ -52,7 +52,19 @@ final class StoryBattle implements Interpreter.Battle {
     static boolean takeLostOnPurpose() {
         boolean was = lostOnPurpose;
         lostOnPurpose = false;
+        ACTIVE.removeIf(b -> b.result >= 0 || b.enemies.stream().allMatch(e -> e.isRemoved() || !e.isAlive()));
+        // (decided at the wipe itself, not when the event next asks: it asks only once the party is up again)
+        for (StoryBattle b : ACTIVE) if (b.result < 0 && b.canLose && b.wipesAtStart != wipes) was = true;
         return was;
+    }
+
+    /** Battles under way (an event waits on each): a wipe the story does not allow ends them all. */
+    private static final java.util.List<StoryBattle> ACTIVE = new java.util.ArrayList<>();
+
+    /** The wipe goes to the game's death event: every battle under way is over (its enemies go; it counts as lost). */
+    static void abandonAll() {
+        for (StoryBattle b : List.copyOf(ACTIVE)) { b.result = 3; b.end(); }
+        bossFight = null;
     }
 
     static void wiped() {
@@ -127,6 +139,8 @@ final class StoryBattle implements Interpreter.Battle {
             Bs2Enemy e = b.spawn(members.get(k), lateral);
             if (e != null) b.byMember.set(troop.members().indexOf(members.get(k)), e);
         }
+        ACTIVE.removeIf(o -> o.result >= 0);
+        ACTIVE.add(b);
         return b;
     }
 
@@ -254,6 +268,9 @@ final class StoryBattle implements Interpreter.Battle {
         if (enemies.stream().allMatch(e -> e.isRemoved() || !e.isAlive())) return result = 0;
         List<ServerPlayer> party = level.players().stream().filter(p -> !p.isSpectator()).toList();
         if (wipes != wipesAtStart || (!party.isEmpty() && party.stream().allMatch(p -> p.isDeadOrDying()))) {
+            // (lost where losing is allowed: its lose branch waits until the party is up again - its messages and the
+            // game's death event want someone alive to read them)
+            if (canLose && PartyDeath.wipePending()) return -1;
             end();
             if (canLose) lostOnPurpose = true;
             return result = canLose ? 2 : 3;
@@ -267,6 +284,7 @@ final class StoryBattle implements Interpreter.Battle {
 
     /** The enemies still standing leave (lost or escaped: the event's branch says what happens next). */
     private void end() {
+        ACTIVE.remove(this);
         hold(false);
         for (Bs2Enemy e : enemies) if (!e.isRemoved()) e.discard();
     }

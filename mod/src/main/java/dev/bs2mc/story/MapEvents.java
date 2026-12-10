@@ -114,11 +114,20 @@ public final class MapEvents {
                 else {
                     ent.show(sheet, index, st.dir, page.pattern(), page.priority() == 1 && !st.through && page.trigger() == 0);
                     boolean moving = page.moveType() > 0 || st.cellX() != e.x() || st.cellY() != e.y();
-                    ent.look(page.priority(), st.through, moving, page.directionFix() && !moving && st.graphic == null);
+                    ent.look(page.priority(), st.through, moving, page.directionFix() && !moving && st.graphic == null,
+                            !moving && (CORPSE_NAME.matcher(e.name()).find() || CORPSE_NAME.matcher(sheet).find()),
+                            page.priority() == 0 && page.trigger() == 0 && NOTE_SHEET.matcher(sheet).find()
+                                    && page.list().stream().anyMatch(c -> c.code() == 101));
                 }
             }
         }
     }
+
+    /** A dead body by its event's name or its sheet's (死体 corpse, 遺体, 骸 bones, Damage sheets: the fallen). */
+    private static final java.util.regex.Pattern CORPSE_NAME = java.util.regex.Pattern.compile("死体|遺体|骸|首無し|Damage\\d|corpse", java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    /** Writing on the floor: blood, signs. */
+    private static final java.util.regex.Pattern NOTE_SHEET = java.util.regex.Pattern.compile("血|サイン|sign", java.util.regex.Pattern.CASE_INSENSITIVE);
 
     /** The entity standing for event {@code eventId} of map {@code mapId}, or null (no picture, not near anyone). */
     public static MapEventEntity live(int mapId, int eventId) {

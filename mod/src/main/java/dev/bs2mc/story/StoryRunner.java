@@ -117,6 +117,17 @@ public final class StoryRunner {
             if (!at(m.mapId(), e, x, y)) continue;
             StoryData.Page p = s.page(m.mapId(), e);
             if (p == null || (p.trigger() != 1 && p.trigger() != 2) || empty(p)) continue;
+            // one that stands as a character (fog, a door): in the game one never stands on its cell - one bumps it
+            // from the cell before, and its event moves the hero on from there (the boss fog: two steps, onto the
+            // fight's own cell). Walked in by momentum: back on the cell one came from.
+            if (p.priority() == 1 && !p.through() && was != null && (was >>> 40) == m.mapId()) {
+                int px = (int) ((was >>> 20) & 0xFFFFF), py = (int) (was & 0xFFFFF);
+                if (Math.abs(px - x) + Math.abs(py - y) == 1) {
+                    player.teleportTo(m.ox() + px * MapLayout.BLOCKS + 1.0, player.getY(), m.oz() + py * MapLayout.BLOCKS + 1.0);
+                    player.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
+                    lastCell.put(player.getUUID(), was);
+                }
+            }
             start(player.level().getServer(), player, m.mapId(), e, p, null);
             return true;
         }

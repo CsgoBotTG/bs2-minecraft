@@ -57,7 +57,7 @@
 ### `story/` — события игры (интерпретатор)
 | Класс | Что делает |
 |---|---|
-| `Interpreter` | Порт `Game_Interpreter` VX Ace: исполняет список команд события. Каждый код — `case N ->`. Ввод числа (103) идёт клиенту как сообщение с `cancelType = NUMBER_INPUT` и «выборами» [мин, макс, цифр]; диапазон задаёт строка скрипта `set_number_range(a, b)` (прокачка у Нод, CE 35). Всё, что трогает мир, идёт через интерфейс `Host` (методы с default-реализацией). Какие коды не поддержаны — `node tools/inspect/rv.mjs coverage`. |
+| `Interpreter` | Порт `Game_Interpreter` VX Ace: исполняет список команд события. Каждый код — `case N ->`. Ввод числа (103) идёт клиенту как сообщение с `cancelType = NUMBER_INPUT` и «выборами» [мин, макс, цифр]; диапазон задаёт строка скрипта `set_number_range(a, b)` (прокачка у Нод, CE 35). Выборы (102) подряд — один список (`choices`, скрипт игры 選択肢拡張; `if(...)` прячет пункт), после выбранного 404 — прыжок за последний (`Frame.jumps`). Всё, что трогает мир, идёт через интерфейс `Host` (методы с default-реализацией). Какие коды не поддержаны — `node tools/inspect/rv.mjs coverage`. |
 | `StoryRunner` | Запускает события (касание, кнопка R, автозапуск, параллельные), одно сюжетное событие на сервер (§9.4). Реализации `Host`: `ServerHost` (основное), `ParallelHost`. Анимации (212), игровые данные (122 operand 3). |
 | `StoryState` | SavedData `bs2mc:story`: переключатели, переменные, self-switch, сумка пати, золото, мелкие флаги `flag(key)` (меню закрыто, облик актёра, таймер). Switch 20 (скрыть H) всегда false на сервере — скрытие у каждого игрока своё. |
 | `StoryData` | События карт и общие события из `.rvdata2`: страницы, условия, списки команд. |
@@ -72,7 +72,7 @@
 | `Bs2Enemy.selfBuff` | Навык врага на себя (стиль BUFF): состояния на время (`buffs`), их ставки параметров в `params()`; 33/135 — без Break (`unbreakableNow`). |
 | `StoryRunner.touchedBy` | Триггер «касание события»: событие из `EventMotion` шагнуло в клетку игрока (`EventMotion.TOUCHED`, разбирает `MapEvents.tick`). |
 | `combat.Tune` | Множители баланса для плейтеста (`/bs2 tune`), SavedData `bs2mc:tune`; читаются в `Bs2Enemy.applyHp/moveSpeed/hurtServer`, `EnemyCombatGoal` (замах), `PlayerCombat.hurt`. |
-| `PartyDeath` | Смерть без ванильного экрана: «при смерти» в коопе (лежит 200 тиков, подъём ПКМ союзника — `use`, событие `EntityInteract`; поза `setForcedPose` + `ScreenPayload` `downed` своему клиенту; враги не берут целью), призрак, пятно душ (SavedData `bs2mc:soul_stains`), вайп к костру пати (`bs2mc:party_rest`), затем к костру игры (var 29/30/31). |
+| `PartyDeath` | Смерть без ванильного экрана: «при смерти» в коопе (лежит 200 тиков, подъём ПКМ союзника — `use`, событие `EntityInteract`; поза `setForcedPose` + `ScreenPayload` `downed` своему клиенту; враги не берут целью), призрак, пятно душ (SavedData `bs2mc:soul_stains`), вайп к костру пати (`bs2mc:party_rest`), затем к костру игры (var 29/30/31). Проигрываемый бой (301 can_lose): `wipePending` держит его результат, пока пати не встала; иначе `StoryBattle.abandonAll` перед CE 11. |
 | `StoryAudio` | Музыка и фоновые звуки сейчас (чтобы новый игрок услышал то же); `routeSe` — «Play SE» (44) из маршрутов событий и героя. |
 | `Ruby` | Исполнитель Ruby-строк событий (подмножество под 68 видов строк игры); незнакомый оператор уходит в `other` (старый путь). Интерфейс `World` — что строки читают/меняют. Подключён в `Interpreter` (355, 122 оп. 4, 111 тип 12). |
 | `Scripts`, `GameScripts` | Строки Ruby в событиях (355), которые мод понимает; тексты скриптов игры. |
@@ -147,9 +147,9 @@
 | `TilePack` (детализация) | `tileDetail` (`Bs2ClientConfig`): при большой игре картинки карт уменьшаются вдвое при копировании в пак (`copyHalf`), метка `detail.txt`. |
 | `Atmosphere` | Пыль и пепел в воздухе Wonderland вокруг игрока (клиентские частицы). |
 | `AnimRenderer` | Анимации игры (Data/Animations) на сущности `AnimEntity`: ячейки кадров лицом к камере, обычное/аддитивное смешивание. |
-| `GameAudio` | Музыка/звуки из файлов игры (глушит музыку MC); `.ogg` — через MC, `.wav` — свой `WavStream` (Java Sound → PCM16). |
+| `GameAudio` | Музыка/звуки из файлов игры (глушит музыку MC: `SelectMusicEvent` в Wonderland, сброс громкости категории MUSIC после её затухания); `.ogg` — через MC, `.wav` — свой `WavStream` (Java Sound → PCM16). |
 | `StatesHud` | Состояния + панель героя (слева снизу). |
-| `Bs2EnemyRenderer`, `BattlerTextures`, `MapEventRenderer` | Враги и события как билборды. `BattlerTextures.CharInfo` — по пикселям листа: пустые строки под рисунком (стоять на нижнем пикселе) и «4 ряда = один персонаж»; `MapEventRenderer.layMode` — стоять/лежать по текущей странице (`MapEventEntity.look`). |
+| `Bs2EnemyRenderer`, `BattlerTextures`, `MapEventRenderer` | Враги и события как билборды. `BattlerTextures.CharInfo` — по пикселям листа: пустые строки под рисунком (стоять на нижнем пикселе) и «4 ряда = один персонаж»; `MapEventRenderer.layMode` — стоять/лежать по текущей странице (`MapEventEntity.look`: биты priority/through/moving/posed/corpse/note); `corpse` — откинут на пол, `note` (надпись на полу с текстом) светится. |
 | `Telegraph`, `FogWall` | Зоны ударов на полу, туман арены. |
 | `TalkKey` (R), `EvadeKey` (Alt), `FlaskKey` (G) | Клавиши. |
 | `Bs2ClientConfig` | `config/bs2mc-client.toml`: `hideAdultScenes` и т. п. |

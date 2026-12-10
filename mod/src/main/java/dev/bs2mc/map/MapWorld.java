@@ -96,7 +96,8 @@ public final class MapWorld {
 
     public static void tick(ServerPlayer player) {
         proportions(player, player.level().dimension() == WONDERLAND);
-        if (player.tickCount % 4 != 0 || player.level().dimension() != WONDERLAND || player.isSpectator()) return;
+        // (every tick: at a run a cell is crossed in a few, and a touch must start on the cell itself)
+        if (player.level().dimension() != WONDERLAND || player.isSpectator()) return;
         if (TOLD.add(player.getUUID()))                     // (once a session: where the controls are)
             player.sendSystemMessage(Component.translatable("message.bs2mc.help_hint").withStyle(net.minecraft.ChatFormatting.GRAY));
         ServerLevel level = (ServerLevel) player.level();
@@ -108,7 +109,7 @@ public final class MapWorld {
             boolean overPit = m.top(Math.clamp(cx, 0, m.width() - 1), Math.clamp(cy, 0, m.height() - 1)) == MapLayout.NO_TOP;
             if (player.onGround() && !overPit) SAFE.put(player.getUUID(), player.position());
             // walking into a door or someone that starts on touch (they stand in the way: one never steps on their cell)
-            if (player.onGround() && !dev.bs2mc.story.StoryRunner.busy() && dev.bs2mc.story.StoryRunner.bump(player, m)) return;
+            if (player.tickCount % 4 == 0 && player.onGround() && !dev.bs2mc.story.StoryRunner.busy() && dev.bs2mc.story.StoryRunner.bump(player, m)) return;
             Long was = ARRIVED.get(player.getUUID());
             long here = key(m.mapId(), cx, cy);
             if (was != null && was == here) return;

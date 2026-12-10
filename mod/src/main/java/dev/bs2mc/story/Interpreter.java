@@ -185,6 +185,8 @@ public final class Interpreter {
         final int mapId, eventId;
         int index;
         final Map<Integer, Integer> branch = new HashMap<>();
+        /** The end (404) of a choice picked from joined ones -> past the last of them. */
+        final Map<Integer, Integer> jumps = new HashMap<>();
 
         Frame(List<Cmd> list, int mapId, int eventId) {
             this.list = list;
@@ -272,13 +274,19 @@ public final class Interpreter {
         }
         if (choiceIndent >= 0 && !stack.isEmpty()) {
             Frame f = stack.peek();
-            Cmd c = f.list.get(f.index);                 // the 102
-            int n = c.list(0).size(), cancel = c.i(1);
-            int b = choice;
-            if (choice < 0 || choice >= n) b = cancel > 0 ? cancel - 1 : 0;   // cancel: the choice it stands for, or 4 = its branch
-            f.branch.put(c.indent(), b);
-            f.index++;
+            Choices g = this.choice;
+            this.choice = null;
             choiceIndent = -1;
+            if (g == null) return;
+            // the item picked (cancel: the one cancel stands for, or the cancel branch of the last 102 that has one)
+            int pick = choice >= 0 && choice < g.items.size() ? choice : g.cancelPick;
+            int at, b;
+            if (pick >= 0) { at = g.items.get(pick)[0]; b = g.items.get(pick)[1]; }
+            else if (g.cancelAt >= 0) { at = g.cancelAt; b = 4; }
+            else { at = g.items.isEmpty() ? g.first : g.items.get(0)[0]; b = g.items.isEmpty() ? 4 : g.items.get(0)[1]; }
+            f.index = at + 1;                            // into that 102's branches
+            f.branch.put(f.list.get(at).indent(), b);
+            f.jumps.put(end404(f, at), g.end + 1);       // past the rest of the joined choices after its end
         }
     }
 
@@ -355,12 +363,17 @@ public final class Interpreter {
         if (adultDepth >= 0 && (stack.size() < adultDepth || (stack.size() == adultDepth && c.code() == 412 && indent == adultIndent)))
             adultDepth = -1;
         switch (c.code()) {
-            case 0, 108, 408, 401, 405, 505, 655, 118, 404, 412, 605 -> {}         // ends, comments, labels, lines of others
+            case 404 -> {                                   // end of a choice: past the others joined to it
+                Integer to = f.jumps.remove(f.index);
+                if (to != null) { f.index = to; return; }
+            }
+            case 0, 108, 408, 401, 405, 505, 655, 118, 412, 605 -> {}               // ends, comments, labels, lines of others
             case 101 -> { message(f, c); return; }
             case 102 -> {
                 choiceIndent = indent;
                 awaiting = true;
-                host.message("", 0, 2, "", choiceTexts(c), c.i(1));
+                choice = choices(f, f.index);
+                host.message("", 0, 2, "", choice.texts, choice.cancel);
                 return;
             }
             case 402 -> { if (f.branch.getOrDefault(indent, -1) != c.i(0)) skip(f); }
@@ -676,18 +689,97 @@ public final class Interpreter {
             Cmd ch = f.list.get(k);
             f.index = k;                                  // the answer is for this 102
             choiceIndent = ch.indent();
-            host.message(c.s(0), c.i(1), c.i(3), t, choiceTexts(ch), ch.i(1));
+            Choices g = choices(f, k);
+            choice = g;
+            host.message(c.s(0), c.i(1), c.i(3), t, g.texts, g.cancel);
         } else {
             f.index = k;
             host.message(c.s(0), c.i(1), c.i(3), t, List.of(), 0);
         }
     }
 
-    private List<String> choiceTexts(Cmd c) {
-        List<String> out = new ArrayList<>();
-        for (Object o : c.list(0)) out.add(expand(o instanceof String str ? str : "", host.state()));
-        return out;
+    /**
+     * The choices on screen (the game's script 選択肢拡張): 102s one right after another (each after the 404 of the one
+     * before, same indent) are one list; an item with if(...) in its text whose condition is false is left out.
+     * Items: {index of its 102, its index there}.
+     */
+    private record Choices(List<String> texts, List<int[]> items, int cancel, int cancelPick, int cancelAt, int first, int end) {}
+
+    private Choices choice;
+
+    private Choices choices(Frame f, int at) {
+        List<String> texts = new ArrayList<>();
+        List<int[]> items = new ArrayList<>();
+        int cancelPick = -1, cancelAt = -1, end = at, k = at;
+        int indent = f.list.get(at).indent();
+        while (k < f.list.size() && f.list.get(k).code() == 102 && f.list.get(k).indent() == indent) {
+            Cmd c = f.list.get(k);
+            List<?> opts = c.list(0);
+            int ct = c.i(1);                             // 0: no cancel, 1-4: as that item, 5: its own branch
+            if (ct == 5) { cancelAt = k; cancelPick = -1; }
+            for (int n = 0; n < opts.size(); n++) {
+                String t = opts.get(n) instanceof String str ? str : "";
+                Matcher m = CHOICE_IF.matcher(t);
+                if (m.find()) {
+                    if (!choiceCondition(m.group(1))) continue;
+                    t = m.replaceAll("");
+                }
+                t = CHOICE_EN.matcher(t).replaceAll("");
+                if (ct == n + 1) { cancelPick = items.size(); cancelAt = -1; }   // (the later 102's cancel wins)
+                items.add(new int[] {k, n});
+                texts.add(expand(t.strip(), host.state()));
+            }
+            end = end404(f, k);
+            k = end + 1;
+        }
+        // to the client: whether cancel does anything (it sends -1); here: what it picks
+        int cancel = cancelPick >= 0 ? cancelPick + 1 : cancelAt >= 0 ? 5 : 0;
+        return new Choices(texts, items, cancel, cancelPick, cancelAt, at, end);
     }
+
+    /** The 404 that ends the 102 at {@code at}. */
+    private static int end404(Frame f, int at) {
+        int indent = f.list.get(at).indent();
+        for (int k = at + 1; k < f.list.size(); k++) if (f.list.get(k).code() == 404 && f.list.get(k).indent() == indent) return k;
+        return f.list.size() - 1;
+    }
+
+    private static final Pattern CHOICE_IF = Pattern.compile("if\\((.+?)\\)"), CHOICE_EN = Pattern.compile("en\\((.+?)\\)");
+
+    /** A choice's condition, as the script evaluates it: s[n] a switch, v[n] a variable, with ==, !=, >=, <=, >, <, !, &&, ||. */
+    private boolean choiceCondition(String expr) {
+        try {
+            String e = expr.replaceAll("\\s+", "");
+            for (String or : e.split("\\|\\|")) {
+                boolean all = true;
+                for (String and : or.split("&&")) all &= choiceTerm(and);
+                if (all) return true;
+            }
+            return false;
+        } catch (RuntimeException ex) {
+            return true;                                 // (not understood: shown)
+        }
+    }
+
+    private boolean choiceTerm(String t) {
+        if (t.startsWith("!")) return !choiceTerm(t.substring(1));
+        Matcher m = Pattern.compile("^(.+?)(==|!=|>=|<=|>|<)(.+)$").matcher(t);
+        if (!m.find()) return choiceValue(t) != 0;
+        long a = choiceValue(m.group(1)), b = choiceValue(m.group(3));
+        return switch (m.group(2)) {
+            case "==" -> a == b; case "!=" -> a != b; case ">=" -> a >= b; case "<=" -> a <= b; case ">" -> a > b; default -> a < b;
+        };
+    }
+
+    private long choiceValue(String t) {
+        StoryState st = host.state();
+        Matcher m = Pattern.compile("^([sv])\\[(\\d+)\\]$").matcher(t);
+        if (m.find()) return m.group(1).equals("s") ? (st.sw(Integer.parseInt(m.group(2))) ? 1 : 0) : st.var(Integer.parseInt(m.group(2)));
+        if (t.equals("true")) return 1;
+        if (t.equals("false")) return 0;
+        return Long.parseLong(t);
+    }
+
 
     private static final Pattern VAR = Pattern.compile("\\\\[Vv]\\[(\\d+)]"), NAME = Pattern.compile("\\\\[NnPp]\\[(\\d+)]");
 

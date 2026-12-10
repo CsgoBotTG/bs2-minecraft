@@ -57,6 +57,11 @@ public final class GameAudio {
         AudioPayload.receiver = p -> Minecraft.getInstance().execute(() -> play(p));
         net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.ClientTickEvent.Post e) -> tick());
         net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent.LoggingOut e) -> stopAll());
+        // in Wonderland: no Minecraft music at all (the game's own plays there)
+        net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.SelectMusicEvent e) -> {
+            var mc = Minecraft.getInstance();
+            if (mc.level != null && mc.level.dimension() == dev.bs2mc.map.MapWorld.WONDERLAND) e.setMusic(null);
+        });
     }
 
     /** The pack finder (client resources). */
@@ -108,9 +113,16 @@ public final class GameAudio {
         }
     }
 
+    private static boolean musicGainReset;
+
     private static void tick() {
         Minecraft mc = Minecraft.getInstance();
-        if (bgm != null && !bgm.isStopped()) mc.getMusicManager().stopPlaying();   // (the game's music, not Minecraft's)
+        if (bgm != null && !bgm.isStopped()) {
+            mc.getMusicManager().stopPlaying();                      // (the game's music, not Minecraft's)
+            // Minecraft's music fades the whole music category in from silence (MusicManager.fadePlaying): stopped
+            // halfway, it left that category nearly mute - and the game's music with it
+            if (!musicGainReset) { mc.getSoundManager().updateCategoryVolume(SoundSource.MUSIC, 1.0F); musicGainReset = true; }
+        } else musicGainReset = false;
     }
 
     private static void stopAll() {
