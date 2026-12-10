@@ -44,6 +44,7 @@ public final class MapEvents {
     public static void reset() {
         PLACES.clear();
         LIVE.clear();
+        NOTICED.clear();
         partyMaps = Set.of();
         EventMotion.reset();
     }
@@ -64,8 +65,11 @@ public final class MapEvents {
         partyMaps = maps;
         for (int mapId : maps) {
             MapLayout m = byId.get(mapId);
-            ServerPlayer near = level.players().stream().filter(p -> m.covers(p.getBlockX(), p.getBlockZ())).findFirst().orElse(null);
-            EventMotion.tick(mapId, state, near == null ? null : new int[] {m.cellX(near.getBlockX()), m.cellY(near.getBlockZ())});
+            List<int[]> cells = new ArrayList<>();
+            for (ServerPlayer p : level.players())
+                if (m.covers(p.getBlockX(), p.getBlockZ()) && !p.isSpectator()) cells.add(new int[] {m.cellX(p.getBlockX()), m.cellY(p.getBlockZ())});
+            EventMotion.tick(mapId, state, cells);
+            if (server.getTickCount() % 4 == 0) symbols(level, m, state);
             for (Place pl : places(mapId)) {
                 StoryData.Event e = StoryData.event(mapId, pl.id());
                 if (e == null) continue;
@@ -93,8 +97,67 @@ public final class MapEvents {
                 moveTo(ent, m, pl, e, st);
                 String sheet = st.graphic != null ? st.graphic : page == null ? "" : page.characterName();
                 int index = st.graphic != null ? st.graphicIndex : page == null ? 0 : page.characterIndex();
-                if (page == null || st.transparent || (st.graphic == null && page.tileId() > 0) || sheet.isEmpty()) ent.show("", 0, 2, 1, false);
+                if (StoryRunner.battling(mapId, pl.id())) ent.setCustomName(null);   // (in its fight: the enemies stand for it)
+                if (page == null || StoryRunner.battling(mapId, pl.id()) || st.transparent || (st.graphic == null && page.tileId() > 0) || sheet.isEmpty()) ent.show("", 0, 2, 1, false);
                 else ent.show(sheet, index, st.dir, page.pattern(), page.priority() == 1 && !st.through && page.trigger() == 0);
+            }
+        }
+    }
+
+    /** A roaming monster that noticed a player: who, and the ticks left before its fight begins. */
+    private record Notice(java.util.UUID player, int left) {}
+
+    private static final Map<Long, Notice> NOTICED = new HashMap<>();
+
+    /**
+     * The roaming monsters of map {@code m} (Symbols): they wander or stand as their setting says; one that a player comes
+     * near enough to (nearer when walking than when running - the original's two distances, in cells) and sees shows its
+     * balloon "!", turns to them, and a moment later its event runs: its fight begins where it stands.
+     */
+    private static void symbols(ServerLevel level, MapLayout m, StoryState state) {
+        int mapId = m.mapId();
+        for (Place pl : places(mapId)) {
+            StoryData.Event e = StoryData.event(mapId, pl.id());
+            if (e == null) continue;
+            long key = ((long) mapId << 32) | pl.id();
+            StoryData.Page page = state.page(mapId, e);
+            EventMotion.State st = EventMotion.of(mapId, e, page);
+            int id = Symbols.symbolId(page);
+            MapEventEntity ent = LIVE.get(key);
+            if (id < 0 || ent == null || ent.isRemoved()) {
+                EventMotion.wander(mapId, e.id(), 0, 0);
+                NOTICED.remove(key);
+                continue;
+            }
+            Symbols.Setting set = Symbols.setting(id);
+            Notice n = NOTICED.get(key);
+            if (n != null) {
+                if (n.left() > 4) { NOTICED.put(key, new Notice(n.player(), n.left() - 4)); continue; }
+                NOTICED.remove(key);
+                ent.setCustomName(null);
+                ServerPlayer who = level.getServer().getPlayerList().getPlayer(n.player());
+                if (who != null && who.isAlive() && who.level() == level) StoryRunner.engage(who, mapId, e, page);
+                continue;
+            }
+            EventMotion.wander(mapId, e.id(), set.speedBefore(), set.idleMode() == 0 ? Math.max(1, set.freqBefore()) : 0);
+            if (StoryRunner.busy()) continue;
+            for (ServerPlayer p : level.players()) {
+                if (p.isSpectator() || !p.isAlive() || !m.covers(p.getBlockX(), p.getBlockZ())) continue;
+                int px = m.cellX(p.getBlockX()), py = m.cellY(p.getBlockZ());
+                int steps = Math.abs(px - st.cellX()) + Math.abs(py - st.cellY());
+                if (steps > (p.isSprinting() ? set.dashRange() : set.range())) continue;
+                net.minecraft.world.phys.Vec3 from = ent.position().add(0, 1.2, 0);
+                if (level.clip(new net.minecraft.world.level.ClipContext(from, p.getEyePosition(), net.minecraft.world.level.ClipContext.Block.COLLIDER,
+                        net.minecraft.world.level.ClipContext.Fluid.NONE, ent)).getType() != net.minecraft.world.phys.HitResult.Type.MISS) continue;
+                EventMotion.lock(mapId, e.id(), new int[] {px, py});
+                if (set.balloon() > 0) {
+                    ent.setCustomName(net.minecraft.network.chat.Component.literal("!").withStyle(net.minecraft.ChatFormatting.RED, net.minecraft.ChatFormatting.BOLD));
+                    ent.setCustomNameVisible(true);
+                    level.playSound(null, ent.blockPosition(), net.minecraft.sounds.SoundEvents.NOTE_BLOCK_BELL.value(),
+                            net.minecraft.sounds.SoundSource.HOSTILE, 0.6F, 1.6F);
+                }
+                NOTICED.put(key, new Notice(p.getUUID(), 12));
+                break;
             }
         }
     }

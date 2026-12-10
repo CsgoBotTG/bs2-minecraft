@@ -35,6 +35,7 @@ public final class StoryRunner {
     private static final Logger LOGGER = LogUtils.getLogger();
 
     private static Interpreter current;
+    private static long currentEvent;                // (map << 32 | event) of the event running, 0: none / a common one
     private static UUID owner;
     private static StoryPayload shown;               // the message on the screens now (sent again to a new owner)
     private static boolean windowOpen;
@@ -50,6 +51,18 @@ public final class StoryRunner {
 
     public static boolean busy() {
         return current != null;
+    }
+
+    /** Whether event {@code eventId} of map {@code mapId} is running and in its fight now (its picture gives way to the enemies). */
+    public static boolean battling(int mapId, int eventId) {
+        return current != null && currentEvent == (((long) mapId << 32) | eventId) && current.fighting();
+    }
+
+    /** A roaming monster noticed {@code player}: its event runs as if they had touched it (its fight begins). */
+    public static boolean engage(ServerPlayer player, int mapId, StoryData.Event e, StoryData.Page p) {
+        if (current != null) return false;
+        start(player.level().getServer(), player, mapId, e, p, null);
+        return true;
     }
 
     /** Back to nothing running (the server stopped). */
@@ -134,16 +147,25 @@ public final class StoryRunner {
     private static void start(MinecraftServer server, ServerPlayer who, int mapId, StoryData.Event e, StoryData.Page p, String key) {
         List<StoryData.Cmd> list = p == null ? List.of() : p.list();
         current = new Interpreter(new ServerHost(server), mapId, e == null ? 0 : e.id(), list);
+        currentEvent = e == null ? 0 : ((long) mapId << 32) | e.id();
         owner = who == null ? null : who.getUUID();
         versionAtStart = StoryState.get(server).version();
         autorunKey = key;
         shown = null;
+        // talked to / touched: it stops wandering and turns to who started it (the game: Game_Event#lock)
+        if (key == null && who != null && e != null && p != null) {
+            int[] cell = null;
+            if (who.level() instanceof ServerLevel lvl && lvl.dimension() == MapWorld.WONDERLAND)
+                for (MapLayout m : MapPlacements.get(lvl).maps()) if (m.mapId() == mapId && m.covers(who.getBlockX(), who.getBlockZ())) cell = new int[] {m.cellX(who.getBlockX()), m.cellY(who.getBlockZ())};
+            EventMotion.lock(mapId, e.id(), p.directionFix() ? null : cell);
+        }
         LOGGER.debug("BS2 story: map {} event {} ({}) starts", mapId, e == null ? "-" : e.id(), e == null ? "" : e.name());
     }
 
     private static void startCommon(MinecraftServer server, ServerPlayer who, StoryData.Common ce, String key) {
         int mapId = who == null ? 0 : partyMap(server);
         current = new Interpreter(new ServerHost(server), mapId, 0, ce.list());
+        currentEvent = 0;
         owner = who == null ? null : who.getUUID();
         versionAtStart = StoryState.get(server).version();
         autorunKey = key;
@@ -178,6 +200,7 @@ public final class StoryRunner {
             if (current.skipped() > 0) LOGGER.debug("BS2 story: {} commands passed over (not ported yet)", current.skipped());
             current = null;
             shown = null;
+            EventMotion.unlockAll();
             sendAll(server, StoryPayload.closed());
         }
     }

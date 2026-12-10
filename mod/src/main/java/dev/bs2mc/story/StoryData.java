@@ -3,6 +3,7 @@ package dev.bs2mc.story;
 import dev.bs2mc.data.Bs2Game;
 import dev.bs2mc.data.GameFiles;
 import dev.bs2mc.data.RObject;
+import dev.bs2mc.data.RTable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -47,7 +48,8 @@ public final class StoryData {
      * the player, 1 same as the player, 2 above), whether one walks through it, its commands.
      */
     public record Page(Cond cond, String characterName, int characterIndex, int direction, int pattern, int tileId,
-                       int trigger, int priority, boolean through, int moveSpeed, List<Cmd> list) {}
+                       int trigger, int priority, boolean through, boolean directionFix, int moveSpeed, int moveType, int moveFrequency,
+                       RObject moveRoute, List<Cmd> list) {}
 
     public record Event(int id, String name, int x, int y, List<Page> pages) {}
 
@@ -61,6 +63,47 @@ public final class StoryData {
     public record Troop(int id, String name, List<Member> members, boolean ownMusic) {}
 
     private static final Map<Integer, List<Event>> MAPS = new ConcurrentHashMap<>();
+    private static final Map<Integer, java.util.Optional<Passage>> PASSAGE = new ConcurrentHashMap<>();
+
+    /**
+     * Where a character can step on a map, as the game's Game_Map#passable?: the tiles of its three layers (top first)
+     * with the tileset's passage flags - a "star" tile (drawn over characters) says nothing, the first other one decides.
+     */
+    public record Passage(int width, int height, RTable data, dev.bs2mc.data.TilesetData tileset) {
+        /** Whether one can leave/enter cell (x, y) by its side {@code dir} (2 down, 4 left, 6 right, 8 up). */
+        public boolean passable(int x, int y, int dir) {
+            if (x < 0 || y < 0 || x >= width || y >= height) return false;
+            int bit = (1 << (dir / 2 - 1)) & 0x0F;
+            for (int z = 2; z >= 0; z--) {
+                int flag = tileset.flag(data.get(x, y, z));
+                if ((flag & 0x10) != 0) continue;
+                if ((flag & bit) == 0) return true;
+                if ((flag & bit) == bit) return false;
+            }
+            return false;
+        }
+
+        public boolean inside(int x, int y) {
+            return x >= 0 && y >= 0 && x < width && y < height;
+        }
+    }
+
+    /** Map {@code mapId}'s passage (null without the game, the map or its tileset). */
+    public static Passage passage(int mapId) {
+        return PASSAGE.computeIfAbsent(mapId, id -> {
+            GameFiles files = Bs2Game.files();
+            if (files == null) return java.util.Optional.empty();
+            try {
+                if (!(files.loadData(String.format(Locale.ROOT, "Map%03d", id)) instanceof RObject map)) return java.util.Optional.empty();
+                RTable data = map.table("data");
+                dev.bs2mc.data.TilesetData ts = Bs2Game.tileset(map.i("tileset_id"));
+                if (data == null || ts == null) return java.util.Optional.empty();
+                return java.util.Optional.of(new Passage(map.i("width"), map.i("height"), data, ts));
+            } catch (Exception ex) {
+                return java.util.Optional.empty();
+            }
+        }).orElse(null);
+    }
     private static volatile List<Common> commons;
     private static volatile List<String> actorNames;
     private static volatile List<Troop> troops;
@@ -70,6 +113,8 @@ public final class StoryData {
 
     public static void clear() {
         MAPS.clear();
+        PASSAGE.clear();
+        Symbols.clear();
         commons = null;
         actorNames = null;
         troops = null;
@@ -199,7 +244,8 @@ public final class StoryData {
                     c.b("actor_valid"), c.i("actor_id"));
             pages.add(new Page(cond, g == null ? "" : g.s("character_name"), g == null ? 0 : g.i("character_index"),
                     g == null ? 2 : g.i("direction"), g == null ? 0 : g.i("pattern"), g == null ? 0 : g.i("tile_id"),
-                    p.i("trigger"), p.i("priority_type"), p.b("through"), p.get("move_speed") == null ? 3 : p.i("move_speed"), cmds(p.list("list"))));
+                    p.i("trigger"), p.i("priority_type"), p.b("through"), p.b("direction_fix"), p.get("move_speed") == null ? 3 : p.i("move_speed"), p.i("move_type"),
+                    p.get("move_frequency") == null ? 3 : p.i("move_frequency"), p.o("move_route"), cmds(p.list("list"))));
         }
         return new Event(e.i("id"), e.s("name"), e.i("x"), e.i("y"), List.copyOf(pages));
     }

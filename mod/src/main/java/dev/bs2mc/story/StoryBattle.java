@@ -47,11 +47,13 @@ final class StoryBattle implements Interpreter.Battle {
         Vec3 ahead = Vec3.directionFromRotation(0, who.getYRot());
         Vec3 anchor;
         StoryData.Page shown = event == null ? null : StoryState.get(level.getServer()).page(m.mapId(), event);
+        int[] cell = event == null ? null : EventMotion.cell(m.mapId(), event.id());     // (where it walked to)
+        int ex = event == null ? 0 : cell != null ? cell[0] : event.x(), ey = event == null ? 0 : cell != null ? cell[1] : event.y();
         if (event != null && shown != null && !shown.characterName().isEmpty()
-                && Math.hypot(event.x() - m.cellX(who.getBlockX()), event.y() - m.cellY(who.getBlockZ())) < 9) {
-            int top = m.top(event.x(), event.y());
-            anchor = new Vec3(m.ox() + event.x() * MapLayout.BLOCKS + 1.0, top == MapLayout.NO_TOP ? who.getY() : top + 1.0,
-                    m.oz() + event.y() * MapLayout.BLOCKS + 1.0);
+                && Math.hypot(ex - m.cellX(who.getBlockX()), ey - m.cellY(who.getBlockZ())) < 9) {
+            int top = m.top(Math.clamp(ex, 0, m.width() - 1), Math.clamp(ey, 0, m.height() - 1));
+            anchor = new Vec3(m.ox() + ex * MapLayout.BLOCKS + 1.0, top == MapLayout.NO_TOP ? who.getY() : top + 1.0,
+                    m.oz() + ey * MapLayout.BLOCKS + 1.0);
         } else {
             // 3.2 tiles ahead, no farther than the player can see that way (a fight begun facing a wall is laid before it)
             double d = 6.4;

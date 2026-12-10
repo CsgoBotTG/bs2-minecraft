@@ -57,7 +57,32 @@ public final class Bs2Commands {
                                                         IntegerArgumentType.getInteger(ctx, "x"), IntegerArgumentType.getInteger(ctx, "y")))))))
                 .then(Commands.literal("reload")
                         .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
-                        .executes(ctx -> reload(ctx.getSource()))));
+                        .executes(ctx -> reload(ctx.getSource())))
+                // the story's flags by hand (testing a scene, getting past one that does not run yet)
+                .then(Commands.literal("switch")
+                        .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                        .then(Commands.argument("id", IntegerArgumentType.integer(1, 9999))
+                                .executes(ctx -> flag(ctx.getSource(), 's', IntegerArgumentType.getInteger(ctx, "id"), null))
+                                .then(Commands.literal("on").executes(ctx -> flag(ctx.getSource(), 's', IntegerArgumentType.getInteger(ctx, "id"), 1)))
+                                .then(Commands.literal("off").executes(ctx -> flag(ctx.getSource(), 's', IntegerArgumentType.getInteger(ctx, "id"), 0)))))
+                .then(Commands.literal("var")
+                        .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                        .then(Commands.argument("id", IntegerArgumentType.integer(1, 9999))
+                                .executes(ctx -> flag(ctx.getSource(), 'v', IntegerArgumentType.getInteger(ctx, "id"), null))
+                                .then(Commands.argument("value", IntegerArgumentType.integer())
+                                        .executes(ctx -> flag(ctx.getSource(), 'v', IntegerArgumentType.getInteger(ctx, "id"),
+                                                IntegerArgumentType.getInteger(ctx, "value")))))));
+    }
+
+    /** Shows (value null) or sets switch / variable {@code id} of the story. */
+    private static int flag(CommandSourceStack source, char kind, int id, Integer value) {
+        dev.bs2mc.story.StoryState st = dev.bs2mc.story.StoryState.get(source.getServer());
+        if (value != null) {
+            if (kind == 's') st.setSw(id, value != 0); else st.setVar(id, value);
+        }
+        String now = kind == 's' ? (st.sw(id) ? "on" : "off") : String.valueOf(st.var(id));
+        source.sendSuccess(() -> Component.literal((kind == 's' ? "switch " : "variable ") + id + " = " + now), false);
+        return 1;
     }
 
     /** The whole party to map {@code mapId} in Wonderland (built there the first time): cell (x, y), or its first entrance. */

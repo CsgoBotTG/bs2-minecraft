@@ -47,6 +47,9 @@ public final class DevShotClient {
         if (blocking && ++waited < 2400) return;
         ticks++;
         if (ticks == 1) mc.options.hideGui = true;
+        // -Dbs2mc.devShotCmd="bs2 switch 14 on;...": commands before the shots (flags a scene needs)
+        if (ticks == 2 && System.getProperty("bs2mc.devShotCmd") != null)
+            for (String c : System.getProperty("bs2mc.devShotCmd").split(";")) if (!c.isBlank()) mc.player.connection.sendCommand(c.trim());
         dev.bs2mc.map.MapLayout m = DevShot.MAP > 0 ? dev.bs2mc.client.ClientMaps.find(DevShot.MAP) : null;
         if (m != null && ticks == 99) arrival = new double[] {mc.player.getX(), mc.player.getY(), mc.player.getZ(), mc.player.getYRot()};
         if (m != null && ticks == 100) {                 // the map from above its south edge, looking north and down
@@ -88,7 +91,7 @@ public final class DevShotClient {
             if (k < a.length) net.neoforged.neoforge.client.network.ClientPacketDistributor.sendToServer(
                     new dev.bs2mc.net.StoryInputPayload(false, Integer.parseInt(a[k].trim())));
         }
-        if (ticks == 200) shot(mc, "side");
+        if (ticks == Integer.getInteger("bs2mc.devShotSideTick", 200)) shot(mc, "side");
         if (ticks == 230) {
             LOGGER.info("devShot: done, closing");
             mc.stop();

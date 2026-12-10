@@ -25,9 +25,13 @@ public final class EventMotion {
         public String graphic;                    // null: the page's own picture
         public int graphicIndex;
         StoryData.Page page;
-        List<Object> route;
+        List<Object> route;                       // the forced route (Set Move Route), null: none
         int ip, waitTicks;
-        boolean repeat;
+        boolean repeat, skippable;
+        List<Object> own;                         // the page's own route (move type "custom")
+        int ownIp, stopTicks;
+        boolean ownRepeat, ownSkippable, locked;
+        int wanderFreq;                           // >0: wanders at random at this frequency whatever its page says (a roaming monster)
         double jumpLeft;                          // (a jump: how far up it is drawn, in cells - fades to 0)
 
         /** The cell it stands on (or is stepping onto). */
@@ -64,6 +68,11 @@ public final class EventMotion {
             s.transparent = false;
             s.through = page != null && page.through();
             if (page != null) { s.dir = page.direction(); s.speed = page.moveSpeed(); }
+            RObject r = page == null ? null : page.moveRoute();
+            s.own = r == null ? null : r.list("list");
+            s.ownRepeat = r == null || r.b("repeat");
+            s.ownSkippable = r != null && r.b("skippable");
+            s.ownIp = 0;
         }
         return s;
     }
@@ -88,16 +97,49 @@ public final class EventMotion {
         State s = of(mapId, e, page);
         s.route = route.list("list");
         s.repeat = route.b("repeat");
+        s.skippable = route.b("skippable");
         s.ip = 0;
         s.waitTicks = 0;
         return () -> s.route == null;
     }
 
     /**
-     * Every tick: steps go on, routes run their next command. {@code player}: the cell of the nearest player, for
-     * "toward / away from the player" ({x, y}, or null).
+     * Event {@code eventId} starts running (talked to, touched): as the game's Game_Event#lock it stops wandering and
+     * turns to the player at {@code player} ({x, y}, null: does not turn) - unless its page fixes its direction.
      */
-    public static void tick(int mapId, StoryState story, int[] player) {
+    public static void lock(int mapId, int eventId, int[] player) {
+        State s = STATES.get(key(mapId, eventId));
+        if (s == null) return;
+        s.locked = true;
+        if (player != null && !s.moving()) {
+            int d = toward(s, player[0], player[1]);
+            if (d != 0) s.dir = d;
+        }
+    }
+
+    /** Event {@code eventId} wanders at random (frequency 1-5; speed 1-6, 0: its own), or not ({@code freq} 0). */
+    public static void wander(int mapId, int eventId, int speed, int freq) {
+        State s = STATES.get(key(mapId, eventId));
+        if (s == null) return;
+        if (freq > 0 && s.wanderFreq == 0 && speed > 0) s.speed = speed;
+        s.wanderFreq = freq;
+    }
+
+    /** The event it ran is over: every event wanders again. */
+    public static void unlockAll() {
+        for (State s : STATES.values()) s.locked = false;
+    }
+
+    /** What an event bumps into on its map this tick: the passage, the cells of the players, the story (for the others). */
+    private record Ground(int mapId, StoryData.Passage passage, List<int[]> players, StoryState story) {}
+
+    /**
+     * Every tick: steps go on, routes run their next command, events that wander (their page's move type: at random,
+     * toward the player, their own route) take their next step. {@code players}: the cells of the players on the map
+     * ({x, y}) - the nearest one is "the player" of "toward / away from the player".
+     */
+    public static void tick(int mapId, StoryState story, List<int[]> players) {
+        Ground g = new Ground(mapId, StoryData.passage(mapId), players, story);
         for (Map.Entry<Long, State> en : STATES.entrySet()) {
             if ((int) (en.getKey() >> 32) != mapId) continue;
             State s = en.getValue();
@@ -109,42 +151,96 @@ public final class EventMotion {
                 continue;
             }
             if (s.waitTicks > 0) { s.waitTicks--; continue; }
-            if (s.route == null) continue;
-            for (int guard = 0; guard < 64 && s.route != null && !s.moving() && s.waitTicks == 0; guard++) command(mapId, (int) (en.getKey() & 0xFFFFFFFFL), s, story, player);
+            int[] player = nearest(s, players);
+            if (s.route != null) {
+                for (int guard = 0; guard < 64 && s.route != null && !s.moving() && s.waitTicks == 0; guard++) command(g, s, true, player);
+                continue;
+            }
+            int type = s.wanderFreq > 0 ? 1 : s.page == null ? 0 : s.page.moveType();
+            if (s.locked || type == 0) continue;
+            if (player == null || Math.abs(player[0] - s.tx) + Math.abs(player[1] - s.ty) > 24) continue;   // (the game: near the screen)
+            s.stopTicks++;
+            int freq = s.wanderFreq > 0 ? s.wanderFreq : s.page.moveFrequency();
+            if (s.stopTicks <= 10 * (5 - Math.clamp(freq, 1, 5))) continue;   // 30·(5−frequency) frames
+            switch (type) {
+                case 1 -> randomStep(g, s);
+                case 2 -> {
+                    boolean near = Math.abs(player[0] - s.tx) + Math.abs(player[1] - s.ty) < 20;
+                    int r = RANDOM.nextInt(6);
+                    if (!near || r == 4) randomStep(g, s);
+                    else if (r == 5) go(g, s, s.dir);
+                    else go(g, s, toward(s, player[0], player[1]));
+                }
+                default -> {
+                    for (int guard = 0; guard < 64 && s.own != null && !s.moving() && s.waitTicks == 0 && s.stopTicks > 0; guard++)
+                        command(g, s, false, player);
+                }
+            }
         }
+    }
+
+    private static int[] nearest(State s, List<int[]> players) {
+        int[] best = null;
+        int bd = Integer.MAX_VALUE;
+        for (int[] p : players) {
+            int d = Math.abs(p[0] - s.tx) + Math.abs(p[1] - s.ty);
+            if (d < bd) { bd = d; best = p; }
+        }
+        return best;
+    }
+
+    /** The direction toward (x, y) along its longer side (0: there already). */
+    private static int toward(State s, int x, int y) {
+        int dx = x - s.tx, dy = y - s.ty;
+        if (dx == 0 && dy == 0) return 0;
+        return Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 6 : 4) : (dy > 0 ? 2 : 8);
+    }
+
+    private static void randomStep(Ground g, State s) {
+        go(g, s, 2 * (1 + RANDOM.nextInt(4)));
     }
 
     private static double approach(double v, double to, double d) {
         return v < to ? Math.min(to, v + d) : Math.max(to, v - d);
     }
 
-    private static void command(int mapId, int eventId, State s, StoryState story, int[] player) {
-        if (s.ip >= s.route.size()) {
-            if (s.repeat && !s.route.isEmpty()) s.ip = 0; else { s.route = null; return; }
+    /**
+     * The next command of the forced route ({@code forced}) or of the page's own one. A step that cannot be taken is
+     * tried again next tick, unless the route may skip it (as the game).
+     */
+    private static void command(Ground g, State s, boolean forced, int[] player) {
+        List<Object> list = forced ? s.route : s.own;
+        int ip = forced ? s.ip : s.ownIp;
+        boolean repeat = forced ? s.repeat : s.ownRepeat, skippable = forced ? s.skippable : s.ownSkippable;
+        if (ip >= list.size() || !(list.get(ip) instanceof RObject c) || c.i("code") == 0) {   // the end
+            if (repeat && list.size() > 1) { if (forced) s.ip = 0; else s.ownIp = 0; }
+            else if (forced) s.route = null;
+            else s.own = null;
+            if (!forced) s.stopTicks = 0;      // (the game: the own route's next round after the wait)
+            return;
         }
-        if (!(s.route.get(s.ip++) instanceof RObject c)) return;
         List<Object> p = c.list("parameters");
         int code = c.i("code");
+        boolean ok = true;
         switch (code) {
-            case 0 -> { if (s.repeat) s.ip = 0; else s.route = null; }
-            case 1 -> step(s, 0, 1, 2);
-            case 2 -> step(s, -1, 0, 4);
-            case 3 -> step(s, 1, 0, 6);
-            case 4 -> step(s, 0, -1, 8);
-            case 5 -> step(s, -1, 1, s.dir);
-            case 6 -> step(s, 1, 1, s.dir);
-            case 7 -> step(s, -1, -1, s.dir);
-            case 8 -> step(s, 1, -1, s.dir);
-            case 9 -> { int d = 2 * (1 + RANDOM.nextInt(4)); stepDir(s, d); }
+            case 1 -> ok = go(g, s, 2);
+            case 2 -> ok = go(g, s, 4);
+            case 3 -> ok = go(g, s, 6);
+            case 4 -> ok = go(g, s, 8);
+            case 5 -> ok = diagonal(g, s, 4, 2);
+            case 6 -> ok = diagonal(g, s, 6, 2);
+            case 7 -> ok = diagonal(g, s, 4, 8);
+            case 8 -> ok = diagonal(g, s, 6, 8);
+            case 9 -> ok = go(g, s, 2 * (1 + RANDOM.nextInt(4)));
             case 10, 11, 25, 26 -> {
                 if (player == null) break;
-                int dx = player[0] - s.tx, dy = player[1] - s.ty;
-                if (code == 11 || code == 26) { dx = -dx; dy = -dy; }
-                int d = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 6 : 4) : (dy > 0 ? 2 : dy < 0 ? 8 : s.dir);
-                if (code <= 11) stepDir(s, d); else s.dir = d;
+                int d = toward(s, player[0], player[1]);
+                if (d == 0) break;
+                if (code == 11 || code == 26) d = 10 - d;
+                if (code <= 11) ok = go(g, s, d); else s.dir = d;
             }
-            case 12 -> stepDir(s, s.dir);
-            case 13 -> { int keep = s.dir; stepDir(s, 10 - s.dir); s.dir = keep; }
+            case 12 -> ok = go(g, s, s.dir);
+            case 13 -> { int keep = s.dir; ok = go(g, s, 10 - s.dir); s.dir = keep; }
             case 14 -> {                                             // jump by (dx, dy)
                 int dx = num(p, 0), dy = num(p, 1);
                 s.tx += dx;
@@ -163,34 +259,67 @@ public final class EventMotion {
             case 23 -> s.dir = RANDOM.nextBoolean() ? switch (s.dir) { case 2 -> 4; case 4 -> 8; case 8 -> 6; default -> 2; }
                     : switch (s.dir) { case 2 -> 6; case 6 -> 8; case 8 -> 4; default -> 2; };
             case 24 -> s.dir = 2 * (1 + RANDOM.nextInt(4));
-            case 27 -> story.setSw(num(p, 0), true);
-            case 28 -> story.setSw(num(p, 0), false);
+            case 27 -> g.story.setSw(num(p, 0), true);
+            case 28 -> g.story.setSw(num(p, 0), false);
             case 29 -> s.speed = num(p, 0);
             case 37 -> s.through = true;
             case 38 -> s.through = s.page != null && s.page.through();
             case 39 -> s.transparent = true;
             case 40 -> s.transparent = false;
             case 41 -> {
-                s.graphic = p.size() > 0 && p.get(0) instanceof String g ? g : "";
+                s.graphic = p.size() > 0 && p.get(0) instanceof String name ? name : "";
                 s.graphicIndex = num(p, 1);
             }
             default -> {}                                           // frequency, animations, opacity, sounds, scripts
         }
+        if (ok || skippable) { if (forced) s.ip++; else s.ownIp++; }
+        else s.waitTicks = 1;                                       // blocked: the same step again next tick
     }
 
-    private static void stepDir(State s, int d) {
-        switch (d) {
-            case 2 -> step(s, 0, 1, 2);
-            case 4 -> step(s, -1, 0, 4);
-            case 6 -> step(s, 1, 0, 6);
-            default -> step(s, 0, -1, 8);
-        }
-    }
-
-    private static void step(State s, int dx, int dy, int dir) {
-        s.dir = dir;
+    /** One cell in direction {@code d} (2/4/6/8), if it can go there; turns that way either way. */
+    private static boolean go(Ground g, State s, int d) {
+        s.dir = d;
+        int dx = d == 4 ? -1 : d == 6 ? 1 : 0, dy = d == 2 ? 1 : d == 8 ? -1 : 0;
+        if (!passable(g, s, s.tx, s.ty, d)) return false;
         s.tx += dx;
         s.ty += dy;
+        s.stopTicks = 0;
+        return true;
+    }
+
+    /** A diagonal step: open if one of the two ways around the corner is (Game_CharacterBase#diagonal_passable?). */
+    private static boolean diagonal(Ground g, State s, int horz, int vert) {
+        int dx = horz == 6 ? 1 : -1, dy = vert == 2 ? 1 : -1;
+        if (s.dir == 10 - horz) s.dir = horz;
+        if (s.dir == 10 - vert) s.dir = vert;
+        boolean open = (passable(g, s, s.tx, s.ty, vert) && passable(g, s, s.tx, s.ty + dy, horz))
+                || (passable(g, s, s.tx, s.ty, horz) && passable(g, s, s.tx + dx, s.ty, vert));
+        if (!open) return false;
+        s.tx += dx;
+        s.ty += dy;
+        s.stopTicks = 0;
+        return true;
+    }
+
+    /** Game_CharacterBase#passable?: the map on both sides of the step, then nobody on the cell it steps on. */
+    private static boolean passable(Ground g, State s, int x, int y, int d) {
+        int x2 = x + (d == 4 ? -1 : d == 6 ? 1 : 0), y2 = y + (d == 2 ? 1 : d == 8 ? -1 : 0);
+        if (g.passage != null && !g.passage.inside(x2, y2)) return false;
+        if (s.through) return true;
+        if (g.passage != null && (!g.passage.passable(x, y, d) || !g.passage.passable(x2, y2, 10 - d))) return false;
+        boolean normal = s.page != null && s.page.priority() == 1;
+        if (normal) for (int[] p : g.players) if (p[0] == x2 && p[1] == y2) return false;
+        // any other event on that cell that does not let others through (the game: for an event, whatever its priority)
+        for (StoryData.Event e : StoryData.events(g.mapId)) {
+            State o = STATES.get(key(g.mapId, e.id()));
+            if (o == s) continue;
+            int ex = o == null ? e.x() : o.tx, ey = o == null ? e.y() : o.ty;
+            if (ex != x2 || ey != y2) continue;
+            StoryData.Page op = o != null ? o.page : g.story.page(g.mapId, e);
+            boolean through = o != null ? o.through : op != null && op.through();
+            if (op != null && !through) return false;
+        }
+        return true;
     }
 
     private static int num(List<Object> p, int k) {

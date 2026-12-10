@@ -684,11 +684,32 @@ public final class Bs2McGameTests {
         }
         route.fields.put("list", moves);
         var done = dev.bs2mc.story.EventMotion.start(-77, ev, null, route);
-        for (int t = 0; t < 200 && !done.getAsBoolean(); t++) dev.bs2mc.story.EventMotion.tick(-77, state, null);
+        for (int t = 0; t < 200 && !done.getAsBoolean(); t++) dev.bs2mc.story.EventMotion.tick(-77, state, java.util.List.of());
         helper.assertTrue(done.getAsBoolean(), "the route ran out");
         helper.assertValueEqual(java.util.Arrays.toString(dev.bs2mc.story.EventMotion.cell(-77, 9)), "[7, 5]", "two cells right");
         helper.assertValueEqual(dev.bs2mc.story.EventMotion.of(-77, ev, null).dir, 2, "looking down");
         dev.bs2mc.story.EventMotion.forget(-77);
+        // passage as the game: cell 0 floor, cell 1 a wall, cell 2 floor under a "star" tile (drawn over, says nothing),
+        // cell 3 a fence closed only on its left side
+        short[] flags = new short[8];
+        flags[0] = 0x10;                       // (tile 0: the empty one, always a star in VX Ace)
+        flags[1] = 0x0F;
+        flags[2] = 0x10;
+        flags[3] = 0x02;
+        short[] tiles = new short[4 * 3];
+        tiles[0] = 4;
+        tiles[2] = 4;
+        tiles[1] = 1;
+        tiles[2 + 4 * 2] = 2;
+        tiles[3] = 3;
+        var pass = new dev.bs2mc.story.StoryData.Passage(4, 1, new dev.bs2mc.data.RTable(3, 4, 1, 3, tiles),
+                new dev.bs2mc.data.TilesetData(1, "t", java.util.List.of(), flags));
+        helper.assertTrue(pass.passable(0, 0, 6), "floor");
+        helper.assertFalse(pass.passable(1, 0, 4), "a wall");
+        helper.assertTrue(pass.passable(2, 0, 6), "a star tile over the floor");
+        helper.assertFalse(pass.passable(3, 0, 4), "the fence's closed side");
+        helper.assertTrue(pass.passable(3, 0, 8), "the fence's open side");
+        helper.assertFalse(pass.passable(4, 0, 4), "off the map");
         helper.succeed();
     }
 

@@ -98,6 +98,7 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
             vertex(buffer, pose, -0.5F, 0.0F, u0, v1, light);
         });
         poseStack.popPose();
+        super.submit(s, poseStack, collector, camera);      // (its balloon: a roaming monster's "!")
     }
 
     private static void vertex(VertexConsumer buffer, PoseStack.Pose pose, float x, float y, float u, float v, int light) {
