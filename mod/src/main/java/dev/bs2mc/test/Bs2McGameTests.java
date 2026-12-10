@@ -59,6 +59,9 @@ public final class Bs2McGameTests {
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> STORY =
             FUNCTIONS.register("story_branches_and_choices", () -> Bs2McGameTests::storyBranchesAndChoices);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> SCRIPT_SETTINGS =
+            FUNCTIONS.register("settings_from_scripts", () -> Bs2McGameTests::settingsFromScripts);
+
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> ENEMY_FROM_GAME =
             FUNCTIONS.register("enemy_from_game", () -> Bs2McGameTests::enemyFromGame);
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> EXECUTION =
@@ -140,6 +143,8 @@ public final class Bs2McGameTests {
                     new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
             event.registerTest(id("enemy_from_game"), new FunctionGameTestInstance(ENEMY_FROM_GAME.getKey(),
                     new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
+            event.registerTest(id("settings_from_scripts"), new FunctionGameTestInstance(SCRIPT_SETTINGS.getKey(),
+                    new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 20, 0, true)));
         }
     }
 
@@ -219,6 +224,18 @@ public final class Bs2McGameTests {
      * Enemy 3 (Headless Knight, picture "4", 162×190 px, 700 HP, ATK 90) takes its name, stats and size from the game,
      * and keeps them through saving and loading.
      */
+    /** What the mod reads from the game's Ruby scripts: the roaming monsters' settings, the bonfires one travels to. */
+    private static void settingsFromScripts(GameTestHelper helper) {
+        var normal = dev.bs2mc.story.Symbols.setting(1);       // 通常シンボル: notices at 3 cells, 4 running, stands
+        helper.assertValueEqual(normal.range() + "/" + normal.dashRange() + "/" + normal.idleMode(), "3/4/1", "symbol setting 1");
+        var list = dev.bs2mc.story.Bonfires.all();
+        helper.assertTrue(list.size() > 20, "bonfires in the travel list, got " + list.size());
+        var crash = list.stream().filter(b -> b.index() == 1).findFirst().orElse(null);
+        helper.assertTrue(crash != null && crash.mapId() == 1 && crash.x() == 20 && crash.y() == 59 && crash.switchId() == 128,
+                "MOVE_LIST[1]: the crash room, map 1 (20, 59), switch 128 - got " + crash);
+        helper.succeed();
+    }
+
     private static void enemyFromGame(GameTestHelper helper) {
         Bs2Enemy enemy = helper.spawnWithNoFreeWill(Bs2Mc.ENEMY.get(), BlockPos.ZERO);
         helper.assertTrue(enemy.setEnemy(3, true), "enemy 3 should exist");

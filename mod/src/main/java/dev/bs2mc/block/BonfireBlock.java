@@ -54,6 +54,8 @@ public class BonfireBlock extends Block {
     protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
         if (level instanceof ServerLevel serverLevel && player instanceof ServerPlayer sp) {
             rest(serverLevel, pos, sp);
+            // the game's own bonfire event there (lights it for the travel list; "travel / leave")
+            dev.bs2mc.story.StoryRunner.bonfire(sp, pos);
         }
         return InteractionResult.SUCCESS;
     }

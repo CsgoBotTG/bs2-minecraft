@@ -22,6 +22,7 @@
   "block.bs2mc.tile": "Tile",
   "block.bs2mc.standee": "Standing picture (BS2)",
   "key.bs2mc.talk": "Examine / talk",
+  "screen.bs2mc.travel": "Travel to a bonfire",
   "hud.bs2mc.examine": "[%s] Examine",
   "hud.bs2mc.story_other": "another player answers"
 }

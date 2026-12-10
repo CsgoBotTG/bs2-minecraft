@@ -63,6 +63,14 @@ public final class Interpreter {
         /** A fight of the event's is over (0 won, 1 escaped, 2 lost): the music before it comes back. */
         default void battleOver(int result) {}
 
+        /**
+         * A Ruby script of the event's (355 and its 655 lines): the few the mod knows do their part (the bonfire travel
+         * list, actors' names, spirits); returns what to wait on (a scene open), or null.
+         */
+        default java.util.function.BooleanSupplier script(String code, int mapId, int eventId) {
+            return Scripts.run(state(), code);
+        }
+
         /** Name Input for actor {@code actorId} (the mod: the name of the player who runs the event). */
         default void nameInput(int actorId) {}
 
@@ -315,6 +323,12 @@ public final class Interpreter {
                 if (move && c.b(11)) waitTicks = Math.max(1, ticks);
             }
             case 235 -> host.screen("erase", new int[] {c.i(0)}, "");
+            case 355 -> {
+                StringBuilder code = new StringBuilder(c.s(0));
+                for (int k = f.index + 1; k < f.list.size() && f.list.get(k).code() == 655; k++) code.append('\n').append(f.list.get(k).s(0));
+                var done = host.script(code.toString(), f.mapId, f.eventId);
+                if (done != null) routeDone = done;          // (a scene: the event waits for it)
+            }
             case 303 -> host.nameInput(c.i(0));            // the hero's name: the player's own
             case 320 -> s.setName(c.i(0), c.s(1));          // change actor name
             case 213 -> {                                   // balloon icon

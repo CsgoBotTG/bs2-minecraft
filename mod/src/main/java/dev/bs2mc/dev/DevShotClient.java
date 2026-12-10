@@ -92,8 +92,9 @@ public final class DevShotClient {
         if (ticks > 170 && (ticks - 170) % 4 == 0 && !answers.isEmpty()) {
             String[] a = answers.split(",");
             int k = (ticks - 170) / 4 - 1;
-            if (k < a.length) net.neoforged.neoforge.client.network.ClientPacketDistributor.sendToServer(
-                    new dev.bs2mc.net.StoryInputPayload(false, Integer.parseInt(a[k].trim())));
+            // ("t": the examine key again; else an answer)
+            if (k < a.length) net.neoforged.neoforge.client.network.ClientPacketDistributor.sendToServer(a[k].trim().equals("t")
+                    ? new dev.bs2mc.net.StoryInputPayload(true, 0) : new dev.bs2mc.net.StoryInputPayload(false, Integer.parseInt(a[k].trim())));
         }
         if (ticks == Integer.getInteger("bs2mc.devShotSideTick", 200)) shot(mc, "side");
         if (ticks == 230) {

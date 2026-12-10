@@ -1,17 +1,12 @@
 package dev.bs2mc.story;
 
-import dev.bs2mc.data.Bs2Game;
-import dev.bs2mc.data.GameFiles;
 import dev.bs2mc.data.RObject;
 
-import java.io.ByteArrayOutputStream;
-import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.zip.Inflater;
 
 /**
  * The game's roaming monsters ("symbol encounters", the script シンボル): an event whose page fights (Battle
@@ -102,50 +97,26 @@ public final class Symbols {
 
     private static Map<Integer, Setting> load() {
         Map<Integer, Setting> out = new HashMap<>();
-        GameFiles files = Bs2Game.files();
-        if (files == null) return out;
-        try {
-            if (!(files.loadData("Scripts") instanceof List<?> scripts)) return out;
-            for (Object o : scripts) {
-                if (!(o instanceof List<?> entry) || entry.size() < 3 || !(entry.get(2) instanceof byte[] packed)) continue;
-                String src = inflate(packed);
-                int at = src.indexOf("SYMBOL_SETTING_LIST");
-                if (at < 0) continue;
-                // the list without its comments, up to the hash's closing brace on a line of its own
-                StringBuilder clean = new StringBuilder();
-                for (String line : src.substring(at).split("\\r?\\n")) {
-                    int hash = line.indexOf('#');
-                    String code = hash >= 0 ? line.substring(0, hash) : line;
-                    if (code.trim().equals("}")) break;
-                    clean.append(code).append('\n');
-                }
-                Matcher m = ENTRY.matcher(clean);
-                while (m.find()) {
-                    String[] v = m.group(2).split(",");
-                    int[] n = new int[v.length];
-                    for (int k = 0; k < v.length; k++) n[k] = Integer.parseInt(v[k].trim());
-                    if (n.length < 11) continue;
-                    out.put(Integer.parseInt(m.group(1)), new Setting(n[2], n[3], n[4], n[6], n[8], n[10]));
-                }
-                break;
-            }
-        } catch (Exception ex) {
-            com.mojang.logging.LogUtils.getLogger().warn("BS2: no symbol settings from the scripts: {}", ex.toString());
+        String src = GameScripts.find("SYMBOL_SETTING_LIST");
+        int at = src.indexOf("SYMBOL_SETTING_LIST");
+        if (at < 0) return out;
+        // the list without its comments, up to the hash's closing brace on a line of its own
+        StringBuilder clean = new StringBuilder();
+        for (String line : src.substring(at).split("\\r?\\n")) {
+            int hash = line.indexOf('#');
+            String code = hash >= 0 ? line.substring(0, hash) : line;
+            if (code.trim().equals("}")) break;
+            clean.append(code).append('\n');
+        }
+        Matcher m = ENTRY.matcher(clean);
+        while (m.find()) {
+            String[] v = m.group(2).split(",");
+            int[] n = new int[v.length];
+            for (int k = 0; k < v.length; k++) n[k] = Integer.parseInt(v[k].trim());
+            if (n.length < 11) continue;
+            out.put(Integer.parseInt(m.group(1)), new Setting(n[2], n[3], n[4], n[6], n[8], n[10]));
         }
         return out;
     }
 
-    private static String inflate(byte[] packed) throws java.util.zip.DataFormatException {
-        Inflater inf = new Inflater();
-        inf.setInput(packed);
-        ByteArrayOutputStream out = new ByteArrayOutputStream(packed.length * 4);
-        byte[] buf = new byte[8192];
-        while (!inf.finished()) {
-            int n = inf.inflate(buf);
-            if (n == 0 && (inf.needsInput() || inf.needsDictionary())) break;
-            out.write(buf, 0, n);
-        }
-        inf.end();
-        return out.toString(StandardCharsets.UTF_8);
-    }
 }

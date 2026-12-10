@@ -22,6 +22,7 @@
   "block.bs2mc.tile": "Тайл",
   "block.bs2mc.standee": "Стоячая картинка (BS2)",
   "key.bs2mc.talk": "Осмотреть / говорить",
+  "screen.bs2mc.travel": "Переместиться к костру",
   "hud.bs2mc.examine": "[%s] Осмотреть",
   "hud.bs2mc.story_other": "отвечает другой игрок"
 }

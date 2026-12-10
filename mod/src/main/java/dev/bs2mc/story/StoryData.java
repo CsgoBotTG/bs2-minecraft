@@ -115,6 +115,8 @@ public final class StoryData {
         MAPS.clear();
         PASSAGE.clear();
         Symbols.clear();
+        GameScripts.clear();
+        Bonfires.clear();
         commons = null;
         actorNames = null;
         troops = null;

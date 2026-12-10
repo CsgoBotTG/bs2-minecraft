@@ -72,6 +72,8 @@ public final class StoryRunner {
         PARALLEL_PAGE.clear();
         StoryAudio.reset();
         dark = false;
+        travelFor = null;
+        pendingCommons.clear();
         owner = null;
         shown = null;
         spent.clear();
@@ -217,6 +219,10 @@ public final class StoryRunner {
         undark(server);
         parallel(server);
         if (current == null) {
+            Integer ce = pendingCommons.poll();
+            StoryData.Common common = ce == null ? null : StoryData.common(ce);
+            List<ServerPlayer> party = party(server);
+            if (common != null && !party.isEmpty()) { startCommon(server, party.getFirst(), common, null); return; }
             autorun(server);
             return;
         }
@@ -309,6 +315,79 @@ public final class StoryRunner {
         for (ServerPlayer p : party(server))
             PacketDistributor.sendToPlayer(p, new StoryPayload(base.face(), base.faceIndex(), base.position(), base.text(),
                     base.choices(), base.cancelType(), !base.close() && p.getUUID().equals(owner), base.close(), base.adult()));
+    }
+
+    // ---- the bonfires: the game's bonfire event, the travel list --------------------------------------------------
+
+    /** The travel list open (for the player who runs the event), null: none. */
+    private static UUID travelFor;
+    /** Common events to run once the one running ends (a bonfire's CALL_COMMON on arriving). */
+    private static final java.util.ArrayDeque<Integer> pendingCommons = new java.util.ArrayDeque<>();
+
+    /** Opens the travel list for the owner of the running event; what the event waits on: the list closed. */
+    private static java.util.function.BooleanSupplier openTravel(MinecraftServer server) {
+        ServerPlayer who = owner == null ? null : server.getPlayerList().getPlayer(owner);
+        if (who == null) return null;
+        StoryState s = StoryState.get(server);
+        List<dev.bs2mc.net.TravelPayload.Entry> entries = new java.util.ArrayList<>();
+        for (Bonfires.Bonfire b : Bonfires.all())
+            if (b.shown(s)) entries.add(new dev.bs2mc.net.TravelPayload.Entry(b.index(), b.name(), b.desc1(), b.desc2(), b.pickable(s)));
+        if (entries.isEmpty()) {
+            LOGGER.info("BS2 story: no bonfire to travel to (lit ones: none, or the game's list not found)");
+            return null;
+        }
+        travelFor = who.getUUID();
+        // (the message window would stand over the list)
+        windowOpen = false;
+        sendAll(server, StoryPayload.closed());
+        PacketDistributor.sendToPlayer(who, new dev.bs2mc.net.TravelPayload(List.copyOf(entries)));
+        return () -> travelFor == null || server.getPlayerList().getPlayer(travelFor) == null;
+    }
+
+    /** The bonfire picked (-1: none): the whole party goes there (CLAUDE.md 9.4), its common events run after. */
+    public static void pickTravel(ServerPlayer player, int index) {
+        if (travelFor == null || !travelFor.equals(player.getUUID())) return;
+        travelFor = null;
+        if (index < 0) return;
+        MinecraftServer server = player.level().getServer();
+        StoryState s = StoryState.get(server);
+        for (Bonfires.Bonfire b : Bonfires.all()) {
+            if (b.index() != index || !b.shown(s) || !b.pickable(s)) continue;
+            try {
+                MapWorld.transfer(server, b.mapId(), b.x(), b.y(), b.dir());
+                pendingCommons.addAll(b.commons());
+            } catch (IOException e) {
+                player.sendSystemMessage(net.minecraft.network.chat.Component.translatable("command.bs2mc.no_map", e.getMessage()));
+            }
+            return;
+        }
+    }
+
+    /**
+     * A bonfire block used at {@code pos}: the game's own bonfire event there runs (its first time lights it - the
+     * travel list shows it from then -, then the game's rest: enemies back, the party healed, "travel / leave").
+     * True when there was one.
+     */
+    public static boolean bonfire(ServerPlayer player, net.minecraft.core.BlockPos pos) {
+        if (current != null || !(player.level() instanceof ServerLevel lvl) || lvl.dimension() != MapWorld.WONDERLAND) return false;
+        StoryState s = StoryState.get(lvl.getServer());
+        for (MapLayout m : MapPlacements.get(lvl).maps()) {
+            if (!m.covers(pos.getX(), pos.getZ())) continue;
+            int cx = m.cellX(pos.getX()), cy = m.cellY(pos.getZ());
+            StoryData.Event best = null;
+            int bestD = 3;
+            for (StoryData.Event e : StoryData.events(m.mapId())) {
+                if (e.pages().stream().noneMatch(p -> p.characterName().contains("篝火"))) continue;
+                int d = Math.abs(e.x() - cx) + Math.abs(e.y() - cy);
+                if (d < bestD) { bestD = d; best = e; }
+            }
+            if (best == null) return false;
+            StoryData.Page p = s.page(m.mapId(), best);
+            if (p == null || empty(p)) return false;
+            start(lvl.getServer(), player, m.mapId(), best, p, null);
+            return true;
+        }
+        return false;
     }
 
     /** The screen faded to black by the story; ticks since nothing of the story has run. */
@@ -417,6 +496,12 @@ public final class StoryRunner {
         @Override
         public void screen(String op, int[] args, String name) {
             StoryRunner.screen(server, op, args, name, current != null && current.adult());
+        }
+
+        @Override
+        public java.util.function.BooleanSupplier script(String code, int mapId, int eventId) {
+            if (code.contains("Scene_ShortMove")) return openTravel(server);
+            return Scripts.run(state(), code);
         }
 
         @Override

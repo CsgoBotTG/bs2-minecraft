@@ -33,6 +33,7 @@ public class Bs2McClient {
         });
         dev.bs2mc.net.MapLayoutPayload.receiver = ClientMaps::set;
         GameAudio.register();
+        TravelScreen.register();
         DevShotClient.register();                        // development only (-Dbs2mc.devShot=true)
     }
 
