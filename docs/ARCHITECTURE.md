@@ -1,0 +1,166 @@
+# Архитектура мода bs2mc (карта кода для разработчиков и ИИ-агентов)
+
+Сначала прочитай `AGENTS.md` (правила, команды) и `PROGRESS.md` (текущее состояние). Здесь — как устроен код.
+**Держать в актуальном состоянии:** новый класс, payload, SavedData, команда или ключ конфига — строка в таблицу ниже.
+
+## 1. Поток данных в целом
+
+```
+Копия игры у игрока / сервера (Data/*.rvdata2 или Game.rgss3a, Graphics/, Audio/) + RTP (gamedata/RTP)
+ │
+ ├─ tools/ (Node, на машине игрока, один раз):  voxelize-map.mjs  → out/maps/MapNNN.vox + MapNNN.json + tiles/*.png
+ │       запускает настоящий код VR-мода (vendor/bs2vr) под Node и режет его 3D-сцену на блоки
+ │
+ ├─ сервер мода (Java):  data/ читает .rvdata2 напрямую (RubyMarshal)  →  story/ (события, флаги), entity/ (враги),
+ │       map/ (строит карты в измерении Wonderland из .vox), rpg/ (герой, души), combat/ (бой)
+ │
+ └─ клиент мода (Java):  client/ читает ту же копию игры: TilePack (ресурспак тайлов), ClientVox (.vox), BattlerTextures,
+         GameAudio (музыка), StoryScreen (окна сообщений), HUD; связь с сервером — net/*Payload
+```
+В jar мода нет ничего из игры: всё выше читается во время работы из файлов игрока. Пути — `config/bs2mc-common.toml`
+(`gameDir`, `rtpDir`, `mapsDir`), см. `Bs2Config`.
+
+## 2. Масштаб и координаты
+- 1 тайл RPG Maker = 2×2 блока (блок = 0.75 м, тайл VR-мода = 1.5 м). Высоты в `.vox` уже в блоках.
+- Все карты стоят в измерении `bs2mc:wonderland` (пустота), каждая в своём месте: `MapWorld` / `MapPlacements`.
+  `MapLayout` переводит клетку карты (x, y) ↔ блок мира. Игрок на картах увеличен (×1.6, `MapWorld.proportions`).
+- Клетка события `(x, y)` из игры → центр блока 2x+1, 2y+1 от северо-западного угла карты.
+
+## 3. Пакеты и классы
+
+### Корень
+| Класс | Что делает |
+|---|---|
+| `Bs2Mc` | Точка входа: регистрация блоков/предметов/сущностей/payload'ов, подписки на события NeoForge (тики, смерть, вход, старт сервера → `MapBuilder.prebuild`). Начинать чтение отсюда. |
+| `Bs2Config` | `config/bs2mc-common.toml`: `gameDir`, `rtpDir`, `mapsDir`. |
+
+### `data/` — чтение файлов игры (без классов Minecraft, можно в JUnit)
+| Класс | Что делает |
+|---|---|
+| `RubyMarshal`, `RObject`, `RTable` | Ruby Marshal 4.8 → `RObject` (класс + поля), `Table` → `RTable`. |
+| `Rgss3a` | Архив `Game.rgss3a` (XOR-шифр, алгоритм в CLAUDE.md §3.1). |
+| `GameFiles` | Папка игры: файл по пути, с откатом на архив и RTP. |
+| `Bs2Game` | Загруженная база (`Actors`, `Enemies`, `Skills`, `States`, `System`…), кеш. |
+| `EnemyData`, `SkillData`, `StateData`, `HeroData`, `TilesetData` | Удобные обёртки над записями базы. |
+| `Pictures` | Мелкие операции с картинками. |
+
+### `map/` — карты в мире
+| Класс | Что делает |
+|---|---|
+| `VoxMap` | Формат `.vox` (gzip, big-endian, версия 2): колонны блоков, вид каждой грани, свободные квады. Описание формата — в шапке класса. |
+| `MapBuilder` | Ставит карту в мир: из `.vox` (основной путь) или по клеткам JSON (старый). Ставит костры на клетки событий 篝火. `prebuild` строит все карты при старте сервера. |
+| `MapWorld` | Измерение Wonderland, переход пати на карту (`transfer`), пропорции игрока. |
+| `MapLayout`, `MapPlacements` | Где стоит карта; SavedData `bs2mc:maps` со списком построенных. |
+| `MapExits` | Выходы карты (Transfer Player). |
+| `TilePieces` | Где на листе тайлсета четверть тайла (автотайлы VX Ace). |
+
+### `story/` — события игры (интерпретатор)
+| Класс | Что делает |
+|---|---|
+| `Interpreter` | Порт `Game_Interpreter` VX Ace: исполняет список команд события. Каждый код — `case N ->`. Всё, что трогает мир, идёт через интерфейс `Host` (методы с default-реализацией). Какие коды не поддержаны — `node tools/inspect/rv.mjs coverage`. |
+| `StoryRunner` | Запускает события (касание, кнопка R, автозапуск, параллельные), одно сюжетное событие на сервер (§9.4). Реализации `Host`: `ServerHost` (основное), `ParallelHost`. Анимации (212), игровые данные (122 operand 3). |
+| `StoryState` | SavedData `bs2mc:story`: переключатели, переменные, self-switch, сумка пати, золото. Switch 20 (скрыть H) всегда false на сервере — скрытие у каждого игрока своё. |
+| `StoryData` | События карт и общие события из `.rvdata2`: страницы, условия, списки команд. |
+| `MapEvents`, `EventMotion` | Живые события как сущности `MapEventEntity`; их маршруты движения (205/Set Move Route), 203. |
+| `StoryBattle` | Battle Processing (301): отряд врагов в мире, победа/поражение/побег. |
+| `Symbols` | Бродячие враги-«символы» (скрипт シンボル): замечают игрока и начинают бой. |
+| `Bonfires` | Список костров для телепорта (скрипт 篝火移動). |
+| `PartyDeath` | Смерть без ванильного экрана: призрак, пятно душ (SavedData `bs2mc:soul_stains`), вайп к костру пати (`bs2mc:party_rest`), затем к костру игры (var 29/30/31). |
+| `StoryAudio` | Музыка и фоновые звуки сейчас (чтобы новый игрок услышал то же). |
+| `Scripts`, `GameScripts` | Строки Ruby в событиях (355), которые мод понимает; тексты скриптов игры. |
+
+### `rpg/` — герой игрока
+| Класс | Что делает |
+|---|---|
+| `Hero` | SavedData `bs2mc:heroes`: у каждого игрока свой актёр, уровень, EXP, души (= золото игры), снаряжение, фляги. Параметры = кривые класса + снаряжение (`params`). Опыт по формуле VX Ace. Тик выдаёт меч, синхронизирует HUD. |
+| `Menus` | Магазин (302, покупка за души) и меню героя (B): снаряжение, сумка, предметы. Сервер шлёт `MenuPayload`, клиент отвечает `MenuPickPayload`. |
+
+### `combat/` — боёвка реального времени (порт VR-мода)
+| Класс | Что делает |
+|---|---|
+| `PlayerCombat` | Сторона игрока на сервере: выносливость, блок (Guard ×0.5, идеальный блок), Evade (i-frames), Break. |
+| `Moves` | Навык врага из базы → удар в реальном времени (форма зоны, замах, урон). |
+| `AttackZone`, `TelegraphData` | Зона удара на полу и её данные для клиента. |
+| `Groggy` | Шкала оглушения (VR `combat/damage.js`). |
+| `Formula` | Формулы урона игры (`a.atk * 4 - b.def * 2`). |
+| `PlayerStates` | Состояния на игроке (яд, кровотечение…). |
+
+### `entity/`
+| Класс | Что делает |
+|---|---|
+| `Bs2Enemy` | Любой из 601 врага игры: статы из базы, HP-полоса, Break, фазы босса, арена с туманом, награда (души/EXP) при смерти. |
+| `EnemyCombatGoal` | ИИ врага (VR `combat/enemies.js`): подойти, выбрать действие, замах, удар. |
+| `EnemyRoster` | SavedData `bs2mc:enemies`: где чей «дом»; возрождение после отдыха у костра. |
+| `MapEventEntity` | Событие игры на карте (человек, дверь, сундук) — билборд со спрайтом. |
+
+### `block/`, `item/`, `command/`, `dev/`, `test/`
+| Класс | Что делает |
+|---|---|
+| `TileBlock` | Блок карты; вид рисует `client/TileModel`. |
+| `StandeeBlock` | Стоячая картинка без коллизии (деревья, столбы). |
+| `BonfireBlock` | Костёр: отдых (лечение, состояния, точка возрождения, враги назад, костёр пати) + событие костра игры. |
+| `KnightSwordItem` | Меч: удар ЛКМ, блок ПКМ. |
+| `Bs2Commands` | `/bs2 game, enemies, enemy, boss, build, enter, reload, newgame, hero, menu, souls, switch, var`. |
+| `DevShot`, `DevShotClient` | Только при `-Dbs2mc.devShot=true` (`runClientShot`, `tools/dev/shot.sh`): скриншоты без игрока. |
+| `Bs2McGameTests` | GameTest'ы (`runGameTestServer`), регистрация через `RegisterGameTestsEvent`. |
+
+### `net/` — сеть (payload = пакет сервер↔клиент)
+| Payload | Направление | Зачем |
+|---|---|---|
+| `StoryPayload` | S→C | окно сообщения / выборы |
+| `StoryInputPayload` | C→S | кнопка R, ответ на выбор |
+| `StoryHintPayload` | S→C | подсказка «[R] осмотреть» |
+| `ScreenPayload` | S→C | затемнение, тон, вспышка, тряска, картинки |
+| `AudioPayload` | S→C | музыка и звуки игры |
+| `MapLayoutPayload` | S→C | какие карты построены где |
+| `TravelPayload` / `TravelPickPayload` | S→C / C→S | телепорт между кострами |
+| `MenuPayload` / `MenuPickPayload` | S→C / C→S | магазин, меню героя |
+| `HeroPayload` | S→C | HUD героя (уровень, HP, души, фляги) |
+| `UseItemPayload` | C→S | фляга (G) |
+| `EvadePayload` | C→S | уворот |
+| `StaminaPayload`, `StatesPayload` | S→C | выносливость, состояния |
+Регистрация всех — в `EvadePayload.register`.
+
+### `client/`
+| Класс | Что делает |
+|---|---|
+| `Bs2McClient` | Клиентская точка входа: рендереры, клавиши, слои HUD. |
+| `TilePack`, `TileModel`, `ClientVox`, `ClientMaps` | Ресурспак из тайлов игры; модель блока по `.vox`; кеш квадов. |
+| `StoryScreen` | Окно сообщения внизу экрана (лицо, текст, `\C[n]`, выборы). |
+| `MenuScreen`, `TravelScreen` | Меню списком; список костров. |
+| `ScreenFx` | Эффекты экрана (затемнение, тряска камеры, CG). |
+| `GameAudio` | Музыка/звуки из файлов игры (глушит музыку MC). |
+| `StatesHud` | Состояния + панель героя (слева снизу). |
+| `Bs2EnemyRenderer`, `BattlerTextures`, `MapEventRenderer` | Враги и события как билборды. |
+| `Telegraph`, `FogWall` | Зоны ударов на полу, туман арены. |
+| `TalkKey` (R), `EvadeKey` (Alt), `FlaskKey` (G) | Клавиши. |
+| `Bs2ClientConfig` | `config/bs2mc-client.toml`: `hideAdultScenes` и т. п. |
+
+## 4. Приёмы, принятые в коде
+- **Payload только если у клиента есть канал:** `player.connection.hasChannel(TYPE)` — у тестовых игроков GameTest его
+  нет, без проверки сервер тестов падает («may not be sent to the client»).
+- **SavedData** (данные, сохраняемые с миром): `SavedDataType` + `Codec`, достаётся из `server.overworld().getDataStorage()`;
+  после изменения `setDirty()`. Пример — `rpg/Hero`.
+- **Новые команды интерпретатора:** `case N ->` в `Interpreter`, мировые действия — новый default-метод в `Host`,
+  реализация в `StoryRunner.ServerHost` (и `ParallelHost`, если нужно в параллельных событиях).
+- **Тексты игроку** — `Component.translatable("message.bs2mc.x")` + ключ в `ru_ru.json` и `en_us.json`.
+- **Тексты игры** (диалоги, названия) берутся из базы как есть (русский фанатский перевод) — не переводить.
+- Комментарии в коде по-английски, объясняют «почему»; ссылки на исходник VR-мода/игры (`combat/enemies.js`, CE 11).
+
+## 5. Исходники Minecraft / NeoForge (не гадать по памяти)
+- MCP-серверы из `.mcp.json` (`minecraft-dev`, `mcdev`) — если ваш агент умеет MCP.
+- Без MCP: исходники NeoForge с MC лежат в кеше Gradle после первой сборки:
+  `find ~/.gradle -name "*neoforge*26.1.2*sources*.jar"` (и `…minecraft…sources`), затем
+  `unzip -p <jar> net/minecraft/server/level/ServerPlayer.java | less`. Классы MC 26.1 не обфусцированы.
+- Отличия 26.1 от старых туториалов: `ResourceLocation` → `Identifier`; `CompoundTag.getInt` → `getIntOr`;
+  рендер-состояния (`*RenderState`) у сущностей; GeckoLib 5 — пакет `com.geckolib`.
+
+## 6. Грабли
+- `java` в PATH облака — 21; Gradle нужен `JAVA_HOME=/opt/jdk-25`.
+- Русский текст в выводе Node/Java без `LC_ALL=C.UTF-8` превращается в `?`.
+- Атласы VR-мода под Node — только через `tools/lib/atlas-fix.mjs` (баг ленивого `drawImage` в `@napi-rs/canvas`).
+- Если VR-мод обновится — сверить `tools/lib/mapstate.mjs` с `mapbuild.js`/`mapmesh.js`.
+- Тестовый мир (`runClientShot`) — творческий режим: смерть там ванильная, перед проверкой смерти `gamemode adventure`.
+- GameTest'ы `lob_lands_where_player_stood`, `boss_arena_fog` нестабильны по времени.
+- Всё 410 карт в один атлас не влезут в видеокарту — вокселизировать только играемую область (`tools/setup-maps.bat`).
+- Стартовый уровень героя — 1 (как в игре); числа боёвки подбирались под 10-й — возможен дисбаланс.

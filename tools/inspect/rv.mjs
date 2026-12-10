@@ -1,0 +1,110 @@
+// Looking into the game's data (read only) - for anyone developing the mod, human or AI.
+//
+//   node tools/inspect/rv.mjs ce 1 11            common events 1 and 11, command by command (indented)
+//   node tools/inspect/rv.mjs map 45 [302 129]   the commands of map 45's events (only these codes, if given)
+//   node tools/inspect/rv.mjs scripts <regex>    which of the game's Ruby scripts have lines matching it
+//   node tools/inspect/rv.mjs script <name>      one Ruby script in full (name as `scripts` lists it)
+//   node tools/inspect/rv.mjs db Items 1 [2 3]   entries of a database file (Actors, Classes, Items, Weapons, Armors,
+//                                                Enemies, Skills, States, Troops, Animations, System...) as JSON
+//   node tools/inspect/rv.mjs coverage [ids|all] event commands the mod's interpreter does not run yet, counted over
+//                                                maps (default: the playable slice) and all common events
+//
+// The game folder: BS2_GAME_DIR, else gamedata/ at the repository root. Reads the VR mod's marshal.js (vendor/bs2vr).
+import fs from 'fs';
+import path from 'path';
+import zlib from 'zlib';
+import { fileURLToPath } from 'url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const root = path.resolve(here, '../..');
+const { loadMarshal, bytesToString } = await import(path.join(root, 'vendor/bs2vr/BLACKSOULS_VR/app/src/marshal.js'));
+const GAME = path.resolve(process.env.BS2_GAME_DIR || path.join(root, 'gamedata'));
+const SLICE = [1, 7, 44, 45, 110, 161, 163, 164, 185];
+
+const at = (o, k) => (o == null ? undefined : o[k] ?? o['@' + k]);
+const str = v => (typeof v === 'string' ? v : v instanceof Uint8Array ? bytesToString(v) : v);
+const json = v => JSON.stringify(v, (k, x) => (x instanceof Uint8Array ? bytesToString(x) : x instanceof Map ? Object.fromEntries(x) : typeof x === 'bigint' ? Number(x) : x));
+const load = name => loadMarshal(fs.readFileSync(path.join(GAME, 'Data', name + '.rvdata2')));
+const mapFile = id => 'Map' + String(id).padStart(3, '0');
+const params = c => (at(c, 'parameters') || []).map(p => (typeof p === 'object' && !(p instanceof Uint8Array) ? json(p) : str(p))).join(' | ');
+const line = c => ' '.repeat((at(c, 'indent') || 0) * 2) + at(c, 'code') + ' ' + params(c).slice(0, 200);
+const events = m => { const e = at(m, 'events'); return e instanceof Map ? [...e.values()] : Object.values(e || {}); };
+
+function scripts() {
+  return load('Scripts').map(([, name, data]) => {
+    let src = '';
+    try { src = zlib.inflateSync(Buffer.from(data instanceof Uint8Array ? data : data.bytes ?? data)).toString('utf8'); } catch { /* empty */ }
+    return [str(name), src];
+  });
+}
+
+/** The codes the mod's interpreter handles: its `case` labels (mod/src/main/java/dev/bs2mc/story/Interpreter.java). */
+function supported() {
+  const src = fs.readFileSync(path.join(root, 'mod/src/main/java/dev/bs2mc/story/Interpreter.java'), 'utf8');
+  const out = new Set();
+  for (const m of src.matchAll(/case ((?:\d+\s*,\s*)*\d+)\s*->/g)) m[1].split(',').forEach(x => out.add(+x));
+  return out;
+}
+
+const [cmd, ...args] = process.argv.slice(2);
+switch (cmd) {
+  case 'ce': {
+    const ce = load('CommonEvents');
+    for (const id of args.map(Number)) {
+      const e = ce[id];
+      console.log(`=== CE ${id} ${str(at(e, 'name'))} (trigger ${at(e, 'trigger')}, switch ${at(e, 'switch_id')})`);
+      for (const c of at(e, 'list')) console.log(line(c));
+    }
+    break;
+  }
+  case 'map': {
+    const [id, ...codes] = args.map(Number);
+    for (const ev of events(load(mapFile(id))))
+      at(ev, 'pages').forEach((p, pi) => at(p, 'list').forEach((c, i) => {
+        if (!codes.length || codes.includes(at(c, 'code')))
+          console.log(`ev${at(ev, 'id')} ${str(at(ev, 'name'))} (${at(ev, 'x')},${at(ev, 'y')}) p${pi} #${i}: ${line(c).trim()}`);
+      }));
+    break;
+  }
+  case 'scripts': {
+    const re = new RegExp(args[0] || '.');
+    for (const [name, src] of scripts()) {
+      const hits = src.split('\n').filter(l => re.test(l));
+      if (hits.length) console.log(`## ${name} (${hits.length}) | ` + hits.slice(0, 3).map(l => l.trim().slice(0, 100)).join(' || '));
+    }
+    break;
+  }
+  case 'script': {
+    const s = scripts().find(([name]) => name === args[0]);
+    console.log(s ? s[1] : `no script named ${args[0]}`);
+    break;
+  }
+  case 'db': {
+    const [file, ...ids] = args;
+    const d = load(file);
+    for (const id of ids.length ? ids.map(Number) : [1]) console.log(id, json(Array.isArray(d) ? d[id] : d));
+    break;
+  }
+  case 'coverage': {
+    const ok = supported();
+    const skip = new Set([0, 108, 408, 401, 402, 403, 404, 405, 411, 412, 413, 505, 509, 601, 602, 603, 604, 605, 655]);
+    const ids = args[0] === 'all'
+      ? fs.readdirSync(path.join(GAME, 'Data')).filter(f => /^Map\d{3}\.rvdata2$/.test(f)).map(f => +f.slice(3, 6))
+      : args.length ? args.map(Number) : SLICE;
+    const count = lists => {
+      const c = {};
+      for (const l of lists) for (const x of l) { const k = at(x, 'code'); if (!ok.has(k) && !skip.has(k)) c[k] = (c[k] || 0) + 1; }
+      return Object.entries(c).sort((a, b) => b[1] - a[1]);
+    };
+    const lists = [];
+    for (const id of ids) {
+      try { for (const ev of events(load(mapFile(id)))) for (const p of at(ev, 'pages')) lists.push(at(p, 'list')); } catch { /* missing map */ }
+    }
+    console.log(`maps (${ids.length}): code x uses`, json(count(lists)));
+    console.log('common events: code x uses', json(count(load('CommonEvents').filter(Boolean).map(e => at(e, 'list')))));
+    console.log('the interpreter runs:', [...ok].sort((a, b) => a - b).join(','));
+    break;
+  }
+  default:
+    console.log(fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(0, 13).join('\n'));
+}
