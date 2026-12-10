@@ -689,6 +689,24 @@ public final class Bs2McGameTests {
         fi.tick();
         helper.assertFalse(fi.running(), "went on after it");
         helper.assertValueEqual(state.var(7), 2, "lost: the lose branch");
+        // a number input as Nod's level-up asks it (CE 35): the range set by the game's script, the answer kept in it
+        java.util.List<String> asked = new java.util.ArrayList<>();
+        java.util.List<dev.bs2mc.story.StoryData.Cmd> number = java.util.List.of(
+                cmd(355, 0, "set_number_range(0, $game_party.gold)"), cmd(103, 0, 26, 6), cmd(0, 0));
+        var ni = new dev.bs2mc.story.Interpreter(new dev.bs2mc.story.Interpreter.Host() {
+            public dev.bs2mc.story.StoryState state() { return state; }
+            public void message(String face, int faceIndex, int position, String text, java.util.List<String> choices, int cancel) {
+                asked.add(choices + "|" + cancel);
+            }
+            public void transfer(int mapId, int x, int y, int dir) {}
+            public int gold() { return 500; }
+        }, 1, 3, number);
+        ni.tick();
+        helper.assertValueEqual(asked, java.util.List.of("[0, 500, 6]|" + dev.bs2mc.story.Interpreter.NUMBER_INPUT), "asks a number up to the souls");
+        ni.answer(9000);
+        ni.tick();
+        helper.assertValueEqual(state.var(26), 500, "no more than the souls one has");
+        helper.assertFalse(ni.running(), "went on after the number");
         // a move route: two steps right, a wait, a turn down; the event ends up two cells on, looking down
         var ev = new dev.bs2mc.story.StoryData.Event(9, "mover", 5, 5, java.util.List.of());
         var route = new dev.bs2mc.data.RObject("RPG::MoveRoute");

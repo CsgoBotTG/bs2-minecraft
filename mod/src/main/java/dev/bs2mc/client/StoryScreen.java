@@ -4,6 +4,7 @@ import dev.bs2mc.net.StoryInputPayload;
 import dev.bs2mc.net.StoryPayload;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.InputWithModifiers;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.renderer.RenderPipelines;
@@ -26,6 +27,7 @@ public class StoryScreen extends Screen {
     private int selected;
     private boolean sent;
     private int choiceTop = -1;
+    private long number;                  // a number input (103): the number being entered
 
     public StoryScreen(StoryPayload msg) {
         super(Component.literal("BS2"));
@@ -37,6 +39,25 @@ public class StoryScreen extends Screen {
         this.msg = msg;
         this.selected = 0;
         this.sent = false;
+        this.number = numberInput() ? range()[0] : 0;
+    }
+
+    /** The message is a number input (the game's 103): its "choices" are min, max and digits. */
+    private boolean numberInput() {
+        return msg.cancelType() == dev.bs2mc.story.Interpreter.NUMBER_INPUT && msg.choices().size() >= 2;
+    }
+
+    private long[] range() {
+        try {
+            return new long[] {Long.parseLong(msg.choices().get(0)), Long.parseLong(msg.choices().get(1))};
+        } catch (NumberFormatException e) {
+            return new long[] {0, 0};
+        }
+    }
+
+    private void setNumber(long n) {
+        long[] r = range();
+        number = Math.max(r[0], Math.min(r[1], n));
     }
 
     @Override
@@ -65,7 +86,8 @@ public class StoryScreen extends Screen {
         while (!lines.isEmpty() && lines.get(lines.size() - 1).equals(FormattedCharSequence.EMPTY)) lines.remove(lines.size() - 1);
         if (msg.text().isEmpty()) lines.clear();
         int textH = Math.max(lines.size(), msg.text().isEmpty() ? 0 : LINES) * (font.lineHeight + 1);
-        int choicesH = msg.choices().size() * (font.lineHeight + 4);
+        boolean num = numberInput();
+        int choicesH = num ? 2 * (font.lineHeight + 4) : msg.choices().size() * (font.lineHeight + 4);
         int h = PAD * 2 + Math.max(face ? FACE : 0, textH) + (choicesH > 0 ? choicesH + (textH > 0 ? PAD : 0) : 0);
         int x = (width - w) / 2;
         int y = height - h - 26;                     // always at the bottom, just above the hotbar (the scene stays visible)
@@ -84,7 +106,13 @@ public class StoryScreen extends Screen {
             ty += font.lineHeight + 1;
         }
         choiceTop = -1;
-        if (!msg.choices().isEmpty()) {
+        if (num) {                                   // a number input: the number, and how to change it
+            int cy = y + PAD + Math.max(face && textH > 0 ? FACE : 0, textH) + (textH > 0 ? PAD : 0);
+            String shown = "◀ " + number + " ▶   / " + range()[1];
+            g.fill(x + textX0 - 4, cy - 2, x + w - PAD, cy + font.lineHeight + 2, 0x60C8B070);
+            g.text(font, shown, x + textX0 + 6, cy, msg.canAnswer() ? 0xFFFFF4C0 : 0xFF909090, true);
+            g.text(font, Component.translatable("hud.bs2mc.number_keys"), x + textX0 + 6, cy + font.lineHeight + 4, 0xFF9A9080, true);
+        } else if (!msg.choices().isEmpty()) {
             int cy = y + PAD + Math.max(face && textH > 0 ? FACE : 0, textH) + (textH > 0 ? PAD : 0);
             choiceTop = cy;
             for (int k = 0; k < msg.choices().size(); k++) {
@@ -104,6 +132,19 @@ public class StoryScreen extends Screen {
     @Override
     public boolean keyPressed(KeyEvent e) {
         if (!msg.canAnswer()) return super.keyPressed(e);
+        if (numberInput()) {
+            long[] r = range();
+            if (e.isUp()) setNumber(number + 1);
+            else if (e.isDown()) setNumber(number - 1);
+            else if (e.isRight()) setNumber(e.hasShiftDown() ? r[1] : number + 100);
+            else if (e.isLeft()) setNumber(e.hasShiftDown() ? r[0] : number - 100);
+            else if (e.getDigit() != InputWithModifiers.NOT_DIGIT) setNumber(Math.min(number * 10 + e.getDigit(), Integer.MAX_VALUE));
+            else if (e.input() == 259) setNumber(number / 10);             // backspace
+            else if (e.isSelection() || TalkKey.KEY.matches(e)) send((int) number);
+            else if (e.isEscape()) send((int) r[0]);                        // (the least: "nothing" in the game's own uses)
+            else return super.keyPressed(e);
+            return true;
+        }
         int n = msg.choices().size();
         if (n > 0 && e.isUp()) { selected = (selected + n - 1) % n; return true; }
         if (n > 0 && e.isDown()) { selected = (selected + 1) % n; return true; }
@@ -120,6 +161,7 @@ public class StoryScreen extends Screen {
     public boolean mouseClicked(MouseButtonEvent e, boolean doubleClick) {
         if (!msg.canAnswer()) return false;
         int n = msg.choices().size();
+        if (numberInput()) { send((int) number); return true; }
         if (n == 0) { send(0); return true; }
         if (choiceTop >= 0) {
             int k = (int) Math.floor((e.y() - choiceTop + 2) / (font.lineHeight + 4));

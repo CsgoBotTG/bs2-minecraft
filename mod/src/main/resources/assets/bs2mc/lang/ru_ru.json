@@ -51,5 +51,6 @@
   "slot.bs2mc.shield": "Щит",
   "slot.bs2mc.head": "Голова",
   "slot.bs2mc.body": "Тело",
-  "slot.bs2mc.accessory": "Аксессуар"
+  "slot.bs2mc.accessory": "Аксессуар",
+  "hud.bs2mc.number_keys": "↑↓ ±1  ←→ ±100  Shift+←→ мин/макс  цифры, Backspace  [R]/Enter — готово"
 }

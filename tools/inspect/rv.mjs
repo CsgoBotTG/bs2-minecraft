@@ -6,6 +6,7 @@
 //   node tools/inspect/rv.mjs script <name>      one Ruby script in full (name as `scripts` lists it)
 //   node tools/inspect/rv.mjs db Items 1 [2 3]   entries of a database file (Actors, Classes, Items, Weapons, Armors,
 //                                                Enemies, Skills, States, Troops, Animations, System...) as JSON
+//   node tools/inspect/rv.mjs maps [id]          the map tree (MapInfos): id, name in the editor | name on screen
 //   node tools/inspect/rv.mjs coverage [ids|all] event commands the mod's interpreter does not run yet, counted over
 //                                                maps (default: the playable slice) and all common events
 //
@@ -85,6 +86,15 @@ switch (cmd) {
     for (const id of ids.length ? ids.map(Number) : [1]) console.log(id, json(Array.isArray(d) ? d[id] : d));
     break;
   }
+  case 'maps': {
+    const info = load('MapInfos');
+    const all = (info instanceof Map ? [...info.entries()] : Object.entries(info)).map(([id, i]) => [+id, i]);
+    const kids = id => all.filter(([, i]) => at(i, 'parent_id') === id).sort((a, b) => at(a[1], 'order') - at(b[1], 'order'));
+    const shown = id => { try { return str(at(load(mapFile(id)), 'display_name')) || ''; } catch { return ''; } };
+    const walk = (id, depth) => kids(id).forEach(([k, i]) => { console.log(`${'  '.repeat(depth)}${k} ${str(at(i, 'name'))} | ${shown(k)}`); walk(k, depth + 1); });
+    if (args[0]) { console.log(`${args[0]} | ${shown(+args[0])}`); walk(+args[0], 1); } else walk(0, 0);
+    break;
+  }
   case 'coverage': {
     const ok = supported();
     const skip = new Set([0, 108, 408, 401, 402, 403, 404, 405, 411, 412, 413, 505, 509, 601, 602, 603, 604, 605, 655]);
@@ -106,5 +116,5 @@ switch (cmd) {
     break;
   }
   default:
-    console.log(fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(0, 13).join('\n'));
+    console.log(fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(0, 14).join('\n'));
 }

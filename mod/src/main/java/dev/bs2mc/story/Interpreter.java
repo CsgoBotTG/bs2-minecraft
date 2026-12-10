@@ -152,6 +152,8 @@ public final class Interpreter {
     private int waitTicks;
     private boolean awaiting;          // a message or choice on the players' screens
     private int choiceIndent = -1;     // the 102 that the awaited answer is for
+    private int numberVar;             // the variable a number input (103) on screen fills (0: none)
+    private int numberMin = 0, numberMax = -1;   // its range, as the game's script set_number_range sets it (-1: by digits)
     private int answer;
     private int skipped;
 
@@ -175,6 +177,14 @@ public final class Interpreter {
         if (!awaiting) return;
         awaiting = false;
         answer = choice;
+        if (numberVar > 0) {                             // a number input: the number, kept in its range
+            int[] r = numberRange(numberDigits);
+            host.state().setVar(numberVar, Math.max(r[0], Math.min(r[1], choice)));
+            numberVar = 0;
+            numberMin = 0;
+            numberMax = -1;
+            return;
+        }
         if (choiceIndent >= 0 && !stack.isEmpty()) {
             Frame f = stack.peek();
             Cmd c = f.list.get(f.index);                 // the 102
@@ -380,7 +390,20 @@ public final class Interpreter {
                 if (move && c.b(11)) waitTicks = Math.max(1, ticks);
             }
             case 235 -> host.screen("erase", new int[] {c.i(0)}, "");
+            case 103 -> {                                   // number input: [variable, digits]
+                numberVar = c.i(0);
+                numberDigits = Math.max(1, c.i(1));
+                int[] r = numberRange(numberDigits);
+                awaiting = true;
+                host.message("", 0, 2, "", List.of(String.valueOf(r[0]), String.valueOf(r[1]), String.valueOf(numberDigits)), NUMBER_INPUT);
+            }
             case 355 -> {
+                Matcher range = NUMBER_RANGE.matcher(c.s(0));
+                if (range.find()) {                         // (the game's 数値入力 script: the range of the next 103)
+                    numberMin = rubyNumber(range.group(1));
+                    numberMax = rubyNumber(range.group(2));
+                    break;
+                }
                 StringBuilder code = new StringBuilder(c.s(0));
                 for (int k = f.index + 1; k < f.list.size() && f.list.get(k).code() == 655; k++) code.append('\n').append(f.list.get(k).s(0));
                 var done = host.script(code.toString(), f.mapId, f.eventId);
@@ -421,6 +444,28 @@ public final class Interpreter {
     private static void skip(Frame f) {
         int indent = f.list.get(f.index).indent();
         while (f.index + 1 < f.list.size() && f.list.get(f.index + 1).indent() > indent) f.index++;
+    }
+
+    /** {@code cancelType} of a message that is a number input (103): its choices are min, max and digits. */
+    public static final int NUMBER_INPUT = -2;
+    private static final Pattern NUMBER_RANGE = Pattern.compile("set_number_range\\(\\s*([^,]+?)\\s*,\\s*([^)]+?)\\s*\\)");
+    private static final Pattern GAME_VAR = Pattern.compile("\\$game_variables\\[(\\d+)]");
+    private int numberDigits = 1;
+
+    /** The range of a number input: as set_number_range set it, else 0 to the largest number of its digits. */
+    private int[] numberRange(int digits) {
+        int top = (int) Math.min(Integer.MAX_VALUE, Math.pow(10, digits) - 1);
+        int max = numberMax >= 0 ? Math.min(numberMax, top) : top;
+        return new int[] {Math.min(numberMin, max), max};
+    }
+
+    /** A number in the game's Ruby: 123, $game_party.gold (the answering player's souls), $game_variables[n]. */
+    private int rubyNumber(String e) {
+        e = e.trim();
+        if (e.matches("-?\\d+")) return Integer.parseInt(e);
+        if (e.equals("$game_party.gold")) return host.gold();
+        Matcher m = GAME_VAR.matcher(e);
+        return m.matches() ? host.state().var(Integer.parseInt(m.group(1))) : 0;
     }
 
     /** 101 and its 401 lines; with the choices of a 102 right after it, as the game shows them together. */

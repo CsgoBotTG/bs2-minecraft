@@ -10,7 +10,9 @@
 3. **`docs/ARCHITECTURE.md`** — карта кода: какой класс за что отвечает, потоки данных, приёмы и грабли.
 4. **`CLAUDE.md`** — полный контекст проекта (форматы RPG Maker, стек, решения пользователя §9). Он написан для Claude,
    но всё в нём относится к любому агенту. Если что-то здесь расходится с CLAUDE.md — главнее CLAUDE.md §7 и §9.
-5. По задаче: `docs/combat-design.md` (боёвка, смерть, кооп), `docs/run-guide.md` (как пользователь запускает мод).
+5. По задаче: `docs/combat-design.md` (боёвка, смерть, кооп), `docs/run-guide.md` (как пользователь запускает мод),
+   `docs/reference/` — справка по самой игре: `areas.md` (области → номера карт, проверенные факты), `bs2-design-brief.md`
+   (системы игры), `bs2-playthrough.md` (маршрут). Это пересказы мануала: приоритет у данных игры.
 
 ## Жёсткие правила (нарушать нельзя)
 - **`gamedata/` и `vendor/` — только чтение.** Исключение: `gamedata/RTP/` (RTP RPG Maker, кладётся целиком).
@@ -42,7 +44,7 @@ cd tools && npm install                                        # один раз
 cd tools && node --import ./lib/register.mjs voxelize-map.mjs 1 44 45 161   # карты игры -> out/maps/*.vox
 tools/dev/shot.sh 45 -PshotAt=31,1.2,57 -PshotYaw=180          # скриншот клиента без монитора (Linux, Xvfb)
 node tools/inspect/rv.mjs coverage                             # какие команды событий интерпретатор ещё не умеет
-node tools/inspect/rv.mjs ce 1 11 | map 45 302 | db Items 1 | scripts <regex> | script <name>
+node tools/inspect/rv.mjs ce 1 11 | map 45 302 | db Items 1 | scripts <regex> | script <name> | maps [id]
 ```
 CI (`.github/workflows/build.yml`) собирает jar и гоняет GameTest'ы на каждый push; артефакт `bs2mc-jar`.
 Известно: тесты `lob_lands_where_player_stood` и `boss_arena_fog` изредка падают по времени — перезапуск зелёный.
