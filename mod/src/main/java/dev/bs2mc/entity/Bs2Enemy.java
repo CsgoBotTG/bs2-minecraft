@@ -381,7 +381,15 @@ public class Bs2Enemy extends Monster {
     /** The enemy's eight parameters (mhp mmp atk def mat mdf agi luk): from the game, else made up from its attributes. */
     public int[] params() {
         EnemyData e = Bs2Game.enemy(enemyId());
-        if (e != null) return e.params().clone();
+        if (e != null) {
+            int[] out = e.params().clone();
+            // its states now (a charge's ATK ×2, a guard's DEF...): feature 21, rates of the parameters (not its HP / MP)
+            for (int id : statesNow()) {
+                var st = Bs2Game.state(id);
+                if (st != null) for (int i = 2; i < 8; i++) out[i] = (int) Math.round(out[i] * st.paramRate(i));
+            }
+            return out;
+        }
         int atk = (int) Math.round(this.getAttributeValue(Attributes.ATTACK_DAMAGE) / STAT_SCALE);
         int def = (int) Math.round(this.getAttributeValue(Attributes.ARMOR) / STAT_SCALE);
         return new int[] {(int) Math.round(maxHp()), 0, atk, def, atk, def, 50, 0};
@@ -402,6 +410,48 @@ public class Bs2Enemy extends Monster {
             this.setTarget(target);
             combat.begin(level, target, skill);
         }
+    }
+
+    /** States its own skills gave it (a charge, "unbreakable"): state id -> the game tick it wears off. Not saved. */
+    private final java.util.Map<Integer, Long> buffs = new java.util.HashMap<>();
+    /** BS2's states that keep a foe from being broken (VR bs2ids.js UNBREAKABLE_STATES: Forbidden Break, Unbreakable(Lie)). */
+    static final java.util.Set<Integer> UNBREAKABLE_STATES = java.util.Set.of(33, 135);
+
+    /** Its states now: the battle events' and its own skills' (worn off ones dropped). */
+    public java.util.Set<Integer> statesNow() {
+        long now = this.level().getGameTime();
+        buffs.values().removeIf(until -> until <= now);
+        if (buffs.isEmpty()) return eventStates;
+        java.util.Set<Integer> all = new java.util.HashSet<>(eventStates);
+        all.addAll(buffs.keySet());
+        return all;
+    }
+
+    /**
+     * A skill of its own on itself (scope "the user": a charge, a guard, "unbreakable"): its "add state" effects for the
+     * state's turns ({@link dev.bs2mc.data.StateData#TURN_SECONDS} s each; to the end of the fight when it never wears
+     * off by itself). A state that holds one still staggers it, as an event's does.
+     */
+    public void selfBuff(ServerLevel level, dev.bs2mc.data.SkillData s) {
+        boolean locked = false;
+        for (var ef : s.addsStates()) {
+            var st = Bs2Game.state(ef.dataId());
+            if (st == null || this.getRandom().nextDouble() >= ef.value1()) continue;
+            if (st.restriction() >= 4) { breakEnemy(); return; }
+            int turns = st.autoRemoval() == 0 ? 10 : st.minTurns() + this.getRandom().nextInt(Math.max(1, st.maxTurns() - st.minTurns() + 1));
+            buffs.put(st.id(), level.getGameTime() + (long) Math.max(1, turns) * dev.bs2mc.data.StateData.TURN_SECONDS * 20);
+            locked |= UNBREAKABLE_STATES.contains(st.id());
+        }
+        level.sendParticles(locked ? ParticleTypes.SQUID_INK : ParticleTypes.ENCHANT, getX(), getY() + getBbHeight() * 0.5, getZ(),
+                locked ? 30 : 20, getBbWidth() * 0.4, getBbHeight() * 0.4, getBbWidth() * 0.4, 0.05);
+        level.playSound(null, getX(), getY(), getZ(), locked ? SoundEvents.WITHER_AMBIENT : SoundEvents.EVOKER_PREPARE_ATTACK,
+                SoundSource.HOSTILE, 0.8F, locked ? 0.7F : 1.0F);
+    }
+
+    /** Can no Break stop it now (a state of BS2's "unbreakable")? */
+    public boolean unbreakableNow() {
+        for (int id : statesNow()) if (UNBREAKABLE_STATES.contains(id)) return true;
+        return false;
     }
 
     /** The game's states a battle event gave it (333): only for this fight, not saved. */
@@ -440,6 +490,7 @@ public class Bs2Enemy extends Monster {
     /** Recover All (334): full HP, its states gone. */
     public void recoverAll() {
         eventStates.clear();
+        buffs.clear();
         this.setHealth(this.getMaxHealth());
     }
 
@@ -531,7 +582,7 @@ public class Bs2Enemy extends Monster {
     /** Is it open to a Break now: guarding, or early in a wind-up? */
     public boolean breakOpen() {
         Phase p = phase();
-        if (!breakable()) return false;
+        if (!breakable() || unbreakableNow()) return false;
         return p == Phase.GUARD || (p == Phase.WINDUP && windupAge <= (isBoss() ? BREAK_WINDOW_BOSS : BREAK_WINDOW));
     }
 
@@ -943,6 +994,9 @@ public class Bs2Enemy extends Monster {
     protected void customServerAiStep(ServerLevel level) {
         super.customServerAiStep(level);
         tickGroggy(level);
+        // "unbreakable": a dark haze round it while it lasts (a Break will not stop what it winds up)
+        if (this.tickCount % 8 == 0 && !buffs.isEmpty() && unbreakableNow())
+            level.sendParticles(ParticleTypes.SQUID_INK, getX(), getY() + getBbHeight() * 0.5, getZ(), 3, getBbWidth() * 0.4, getBbHeight() * 0.4, getBbWidth() * 0.4, 0.01);
         if (this.tickCount % 20 == 0) {
             if (hitBy.size() > 8) hitBy.values().removeIf(t -> level.getGameTime() - t > HIT_AGAIN);
             if (!isBoss() && this.getTarget() != null) {

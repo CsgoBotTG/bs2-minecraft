@@ -96,6 +96,9 @@ public final class Bs2McGameTests {
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> RAISE =
             FUNCTIONS.register("ally_raises_the_dying", () -> Bs2McGameTests::allyRaisesTheDying);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> UNBREAKABLE =
+            FUNCTIONS.register("unbreakable_charge", () -> Bs2McGameTests::unbreakableCharge);
+
     private Bs2McGameTests() {}
 
     public static void register(IEventBus modEventBus) {
@@ -148,9 +151,30 @@ public final class Bs2McGameTests {
                     new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
             event.registerTest(id("enemy_from_game"), new FunctionGameTestInstance(ENEMY_FROM_GAME.getKey(),
                     new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
+            event.registerTest(id("unbreakable_charge"), new FunctionGameTestInstance(UNBREAKABLE.getKey(),
+                    new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 20, 0, true)));
             event.registerTest(id("settings_from_scripts"), new FunctionGameTestInstance(SCRIPT_SETTINGS.getKey(),
                     new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 20, 0, true)));
         }
+    }
+
+    /**
+     * An enemy's charge on itself (the game's skill 161 "Gather Power Unbreakable", state 33 among its effects): no
+     * Break stops it while it lasts; recover-all clears it.
+     */
+    private static void unbreakableCharge(GameTestHelper helper) {
+        helper.setBlock(BlockPos.ZERO, Blocks.STONE);
+        Bs2Enemy enemy = helper.spawnWithNoFreeWill(Bs2Mc.ENEMY.get(), new Vec3(0.5, 1, 0.5));
+        enemy.setEnemy(1, true);
+        var charge = Bs2Game.skill(161);
+        helper.assertTrue(charge != null && charge.addsStates().stream().anyMatch(e -> e.dataId() == 33), "skill 161 adds state 33");
+        helper.assertTrue(!enemy.unbreakableNow(), "not at first");
+        enemy.selfBuff(helper.getLevel(), charge);
+        helper.assertTrue(enemy.unbreakableNow(), "unbreakable after the charge");
+        helper.assertTrue(!enemy.breakOpen(), "no Break opens it");
+        enemy.recoverAll();
+        helper.assertTrue(!enemy.unbreakableNow(), "recover all clears it");
+        helper.succeed();
     }
 
     /**

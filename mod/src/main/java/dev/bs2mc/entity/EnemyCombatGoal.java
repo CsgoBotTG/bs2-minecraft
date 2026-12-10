@@ -315,7 +315,11 @@ public class EnemyCombatGoal extends Goal {
             return;
         }
         AttackZone z = enemy.zone;
-        if (p == null || z == null) return;                  // a buff / debuff: TODO states
+        if (enemy.style == Moves.Style.BUFF) {                // on itself: a charge, a guard, "unbreakable"
+            enemy.selfBuff(level, s);
+            return;
+        }
+        if (p == null || z == null) return;                  // a debuff without an area: nothing to land
         double y = floorY(p);
         strikeEffects(level, p, z, y);
         double reach = z.radius() + 2;
