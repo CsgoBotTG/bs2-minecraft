@@ -39,5 +39,17 @@
   "command.bs2mc.hero": "Герой: актёр %s, ур. %s (опыт %s), души %s; HP %s/%s, ATK %s, DEF %s, AGI %s; снаряжение: %s",
   "key.bs2mc.flask": "Глоток из фляги",
   "hud.bs2mc.flasks": "[%s] Фляги: %s",
-  "message.bs2mc.no_flasks": "Фляги пусты — восполни у костра"
+  "message.bs2mc.no_flasks": "Фляги пусты — восполни у костра",
+  "key.bs2mc.hero": "Меню героя",
+  "screen.bs2mc.shop": "Магазин",
+  "screen.bs2mc.hero": "Герой",
+  "screen.bs2mc.equipment": "Снаряжение (выбрать — снять)",
+  "screen.bs2mc.bag": "Сумка пати (выбрать — надеть)",
+  "screen.bs2mc.items": "Предметы (выбрать — использовать)",
+  "screen.bs2mc.hero_line": "Ур. %s   HP %s/%s   ATK %s  DEF %s  AGI %s   Души %s",
+  "slot.bs2mc.weapon": "Оружие",
+  "slot.bs2mc.shield": "Щит",
+  "slot.bs2mc.head": "Голова",
+  "slot.bs2mc.body": "Тело",
+  "slot.bs2mc.accessory": "Аксессуар"
 }

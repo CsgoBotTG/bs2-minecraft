@@ -57,6 +57,7 @@ public final class Hero extends SavedData {
         public int exp() { return exp; }
         public int gold() { return gold; }
         public int weapon() { return equips[0]; }
+        public int equip(int slot) { return equips[slot]; }
     }
 
     private static final Codec<Hero> CODEC = RecordCodecBuilder.create(i -> i.group(
@@ -261,6 +262,7 @@ public final class Hero extends SavedData {
 
     /** The hero's numbers to the player's HUD. */
     public static void sync(ServerPlayer p) {
+        if (p.connection == null || !p.connection.hasChannel(dev.bs2mc.net.HeroPayload.TYPE)) return;   // (test players)
         Data d = of(p);
         int[] ps = params(p);
         int next = d.level >= Db.maxLevel(d.actor) ? -1 : expFor(d.actor, d.level + 1);
@@ -275,7 +277,7 @@ public final class Hero extends SavedData {
 
     /** The game's database for heroes: actors, classes, weapons, armours (read once). */
     static final class Db {
-        private static List<?> actors, classes, weapons, armors;
+        private static List<?> actors, classes, weapons, armors, items;
         private static boolean loaded;
 
         static synchronized void load() {
@@ -288,6 +290,7 @@ public final class Hero extends SavedData {
                 classes = f.loadData("Classes") instanceof List<?> l ? l : null;
                 weapons = f.loadData("Weapons") instanceof List<?> l ? l : null;
                 armors = f.loadData("Armors") instanceof List<?> l ? l : null;
+                items = f.loadData("Items") instanceof List<?> l ? l : null;
             } catch (Exception e) {
                 com.mojang.logging.LogUtils.getLogger().error("BS2: could not read the heroes' database", e);
             }
@@ -343,6 +346,13 @@ public final class Hero extends SavedData {
             List<?> l = weapon ? weapons : armors;
             return l != null && id > 0 && id < l.size() && l.get(id) instanceof RObject o ? o.s("name") : "";
         }
+    }
+
+    /** An item ('i'), weapon ('w') or armour ('a') of the database, or null. */
+    public static RObject dbItem(char kind, int id) {
+        Db.load();
+        List<?> l = kind == 'w' ? Db.weapons : kind == 'a' ? Db.armors : Db.items;
+        return l != null && id > 0 && id < l.size() && l.get(id) instanceof RObject o ? o : null;
     }
 
     /** For a fresh database (config changed): read again. */

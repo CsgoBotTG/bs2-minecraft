@@ -72,6 +72,9 @@ public final class Interpreter {
         /** Game Over (353): the party falls (a wipe to the party's bonfire). */
         default void gameOver() {}
 
+        /** Shop Processing (302): goods {type, id, price type, price}; what the event waits on (null: nothing). */
+        default java.util.function.BooleanSupplier shop(List<int[]> goods) { return null; }
+
         /** Souls (gold) of the hero running the story; the party's count where there are no heroes (tests). */
         default int gold() { return state().count('g', 0); }
 
@@ -376,6 +379,16 @@ public final class Interpreter {
                 for (int k = f.index + 1; k < f.list.size() && f.list.get(k).code() == 655; k++) code.append('\n').append(f.list.get(k).s(0));
                 var done = host.script(code.toString(), f.mapId, f.eventId);
                 if (done != null) routeDone = done;          // (a scene: the event waits for it)
+            }
+            case 302 -> {                                   // shop: its goods, then the lines of more (605)
+                List<int[]> goods = new java.util.ArrayList<>();
+                goods.add(new int[] {c.i(0), c.i(1), c.i(2), c.i(3)});
+                for (int k = f.index + 1; k < f.list.size() && f.list.get(k).code() == 605; k++) {
+                    Cmd g = f.list.get(k);
+                    goods.add(new int[] {g.i(0), g.i(1), g.i(2), g.i(3)});
+                }
+                var done = host.shop(goods);
+                if (done != null) routeDone = done;          // (the event waits for the shop to close)
             }
             case 303 -> host.nameInput(c.i(0));            // the hero's name: the player's own
             case 320 -> s.setName(c.i(0), c.s(1));          // change actor name

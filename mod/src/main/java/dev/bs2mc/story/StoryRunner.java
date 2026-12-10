@@ -649,6 +649,15 @@ public final class StoryRunner {
         }
 
         @Override
+        public java.util.function.BooleanSupplier shop(List<int[]> goods) {
+            ServerPlayer who = heroPlayer(server);
+            if (who == null) return null;
+            windowOpen = false;                              // (the message window would stand over the shop)
+            sendAll(server, StoryPayload.closed());
+            return dev.bs2mc.rpg.Menus.openShop(who, goods);
+        }
+
+        @Override
         public void nameInput(int actorId) {
             ServerPlayer who = owner == null ? null : server.getPlayerList().getPlayer(owner);
             if (who != null) StoryState.get(server).setName(actorId, who.getGameProfile().name());

@@ -155,6 +155,7 @@ public class Bs2Mc {
                 dev.bs2mc.story.StoryRunner.reset();
                 dev.bs2mc.story.MapEvents.reset();
                 dev.bs2mc.story.PartyDeath.reset();
+                dev.bs2mc.rpg.Menus.reset();
             });
         modEventBus.addListener(EvadePayload::register);
         Bs2McGameTests.register(modEventBus);

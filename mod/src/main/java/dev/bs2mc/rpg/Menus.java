@@ -1,0 +1,214 @@
+package dev.bs2mc.rpg;
+
+import dev.bs2mc.data.RObject;
+import dev.bs2mc.net.MenuPayload;
+import dev.bs2mc.story.StoryState;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.function.BooleanSupplier;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.neoforged.neoforge.network.PacketDistributor;
+
+/**
+ * The list menus: the game's shop (Shop Processing 302 - buy for souls; what is bought goes to the party's bag, as the
+ * story counts items) and the hero's menu (B: the equipment, the bag's weapons and armour to put on, its items to use).
+ * The bag is the party's (the story's item counts: keys, flags), the equipment and the souls each player's own.
+ */
+public final class Menus {
+    private Menus() {}
+
+    record Good(char kind, int id, int price) {}
+
+    /** One line of the hero's menu and what picking it does. */
+    private record Act(String what, char kind, int id, int slot) {}
+
+    private static final Map<UUID, List<Good>> SHOPS = new HashMap<>();
+    private static final Map<UUID, List<Act>> HERO = new HashMap<>();
+
+    // ---- the shop ------------------------------------------------------------------------------------------------
+
+    /**
+     * Shop Processing for {@code p}: goods as the command gives them (type 0 item / 1 weapon / 2 armour, id, price type
+     * 0 the database's / 1 its own, price). What the event waits on: the shop closed.
+     */
+    public static BooleanSupplier openShop(ServerPlayer p, List<int[]> goods) {
+        List<Good> list = new ArrayList<>();
+        for (int[] g : goods) {
+            char kind = g[0] == 1 ? 'w' : g[0] == 2 ? 'a' : 'i';
+            RObject o = Hero.dbItem(kind, g[1]);
+            if (o == null) continue;
+            list.add(new Good(kind, g[1], g[2] == 0 ? o.i("price") : g[3]));
+        }
+        if (list.isEmpty()) return null;
+        UUID id = p.getUUID();
+        SHOPS.put(id, list);
+        sendShop(p);
+        var server = p.level().getServer();
+        return () -> !SHOPS.containsKey(id) || server.getPlayerList().getPlayer(id) == null;
+    }
+
+    private static void sendShop(ServerPlayer p) {
+        List<Good> goods = SHOPS.get(p.getUUID());
+        if (goods == null) return;
+        StoryState s = StoryState.get(p.level().getServer());
+        int souls = Hero.of(p).gold();
+        List<MenuPayload.Entry> e = new ArrayList<>();
+        for (Good g : goods) {
+            RObject o = Hero.dbItem(g.kind, g.id);
+            String right = g.price + (s.count(g.kind, g.id) > 0 ? "  (" + s.count(g.kind, g.id) + ")" : "");
+            e.add(new MenuPayload.Entry(o.s("name"), about(g.kind, o), right, souls >= g.price, false));
+        }
+        PacketDistributor.sendToPlayer(p, new MenuPayload("shop", Component.translatable("screen.bs2mc.shop").getString(),
+                Component.translatable("hud.bs2mc.hero_souls", souls).getString(), e));
+    }
+
+    private static void buy(ServerPlayer p, int index) {
+        List<Good> goods = SHOPS.get(p.getUUID());
+        if (goods == null || index < 0 || index >= goods.size()) return;
+        Good g = goods.get(index);
+        StoryState s = StoryState.get(p.level().getServer());
+        if (Hero.of(p).gold() < g.price || s.count(g.kind, g.id) >= 99) return;
+        Hero.addGold(p, -g.price);
+        s.add(g.kind, g.id, 1);
+        p.level().playSound(null, p.blockPosition(), SoundEvents.EXPERIENCE_ORB_PICKUP, SoundSource.PLAYERS, 0.6F, 0.8F);
+        sendShop(p);
+    }
+
+    // ---- the hero's menu -----------------------------------------------------------------------------------------
+
+    private static final String[] SLOTS = {"slot.bs2mc.weapon", "slot.bs2mc.shield", "slot.bs2mc.head", "slot.bs2mc.body", "slot.bs2mc.accessory"};
+
+    static void openHero(ServerPlayer p) {
+        if (p.isSpectator() || dev.bs2mc.story.StoryRunner.busy()) return;
+        StoryState s = StoryState.get(p.level().getServer());
+        Hero.Data d = Hero.of(p);
+        List<MenuPayload.Entry> e = new ArrayList<>();
+        List<Act> acts = new ArrayList<>();
+        e.add(header("screen.bs2mc.equipment")); acts.add(null);
+        for (int k = 0; k < 5; k++) {
+            RObject o = Hero.dbItem(k == 0 ? 'w' : 'a', d.equip(k));
+            String slot = Component.translatable(SLOTS[k]).getString();
+            e.add(new MenuPayload.Entry(slot + ": " + (o == null ? "—" : o.s("name")), o == null ? "" : about(k == 0 ? 'w' : 'a', o),
+                    "", o != null, false));
+            acts.add(new Act("off", k == 0 ? 'w' : 'a', d.equip(k), k));
+        }
+        e.add(header("screen.bs2mc.bag")); acts.add(null);
+        for (char kind : new char[] {'w', 'a'}) for (int id : s.owned(kind)) {
+            RObject o = Hero.dbItem(kind, id);
+            if (o == null) continue;
+            int slot = kind == 'w' ? 0 : Math.clamp(o.i("etype_id"), 1, 4);
+            e.add(new MenuPayload.Entry(o.s("name"), about(kind, o), "×" + s.count(kind, id), true, false));
+            acts.add(new Act("on", kind, id, slot));
+        }
+        e.add(header("screen.bs2mc.items")); acts.add(null);
+        for (int id : s.owned('i')) {
+            RObject o = Hero.dbItem('i', id);
+            if (o == null) continue;
+            boolean usable = o.i("itype_id") != 2 && (o.i("occasion") == 0 || o.i("occasion") == 2) && !o.list("effects").isEmpty();
+            e.add(new MenuPayload.Entry(o.s("name"), about('i', o), "×" + s.count('i', id), usable, false));
+            acts.add(new Act("use", 'i', id, -1));
+        }
+        HERO.put(p.getUUID(), acts);
+        int[] ps = Hero.params(p);
+        String footer = Component.translatable("screen.bs2mc.hero_line", d.level(), Hero.hp(p), ps[0], ps[2], ps[3], ps[6], d.gold()).getString();
+        PacketDistributor.sendToPlayer(p, new MenuPayload("hero", Component.translatable("screen.bs2mc.hero").getString(), footer, e));
+    }
+
+    private static MenuPayload.Entry header(String key) {
+        return new MenuPayload.Entry(Component.translatable(key).getString(), "", "", false, true);
+    }
+
+    private static void heroPick(ServerPlayer p, int index) {
+        List<Act> acts = HERO.get(p.getUUID());
+        if (acts == null || index < 0 || index >= acts.size() || acts.get(index) == null) return;
+        Act a = acts.get(index);
+        StoryState s = StoryState.get(p.level().getServer());
+        Hero.Data d = Hero.of(p);
+        switch (a.what) {
+            case "off" -> {                                   // take it off: back to the bag
+                if (d.equip(a.slot) == 0) return;
+                s.add(a.slot == 0 ? 'w' : 'a', d.equip(a.slot), 1);
+                Hero.equip(p, a.slot, 0);
+            }
+            case "on" -> {                                    // put it on: the one worn goes to the bag
+                if (s.count(a.kind, a.id) <= 0) return;
+                int was = d.equip(a.slot);
+                s.add(a.kind, a.id, -1);
+                if (was != 0) s.add(a.slot == 0 ? 'w' : 'a', was, 1);
+                Hero.equip(p, a.slot, a.id);
+                p.level().playSound(null, p.blockPosition(), SoundEvents.ARMOR_EQUIP_IRON.value(), SoundSource.PLAYERS, 0.8F, 1.0F);
+            }
+            case "use" -> {
+                if (s.count('i', a.id) <= 0 || !use(p, Hero.dbItem('i', a.id))) return;
+                if (Hero.dbItem('i', a.id).b("consumable")) s.add('i', a.id, -1);
+            }
+            default -> {}
+        }
+        openHero(p);
+    }
+
+    /** An item's effects on the hero (RPG::UsableItem::Effect): 11 HP (rate, + points), 22 removes a state. */
+    static boolean use(ServerPlayer p, RObject item) {
+        if (item == null) return false;
+        boolean did = false;
+        int mhp = Hero.params(p)[0];
+        for (Object eo : item.list("effects")) {
+            if (!(eo instanceof RObject ef)) continue;
+            switch (ef.i("code")) {
+                case 11 -> {
+                    double hp = ef.d("value1") * mhp + ef.d("value2");
+                    if (hp > 0) { p.heal((float) (hp / mhp * p.getMaxHealth())); did = true; }
+                }
+                case 22 -> {
+                    if (dev.bs2mc.combat.PlayerStates.has(p, ef.i("data_id"))) {
+                        dev.bs2mc.combat.PlayerStates.remove(p, ef.i("data_id"), p.level().getGameTime());
+                        did = true;
+                    }
+                }
+                default -> {}
+            }
+        }
+        if (did) p.level().playSound(null, p.blockPosition(), SoundEvents.GENERIC_DRINK.value(), SoundSource.PLAYERS, 0.8F, 1.1F);
+        return did;
+    }
+
+    /** A line about it: its description, and for gear what it adds (ATK +n DEF +n ...). */
+    private static String about(char kind, RObject o) {
+        String d = o.s("description").replace("\r", "").replace('\n', ' ');
+        if (kind == 'i') return d;
+        List<Object> ps = o.list("params");
+        String[] names = {"HP", "MP", "ATK", "DEF", "MAT", "MDF", "AGI", "LUK"};
+        StringBuilder b = new StringBuilder();
+        for (int q = 0; q < 8 && q < ps.size(); q++)
+            if (ps.get(q) instanceof Number n && n.intValue() != 0) b.append(names[q]).append(n.intValue() > 0 ? " +" : " ").append(n.intValue()).append("  ");
+        return b.isEmpty() ? d : b.toString().trim() + " — " + d;
+    }
+
+    // ---- picks from the client -------------------------------------------------------------------------------------
+
+    public static void pick(ServerPlayer p, String kind, int index) {
+        switch (kind) {
+            case "shop" -> {
+                if (index < 0) SHOPS.remove(p.getUUID());
+                else buy(p, index);
+            }
+            case "hero" -> {
+                if (index == -2) openHero(p);
+                else if (index < 0) HERO.remove(p.getUUID());
+                else heroPick(p, index);
+            }
+            default -> {}
+        }
+    }
+
+    public static void reset() {
+        SHOPS.clear();
+        HERO.clear();
+    }
+}

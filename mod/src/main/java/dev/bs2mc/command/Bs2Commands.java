@@ -64,6 +64,10 @@ public final class Bs2Commands {
                         .executes(ctx -> newGame(ctx.getSource())))
                 // the player's hero: what it is; souls by hand (testing)
                 .then(Commands.literal("hero").executes(ctx -> hero(ctx.getSource())))
+                .then(Commands.literal("menu").executes(ctx -> {
+                    dev.bs2mc.rpg.Menus.pick(ctx.getSource().getPlayerOrException(), "hero", -2);
+                    return 1;
+                }))
                 .then(Commands.literal("souls")
                         .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                         .then(Commands.argument("amount", IntegerArgumentType.integer(-99_999_999, 99_999_999))

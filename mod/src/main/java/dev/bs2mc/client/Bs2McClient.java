@@ -20,6 +20,7 @@ public class Bs2McClient {
         EvadeKey.register(modEventBus);
         TalkKey.register(modEventBus);
         FlaskKey.register(modEventBus);
+        MenuScreen.register(modEventBus);
         StatesHud.register(modEventBus);
         // the maps built from the game: their tiles - the pack of sheets, the block model, the layouts from the server
         modEventBus.addListener((net.neoforged.neoforge.client.event.RegisterBlockStateModels event) -> {

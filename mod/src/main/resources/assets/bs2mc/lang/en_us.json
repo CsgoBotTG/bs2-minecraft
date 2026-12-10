@@ -39,5 +39,17 @@
   "command.bs2mc.hero": "Hero: actor %s, Lv %s (EXP %s), souls %s; HP %s/%s, ATK %s, DEF %s, AGI %s; equipment: %s",
   "key.bs2mc.flask": "Sip from the flask",
   "hud.bs2mc.flasks": "[%s] Flasks: %s",
-  "message.bs2mc.no_flasks": "The flasks are empty: refill at a bonfire"
+  "message.bs2mc.no_flasks": "The flasks are empty: refill at a bonfire",
+  "key.bs2mc.hero": "Hero menu",
+  "screen.bs2mc.shop": "Shop",
+  "screen.bs2mc.hero": "Hero",
+  "screen.bs2mc.equipment": "Equipment (pick: take off)",
+  "screen.bs2mc.bag": "Party bag (pick: put on)",
+  "screen.bs2mc.items": "Items (pick: use)",
+  "screen.bs2mc.hero_line": "Lv %s   HP %s/%s   ATK %s  DEF %s  AGI %s   Souls %s",
+  "slot.bs2mc.weapon": "Weapon",
+  "slot.bs2mc.shield": "Shield",
+  "slot.bs2mc.head": "Head",
+  "slot.bs2mc.body": "Body",
+  "slot.bs2mc.accessory": "Accessory"
 }

@@ -105,6 +105,14 @@ public class StoryState extends SavedData {
         return items.getOrDefault(kind + String.valueOf(id), 0);
     }
 
+    /** The ids of a kind the party has (any count), in order. */
+    public java.util.List<Integer> owned(char kind) {
+        java.util.List<Integer> out = new java.util.ArrayList<>();
+        for (String k : items.keySet()) if (k.charAt(0) == kind) out.add(Integer.parseInt(k.substring(1)));
+        java.util.Collections.sort(out);
+        return out;
+    }
+
     public void add(char kind, int id, int n) {
         int now = Math.max(0, count(kind, id) + n);
         if (kind != 'g') now = Math.min(now, 99);
