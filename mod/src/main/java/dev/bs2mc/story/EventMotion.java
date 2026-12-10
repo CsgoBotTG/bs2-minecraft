@@ -266,6 +266,7 @@ public final class EventMotion {
             case 38 -> s.through = s.page != null && s.page.through();
             case 39 -> s.transparent = true;
             case 40 -> s.transparent = false;
+            case 42 -> s.transparent = num(p, 0) == 0;              // opacity: none at all - not seen
             case 41 -> {
                 s.graphic = p.size() > 0 && p.get(0) instanceof String name ? name : "";
                 s.graphicIndex = num(p, 1);

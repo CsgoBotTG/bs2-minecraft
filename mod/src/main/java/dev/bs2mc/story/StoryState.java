@@ -85,6 +85,11 @@ public class StoryState extends SavedData {
         return self.contains(mapId + ":" + eventId + ":" + ch);
     }
 
+    /** The self switches that are on, as "map:event:letter". */
+    public List<String> selfOn() {
+        return List.copyOf(self);
+    }
+
     public void setSelf(int mapId, int eventId, String ch, boolean on) {
         String k = mapId + ":" + eventId + ":" + ch;
         if (on ? self.add(k) : self.remove(k)) changed();

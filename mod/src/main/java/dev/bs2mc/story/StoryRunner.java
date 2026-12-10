@@ -68,6 +68,8 @@ public final class StoryRunner {
     /** Back to nothing running (the server stopped). */
     public static void reset() {
         current = null;
+        PARALLEL.clear();
+        PARALLEL_PAGE.clear();
         owner = null;
         shown = null;
         spent.clear();
@@ -174,8 +176,42 @@ public final class StoryRunner {
 
     // ---- running -------------------------------------------------------------------------------------------------
 
+    // ---- parallel events -------------------------------------------------------------------------------------------
+
+    /** The parallel pages (trigger 4) running on the party's map, by event (map << 32 | event), with the page each runs. */
+    private static final Map<Long, Interpreter> PARALLEL = new HashMap<>();
+    private static final Map<Long, StoryData.Page> PARALLEL_PAGE = new HashMap<>();
+
+    /**
+     * The parallel pages of the events on the party's map run beside everything else, over and over as in the game
+     * (a monster you ran from coming back after a while, lights, sounds...). What they would show in the message window
+     * is passed over (the window is the story's); a beaten monster's comeback waits for a bonfire (Symbols.beaten).
+     */
+    private static void parallel(MinecraftServer server) {
+        int mapId = partyMap(server);
+        StoryState s = StoryState.get(server);
+        java.util.Set<Long> on = new HashSet<>();
+        if (mapId > 0) for (StoryData.Event e : StoryData.events(mapId)) {
+            StoryData.Page p = s.page(mapId, e);
+            if (p == null || p.trigger() != 4 || empty(p) || Symbols.beaten(e, p)) continue;
+            long key = ((long) mapId << 32) | e.id();
+            on.add(key);
+            Interpreter in = PARALLEL.get(key);
+            if (in == null || !in.running() || PARALLEL_PAGE.get(key) != p) {
+                in = new Interpreter(new ParallelHost(server), mapId, e.id(), p.list());
+                PARALLEL.put(key, in);
+                PARALLEL_PAGE.put(key, p);
+            }
+            in.tick();
+            if (in.awaiting()) in.answer(0);
+        }
+        PARALLEL.keySet().retainAll(on);
+        PARALLEL_PAGE.keySet().retainAll(on);
+    }
+
     /** Every server tick. */
     public static void tick(MinecraftServer server) {
+        parallel(server);
         if (current == null) {
             autorun(server);
             return;
@@ -269,6 +305,27 @@ public final class StoryRunner {
         for (ServerPlayer p : party(server))
             PacketDistributor.sendToPlayer(p, new StoryPayload(base.face(), base.faceIndex(), base.position(), base.text(),
                     base.choices(), base.cancelType(), !base.close() && p.getUUID().equals(owner), base.close()));
+    }
+
+    /** A parallel page's: as the story's, but no messages (passed over) and no fights. */
+    private record ParallelHost(MinecraftServer server) implements Interpreter.Host {
+        @Override
+        public StoryState state() {
+            return StoryState.get(server);
+        }
+
+        @Override
+        public void message(String face, int faceIndex, int position, String text, List<String> choices, int cancelType) {}
+
+        @Override
+        public void transfer(int mapId, int x, int y, int dir) {
+            new ServerHost(server).transfer(mapId, x, y, dir);
+        }
+
+        @Override
+        public java.util.function.BooleanSupplier route(int target, dev.bs2mc.data.RObject route, int mapId, int eventId) {
+            return new ServerHost(server).route(target, route, mapId, eventId);
+        }
     }
 
     private record ServerHost(MinecraftServer server) implements Interpreter.Host {

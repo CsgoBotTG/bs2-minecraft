@@ -98,7 +98,7 @@ public final class MapEvents {
                 String sheet = st.graphic != null ? st.graphic : page == null ? "" : page.characterName();
                 int index = st.graphic != null ? st.graphicIndex : page == null ? 0 : page.characterIndex();
                 if (StoryRunner.battling(mapId, pl.id())) ent.setCustomName(null);   // (in its fight: the enemies stand for it)
-                if (page == null || StoryRunner.battling(mapId, pl.id()) || st.transparent || (st.graphic == null && page.tileId() > 0) || sheet.isEmpty()) ent.show("", 0, 2, 1, false);
+                if (page == null || StoryRunner.battling(mapId, pl.id()) || Symbols.beaten(e, page) || st.transparent || (st.graphic == null && page.tileId() > 0) || sheet.isEmpty()) ent.show("", 0, 2, 1, false);
                 else ent.show(sheet, index, st.dir, page.pattern(), page.priority() == 1 && !st.through && page.trigger() == 0);
             }
         }

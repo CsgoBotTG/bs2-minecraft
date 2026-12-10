@@ -73,7 +73,8 @@ public class BonfireBlock extends Block {
         level.playSound(null, bonfire, SoundEvents.FIRECHARGE_USE, SoundSource.BLOCKS, 1.0F, 0.8F);
         level.sendParticles(ParticleTypes.FLAME, bonfire.getX() + 0.5, bonfire.getY() + 0.6, bonfire.getZ() + 0.5, 30, 0.3, 0.4, 0.3, 0.02);
         // the party's enemies come back (CLAUDE.md 9.11): every placed enemy of this level, for everyone
-        int back = EnemyRoster.get(level).rest(level);
+        int back = EnemyRoster.get(level).rest(level)
+                + dev.bs2mc.story.Symbols.comeBack(dev.bs2mc.story.StoryState.get(level.getServer()));
         if (back > 0) {
             for (ServerPlayer p : level.players())
                 p.sendSystemMessage(Component.translatable("message.bs2mc.enemies_back", player.getDisplayName(), back), true);

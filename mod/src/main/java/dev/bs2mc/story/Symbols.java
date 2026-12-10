@@ -48,6 +48,52 @@ public final class Symbols {
         return -1;
     }
 
+    /**
+     * Resting at a bonfire (CLAUDE.md 9.11): the area's beaten monsters come back, everywhere, for the whole party. In the
+     * game a beaten one's event turns a self switch on and a parallel page of it turns it back off a while later (never
+     * a boss's: it has no such page); the mod runs no parallel pages for that - the switch goes off here. Returns how many.
+     */
+    public static int comeBack(StoryState st) {
+        int n = 0;
+        for (String key : st.selfOn()) {
+            String[] k = key.split(":");
+            if (k.length != 3) continue;
+            int mapId = Integer.parseInt(k[0]), eventId = Integer.parseInt(k[1]);
+            StoryData.Event e = StoryData.event(mapId, eventId);
+            if (e == null || e.pages().stream().noneMatch(p -> p.list().stream().anyMatch(c -> c.code() == 301))) continue;
+            boolean back = e.pages().stream().anyMatch(p -> p.trigger() == 4 && p.list().stream().anyMatch(c ->
+                    c.code() == 123 && c.s(0).equals(k[2]) && c.i(1) == 1));
+            if (!back) continue;
+            st.setSelf(mapId, eventId, k[2], false);
+            EventMotion.forget(mapId);           // (and they stand where the map puts them)
+            n++;
+        }
+        return n;
+    }
+
+    /** The self switches event {@code e}'s fights turn on when won (the first 123 "on" in a Win branch, 601). */
+    public static java.util.Set<String> winSwitches(StoryData.Event e) {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        for (StoryData.Page p : e.pages()) {
+            List<StoryData.Cmd> l = p.list();
+            for (int k = 0; k < l.size(); k++) {
+                if (l.get(k).code() != 601) continue;
+                int indent = l.get(k).indent();
+                for (int j = k + 1; j < l.size() && l.get(j).indent() > indent; j++)
+                    if (l.get(j).code() == 123 && l.get(j).i(1) == 0) out.add(l.get(j).s(0));
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Page {@code p} of event {@code e} is a beaten monster's: in the game a parallel page that waits and brings it back.
+     * Here it waits for a rest at a bonfire ({@link #comeBack}) - and the monster is not seen meanwhile.
+     */
+    public static boolean beaten(StoryData.Event e, StoryData.Page p) {
+        return p != null && p.trigger() == 4 && p.cond().selfSwitch() && winSwitches(e).contains(p.cond().selfSwitchCh());
+    }
+
     public static Setting setting(int id) {
         Map<Integer, Setting> s = settings;
         if (s == null) settings = s = load();
