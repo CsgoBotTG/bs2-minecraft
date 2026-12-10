@@ -266,6 +266,8 @@ public final class Menus {
             }
             case "synth" -> Synthesis.pick(p, index);
             case "skills" -> Skills.pick(p, index);
+            case "skillcast" -> Skills.castQuick(p);
+            case "skillnext" -> Skills.cycle(p, index);
             case "hero" -> {
                 if (index == -2) openHero(p);
                 else if (index < 0) HERO.remove(p.getUUID());

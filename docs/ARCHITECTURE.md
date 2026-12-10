@@ -67,6 +67,7 @@
 | `Symbols` | Бродячие враги-«символы» (скрипт シンボル): замечают игрока и начинают бой. |
 | `StoryData.regionCalls` | Регионные события из заметки карты (`RCE:n,m,o`, скрипт リージョンイベント) — `StoryRunner.regionCall` при шаге. |
 | `Bonfires` | Список костров для телепорта (скрипт 篝火移動); `is(e)` — событие-костёр (персонаж 4 листа 篝火 с командами), `lit` — зажжён ли (страница с направлением 2). |
+| `client.QuickSkillHud` | Быстрый навык (как «настроенное заклинание» souls): Z — применить, X — следующий (Shift — предыдущий); панель справа от хотбара. Сервер: `Skills.quick/cycle/castQuick/sendQuick` (`ScreenPayload` `quickskill`, `MenuPickPayload` `skillcast`/`skillnext`), выбор хранится в persistent data `bs2mc_quick_skill`. |
 | `client.ThreatHud` | Слой HUD: стрелка у края экрана на замах врага, задевающий игрока, вне взгляда (телеграф и `parts`). |
 | `EnemyData.elementsMaxRate` | Стихии: удар/навык героя × сопротивление врага (особенность 11), правило VX Ace; источники особенностей героя — `Skills.sources`. |
 | `Bs2Enemy.selfBuff` | Навык врага на себя (стиль BUFF): состояния на время (`buffs`), их ставки параметров в `params()`; 33/135 — без Break (`unbreakableNow`). |

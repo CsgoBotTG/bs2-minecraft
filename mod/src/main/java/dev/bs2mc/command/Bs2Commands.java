@@ -42,6 +42,7 @@ public final class Bs2Commands {
         src.sendSystemMessage(Component.translatable("help.bs2mc.fight", key("key.attack"), key("key.use"), key("key.bs2mc.evade")));
         src.sendSystemMessage(Component.translatable("help.bs2mc.flask", key("key.bs2mc.flask")));
         src.sendSystemMessage(Component.translatable("help.bs2mc.menu", key("key.bs2mc.hero"), key("key.bs2mc.skills")));
+        src.sendSystemMessage(Component.translatable("help.bs2mc.skills", key("key.bs2mc.cast"), key("key.bs2mc.next_skill")));
         src.sendSystemMessage(Component.translatable("help.bs2mc.telegraph"));
         src.sendSystemMessage(Component.translatable("help.bs2mc.bonfire"));
         src.sendSystemMessage(Component.translatable("help.bs2mc.death"));

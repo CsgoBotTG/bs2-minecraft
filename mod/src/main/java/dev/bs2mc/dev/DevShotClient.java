@@ -89,6 +89,7 @@ public final class DevShotClient {
             }
             mc.player.setXRot(Float.parseFloat(System.getProperty("bs2mc.devShotPitch", "15")));
             LOGGER.info("devShot: tick 150 at {} {} {}", mc.player.getX(), mc.player.getY(), mc.player.getZ());
+            if (Boolean.getBoolean("bs2mc.devShotHud")) mc.options.hideGui = false;   // -PshotHud=1: the HUD in the side shot
         } else if (ticks == 150) {                       // to the right of the row, looking along it (west)
             mc.player.setPos(10.5, 100.0, 5.0);
             mc.player.setYRot(65.0F);

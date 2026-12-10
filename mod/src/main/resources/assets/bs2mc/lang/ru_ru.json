@@ -96,5 +96,8 @@
   "message.bs2mc.grow.4": "Маг. атака +%s",
   "message.bs2mc.grow.5": "Маг. защита +%s",
   "message.bs2mc.grow.6": "Ловкость +%s",
-  "message.bs2mc.grow.7": "Удача +%s"
+  "message.bs2mc.grow.7": "Удача +%s",
+  "key.bs2mc.cast": "Применить навык",
+  "key.bs2mc.next_skill": "Следующий навык",
+  "help.bs2mc.skills": "%s — применить выбранный навык (он справа от панели предметов), %s — следующий (с Shift — предыдущий). Выбор в меню навыков тоже делает навык выбранным."
 }

@@ -96,5 +96,8 @@
   "message.bs2mc.grow.4": "Magic attack +%s",
   "message.bs2mc.grow.5": "Magic defence +%s",
   "message.bs2mc.grow.6": "Agility +%s",
-  "message.bs2mc.grow.7": "Luck +%s"
+  "message.bs2mc.grow.7": "Luck +%s",
+  "key.bs2mc.cast": "Use skill",
+  "key.bs2mc.next_skill": "Next skill",
+  "help.bs2mc.skills": "%s - use the chosen skill (shown right of the hotbar), %s - the next one (with Shift - the one before). Picking one in the skills menu chooses it too."
 }

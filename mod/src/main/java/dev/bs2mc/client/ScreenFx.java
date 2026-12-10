@@ -115,6 +115,7 @@ public final class ScreenFx {
             case "brain" -> brainLeft = Math.max(1, p.arg(0) / 3);
             case "erase" -> pictures.remove(p.arg(0));
             case "clear" -> clear();
+            case "quickskill" -> QuickSkillHud.set(p.name(), p.arg(0), p.arg(1), p.arg(2) != 0, p.arg(3) != 0);
             case "balloon" -> { heroBalloon = p.arg(0); heroBalloonAt = net.minecraft.util.Util.getMillis(); }
             case "downed" -> {      // lying "при смерти" (dev.bs2mc.story.PartyDeath): the own player crawls
                 var me = net.minecraft.client.Minecraft.getInstance().player;

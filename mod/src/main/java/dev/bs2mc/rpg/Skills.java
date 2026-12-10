@@ -198,6 +198,7 @@ public final class Skills {
         List<Integer> list = OPEN.get(p.getUUID());
         if (list == null) return;
         if (index < 0 || index >= list.size()) { OPEN.remove(p.getUUID()); return; }
+        setQuick(p, list.get(index));                   // (the one picked is the quick spell from now on)
         if (use(p, list.get(index))) {
             OPEN.remove(p.getUUID());
             PacketDistributor.sendToPlayer(p, new MenuPayload("close", "", "", List.of()));
@@ -206,7 +207,59 @@ public final class Skills {
         }
     }
 
+    // ---- the quick spell (keys Z: use, X: the next one) - as a souls game's attuned spell, no menu in a fight ----------
+
+    private static final String QUICK = "bs2mc_quick_skill";
+    private static final Map<UUID, String> SHOWN = new HashMap<>();
+
+    /** The quick spell: the one set, if still known; else the first known; 0 none. */
+    public static int quick(ServerPlayer p) {
+        List<Integer> k = known(p);
+        int id = p.getPersistentData().getIntOr(QUICK, 0);
+        return k.contains(id) ? id : k.isEmpty() ? 0 : k.get(0);
+    }
+
+    static void setQuick(ServerPlayer p, int id) {
+        p.getPersistentData().putInt(QUICK, id);
+        sendQuick(p);
+    }
+
+    /** Key X: the next known skill (dir +1) or the one before (-1). */
+    public static void cycle(ServerPlayer p, int dir) {
+        List<Integer> k = known(p);
+        if (k.isEmpty()) { p.sendSystemMessage(Component.translatable("screen.bs2mc.skills_none"), true); return; }
+        int at = Math.max(0, k.indexOf(quick(p)));
+        setQuick(p, k.get(Math.floorMod(at + (dir < 0 ? -1 : 1), k.size())));
+        p.level().playSound(null, p.blockPosition(), SoundEvents.UI_BUTTON_CLICK.value(), SoundSource.PLAYERS, 0.3F, 1.6F);
+    }
+
+    /** Key Z: the quick spell, now. */
+    public static void castQuick(ServerPlayer p) {
+        int id = quick(p);
+        if (id == 0) { p.sendSystemMessage(Component.translatable("screen.bs2mc.skills_none"), true); return; }
+        use(p, id);
+        sendQuick(p);
+    }
+
+    /** The quick spell on the HUD: name, MP cost, cool-down left (tenths of a second), usable now; sent when it changes. */
+    public static void sendQuick(ServerPlayer p) {
+        if (!p.connection.hasChannel(dev.bs2mc.net.ScreenPayload.TYPE)) return;
+        int id = quick(p);
+        RObject s = id == 0 ? null : raw(id);
+        String name = s == null ? "" : s.s("name");
+        int cost = s == null ? 0 : s.i("mp_cost");
+        int cd = s == null ? 0 : (int) Math.ceil(cooling(p, id) * 10);
+        boolean ok = s != null && s.i("occasion") != 3 && Hero.mp(p) >= cost && cd <= 0;
+        Armed armed = ARMED.get(p.getUUID());
+        boolean on = armed != null && armed.skill == id && armed.until > p.level().getGameTime();
+        String key = name + "|" + cost + "|" + cd + "|" + ok + "|" + on;
+        if (key.equals(SHOWN.get(p.getUUID()))) return;
+        SHOWN.put(p.getUUID(), key);
+        PacketDistributor.sendToPlayer(p, new dev.bs2mc.net.ScreenPayload("quickskill", List.of(cost, cd, ok ? 1 : 0, on ? 1 : 0), name, false));
+    }
+
     public static void reset() {
+        SHOWN.clear();
         OPEN.clear();
         COOLING.clear();
         ARMED.clear();

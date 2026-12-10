@@ -49,7 +49,8 @@ cd mod && JAVA_HOME=/opt/jdk-25 ./gradlew build                # сборка ja
 cd mod && JAVA_HOME=/opt/jdk-25 ./gradlew runGameTestServer    # GameTest'ы (~40 с, код выхода = число упавших)
 cd tools && npm install                                        # один раз
 cd tools && node --import ./lib/register.mjs voxelize-map.mjs 1 44 45 161   # карты игры -> out/maps/*.vox
-tools/dev/shot.sh 45 -PshotAt=31,1.2,57 -PshotYaw=180          # скриншот клиента без монитора (Linux, Xvfb)
+tools/dev/shot.sh 45 -PshotAt=31,1.2,57 -PshotYaw=180          # скриншот клиента без монитора (Linux, Xvfb); -PshotHud=1 — с HUD
+# на картах, где сюжет сам переносит игрока (карта 1): -PshotCmd="tp @s X Y Z yaw pitch" -PshotCmdTick=160 -PshotSideTick=200
 node tools/inspect/rv.mjs switch 28 [var]                      # где переключатель/переменная ставится и проверяется
 node tools/inspect/rv.mjs coverage                             # какие команды событий интерпретатор ещё не умеет
 # что ломается на настоящих событиях игры: /bs2 eventcheck all (или номера карт) → лог (исключения, зависания, пропуски)

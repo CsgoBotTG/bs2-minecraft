@@ -427,6 +427,7 @@ public final class Hero extends SavedData {
     /** Every 40 ticks per player: the HUD kept right (equipment and the like change it without a call). */
     public static void tick(ServerPlayer p) {
         if (!SIPPING.isEmpty()) sip(p);
+        if (p.tickCount % 5 == 0 && p.level().dimension() == dev.bs2mc.map.MapWorld.WONDERLAND) Skills.sendQuick(p);   // (cool-down, MP)
         if (p.tickCount % 40 == 0) {
             sync(p);
             // in Wonderland the hero has their weapon in hand: the sword item (guard, blows); adventure mode has no other way
