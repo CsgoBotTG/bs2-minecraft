@@ -58,8 +58,8 @@ public class StoryScreen extends Screen {
         boolean face = !msg.face().isEmpty() && !veiled;
         int textX0 = PAD + (face ? FACE + PAD : 0);
         List<FormattedCharSequence> lines = new ArrayList<>();
-        for (String line : (veiled ? "……" : clean(msg.text())).split("\n", -1))
-            lines.addAll(font.split(Component.literal(line), w - textX0 - PAD));
+        for (String line : (veiled ? "……" : msg.text()).split("\n", -1))
+            lines.addAll(font.split(styled(line), w - textX0 - PAD));
         if (msg.text().isEmpty()) lines.clear();
         int textH = Math.max(lines.size(), msg.text().isEmpty() ? 0 : LINES) * (font.lineHeight + 2);
         int choicesH = msg.choices().size() * (font.lineHeight + 4);
@@ -91,7 +91,7 @@ public class StoryScreen extends Screen {
             for (int k = 0; k < msg.choices().size(); k++) {
                 boolean on = k == selected && msg.canAnswer();
                 if (on) g.fill(x + textX0 - 4, cy - 2, x + w - PAD, cy + font.lineHeight + 2, 0x60C8B070);
-                g.text(font, Component.literal(clean(msg.choices().get(k))), x + textX0 + 6, cy,
+                g.text(font, styled(msg.choices().get(k)), x + textX0 + 6, cy,
                         msg.canAnswer() ? (on ? 0xFFFFF4C0 : 0xFFD8D0C0) : 0xFF909090, true);
                 cy += font.lineHeight + 4;
             }
@@ -138,6 +138,55 @@ public class StoryScreen extends Screen {
         if (sent) return;
         sent = true;
         ClientPacketDistributor.sendToServer(new StoryInputPayload(false, choice));
+    }
+
+    private static final java.util.regex.Pattern COLOR = java.util.regex.Pattern.compile("\\\\[Cc]\\[(\\d+)]");
+    private static int[] palette;
+
+    /**
+     * A line with the game's text colours (\C[n]: colour n of the windowskin's palette, Graphics/System/Window.png -
+     * 8 x 4 squares at its lower right, as Window_Base#text_color reads them; 0 the normal one) and the other codes
+     * taken out.
+     */
+    static Component styled(String line) {
+        net.minecraft.network.chat.MutableComponent out = Component.empty();
+        java.util.regex.Matcher m = COLOR.matcher(line);
+        int at = 0, color = 0;
+        while (m.find()) {
+            add(out, line.substring(at, m.start()), color);
+            color = Integer.parseInt(m.group(1));
+            at = m.end();
+        }
+        add(out, line.substring(at), color);
+        return out;
+    }
+
+    private static void add(net.minecraft.network.chat.MutableComponent out, String part, int color) {
+        String t = clean(part);
+        if (t.isEmpty()) return;
+        int rgb = color == 0 ? -1 : textColor(color);
+        out.append(rgb < 0 ? Component.literal(t) : Component.literal(t).withColor(rgb));
+    }
+
+    /** Colour n (0-31) of the windowskin, or -1 without it. */
+    private static int textColor(int n) {
+        if (palette == null) {
+            palette = new int[32];
+            java.util.Arrays.fill(palette, -1);
+            try {
+                var files = dev.bs2mc.data.Bs2Game.files();
+                String path = files == null ? null : files.find("Graphics/System", "Window", ".png");
+                if (path != null) try (var img = com.mojang.blaze3d.platform.NativeImage.read(files.read(path))) {
+                    for (int k = 0; k < 32; k++) {
+                        int argb = img.getPixel(64 + (k % 8) * 8, 96 + (k / 8) * 8);
+                        palette[k] = argb & 0xFFFFFF;
+                    }
+                }
+            } catch (java.io.IOException | RuntimeException ignored) {
+                // no windowskin: the text stays in its one colour
+            }
+        }
+        return n >= 0 && n < 32 ? palette[n] : -1;
     }
 
     /** The game's control codes the window does not draw yet (colours, icons, pauses, sizes) taken out. */
