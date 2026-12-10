@@ -337,7 +337,9 @@ public class EnemyCombatGoal extends Goal {
             // the states the skill adds come with it (VR: even when it does no damage), not past a perfect guard or a dodge
             if (share > 0) for (SkillData.Effect e : s.addsStates()) {
                 StateData st = Bs2Game.state(e.dataId());
-                if (st != null) PlayerStates.tryAdd(level, pl, st, e.value1(), enemy.getRandom());
+                // a guard holds off what would leave one helpless (stun, sleep, paralysis: restriction 4)
+                if (st != null && !(got == PlayerCombat.Outcome.GUARDED && st.restriction() >= 4))
+                    PlayerStates.tryAdd(level, pl, st, e.value1(), enemy.getRandom());
             }
             if (share > 0 && (s.damageType() == 5 || p.look() == Moves.Look.DRAIN)) drainStream(level, pl);
             drained += raw * share;
@@ -583,7 +585,9 @@ public class EnemyCombatGoal extends Goal {
             if (got == PlayerCombat.Outcome.HIT && raw > 0) PlayerStates.struck(pl, level.getGameTime(), enemy.getRandom());
             if (share > 0) for (SkillData.Effect e : s.addsStates()) {
                 StateData st = Bs2Game.state(e.dataId());
-                if (st != null) PlayerStates.tryAdd(level, pl, st, e.value1(), enemy.getRandom());
+                // a guard holds off what would leave one helpless (stun, sleep, paralysis: restriction 4)
+                if (st != null && !(got == PlayerCombat.Outcome.GUARDED && st.restriction() >= 4))
+                    PlayerStates.tryAdd(level, pl, st, e.value1(), enemy.getRandom());
             }
             drained += raw * share;
         }
