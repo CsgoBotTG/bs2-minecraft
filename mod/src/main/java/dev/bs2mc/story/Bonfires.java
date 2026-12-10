@@ -39,6 +39,24 @@ public final class Bonfires {
 
     private Bonfires() {}
 
+    /**
+     * Whether a map event is one of the game's bonfires: the sword in the fire (sheet !_篝火, character 4) with something
+     * to do. The same sheet also holds torches (0: the Library's ten), plain fires (5: burning rubble) and the burning
+     * town's fires that do nothing - those are pictures, not bonfires.
+     */
+    public static boolean is(StoryData.Event e) {
+        for (StoryData.Page p : e.pages())
+            if (p.characterName().contains("篝火") && p.characterIndex() == 4
+                    && p.list().stream().anyMatch(c -> c.code() != 0 && c.code() != 108 && c.code() != 408)) return true;
+        return false;
+    }
+
+    /** Whether a bonfire burns now: its page now shows the burning row (direction 2; unlit it is 6). */
+    public static boolean lit(StoryState s, int mapId, StoryData.Event e) {
+        StoryData.Page p = s.page(mapId, e);
+        return p != null && p.characterName().contains("篝火") && p.direction() == 2;
+    }
+
     public static void clear() {
         list = null;
     }

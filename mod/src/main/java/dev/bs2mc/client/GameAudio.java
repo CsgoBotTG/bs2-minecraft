@@ -121,9 +121,64 @@ public final class GameAudio {
 
     private static boolean exists(String kind, String name) {
         GameFiles files = Bs2Game.files();
-        if (files != null && files.find("Audio/" + folder(kind), name, ".ogg") != null) return true;
-        if (missing.add(kind + "/" + name)) LOGGER.warn("BS2 audio: no Audio/{}/{}.ogg in the game (other formats are not played)", folder(kind), name);
+        if (files != null && (files.find("Audio/" + folder(kind), name, ".ogg") != null || wavOf(kind, name) != null)) return true;
+        if (missing.add(kind + "/" + name)) {
+            String other = files == null ? null : files.find("Audio/" + folder(kind), name, ".mp3", ".m4a", ".mid", ".midi");
+            if (other != null) LOGGER.warn("BS2 audio: {} is not played (only .ogg and .wav are)", other);
+            else LOGGER.warn("BS2 audio: no Audio/{}/{} in the game (.ogg or .wav)", folder(kind), name);
+        }
         return false;
+    }
+
+    /** The game's file of a sound that is a .wav (Minecraft plays .ogg only: a .wav is read here), or null. */
+    static String wavOf(String kind, String name) {
+        GameFiles files = Bs2Game.files();
+        if (files == null || files.find("Audio/" + folder(kind), name, ".ogg") != null) return null;
+        return files.find("Audio/" + folder(kind), name, ".wav");
+    }
+
+    /** A .wav of the game as the sound engine's stream: PCM read by Java Sound (8 or 16 bits, mono or stereo). */
+    static final class WavStream implements net.minecraft.client.sounds.AudioStream {
+        private final javax.sound.sampled.AudioInputStream in;
+
+        WavStream(InputStream raw) throws java.io.IOException {
+            try {
+                javax.sound.sampled.AudioInputStream src = javax.sound.sampled.AudioSystem.getAudioInputStream(new java.io.BufferedInputStream(raw));
+                javax.sound.sampled.AudioFormat f = src.getFormat();
+                // OpenAL takes 8-bit unsigned or 16-bit signed little-endian: anything else is turned into 16-bit
+                boolean ok = (f.getSampleSizeInBits() == 16 && f.getEncoding() == javax.sound.sampled.AudioFormat.Encoding.PCM_SIGNED && !f.isBigEndian())
+                        || (f.getSampleSizeInBits() == 8 && f.getEncoding() == javax.sound.sampled.AudioFormat.Encoding.PCM_UNSIGNED);
+                in = ok ? src : javax.sound.sampled.AudioSystem.getAudioInputStream(new javax.sound.sampled.AudioFormat(
+                        f.getSampleRate(), 16, Math.min(2, f.getChannels()), true, false), src);
+            } catch (javax.sound.sampled.UnsupportedAudioFileException e) {
+                throw new java.io.IOException("not a .wav Java Sound reads: " + e.getMessage());
+            }
+        }
+
+        @Override
+        public javax.sound.sampled.AudioFormat getFormat() {
+            return in.getFormat();
+        }
+
+        @Override
+        public java.nio.ByteBuffer read(int expectedSize) throws java.io.IOException {
+            int frame = Math.max(1, in.getFormat().getFrameSize());
+            byte[] b = new byte[Math.max(frame, expectedSize / frame * frame)];
+            int n = 0;
+            while (n < b.length) {
+                int r = in.read(b, n, b.length - n);
+                if (r < 0) break;
+                n += r;
+            }
+            java.nio.ByteBuffer out = org.lwjgl.BufferUtils.createByteBuffer(n);
+            out.put(b, 0, n).flip();
+            return out;
+        }
+
+        @Override
+        public void close() throws java.io.IOException {
+            in.close();
+        }
     }
 
     private static String folder(String kind) {
@@ -147,15 +202,36 @@ public final class GameAudio {
         private int fadeTicks, fadeLeft;
         private float full;
 
+        /** The game's .wav file of it (read here, not by the engine), or null for an .ogg. */
+        private final String wav;
+
         Track(String kind, String name, SoundSource source, float volume, float pitch, boolean loop) {
             super(id(kind, name), source, RandomSource.create());
             this.name = name;
+            this.wav = wavOf(kind, name);
             this.volume = this.full = volume;
             this.pitch = pitch;
             this.looping = loop;
             this.relative = true;                         // (not in the world: at the listener)
             this.attenuation = SoundInstance.Attenuation.NONE;
-            this.stream = loop || kind.equals("me");
+            this.stream = loop || kind.equals("me") || wav != null;     // (a .wav: always through getStream)
+        }
+
+        @Override
+        public java.util.concurrent.CompletableFuture<net.minecraft.client.sounds.AudioStream> getStream(
+                net.minecraft.client.sounds.SoundBufferLibrary buffers, Sound sound, boolean looping) {
+            if (wav == null) return TickableSoundInstance.super.getStream(buffers, sound, looping);
+            GameFiles files = Bs2Game.files();
+            return java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+                try {
+                    byte[] b = files.read(wav);
+                    if (b == null) throw new java.io.FileNotFoundException(wav);
+                    return looping ? new net.minecraft.client.sounds.LoopingAudioStream(WavStream::new, new ByteArrayInputStream(b))
+                            : new WavStream(new ByteArrayInputStream(b));
+                } catch (java.io.IOException e) {
+                    throw new java.util.concurrent.CompletionException(e);
+                }
+            }, net.minecraft.util.Util.nonCriticalIoPool());
         }
 
         @Override

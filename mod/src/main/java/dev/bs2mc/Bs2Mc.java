@@ -77,7 +77,7 @@ public class Bs2Mc {
     /** Bonfire (костёр): rest to heal and set the respawn point - BLACK SOULS II's checkpoint. */
     public static final DeferredBlock<BonfireBlock> BONFIRE = BLOCKS.registerBlock("bonfire", BonfireBlock::new,
             p -> p.mapColor(MapColor.PODZOL).strength(-1.0F, 3600000.0F)    // unbreakable, like bedrock (adventure world)
-                    .sound(SoundType.WOOD).lightLevel(state -> 15).noOcclusion());
+                    .sound(SoundType.WOOD).lightLevel(state -> state.getValue(dev.bs2mc.block.BonfireBlock.LIT) ? 15 : 6).noOcclusion());
     public static final DeferredItem<BlockItem> BONFIRE_ITEM = ITEMS.registerSimpleBlockItem("bonfire", BONFIRE);
     /** A block of a map built from the game (/bs2 build): its look comes from the player's copy of the game. */
     public static final DeferredBlock<dev.bs2mc.block.TileBlock> TILE = BLOCKS.registerBlock("tile", dev.bs2mc.block.TileBlock::new,
@@ -129,7 +129,7 @@ public class Bs2Mc {
                 PlayerCombat.tick(sp);
                 dev.bs2mc.map.MapWorld.tick(sp);
                 dev.bs2mc.rpg.Hero.tick(sp);
-                if (sp.tickCount % 5 == 0) dev.bs2mc.story.StoryRunner.hint(sp);
+                if (sp.tickCount % 3 == 0) dev.bs2mc.story.StoryRunner.hint(sp);
             }
         });
         // the maps built in the level: to a player arriving in it

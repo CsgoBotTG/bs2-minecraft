@@ -1,5 +1,6 @@
 {
   "variants": {
-    "": { "model": "bs2mc:block/bonfire" }
+    "lit=false": { "model": "bs2mc:block/bonfire_off" },
+    "lit=true": { "model": "bs2mc:block/bonfire" }
   }
 }

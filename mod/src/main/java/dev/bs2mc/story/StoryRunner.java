@@ -99,7 +99,7 @@ public final class StoryRunner {
         if (f == null) return;
         // the game's bonfire: the rest of the mod as well (heal, respawn point, enemies back, the party's bonfire) -
         // one key for the bonfire, as in the game
-        if (f.event.pages().stream().anyMatch(p -> p.characterName().contains("篝火")) && player.level() instanceof ServerLevel lvl)
+        if (Bonfires.is(f.event) && player.level() instanceof ServerLevel lvl)
             dev.bs2mc.block.BonfireBlock.rest(lvl, player.blockPosition(), player, false);
         start(player.level().getServer(), player, f.map, f.event, f.page, null);
     }
@@ -121,6 +121,7 @@ public final class StoryRunner {
     }
 
     private static final Map<java.util.UUID, Long> lastBump = new java.util.HashMap<>();
+    private static final Map<java.util.UUID, net.minecraft.world.phys.Vec3> lastPos = new java.util.HashMap<>();
 
     /**
      * A player walking into an event that stands in the way (priority "same as characters": a door, someone) and starts
@@ -135,10 +136,20 @@ public final class StoryRunner {
         double yaw = Math.toRadians(player.getYRot());
         double mx = -Math.sin(yaw) * fw + Math.cos(yaw) * side, mz = Math.cos(yaw) * fw + Math.sin(yaw) * side;
         double l = Math.sqrt(mx * mx + mz * mz);
-        int bx = (int) Math.floor(player.getX() + mx / l * 0.9), bz = (int) Math.floor(player.getZ() + mz / l * 0.9);
-        if (!m.covers(bx, bz)) return false;
-        int x = m.cellX(bx), y = m.cellY(bz);
-        if (x == m.cellX(player.getBlockX()) && y == m.cellY(player.getBlockZ())) return false;
+        // the first cell ahead that is not one's own (a door's picture stands solid in front of its cell: one stops
+        // up to a block short of the cell itself, so look a little further than one step)
+        int x = -1, y = -1;
+        for (double reach : new double[] {0.9, 1.5, 2.1}) {
+            int bx = (int) Math.floor(player.getX() + mx / l * reach), bz = (int) Math.floor(player.getZ() + mz / l * reach);
+            if (!m.covers(bx, bz)) return false;
+            if (m.cellX(bx) == m.cellX(player.getBlockX()) && m.cellY(bz) == m.cellY(player.getBlockZ())) continue;
+            x = m.cellX(bx); y = m.cellY(bz);
+            break;
+        }
+        if (x < 0) return false;
+        // ... and only while one is held back (keys down, but hardly moving since the last tick: not walking past it)
+        var was = lastPos.put(player.getUUID(), player.position());
+        if (was == null || was.distanceToSqr(player.position()) > 0.0025) return false;
         long now = player.level().getGameTime();
         Long last = lastBump.get(player.getUUID());
         if (last != null && now - last < 20) return false;
@@ -161,18 +172,19 @@ public final class StoryRunner {
 
     private record Found(int map, StoryData.Event event, StoryData.Page page) {}
 
-    /** What the examine key would start for {@code player}: in front first (the cell ahead), then their own cell. */
+    /**
+     * What the examine key would start for {@code player}: what they look at. Each event near enough is a box standing
+     * on its cell (its picture's size where it has one, else the cell up to head height); the one the view ray passes
+     * nearest to - pitch and all, so a door is picked when one looks at the door, not at the sky above it - and that
+     * no wall hides wins. Underfoot (an action event on one's own cell) only when nothing is looked at.
+     */
     private static Found facing(ServerPlayer player) {
         MapLayout m = mapOf(player);
         if (m == null) return null;
         StoryState s = StoryState.get(player.level().getServer());
-        int bx = player.getBlockX(), bz = player.getBlockZ(), cx = m.cellX(bx), cy = m.cellY(bz);
-        // what the player looks at, roughly: the event within reach (about a cell and a half) whose cell is nearest the
-        // way they look - not only the one cell straight ahead in the game's four directions, which needed the view
-        // just so (a cell is 2 blocks; one stands anywhere in it)
-        double yaw = Math.toRadians(player.getYRot());
-        double lx = -Math.sin(yaw), lz = Math.cos(yaw);
-        Found best = null;
+        int cx = m.cellX(player.getBlockX()), cy = m.cellY(player.getBlockZ());
+        net.minecraft.world.phys.Vec3 eye = player.getEyePosition(), look = player.getViewVector(1.0F);
+        Found best = null, under = null;
         double bestScore = Double.MAX_VALUE;
         for (StoryData.Event e : StoryData.events(m.mapId())) {
             int[] at = EventMotion.cell(m.mapId(), e.id());
@@ -185,15 +197,45 @@ public final class StoryRunner {
             // event bumped into) - not one lying on the floor ahead (a pit, a fall: its touch is meant for the feet)
             boolean ok = p.trigger() == 0 || (!own && (p.trigger() == 1 || p.trigger() == 2) && p.priority() == 1);
             if (!ok) continue;
-            double vx = m.ox() + ex * MapLayout.BLOCKS + 1.0 - player.getX(), vz = m.oz() + ey * MapLayout.BLOCKS + 1.0 - player.getZ();
-            double d = Math.sqrt(vx * vx + vz * vz);
-            if (d > 3.4) continue;
-            double cos = d < 1e-3 ? 1.0 : (vx * lx + vz * lz) / d;
-            if (!own && d > 1.2 && cos < 0.5) continue;              // (more than 60 degrees off the way they look)
-            double score = d * (2.0 - cos) + (own ? 1.5 : 0.0);      // (ahead before underfoot, as the game)
+            if (own && p.priority() != 1) { if (under == null) under = new Found(m.mapId(), e, p); continue; }
+            // the box: where its picture stands (or the cell), from its floor to its top
+            var ent = MapEvents.live(m.mapId(), e.id());
+            double bx, bz, y0, y1, r;
+            if (ent != null && !ent.sheet().isEmpty()) {
+                bx = ent.getX(); bz = ent.getZ();
+                y0 = ent.getY() - 0.2;
+                y1 = ent.getY() + Math.max(1.0, ent.getBbHeight());
+                r = Math.max(0.6, Math.min(1.1, ent.getBbWidth() / 2 + 0.2));
+            } else {
+                bx = m.ox() + ex * MapLayout.BLOCKS + 1.0; bz = m.oz() + ey * MapLayout.BLOCKS + 1.0;
+                int top = m.top(ex, ey);
+                double floor = top == MapLayout.NO_TOP ? player.getY() : Math.min(top + 1, player.getY() + 1);
+                y0 = Math.min(floor, player.getY()) - 0.2;
+                y1 = Math.max(floor, player.getY()) + 2.6;
+                r = 1.0;
+            }
+            // nearest approach of the view ray to the box (sampled along the ray: short, a few dozen steps)
+            double bestD = Double.MAX_VALUE, enter = -1;
+            for (double t = 0.3; t <= 4.6; t += 0.1) {
+                double px = eye.x + look.x * t, py = eye.y + look.y * t, pz = eye.z + look.z * t;
+                double hx = Math.max(0, Math.hypot(px - bx, pz - bz) - r);
+                double hy = py < y0 ? y0 - py : py > y1 ? py - y1 : 0;
+                double d = Math.hypot(hx, hy);
+                if (d < bestD) bestD = d;
+                if (enter < 0 && d <= 0.45) enter = t;
+            }
+            if (bestD > 0.45) continue;
+            // nothing solid between the eye and where the ray reaches it (a wall; a door set in a wall is reached at
+            // the wall's face, so up to a little before that)
+            net.minecraft.world.phys.Vec3 to = eye.add(look.scale(Math.max(0.0, enter - 0.35)));
+            var hit = player.level().clip(new net.minecraft.world.level.ClipContext(eye, to,
+                    net.minecraft.world.level.ClipContext.Block.OUTLINE, net.minecraft.world.level.ClipContext.Fluid.NONE, player));
+            if (hit.getType() != net.minecraft.world.phys.HitResult.Type.MISS
+                    && !(player.level().getBlockState(hit.getBlockPos()).getBlock() instanceof dev.bs2mc.block.BonfireBlock)) continue;
+            double score = bestD * 4 + enter * 0.1;
             if (score < bestScore) { bestScore = score; best = new Found(m.mapId(), e, p); }
         }
-        return best;
+        return best != null ? best : under;
     }
 
     private static Found find(int mapId, StoryState s, int x, int y, boolean ahead) {
@@ -284,6 +326,7 @@ public final class StoryRunner {
     public static void tick(MinecraftServer server) {
         StoryAudio.tick(server, partyMap(server));
         PlayerRoute.tick(server);
+        if (server.getTickCount() % 20 == 7) bonfiresLit(server);
         animationTick(server);
         undark(server);
         parallel(server);
@@ -311,7 +354,11 @@ public final class StoryRunner {
         // (a story that has stood on one command for a minute, and does not wait for an answer: in the log)
         String w = current == null ? null : current.where();
         if (w != null && w.equals(lastWhere) && !current.awaiting()) {
-            if (++sameFor == 1200) LOGGER.warn("BS2 story: stuck for a minute at {}", w);
+            ++sameFor;
+            // a wait for a move route that has not ended in 20 s: the story goes on without it (a stuck story blocks
+            // every exit, door and talk on the server); a minute on anything else - in the log, and `/bs2 story`
+            if (sameFor == 400 && current.unstick()) LOGGER.warn("BS2 story: waited 20 s for a move route at {} - going on", w);
+            if (sameFor == 1200) LOGGER.warn("BS2 story: stuck for a minute at {}", w);
         } else {
             lastWhere = w;
             sameFor = 0;
@@ -702,7 +749,7 @@ public final class StoryRunner {
             StoryData.Event best = null;
             int bestD = 3;
             for (StoryData.Event e : StoryData.events(m.mapId())) {
-                if (e.pages().stream().noneMatch(p -> p.characterName().contains("篝火"))) continue;
+                if (!Bonfires.is(e)) continue;
                 int d = Math.abs(e.x() - cx) + Math.abs(e.y() - cy);
                 if (d < bestD) { bestD = d; best = e; }
             }
@@ -713,6 +760,31 @@ public final class StoryRunner {
             return true;
         }
         return false;
+    }
+
+    /** The bonfire blocks of the party's map burn as the game's bonfire events do (lit: their burning page). */
+    private static void bonfiresLit(MinecraftServer server) {
+        ServerLevel lvl = server.getLevel(MapWorld.WONDERLAND);
+        int mapId = partyMap(server);
+        if (lvl == null || mapId <= 0) return;
+        StoryState s = StoryState.get(server);
+        for (MapLayout m : MapPlacements.get(lvl).maps()) {
+            if (m.mapId() != mapId) continue;
+            for (StoryData.Event e : StoryData.events(mapId)) {
+                if (!Bonfires.is(e)) continue;
+                int top = m.top(e.x(), e.y());
+                if (top == MapLayout.NO_TOP) continue;
+                net.minecraft.core.BlockPos pos = new net.minecraft.core.BlockPos(m.ox() + e.x() * MapLayout.BLOCKS, top + 1, m.oz() + e.y() * MapLayout.BLOCKS);
+                var st = lvl.getBlockState(pos);
+                if (!(st.getBlock() instanceof dev.bs2mc.block.BonfireBlock)) continue;
+                boolean lit = Bonfires.lit(s, mapId, e);
+                if (st.getValue(dev.bs2mc.block.BonfireBlock.LIT) == lit) continue;
+                lvl.setBlock(pos, st.setValue(dev.bs2mc.block.BonfireBlock.LIT, lit), net.minecraft.world.level.block.Block.UPDATE_CLIENTS);
+                // just lit: what it is for (the game says it in its tutorial; here, once, on the action bar)
+                if (lit) for (ServerPlayer pl : lvl.players())
+                    pl.sendSystemMessage(net.minecraft.network.chat.Component.translatable("message.bs2mc.bonfire_how"), true);
+            }
+        }
     }
 
     /** The screen faded to black by the story; ticks since nothing of the story has run. */

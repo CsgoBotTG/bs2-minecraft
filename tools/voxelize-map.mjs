@@ -466,8 +466,8 @@ async function eventPictures(map, view, quads, living) {
     }
     const f0 = view.floorAt(X, Y);
     const base = (Number.isFinite(f0) ? f0 : 0) * 2;
-    if (door) {                                         // in its doorway, flush with the wall to its north
-      add(picture([X * 2 + 1, base, Y * 2 + 0.06], [1, 0, 0], [0, 1, 0], [0, 0, 1], w, h, px, 2));
+    if (door) {                                         // against the wall to its north, or over the front of its doorway
+      add(picture([X * 2 + 1, base, doorZ(view, X, Y)], [1, 0, 0], [0, 1, 0], [0, 0, 1], w, h, px, 2));
     } else if (page.priority_type === 0) {              // below the player: lying on the floor, its top to the north
       add(picture([X * 2 + 1, base + 0.03, Y * 2 + 1 + h / 2], [1, 0, 0], [0, 0, -1], [0, 1, 0], w, h, px, 2));
     } else {                                            // in the way, or above: upright, a cross
@@ -495,9 +495,16 @@ function placeEvent(ev, page, view, door, someone) {
   }
   const f0 = view.floorAt(X, Y);
   const base = (Number.isFinite(f0) ? f0 : 0) * 2;
-  if (door) return { ...out, y: base, z: Y * 2 + 0.06, mode: 1 };
+  if (door) return { ...out, y: base, z: doorZ(view, X, Y), mode: 1 };
   if (page.priority_type === 0 && !someone) return { ...out, y: base + 0.03, mode: 2 };
   return { ...out, y: base + (page.priority_type === 2 ? 2 : 0) };
+}
+
+// Where a door picture stands across its cell (sprites.js facade): in a doorway - a walkable notch in the wall line -
+// on the wall's front face, over the notch like the 2D drawing (the dark notch behind it had hidden its lower half);
+// else against the wall behind.
+function doorZ(view, X, Y) {
+  return view.isDoorway?.(X, Y) ? Y * 2 + 1 + 0.51 * 2 : Y * 2 + 1 - 0.48 * 2;
 }
 
 // A floor drawn as the map's parallax ("yuka*" pictures: the 遠景床 script, mapgen/meshes.js): one quad per tile at the

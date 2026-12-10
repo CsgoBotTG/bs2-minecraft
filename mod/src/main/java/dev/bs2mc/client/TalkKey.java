@@ -58,9 +58,16 @@ public final class TalkKey {
     private static void hud(GuiGraphicsExtractor g, DeltaTracker delta) {
         Minecraft mc = Minecraft.getInstance();
         if (!StoryHintPayload.shown || mc.screen != null || mc.options.hideGui || mc.player == null) return;
+        // small, under the crosshair: a quiet hint, not a sign over the view
         Component line = Component.translatable("hud.bs2mc.examine", KEY.getTranslatedKeyMessage());
-        int w = mc.font.width(line), x = (g.guiWidth() - w) / 2, y = g.guiHeight() / 2 + 18;
-        g.fill(x - 4, y - 3, x + w + 4, y + mc.font.lineHeight + 2, 0x90000000);
-        g.text(mc.font, line, x, y, 0xFFF0E8D8, true);
+        float k = 0.66F;
+        int w = mc.font.width(line);
+        float cx = g.guiWidth() / 2.0F, cy = g.guiHeight() / 2.0F + 12;
+        g.pose().pushMatrix();
+        g.pose().translate(cx - w * k / 2, cy);
+        g.pose().scale(k, k);
+        g.fill(-3, -2, w + 3, mc.font.lineHeight + 1, 0x70000000);
+        g.text(mc.font, line, 0, 0, 0xFFE8DCC0, true);
+        g.pose().popMatrix();
     }
 }

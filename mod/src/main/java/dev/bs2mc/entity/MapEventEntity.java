@@ -61,13 +61,19 @@ public class MapEventEntity extends Entity {
 
     /** (server) The page's priority (0-2), whether it is "through", whether it moves about (wanders, is led by a route). */
     public void look(int priority, boolean through, boolean moving) {
-        int v = (priority & 3) | (through ? 4 : 0) | (moving ? 8 : 0);
+        look(priority, through, moving, false);
+    }
+
+    /** ... and {@code posed}: a figure set in one pose (direction fixed, never moving: a corpse, someone slumped). */
+    public void look(int priority, boolean through, boolean moving, boolean posed) {
+        int v = (priority & 3) | (through ? 4 : 0) | (moving ? 8 : 0) | (posed ? 16 : 0);
         if (v != entityData.get(LOOK)) entityData.set(LOOK, v);
     }
 
     public int priority() { return entityData.get(LOOK) & 3; }
     public boolean through() { return (entityData.get(LOOK) & 4) != 0; }
     public boolean moving() { return (entityData.get(LOOK) & 8) != 0; }
+    public boolean posed() { return (entityData.get(LOOK) & 16) != 0; }
 
     /** (server) Balloon icon {@code id} over it (Graphics/System/Balloon.png, row id-1) for its animation's time. */
     public void balloon(int id) {

@@ -41,7 +41,13 @@ public final class BattlerTextures {
      * stands on its lowest drawn pixel, not in the air); {@code views} - its four rows are one thing seen from four
      * sides (a person turning round), false when a row is left empty (the cat drawn facing down only).
      */
-    public record CharInfo(int[] bottom, boolean[] views) {}
+    public record CharInfo(int[] bottom, boolean[] views, int[] frameBottom) {
+        /** Empty rows under the drawing of one frame (character c, row 0-3, pattern 0-2). */
+        public int frame(int c, int row, int pattern) {
+            int k = c * 12 + Math.clamp(row, 0, 3) * 3 + Math.clamp(pattern, 0, 2);
+            return k >= 0 && k < frameBottom.length ? frameBottom[k] : 0;
+        }
+    }
 
     private static final Map<Identifier, CharInfo> CHAR_INFO = new HashMap<>();
 
@@ -55,6 +61,7 @@ public final class BattlerTextures {
         int cols = single ? 3 : 12, rows = single ? 4 : 8, n = single ? 1 : 8;
         int fw = img.getWidth() / cols, fh = img.getHeight() / rows;
         int[] bottom = new int[n];
+        int[] frameBottom = new int[n * 12];
         boolean[] views = new boolean[n];
         for (int c = 0; c < n; c++) {
             int bx = single ? 0 : (c % 4) * 3, by = single ? 0 : (c / 4) * 4;
@@ -64,6 +71,7 @@ public final class BattlerTextures {
                 for (int pt = 0; pt < 3; pt++) {
                     int last = lastDrawn(img, (bx + pt) * fw, (by + r) * fh, fw, fh);
                     if (last >= 0) m = Math.min(m, fh - 1 - last);
+                    frameBottom[c * 12 + r * 3 + pt] = last >= 0 ? fh - 1 - last : 0;
                     if (pt == 1 && last >= 0) rowDrawn = true;
                 }
                 if (rowDrawn) drawnRows++;
@@ -71,7 +79,7 @@ public final class BattlerTextures {
             bottom[c] = m >= fh ? 0 : m;
             views[c] = drawnRows == 0 || drawnRows == 4;
         }
-        return new CharInfo(bottom, views);
+        return new CharInfo(bottom, views, frameBottom);
     }
 
     /** The lowest row of a frame with a pixel drawn (alpha over 40), or -1. */

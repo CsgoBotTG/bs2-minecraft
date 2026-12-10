@@ -65,10 +65,17 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
         // corpses (the rows of their sheets are different drawings), rows left empty, things lying, and someone below
         // the player who does not move (a fallen body drawn in 2D)
         s.rowsFixed = s.mode != MapEventEntity.BILLBOARD || sheet.matches("^[!$]*!.*") || CORPSE.matcher(bare).find()
-                || (info != null && !info.views()[ci]) || (e.priority() == 0 && !e.moving());
+                || (info != null && !info.views()[ci]) || (e.priority() == 0 && !e.moving()) || e.posed();
         s.dir = e.dir();
         s.index = e.index();
         s.pattern = e.pattern();
+        // a picture whose rows are different drawings (a corpse slumped, a sword stuck in the ground): it stands on the
+        // lowest pixel of the frame shown - each frame is drawn at its own height in its cell - and sinks a little into
+        // the floor, lying low as the 2D drawing does, never hanging in the air
+        if (s.mode == MapEventEntity.BILLBOARD && s.rowsFixed && info != null) {
+            int row = Math.clamp((s.dir - 2) / 2, 0, 3);
+            s.drop = info.frame(ci, row, s.pattern) / 16.0F * e.scale() + (CORPSE.matcher(bare).find() || e.posed() || e.priority() == 0 ? 0.15F : 0.0F);
+        }
         s.yaw = e.getYRot();
         s.balloon = e.balloonId();
         // the game's balloon: 8 frames of 8 (at 60 a second), the last held

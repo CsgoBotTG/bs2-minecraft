@@ -551,6 +551,9 @@ public class Bs2Enemy extends Monster {
         Player attacker = null;
         double grogMult = 0;
         if (level.getGameTime() < roarUntil && !source.is(net.minecraft.tags.DamageTypeTags.BYPASSES_INVULNERABILITY)) return false;
+        // the world's own harm is not the game's: a big picture against a wall, a crowd, a fall
+        if (source.is(net.minecraft.world.damagesource.DamageTypes.IN_WALL) || source.is(net.minecraft.world.damagesource.DamageTypes.CRAMMING)
+                || source.is(net.minecraft.world.damagesource.DamageTypes.FALL)) return false;
         if (spellDamage >= 0) {                              // a spell of the hero's (skillHit): its damage as it is
             damage = spellDamage;
             spellDamage = -1;
@@ -960,7 +963,9 @@ public class Bs2Enemy extends Monster {
     @Override
     protected EntityDimensions getDefaultDimensions(Pose pose) {
         float h = pictureHeight();
-        float w = Mth.clamp(pictureWidth() * 0.56F, 0.6F, 3.0F);
+        // (at most 1.8: the game's corridors are one tile = 2 blocks wide, and a beast as wide as its picture stuck in
+        // their walls; the picture is drawn at its full size all the same)
+        float w = Mth.clamp(pictureWidth() * 0.56F, 0.6F, 1.8F);
         return EntityDimensions.scalable(w, h).withEyeHeight(h * 0.85F);
     }
 

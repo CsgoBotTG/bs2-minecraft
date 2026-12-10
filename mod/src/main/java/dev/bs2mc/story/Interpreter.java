@@ -171,6 +171,8 @@ public final class Interpreter {
 
     private Battle battle;
     private java.util.function.BooleanSupplier routeDone;
+    /** What {@link #routeDone} waits for is a screen the player answers (a shop, the travel list): never cut short. */
+    private boolean screenWait;
     /** In an adult scene's branch (the game's switch 20, "Hシーン表示しない", off): from its 111 in frame number
      * {@code adultDepth} (counted from the bottom) until that 111's 412; -1: not. Called events inherit it. */
     private int adultDepth = -1, adultIndent;
@@ -289,6 +291,17 @@ public final class Interpreter {
         for (int n = 0; n < PER_TICK && !awaiting && waitTicks == 0 && !stack.isEmpty() && !fighting(); n++) step();
     }
 
+    /**
+     * A story that has waited on a move route (or a scene) for far longer than any of the game's: it goes on as if that
+     * were done - one person standing in the way, a route that cannot finish here, must not stop the whole game (with
+     * a story running, no exit, door or talk starts). True when there was such a wait.
+     */
+    public boolean unstick() {
+        if (routeDone == null || screenWait) return false;
+        routeDone = null;
+        return true;
+    }
+
     /** Where it stands, for a person looking into a story that does not go on: event, command, what it waits for. */
     public String where() {
         Frame f = stack.peek();
@@ -301,7 +314,7 @@ public final class Interpreter {
 
     /** A battle it started goes on (the event waits for it). */
     public boolean fighting() {
-        if (routeDone != null && routeDone.getAsBoolean()) routeDone = null;
+        if (routeDone != null && routeDone.getAsBoolean()) { routeDone = null; screenWait = false; }
         return (battle != null && battle.result() < 0) || routeDone != null;
     }
 
@@ -426,7 +439,7 @@ public final class Interpreter {
             case 205 -> {
                 var r = c.params().size() > 1 && c.params().get(1) instanceof dev.bs2mc.data.RObject o ? o : null;
                 var done = r == null ? null : host.route(c.i(0), r, f.mapId, f.eventId);
-                if (done != null && r.b("wait")) routeDone = done;
+                if (done != null && r.b("wait")) { routeDone = done; screenWait = false; }
             }
             case 301 -> {
                 if (battle != null) {                       // its result: the branch to take (601 / 602 / 603)
@@ -507,7 +520,7 @@ public final class Interpreter {
                 Ruby.run(code.toString(), world(), line -> rest.append(rest.isEmpty() ? "" : "\n").append(line));
                 if (!rest.isEmpty()) {
                     var done = host.script(rest.toString(), f.mapId, f.eventId);
-                    if (done != null) routeDone = done;      // (a scene: the event waits for it)
+                    if (done != null) { routeDone = done; screenWait = true; }      // (a scene: the event waits for it)
                 }
             }
             case 302 -> {                                   // shop: its goods, then the lines of more (605)
@@ -518,7 +531,7 @@ public final class Interpreter {
                     goods.add(new int[] {g.i(0), g.i(1), g.i(2), g.i(3)});
                 }
                 var done = host.shop(goods);
-                if (done != null) routeDone = done;          // (the event waits for the shop to close)
+                if (done != null) { routeDone = done; screenWait = true; }      // (the event waits for the shop to close)
             }
             case 303 -> {                                   // name input: [actor, max characters] - typed by the player
                 nameActor = c.i(0);

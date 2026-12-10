@@ -78,5 +78,6 @@
   "help.bs2mc.bonfire": "A bonfire: examine it to rest (heals, enemies come back) and to travel between bonfires.",
   "help.bs2mc.death": "Death: your souls stay as a stain where you fell; you are back at the last bonfire (or the area's start).",
   "help.bs2mc.story": "The story runs by itself: the window at the bottom - read on with the same keys. This help again: /bs2 help.",
-  "message.bs2mc.help_hint": "Controls and tips: /bs2 help"
+  "message.bs2mc.help_hint": "Controls and tips: /bs2 help",
+  "message.bs2mc.bonfire_how": "Bonfire lit. Use it again ([R] or right-click) to rest and travel between bonfires"
 }

@@ -61,6 +61,18 @@ final class StoryBattle implements Interpreter.Battle {
     }
     private int result = -1;
 
+    /** The boss fight going on (VR arena.js: the arena hides the map's other figures but its doors), and its map. */
+    private static StoryBattle bossFight;
+    private static int bossMap;
+
+    /** Whether a boss fight is going on on map {@code mapId}. */
+    public static boolean bossOn(int mapId) {
+        StoryBattle b = bossFight;
+        if (b == null || bossMap != mapId) return false;
+        if (b.result >= 0 || b.enemies.stream().allMatch(e -> e.isRemoved() || !e.isAlive())) { bossFight = null; return false; }
+        return true;
+    }
+
     private StoryBattle(ServerLevel level, Vec3 anchor, boolean canEscape, boolean canLose) {
         this.level = level;
         this.anchor = anchor;
@@ -106,6 +118,7 @@ final class StoryBattle implements Interpreter.Battle {
         b.ahead = ahead;
         b.yaw = who.getYRot() + 180.0F;
         b.boss = boss || troop.ownMusic();
+        if (b.boss) { bossFight = b; bossMap = m.mapId(); }
         List<StoryData.Member> members = troop.members().stream().filter(x -> !x.hidden())
                 .sorted(Comparator.comparingInt(StoryData.Member::x)).toList();
         for (StoryData.Member ignored : troop.members()) b.byMember.add(null);

@@ -95,7 +95,12 @@ switch (cmd) {
             on('item_valid') && `item${on('item_id')}`, on('actor_valid') && `actor${on('actor_id')}`].filter(Boolean).join(' ');
           const g = at(p, 'graphic');
           console.log(`ev${at(ev, 'id')} ${str(at(ev, 'name'))} (${at(ev, 'x')},${at(ev, 'y')}) p${pi} == trigger ${at(p, 'trigger')}` +
-            ` [${cond}] sprite ${str(at(g, 'character_name'))}:${at(g, 'character_index')} tile ${at(g, 'tile_id')}`);
+            ` [${cond}] sprite ${str(at(g, 'character_name'))}:${at(g, 'character_index')} dir ${at(g, 'direction')} pat ${at(g, 'pattern')}` +
+            ` tile ${at(g, 'tile_id')} prio ${at(p, 'priority_type')}${at(p, 'direction_fix') ? ' fix' : ''}${at(p, 'through') ? ' through' : ''}` +
+            `${at(p, 'walk_anime') ? '' : ' nowalk'}${at(p, 'step_anime') ? ' step' : ''} move ${at(p, 'move_type')}`);
+          if (at(p, 'move_type') === 3)                // a custom route: its moves, code(params)
+            console.log(`   route${at(at(p, 'move_route'), 'repeat') ? ' (repeat)' : ''} speed ${at(p, 'move_speed')} freq ${at(p, 'move_frequency')}: ` +
+              (at(at(p, 'move_route'), 'list') || []).map(m => at(m, 'code') + ((at(m, 'parameters') || []).length ? '(' + params(m) + ')' : '')).join(' '));
         }
         at(p, 'list').forEach((c, i) => {
         if (!codes.length || codes.includes(at(c, 'code')))

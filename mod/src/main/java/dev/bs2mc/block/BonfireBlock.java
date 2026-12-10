@@ -36,8 +36,18 @@ public class BonfireBlock extends Block {
     public static final MapCodec<BonfireBlock> CODEC = simpleCodec(BonfireBlock::new);
     private static final VoxelShape SHAPE = Block.column(16.0, 0.0, 7.0);     // as low as a campfire
 
+    /** Lit: the game's bonfire has been lit (its event's burning page); unlit, cold logs with a faint glow. */
+    public static final net.minecraft.world.level.block.state.properties.BooleanProperty LIT =
+            net.minecraft.world.level.block.state.properties.BlockStateProperties.LIT;
+
     public BonfireBlock(Properties properties) {
         super(properties);
+        registerDefaultState(stateDefinition.any().setValue(LIT, false));
+    }
+
+    @Override
+    protected void createBlockStateDefinition(net.minecraft.world.level.block.state.StateDefinition.Builder<Block, BlockState> builder) {
+        builder.add(LIT);
     }
 
     @Override
@@ -67,6 +77,9 @@ public class BonfireBlock extends Block {
 
     /** Resting; {@code title}: the mod's "BONFIRE LIT" (not where the game's bonfire event shows its own message). */
     public static void rest(ServerLevel level, BlockPos bonfire, ServerPlayer player, boolean title) {
+        BlockState here = level.getBlockState(bonfire);
+        if (here.getBlock() instanceof BonfireBlock && !here.getValue(LIT) && title)
+            level.setBlock(bonfire, here.setValue(LIT, true), Block.UPDATE_CLIENTS);
         player.setHealth(player.getMaxHealth());
         player.clearFire();
         dev.bs2mc.combat.PlayerStates.clear(player);
@@ -95,6 +108,11 @@ public class BonfireBlock extends Block {
     /** Client side, every few ticks: the fire's crackle and sparks (as a campfire). */
     @Override
     public void animateTick(BlockState state, Level level, BlockPos pos, RandomSource random) {
+        if (!state.getValue(LIT)) {
+            if (random.nextInt(8) == 0)       // (embers: a cold bonfire still shows where it is)
+                level.addParticle(ParticleTypes.SMALL_FLAME, pos.getX() + 0.5, pos.getY() + 0.3, pos.getZ() + 0.5, 0.0, 0.005, 0.0);
+            return;
+        }
         if (random.nextInt(10) == 0) {
             level.playLocalSound(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, SoundEvents.CAMPFIRE_CRACKLE,
                     SoundSource.BLOCKS, 0.5F + random.nextFloat(), random.nextFloat() * 0.7F + 0.6F, false);

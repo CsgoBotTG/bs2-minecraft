@@ -36,6 +36,7 @@ public final class MapEvents {
 
     private static final Map<Integer, List<Place>> PLACES = new ConcurrentHashMap<>();
     private static final Map<Long, MapEventEntity> LIVE = new HashMap<>();
+    private static final java.util.regex.Pattern DOOR = java.util.regex.Pattern.compile("door|扉|ドア", java.util.regex.Pattern.CASE_INSENSITIVE);
 
     private MapEvents() {}
 
@@ -99,13 +100,23 @@ public final class MapEvents {
                 String sheet = st.graphic != null ? st.graphic : page == null ? "" : page.characterName();
                 int index = st.graphic != null ? st.graphicIndex : page == null ? 0 : page.characterIndex();
                 if (StoryRunner.battling(mapId, pl.id())) ent.setCustomName(null);   // (in its fight: the enemies stand for it)
-                if (page == null || StoryRunner.battling(mapId, pl.id()) || Symbols.beaten(e, page) || st.transparent || (st.graphic == null && page.tileId() > 0) || sheet.isEmpty()) ent.show("", 0, 2, 1, false);
+                // (a boss fight: its arena hides the map's other figures, as the VR mod's - the boss's own picture
+                // was standing twice, as an event and as the enemy; doors stay)
+                boolean arena = StoryBattle.bossOn(mapId) && !sheet.isEmpty() && !DOOR.matcher(sheet).find();
+                if (page == null || arena || StoryRunner.battling(mapId, pl.id()) || Symbols.beaten(e, page) || st.transparent || (st.graphic == null && page.tileId() > 0) || sheet.isEmpty()) ent.show("", 0, 2, 1, false);
                 else {
                     ent.show(sheet, index, st.dir, page.pattern(), page.priority() == 1 && !st.through && page.trigger() == 0);
-                    ent.look(page.priority(), st.through, page.moveType() > 0 || st.cellX() != e.x() || st.cellY() != e.y());
+                    boolean moving = page.moveType() > 0 || st.cellX() != e.x() || st.cellY() != e.y();
+                    ent.look(page.priority(), st.through, moving, page.directionFix() && !moving && st.graphic == null);
                 }
             }
         }
+    }
+
+    /** The entity standing for event {@code eventId} of map {@code mapId}, or null (no picture, not near anyone). */
+    public static MapEventEntity live(int mapId, int eventId) {
+        MapEventEntity ent = LIVE.get(((long) mapId << 32) | eventId);
+        return ent == null || ent.isRemoved() ? null : ent;
     }
 
     /** Balloon icon {@code id} over event {@code eventId} of map {@code mapId}, if it stands there as an entity. */

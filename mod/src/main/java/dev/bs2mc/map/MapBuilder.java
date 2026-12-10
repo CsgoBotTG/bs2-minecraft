@@ -40,9 +40,10 @@ public final class MapBuilder {
     public static final int SHUT = 5;
     /**
      * How maps are built now; a map from .vox built by an older mod (kept in {@link MapLayout#tilesetId}, unused for those)
-     * is built again when the party next comes (2: invisible walls over cells one may not enter).
+     * is built again when the party next comes (2: invisible walls over cells one may not enter; 3: over things that
+     * stand in the way, bonfires lit or not).
      */
-    public static final int BUILD = 2;
+    public static final int BUILD = 3;
 
     /** Whether map layout {@code m} was built the way maps are built now. */
     public static boolean current(MapLayout m) {
@@ -308,12 +309,15 @@ public final class MapBuilder {
         // where the extractor's JSON puts them (the cell one stands on beside it)
         java.util.List<int[]> fires = new java.util.ArrayList<>();
         for (var e : dev.bs2mc.story.StoryData.events(mapId))
-            if (e.pages().stream().anyMatch(pg -> pg.characterName().contains("篝火"))) fires.add(new int[] {e.x(), e.y()});
+            if (dev.bs2mc.story.Bonfires.is(e)) fires.add(new int[] {e.x(), e.y(), e.id()});
+        dev.bs2mc.story.StoryState st = dev.bs2mc.story.StoryState.get(level.getServer());
         for (int[] f : fires) {
             int t = f[0] < 0 || f[1] < 0 || f[0] >= v.width || f[1] >= v.height ? VoxMap.NO_TOP : v.top(f[0], f[1]);
             if (t == VoxMap.NO_TOP) continue;
+            boolean lit = false;
+            for (var e : dev.bs2mc.story.StoryData.events(mapId)) if (e.id() == f[2]) lit = dev.bs2mc.story.Bonfires.lit(st, mapId, e);
             level.setBlock(p.set(ox + f[0] * MapLayout.BLOCKS, oy + t + 1, oz + f[1] * MapLayout.BLOCKS),
-                    Bs2Mc.BONFIRE.get().defaultBlockState(), Block.UPDATE_CLIENTS);
+                    Bs2Mc.BONFIRE.get().defaultBlockState().setValue(dev.bs2mc.block.BonfireBlock.LIT, lit), Block.UPDATE_CLIENTS);
         }
         Path json = jsonOf(mapId);
         if (fires.isEmpty() && Files.exists(json)) {
@@ -361,9 +365,32 @@ public final class MapBuilder {
             com.mojang.logging.LogUtils.getLogger().warn("BS2: map {} passability: {}", mapId, ex.toString());
             return new boolean[w * h];
         }
-        for (var e : dev.bs2mc.story.StoryData.events(mapId))
-            if (e.x() >= 0 && e.y() >= 0 && e.x() < w && e.y() < h) out[e.x() + e.y() * w] = false;
+        java.util.Set<Integer> exits = new java.util.HashSet<>();
+        try {
+            JsonObject o = JsonParser.parseString(Files.readString(json, StandardCharsets.UTF_8)).getAsJsonObject();
+            if (o.has("exits")) for (JsonElement e : o.getAsJsonArray("exits"))
+                exits.add(e.getAsJsonObject().get("x").getAsInt() + e.getAsJsonObject().get("y").getAsInt() * w);
+        } catch (IOException | RuntimeException ignored) { }
+        for (var e : dev.bs2mc.story.StoryData.events(mapId)) {
+            if (e.x() < 0 || e.y() < 0 || e.x() >= w || e.y() >= h) continue;
+            int k = e.x() + e.y() * w;
+            // a thing that always stands in the way (one page, "same as characters", not walked through: a sword
+            // stuck in the ground, a crate) has no entity of its own to shut its cell - the cell is shut here; the
+            // rest (doors, people, what the story moves or takes away) shut or open it themselves
+            out[k] = !exits.contains(k) && staticBlocker(e);
+        }
         return out;
+    }
+
+    private static boolean staticBlocker(dev.bs2mc.story.StoryData.Event e) {
+        if (e.pages().size() != 1) return false;
+        var p = e.pages().getFirst();
+        var c = p.cond();
+        // (things only: a '!' sheet or a tile - people have their own entity)
+        return p.priority() == 1 && !p.through() && p.moveType() == 0 && (p.tileId() > 0 || p.characterName().matches("^[!$]*!.*"))
+                && !p.characterName().contains("篝火")
+                && !java.util.regex.Pattern.compile("door|扉|ドア|門|gate", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(p.characterName()).find()
+                && c != null && !(c.switch1() || c.switch2() || c.variable() || c.selfSwitch() || c.item() || c.actor());
     }
 
     /**

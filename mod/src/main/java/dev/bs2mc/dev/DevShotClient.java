@@ -76,7 +76,11 @@ public final class DevShotClient {
                 } else {
                     String[] at = spec.split(",");
                     mc.player.getAbilities().flying = true;
-                    mc.player.setPos(m.ox() + Double.parseDouble(at[0]), m.oy() + Double.parseDouble(at[1]), m.oz() + Double.parseDouble(at[2]));
+                    double x = m.ox() + Double.parseDouble(at[0]), y = m.oy() + Double.parseDouble(at[1]), z = m.oz() + Double.parseDouble(at[2]);
+                    mc.player.setPos(x, y, z);
+                    // (the server takes a jump this far for "moved too quickly" and puts the player back: its own tp)
+                    mc.player.connection.sendCommand(String.format(java.util.Locale.ROOT, "tp @s %.2f %.2f %.2f %s %s", x, y, z,
+                            System.getProperty("bs2mc.devShotYaw", "180"), System.getProperty("bs2mc.devShotPitch", "15")));
                 }
                 mc.player.setYRot(Float.parseFloat(System.getProperty("bs2mc.devShotYaw", "180")));
             } else if (m != null && arrival != null) {         // where the party arrived, looking ahead (yaw -Dbs2mc.devShotYaw)
@@ -84,6 +88,7 @@ public final class DevShotClient {
                 mc.player.setYRot(Float.parseFloat(System.getProperty("bs2mc.devShotYaw", String.valueOf(arrival[3]))));
             }
             mc.player.setXRot(Float.parseFloat(System.getProperty("bs2mc.devShotPitch", "15")));
+            LOGGER.info("devShot: tick 150 at {} {} {}", mc.player.getX(), mc.player.getY(), mc.player.getZ());
         } else if (ticks == 150) {                       // to the right of the row, looking along it (west)
             mc.player.setPos(10.5, 100.0, 5.0);
             mc.player.setYRot(65.0F);
@@ -113,6 +118,9 @@ public final class DevShotClient {
     private static double[] arrival;
 
     private static void shot(Minecraft mc, String name) {
+        var cam = mc.getCameraEntity();
+        LOGGER.info("devShot: {} from {} (player {} {} {}, map {})", name, cam == null ? "-" : cam.position(), mc.player.getX(), mc.player.getY(), mc.player.getZ(),
+                DevShot.MAP > 0 ? dev.bs2mc.client.ClientMaps.find(DevShot.MAP) : null);
         Screenshot.grab(mc.gameDirectory, "bs2mc_" + name + ".png", mc.getMainRenderTarget(), 1,
                 msg -> LOGGER.info("devShot: {} -> {}", name, msg.getString()));
     }
