@@ -37,6 +37,7 @@ public final class StoryRunner {
     private static Interpreter current;
     private static UUID owner;
     private static StoryPayload shown;               // the message on the screens now (sent again to a new owner)
+    private static boolean windowOpen;
     private static int versionAtStart;
     private static String autorunKey;
     /** Autoruns that ran and changed nothing, with the story's version then: not again until something changes. */
@@ -159,7 +160,13 @@ public final class StoryRunner {
             if (shown != null) sendAll(server, shown);
         }
         current.tick();
+        // read, and no other message came after it (a wait, a battle, a transfer...): the window goes meanwhile
+        if (windowOpen && shown == null && current.running() && !current.awaiting()) {
+            windowOpen = false;
+            sendAll(server, StoryPayload.closed());
+        }
         if (!current.running()) {
+            windowOpen = false;
             StoryState s = StoryState.get(server);
             if (autorunKey != null && s.version() == versionAtStart) spent.add(autorunKey + "@" + s.version());
             if (current.skipped() > 0) LOGGER.debug("BS2 story: {} commands passed over (not ported yet)", current.skipped());
@@ -244,6 +251,7 @@ public final class StoryRunner {
         @Override
         public void message(String face, int faceIndex, int position, String text, List<String> choices, int cancelType) {
             shown = new StoryPayload(face, faceIndex, position, text, choices, cancelType, false, false);
+            windowOpen = true;
             sendAll(server, shown);
         }
 
@@ -254,6 +262,18 @@ public final class StoryRunner {
             } catch (IOException e) {
                 LOGGER.warn("BS2 story: no map {} to go to: {}", mapId, e.getMessage());
             }
+        }
+
+        @Override
+        public Interpreter.Battle battle(int troopId, boolean canEscape, boolean canLose, boolean boss, int mapId, int eventId) {
+            ServerPlayer who = owner == null ? null : server.getPlayerList().getPlayer(owner);
+            if (who == null) who = party(server).stream().findFirst().orElse(null);
+            MapLayout m = who == null ? null : mapOf(who);
+            if (m == null) return null;
+            StoryData.Troop troop = StoryData.troop(troopId);
+            if (troop == null) return () -> 0;                      // (no such troop: as the game, nothing to fight)
+            LOGGER.info("BS2 story: battle with troop {} ({}){}", troopId, troop.name(), boss ? ", a boss" : "");
+            return StoryBattle.start(who, m, troop, StoryData.event(m.mapId(), eventId), canEscape, canLose, boss);
         }
 
         @Override

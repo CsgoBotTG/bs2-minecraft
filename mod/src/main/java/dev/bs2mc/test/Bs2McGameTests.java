@@ -651,6 +651,27 @@ public final class Bs2McGameTests {
         helper.assertValueEqual(state.var(4), 1, "choice B: var 4 = 1");
         helper.assertFalse(state.self(1, 1, "A"), "choice A did not run");
         helper.assertValueEqual(state.var(6), 3, "the loop broke at 3");
+        // a battle: the event waits for it, then takes the branch of its result (601 won / 603 lost)
+        int[] result = {-1};
+        java.util.List<dev.bs2mc.story.StoryData.Cmd> fight = java.util.List.of(
+                cmd(301, 0, 0, 7, false, true),
+                cmd(601, 0), cmd(122, 1, 7, 7, 0, 0, 1), cmd(0, 1),
+                cmd(603, 0), cmd(122, 1, 7, 7, 0, 0, 2), cmd(0, 1),
+                cmd(604, 0), cmd(0, 0));
+        var fi = new dev.bs2mc.story.Interpreter(new dev.bs2mc.story.Interpreter.Host() {
+            public dev.bs2mc.story.StoryState state() { return state; }
+            public void message(String face, int faceIndex, int position, String text, java.util.List<String> choices, int cancel) {}
+            public void transfer(int mapId, int x, int y, int dir) {}
+            public dev.bs2mc.story.Interpreter.Battle battle(int troopId, boolean canEscape, boolean canLose, boolean boss, int mapId, int eventId) {
+                return () -> result[0];
+            }
+        }, 1, 2, fight);
+        fi.tick();
+        helper.assertTrue(fi.fighting() && fi.running(), "waits for the battle");
+        result[0] = 2;
+        fi.tick();
+        helper.assertFalse(fi.running(), "went on after it");
+        helper.assertValueEqual(state.var(7), 2, "lost: the lose branch");
         helper.succeed();
     }
 

@@ -15,8 +15,8 @@ import java.util.regex.Pattern;
 /**
  * Runs one event's list of commands - a port of the game engine's Game_Interpreter (RPG Maker VX Ace; the VR mod's
  * interpreter.js), first part: messages and choices, branches and loops, labels, switches, variables, self
- * switches, the party's items and gold, waits, transfers, common events. A battle is not fought from an event yet:
- * the event stops there. Commands it does not know yet (movement, pictures, sounds, screen effects, scripts) are passed over.
+ * switches, the party's items and gold, waits, transfers, common events, battles (the troop comes out as enemies in
+ * the world; the event goes on by the result). Commands it does not know yet (movement, pictures, sounds, screen effects, scripts) are passed over.
  *
  * <p>Nesting works as in the game: a command's {@code indent} says how deep it is; a branch that does not run is
  * skipped by going on to the next command at its own depth ("command_skip").
@@ -36,7 +36,22 @@ public final class Interpreter {
         void transfer(int mapId, int x, int y, int dir);
 
         default void note(String s) {}
+
+        /**
+         * Starts a battle against troop {@code troopId} (a boss's when {@code boss}), or null when it cannot be fought
+         * here (the event then stops).
+         */
+        default Battle battle(int troopId, boolean canEscape, boolean canLose, boolean boss, int mapId, int eventId) {
+            return null;
+        }
     }
+
+    /** A battle an event started: -1 while it goes on, then 0 won, 1 escaped, 2 lost; 3: lost and not allowed to (game over). */
+    public interface Battle {
+        int result();
+    }
+
+    private Battle battle;
 
     /** Commands at most in one tick (a loop that never waits must not hang the server). */
     static final int PER_TICK = 2000;
@@ -102,7 +117,23 @@ public final class Interpreter {
             waitTicks--;
             return;
         }
-        for (int n = 0; n < PER_TICK && !awaiting && waitTicks == 0 && !stack.isEmpty(); n++) step();
+        for (int n = 0; n < PER_TICK && !awaiting && waitTicks == 0 && !stack.isEmpty() && !fighting(); n++) step();
+    }
+
+    /** A battle it started goes on (the event waits for it). */
+    public boolean fighting() {
+        return battle != null && battle.result() < 0;
+    }
+
+    /** The music chosen just before the battle (132) is not the usual battle music: a boss fight, as the VR mod tells. */
+    private static boolean bossMusic(Frame f) {
+        for (int k = f.index - 1; k >= 0; k--) {
+            Cmd c = f.list.get(k);
+            if (c.code() != 132) continue;
+            String name = !c.params().isEmpty() && c.params().get(0) instanceof dev.bs2mc.data.RObject o ? o.s("name") : "";
+            return !name.isEmpty() && !name.equals(StoryData.battleBgm());
+        }
+        return false;
     }
 
     /** Commands passed over because they are not ported yet. */
@@ -178,10 +209,22 @@ public final class Interpreter {
             }
             case 230 -> waitTicks = Math.max(1, (c.i(0) + 2) / 3);            // frames at 60 a second, ticks at 20
             case 301 -> {
-                // a battle: not fought from an event yet. Counting it as won would carry the story past a boss
-                // unfought, so the event stops here (nothing after the battle happens; it can be started again).
-                host.note("battle (troop " + c.i(1) + ") on map " + f.mapId + ": not ported yet, the event stops");
-                stack.clear();
+                if (battle != null) {                       // its result: the branch to take (601 / 602 / 603)
+                    int r = battle.result();
+                    if (r < 0) return;
+                    battle = null;
+                    if (r == 3) { stack.clear(); return; }   // lost where losing is not allowed: the game would end
+                    f.branch.put(indent, r);
+                    break;
+                }
+                int troop = c.i(0) == 0 ? c.i(1) : c.i(0) == 1 ? s.var(c.i(1)) : 0;
+                battle = host.battle(troop, c.b(2), c.b(3), bossMusic(f), f.mapId, f.eventId);
+                if (battle == null) {
+                    // nowhere to fight it: counting it as won would carry the story past a boss unfought - the event
+                    // stops here (it can be started again)
+                    host.note("battle (troop " + troop + ") on map " + f.mapId + " could not start: the event stops");
+                    stack.clear();
+                }
                 return;
             }
             case 601 -> { if (f.branch.getOrDefault(indent, -1) != 0) skip(f); }

@@ -42,8 +42,9 @@ public final class DevShotClient {
             return;
         }
         // count only once the loading screen is gone (software rendering in the cloud loads slowly); give up after 2 min
-        if (mc.screen != null && waited % 200 == 0) LOGGER.info("devShot: waiting on screen {}", mc.screen.getClass().getName());
-        if (mc.screen != null && ++waited < 2400) return;
+        boolean blocking = mc.screen != null && !(mc.screen instanceof dev.bs2mc.client.StoryScreen);   // (a message: part of the shot)
+        if (blocking && waited % 200 == 0) LOGGER.info("devShot: waiting on screen {}", mc.screen.getClass().getName());
+        if (blocking && ++waited < 2400) return;
         ticks++;
         if (ticks == 1) mc.options.hideGui = true;
         dev.bs2mc.map.MapLayout m = DevShot.MAP > 0 ? dev.bs2mc.client.ClientMaps.find(DevShot.MAP) : null;
@@ -78,6 +79,14 @@ public final class DevShotClient {
         if (ticks == 170 && Boolean.getBoolean("bs2mc.devShotTalk")) {     // the examine key, the message window in the shot
             mc.options.hideGui = false;
             net.neoforged.neoforge.client.network.ClientPacketDistributor.sendToServer(new dev.bs2mc.net.StoryInputPayload(true, 0));
+        }
+        // -Dbs2mc.devShotAnswers=0,1: then the answers to the messages, one every 4 ticks
+        String answers = System.getProperty("bs2mc.devShotAnswers", "");
+        if (ticks > 170 && (ticks - 170) % 4 == 0 && !answers.isEmpty()) {
+            String[] a = answers.split(",");
+            int k = (ticks - 170) / 4 - 1;
+            if (k < a.length) net.neoforged.neoforge.client.network.ClientPacketDistributor.sendToServer(
+                    new dev.bs2mc.net.StoryInputPayload(false, Integer.parseInt(a[k].trim())));
         }
         if (ticks == 200) shot(mc, "side");
         if (ticks == 230) {

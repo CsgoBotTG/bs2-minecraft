@@ -54,9 +54,17 @@ public final class StoryData {
     /** A common event: trigger 0 none (called), 1 autorun while switch {@code switchId} is on, 2 parallel. */
     public record Common(int id, String name, int trigger, int switchId, List<Cmd> list) {}
 
+    /** A troop member: enemy id, place in the battle picture (x grows to the right), hidden (comes out later). */
+    public record Member(int enemyId, int x, int y, boolean hidden) {}
+
+    /** A troop (Troops.rvdata2): its members, and whether its own battle events change the music (a boss's). */
+    public record Troop(int id, String name, List<Member> members, boolean ownMusic) {}
+
     private static final Map<Integer, List<Event>> MAPS = new ConcurrentHashMap<>();
     private static volatile List<Common> commons;
     private static volatile List<String> actorNames;
+    private static volatile List<Troop> troops;
+    private static volatile String battleBgm;
 
     private StoryData() {}
 
@@ -64,6 +72,8 @@ public final class StoryData {
         MAPS.clear();
         commons = null;
         actorNames = null;
+        troops = null;
+        battleBgm = null;
     }
 
     /** The events of map {@code mapId} (empty without the game or the map). */
@@ -111,6 +121,51 @@ public final class StoryData {
     public static Common common(int id) {
         List<Common> all = commons();
         return id > 0 && id < all.size() ? all.get(id) : null;
+    }
+
+    public static Troop troop(int id) {
+        List<Troop> all = troops;
+        if (all == null) {
+            all = new ArrayList<>();
+            GameFiles files = Bs2Game.files();
+            if (files != null) {
+                try {
+                    if (files.loadData("Troops") instanceof List<?> raw)
+                        for (Object o : raw) {
+                            if (!(o instanceof RObject t)) { all.add(null); continue; }
+                            List<Member> members = new ArrayList<>();
+                            for (Object mo : t.list("members"))
+                                if (mo instanceof RObject m) members.add(new Member(m.i("enemy_id"), m.i("x"), m.i("y"), m.b("hidden")));
+                            boolean music = false;
+                            for (Object po : t.list("pages"))
+                                if (po instanceof RObject pg) for (Object co : pg.list("list"))
+                                    if (co instanceof RObject c && (c.i("code") == 241 || c.i("code") == 132)) music = true;
+                            all.add(new Troop(t.i("id"), t.s("name"), List.copyOf(members), music));
+                        }
+                } catch (Exception ex) {
+                    com.mojang.logging.LogUtils.getLogger().warn("BS2: no troops: {}", ex.toString());
+                }
+            }
+            troops = all = java.util.Collections.unmodifiableList(all);
+        }
+        return id > 0 && id < all.size() ? all.get(id) : null;
+    }
+
+    /** The game's usual battle music (System.rvdata2): an event choosing another just before a fight makes it a boss's. */
+    public static String battleBgm() {
+        String b = battleBgm;
+        if (b == null) {
+            b = "";
+            GameFiles files = Bs2Game.files();
+            try {
+                if (files != null && files.loadData("System") instanceof RObject sys && sys.o("battle_bgm") != null)
+                    b = sys.o("battle_bgm").s("name");
+            } catch (Exception ignored) {
+                // no system data: every chosen music counts
+            }
+            battleBgm = b;
+        }
+        return b;
     }
 
     /** The name of actor {@code id} (for \N[n] in messages); "" when unknown. */
