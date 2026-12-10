@@ -88,5 +88,13 @@
   "message.bs2mc.raised": "RAISED",
   "message.bs2mc.raised_by": "by %s",
   "message.bs2mc.raised_other": "You raised %s",
-  "message.bs2mc.no_rest_fight": "You cannot rest: enemies are near"
+  "message.bs2mc.no_rest_fight": "You cannot rest: enemies are near",
+  "message.bs2mc.grow.0": "Max HP +%s",
+  "message.bs2mc.grow.1": "Max MP +%s",
+  "message.bs2mc.grow.2": "Attack +%s",
+  "message.bs2mc.grow.3": "Defence +%s",
+  "message.bs2mc.grow.4": "Magic attack +%s",
+  "message.bs2mc.grow.5": "Magic defence +%s",
+  "message.bs2mc.grow.6": "Agility +%s",
+  "message.bs2mc.grow.7": "Luck +%s"
 }

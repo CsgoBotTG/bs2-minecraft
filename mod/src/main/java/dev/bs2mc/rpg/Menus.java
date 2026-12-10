@@ -221,6 +221,12 @@ public final class Menus {
                         did = true;
                     }
                 }
+                case 42 -> {                                // grow: a parameter up for good (the coloured souls)
+                    Hero.addParam(p, ef.i("data_id"), (int) Math.round(ef.d("value1")));
+                    p.sendSystemMessage(Component.translatable("message.bs2mc.grow." + ef.i("data_id"), (int) Math.round(ef.d("value1"))), true);
+                    did = true;
+                }
+                case 43 -> { Hero.learn(p, ef.i("data_id"), true); did = true; }   // learn a skill
                 case 44 -> did |= dev.bs2mc.story.StoryRunner.runCommon(p.level().getServer(), ef.i("data_id"), p);
                 default -> {}
             }

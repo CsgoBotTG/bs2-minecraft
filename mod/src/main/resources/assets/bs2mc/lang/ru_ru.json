@@ -88,5 +88,13 @@
   "message.bs2mc.raised": "ПОДНЯТ",
   "message.bs2mc.raised_by": "союзником %s",
   "message.bs2mc.raised_other": "Ты поднял %s",
-  "message.bs2mc.no_rest_fight": "Нельзя отдыхать: враги рядом"
+  "message.bs2mc.no_rest_fight": "Нельзя отдыхать: враги рядом",
+  "message.bs2mc.grow.0": "Макс. HP +%s",
+  "message.bs2mc.grow.1": "Макс. MP +%s",
+  "message.bs2mc.grow.2": "Атака +%s",
+  "message.bs2mc.grow.3": "Защита +%s",
+  "message.bs2mc.grow.4": "Маг. атака +%s",
+  "message.bs2mc.grow.5": "Маг. защита +%s",
+  "message.bs2mc.grow.6": "Ловкость +%s",
+  "message.bs2mc.grow.7": "Удача +%s"
 }
