@@ -73,14 +73,31 @@ public final class TilePack {
                 }
             }
         }
+        // how sharp: the whole game at full detail is a 16384 x 8192 block atlas (5 GB while it is made, ~1 GB of video
+        // memory) - over 64 Mpx the tiles go in at half their size (the models read a sprite by its fractions, not pixels)
+        long source = 0;
+        for (String name : want) {
+            Path from = source(maps, name);
+            if (Files.exists(from)) source += pictureSize(from);
+        }
+        String detail = Bs2ClientConfig.SPEC.isLoaded() ? Bs2ClientConfig.TILE_DETAIL.get() : "auto";
+        boolean half = detail.equalsIgnoreCase("half") || (!detail.equalsIgnoreCase("full") && source > 40_000_000L);
+        Path mark = dir.resolve("detail.txt");
+        String was = Files.exists(mark) ? Files.readString(mark).trim() : "full";
+        if (!was.equals(half ? "half" : "full")) {                // (another detail: every picture again)
+            try (var old = Files.walk(dir)) {
+                for (Path f : (Iterable<Path>) old::iterator) if (Files.isRegularFile(f)) Files.delete(f);
+            }
+        }
+        Files.writeString(mark, half ? "half" : "full");
         long pixels = 0;
         int n = 0;
         for (String name : want) {
-            Path from = name.startsWith("t/") ? dev.bs2mc.map.VoxMap.tilesOf(maps).resolve(name.substring(2) + ".png")
-                    : dev.bs2mc.map.VoxMap.pictureOf(maps, Integer.parseInt(name.substring(3, 6)), name.charAt(7) - '0');
+            Path from = source(maps, name);
             if (!Files.exists(from)) continue;
             Path to = dir.resolve(name + ".png");
-            copyIfNewer(from, to);
+            if (half) copyHalf(from, to);
+            else copyIfNewer(from, to);
             Path meta = from.resolveSibling(from.getFileName() + ".mcmeta");
             if (Files.exists(meta)) copyIfNewer(meta, to.resolveSibling(to.getFileName() + ".mcmeta"));
             pixels += Files.size(from) > 0 ? pictureSize(to) : 0;
@@ -91,10 +108,10 @@ public final class TilePack {
             for (Path f : (Iterable<Path>) old::iterator) {
                 if (!Files.isRegularFile(f)) continue;
                 String rel = dir.relativize(f).toString().replace('\\', '/').replaceAll("\\.png(\\.mcmeta)?$", "");
-                if (!want.contains(rel)) Files.delete(f);
+                if (!want.contains(rel) && !rel.equals("detail.txt")) Files.delete(f);
             }
         }
-        LOGGER.info("BS2: {} pictures of voxelized maps in the pack ({} Mpx)", n, pixels / 1_000_000);
+        LOGGER.info("BS2: {} pictures of voxelized maps in the pack ({} Mpx{})", n, pixels / 1_000_000, half ? ", half detail: tileDetail in bs2mc-client.toml" : "");
         if (pixels > 64_000_000L)
             LOGGER.warn("BS2: the maps' pictures are {} Mpx: the block atlas may not fit the graphics card - voxelize only the maps you play", pixels / 1_000_000);
         return n;
@@ -143,6 +160,38 @@ public final class TilePack {
         try (var in = new java.io.DataInputStream(Files.newInputStream(png))) {
             in.skipNBytes(16);
             return (long) in.readInt() * in.readInt();
+        }
+    }
+
+    private static Path source(Path maps, String name) {
+        return name.startsWith("t/") ? dev.bs2mc.map.VoxMap.tilesOf(maps).resolve(name.substring(2) + ".png")
+                : dev.bs2mc.map.VoxMap.pictureOf(maps, Integer.parseInt(name.substring(3, 6)), name.charAt(7) - '0');
+    }
+
+    /** The picture at half its size (each 2 x 2 pixels one, their colours weighed by how opaque they are), when newer. */
+    private static void copyHalf(Path from, Path to) throws IOException {
+        if (Files.exists(to) && Files.getLastModifiedTime(to).compareTo(Files.getLastModifiedTime(from)) >= 0) return;
+        Files.createDirectories(to.getParent());
+        try (var img = com.mojang.blaze3d.platform.NativeImage.read(Files.readAllBytes(from))) {
+            int w = Math.max(1, img.getWidth() / 2), h = Math.max(1, img.getHeight() / 2);
+            try (var out = new com.mojang.blaze3d.platform.NativeImage(w, h, true)) {
+                for (int y = 0; y < h; y++)
+                    for (int x = 0; x < w; x++) {
+                        long a = 0, r = 0, g = 0, b = 0;
+                        for (int k = 0; k < 4; k++) {
+                            int c = img.getPixel(Math.min(img.getWidth() - 1, x * 2 + (k & 1)), Math.min(img.getHeight() - 1, y * 2 + (k >> 1)));
+                            int ca = c >>> 24;
+                            a += ca;
+                            r += (long) ((c >> 16) & 0xFF) * ca;
+                            g += (long) ((c >> 8) & 0xFF) * ca;
+                            b += (long) (c & 0xFF) * ca;
+                        }
+                        int pa = (int) (a / 4);
+                        int c = a == 0 ? 0 : pa << 24 | (int) (r / a) << 16 | (int) (g / a) << 8 | (int) (b / a);
+                        out.setPixel(x, y, c);
+                    }
+                out.writeToFile(to);
+            }
         }
     }
 

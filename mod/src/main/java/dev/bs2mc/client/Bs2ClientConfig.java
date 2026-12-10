@@ -14,6 +14,12 @@ public final class Bs2ClientConfig {
                     "their lines read \"...\". The story goes on the same for everyone; only what this player sees changes.")
             .define("hideAdultScenes", false);
 
+    public static final ModConfigSpec.ConfigValue<String> TILE_DETAIL = BUILDER
+            .comment("How sharp the maps' tiles are in the block atlas: full (16 px a block, as the game), half (8 px a block: a",
+                    "quarter of the video memory and a much faster start), auto (full unless the voxelized maps' pictures pass 40 Mpx -",
+                    "the whole game is ~63 Mpx: then half). Takes effect at the next start (or F3+T).")
+            .define("tileDetail", "auto");
+
     public static final ModConfigSpec SPEC = BUILDER.build();
 
     private Bs2ClientConfig() {}

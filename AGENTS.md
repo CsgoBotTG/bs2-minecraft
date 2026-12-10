@@ -56,6 +56,7 @@ node tools/inspect/rv.mjs coverage                             # какие ко
 # сюжет «не идёт»: /bs2 story — событие и команда, на которой оно стоит; все карты построить: /bs2 build all (фоном, ~4 мин)
 # какие Ruby-строки игры мод ещё не исполняет: в игре (оператор) /bs2 skill [learn] <id>` — навыки героя; `/bs2 rubycheck → лог, или
 #   tools/dev/shot.sh 101 -PshotCmd="bs2 rubycheck" -PshotCmdTick=20; grep rubycheck $SHOT_LOG
+# bs2mc-client.toml: tileDetail = auto|full|half — детализация тайлов карт в атласе (auto: half при > 40 Мпикс)
 python tools/dev/gen_hotbar.py         # перерисовать свой хотбар (assets/minecraft/.../hud/hotbar*.png)
 # в игре: /bs2 anim <id> [событие] — проиграть анимацию игры (проверка AnimRenderer)
 node tools/inspect/rv.mjs map 51 0   # шапки страниц: dir/pat/prio/fix/through + маршрут move_type 3
