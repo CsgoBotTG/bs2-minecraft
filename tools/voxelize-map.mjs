@@ -403,6 +403,14 @@ async function eventPictures(map, view, quads, living) {
   const frames = [];
   const conditional = c => c.switch1_valid || c.switch2_valid || c.self_switch_valid || c.item_valid || c.actor_valid
     || (c.variable_valid && c.variable_value > 0);
+  // events a move route gives a picture (Set Move Route 205 with Change Graphic 41 - the beast out of Lutwidge's mirror,
+  // empty until the scene): they live too, even with no picture on any page
+  const regraphed = new Set();
+  for (const ev of map.events.values()) for (const p of ev.pages) for (const c of p.list) {
+    if (c.code !== 205 || !c.parameters[1]?.list?.some(m => m.code === 41)) continue;
+    const t = c.parameters[0];
+    if (t > 0) regraphed.add(t); else if (t === 0) regraphed.add(ev.id);
+  }
   for (const ev of map.events.values()) {
     let page = null;
     for (let i = ev.pages.length - 1; i >= 0 && !page; i--) if (!conditional(ev.pages[i].condition)) page = ev.pages[i];
@@ -410,8 +418,14 @@ async function eventPictures(map, view, quads, living) {
     // someone (a person, a monster: turned to the camera): the mod's map_event entity draws it, from the page that is
     // on - here only where it stands and how
     const looks = new Set(ev.pages.map(p => { const g = p.graphic; return [g.character_name, g.character_index, g.direction, g.pattern, g.tile_id].join('|'); }));
-    const shown = page || ev.pages.find(p => p.graphic.character_name && !p.graphic.tile_id);
+    // (the page it shows: the unconditional one if it has a picture, else the first page that has one - an empty first
+    // page left out events that only show later)
+    const shown = (page?.graphic.character_name ? page : null) || ev.pages.find(p => p.graphic.character_name && !p.graphic.tile_id) || page;
     const sg = shown?.graphic;
+    if (regraphed.has(ev.id) && shown && !(sg?.character_name && !sg.tile_id)) {
+      living.push(placeEvent(ev, shown, view, false, true));
+      continue;
+    }
     // it moves or animates (a door opening by its own move route, a walking guard): it lives too
     const moves = ev.pages.some(p => p.move_type > 0 || p.list.some(c => c.code === 205 && (c.parameters[0] === 0 || c.parameters[0] === ev.id)));
     if (sg?.character_name && !sg.tile_id && !/篝火/.test(sg.character_name)) {

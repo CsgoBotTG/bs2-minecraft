@@ -97,6 +97,11 @@ public final class MapEvents {
                 StoryData.Page page = state.page(mapId, e);
                 EventMotion.State st = EventMotion.of(mapId, e, page);
                 moveTo(ent, m, pl, e, st);
+                // (off its own cell - the beast stepping out of Lutwidge's mirror - it stands as a figure, not flat on the
+                // wall it was drawn on)
+                boolean away = st.cellX() != e.x() || st.cellY() != e.y();
+                ent.place(away && pl.mode() == MapEventEntity.PLANE && !DOOR.matcher(page == null ? "" : page.characterName()).find()
+                        ? MapEventEntity.BILLBOARD : pl.mode(), pl.scale());
                 String sheet = st.graphic != null ? st.graphic : page == null ? "" : page.characterName();
                 int index = st.graphic != null ? st.graphicIndex : page == null ? 0 : page.characterIndex();
                 if (StoryRunner.battling(mapId, pl.id())) ent.setCustomName(null);   // (in its fight: the enemies stand for it)
@@ -187,6 +192,9 @@ public final class MapEvents {
         double x = m.ox() + pl.x() + (st.x - e.x()) * MapLayout.BLOCKS, z = m.oz() + pl.z() + (st.y - e.y()) * MapLayout.BLOCKS;
         double y = m.oy() + pl.y();
         if (st.cellX() != e.x() || st.cellY() != e.y()) {
+            // (off its own cell: in the middle of where it is now, not as far off it as its place on a wall was)
+            x = m.ox() + (st.x + 0.5) * MapLayout.BLOCKS;
+            z = m.oz() + (st.y + 0.5) * MapLayout.BLOCKS;
             int top = m.top(Math.clamp(st.cellX(), 0, m.width() - 1), Math.clamp(st.cellY(), 0, m.height() - 1));
             if (top != MapLayout.NO_TOP) y = top + 1.0;
         }
