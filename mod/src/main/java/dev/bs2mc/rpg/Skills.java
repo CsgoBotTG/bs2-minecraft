@@ -176,6 +176,7 @@ public final class Skills {
     // ---- use ----------------------------------------------------------------------------------------------------------
 
     private static boolean fail(ServerPlayer p, RObject s, String key, Object... args) {
+        com.mojang.logging.LogUtils.getLogger().info("BS2 skill {} '{}' not used: {}", s.i("id"), s.s("name"), key);
         p.sendSystemMessage(Component.literal(s.s("name") + ": ").append(Component.translatable(key, args)), true);
         p.level().playSound(null, p.blockPosition(), SoundEvents.VILLAGER_NO, SoundSource.PLAYERS, 0.5F, 1.2F);
         return false;
