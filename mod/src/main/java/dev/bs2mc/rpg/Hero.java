@@ -199,6 +199,12 @@ public final class Hero extends SavedData {
         sync(p);
     }
 
+    /** The highest level of actor {@code id} (the database's max_level; 99 without the game). */
+    public static int maxLevel(int id) {
+        RObject a = Db.actor(id);
+        return a == null ? 99 : Math.max(1, a.i("max_level"));
+    }
+
     /** Ruby add_param (k: mhp mmp atk def mat mdf agi luk): the story raises (or lowers) a parameter for good. */
     public static void addParam(ServerPlayer p, int k, int v) {
         if (k < 0 || k >= 8) return;

@@ -473,6 +473,7 @@ public final class Ruby {
     private Object unary() {
         if (isOp("-")) {
             pos++;
+            skipNl();                                    // (the game breaks "-\n$game_variables[n]")
             Object v = unary();
             return v instanceof Long l ? (Object) (-l) : (Object) (-num(v));
         }

@@ -149,13 +149,31 @@ public final class Menus {
             case "use" -> {
                 if (s.count('i', a.id) <= 0 || !use(p, Hero.dbItem('i', a.id))) return;
                 if (Hero.dbItem('i', a.id).b("consumable")) s.add('i', a.id, -1);
+                if (callsEvent(Hero.dbItem('i', a.id))) return;   // (its common event opens the message window instead)
             }
             default -> {}
         }
         openHero(p);
     }
 
-    /** An item's effects on the hero (RPG::UsableItem::Effect): 11 HP (rate, + points), 22 removes a state. */
+    /** The hero of {@code p} uses item {@code id} from the party's bag, as from the menu. */
+    public static boolean useItem(ServerPlayer p, int id) {
+        StoryState s = StoryState.get(p.level().getServer());
+        RObject o = Hero.dbItem('i', id);
+        if (o == null || s.count('i', id) <= 0 || !use(p, o)) return false;
+        if (o.b("consumable")) s.add('i', id, -1);
+        return true;
+    }
+
+    private static boolean callsEvent(RObject item) {
+        if (item != null) for (Object eo : item.list("effects")) if (eo instanceof RObject ef && ef.i("code") == 44) return true;
+        return false;
+    }
+
+    /**
+     * An item's effects on the hero (RPG::UsableItem::Effect): 11 HP (rate, + points), 22 removes a state, 44 runs a
+     * common event of the game (the coloured souls: how many to use, then the parameter up; the dead men's souls).
+     */
     static boolean use(ServerPlayer p, RObject item) {
         if (item == null) return false;
         boolean did = false;
@@ -173,6 +191,7 @@ public final class Menus {
                         did = true;
                     }
                 }
+                case 44 -> did |= dev.bs2mc.story.StoryRunner.runCommon(p.level().getServer(), ef.i("data_id"), p);
                 default -> {}
             }
         }

@@ -228,7 +228,12 @@ public final class StoryRunner {
             List<ServerPlayer> party = party(server);
             Integer ce = party.isEmpty() ? null : pendingCommons.poll();      // (it waits for someone to run it with)
             StoryData.Common common = ce == null ? null : StoryData.common(ce);
-            if (common != null) { startCommon(server, party.getFirst(), common, null); return; }
+            if (common != null) {
+                ServerPlayer who = pendingFor == null ? null : server.getPlayerList().getPlayer(pendingFor);
+                pendingFor = null;
+                startCommon(server, who != null && party.contains(who) ? who : party.getFirst(), common, null);
+                return;
+            }
             autorun(server);
             return;
         }
@@ -367,6 +372,7 @@ public final class StoryRunner {
             case "exp" -> dev.bs2mc.rpg.Hero.gainExp(p, p0);
             case "level" -> dev.bs2mc.rpg.Hero.addLevel(p, p0);
             case "equip" -> dev.bs2mc.rpg.Hero.equip(p, p0, p1);
+            case "param" -> dev.bs2mc.rpg.Hero.addParam(p, p0, p1);
             case "hp" -> {                                   // the hero's HP: a share of the player's health
                 float d = p0 / (float) Math.max(1, dev.bs2mc.rpg.Hero.params(p)[0]) * p.getMaxHealth();
                 float hp = p.getHealth() + d;
@@ -464,12 +470,19 @@ public final class StoryRunner {
     private static UUID travelFor;
     /** Common events to run once the one running ends (a bonfire's CALL_COMMON on arriving). */
     private static final java.util.ArrayDeque<Integer> pendingCommons = new java.util.ArrayDeque<>();
+    /** Who the next of them runs for (an item's common event: the one who used it), null: the party's first. */
+    private static UUID pendingFor;
 
     /**
      * Runs one of the game's common events as soon as nothing else runs (it ends the event running now, if any: used
      * for a party wipe, after which the game's own event would not go on). False: the game has no such event.
      */
     public static boolean runCommon(MinecraftServer server, int id) {
+        return runCommon(server, id, null);
+    }
+
+    /** The same, run for {@code who} (they answer its messages, their hero is "the actor"); null: the party's first. */
+    public static boolean runCommon(MinecraftServer server, int id, ServerPlayer who) {
         StoryData.Common ce = StoryData.common(id);
         if (ce == null || ce.list().isEmpty()) return false;
         if (current != null) {
@@ -479,6 +492,7 @@ public final class StoryRunner {
             sendAll(server, StoryPayload.closed());
         }
         pendingCommons.addFirst(id);
+        pendingFor = who == null ? null : who.getUUID();
         LOGGER.info("BS2 story: common event {} ({}) to run", id, ce.name());
         return true;
     }
@@ -612,6 +626,11 @@ public final class StoryRunner {
         }
 
         @Override
+        public int actorMaxLevel(int id) {
+            return dev.bs2mc.rpg.Hero.maxLevel(id);
+        }
+
+        @Override
         public int gameData(int type, int p1, int p2, int mapId, int eventId) {
             return StoryRunner.gameData(server, type, p1, p2, mapId, eventId);
         }
@@ -678,6 +697,11 @@ public final class StoryRunner {
         public void hero(String what, int p0, int p1) {
             ServerPlayer p = heroPlayer(server);
             if (p != null) heroChange(p, what, p0, p1);
+        }
+
+        @Override
+        public int actorMaxLevel(int id) {
+            return dev.bs2mc.rpg.Hero.maxLevel(id);
         }
 
         @Override

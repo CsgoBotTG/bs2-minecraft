@@ -76,6 +76,19 @@ public final class Bs2Commands {
                                     dev.bs2mc.rpg.Hero.addGold(p, IntegerArgumentType.getInteger(ctx, "amount"));
                                     return hero(ctx.getSource());
                                 })))
+                // the game's items by hand (testing): into the party's bag; or used by the hero as from the menu
+                .then(Commands.literal("item")
+                        .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                        .then(Commands.argument("id", IntegerArgumentType.integer(1, 9999))
+                                .executes(ctx -> item(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "id"), 1))
+                                .then(Commands.argument("count", IntegerArgumentType.integer(-999, 999))
+                                        .executes(ctx -> item(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "id"),
+                                                IntegerArgumentType.getInteger(ctx, "count"))))))
+                .then(Commands.literal("use")
+                        .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                        .then(Commands.argument("id", IntegerArgumentType.integer(1, 9999))
+                                .executes(ctx -> dev.bs2mc.rpg.Menus.useItem(ctx.getSource().getPlayerOrException(),
+                                        IntegerArgumentType.getInteger(ctx, "id")) ? 1 : 0)))
                 // the story's flags by hand (testing a scene, getting past one that does not run yet)
                 .then(Commands.literal("switch")
                         .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
@@ -217,6 +230,13 @@ public final class Bs2Commands {
         int[] ps = dev.bs2mc.rpg.Hero.params(p);
         src.sendSuccess(() -> Component.translatable("command.bs2mc.hero", d.actor(), d.level(), d.exp(), d.gold(),
                 dev.bs2mc.rpg.Hero.hp(p), ps[0], ps[2], ps[3], ps[6], String.join(", ", dev.bs2mc.rpg.Hero.equipNames(p).stream().filter(x -> !x.isEmpty()).toList())), false);
+        return 1;
+    }
+
+    private static int item(CommandSourceStack source, int id, int count) {
+        var st = dev.bs2mc.story.StoryState.get(source.getServer());
+        st.add('i', id, Math.max(count, -st.count('i', id)));
+        source.sendSuccess(() -> Component.literal("BS2: item " + id + " x" + st.count('i', id)), false);
         return 1;
     }
 }

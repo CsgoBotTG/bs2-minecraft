@@ -100,6 +100,9 @@ public final class Interpreter {
          */
         default int gameData(int type, int p1, int p2, int mapId, int eventId) { return 0; }
 
+        /** The highest level actor {@code id} can reach. */
+        default int actorMaxLevel(int id) { return 99; }
+
         /**
          * A Ruby script of the event's (355 and its 655 lines): the few the mod knows do their part (the bonfire travel
          * list, actors' names, spirits); returns what to wait on (a scene open), or null.
@@ -398,16 +401,15 @@ public final class Interpreter {
                 host.message("", 0, 2, "", List.of(String.valueOf(r[0]), String.valueOf(r[1]), String.valueOf(numberDigits)), NUMBER_INPUT);
             }
             case 355 -> {
-                Matcher range = NUMBER_RANGE.matcher(c.s(0));
-                if (range.find()) {                         // (the game's 数値入力 script: the range of the next 103)
-                    numberMin = rubyNumber(range.group(1));
-                    numberMax = rubyNumber(range.group(2));
-                    break;
-                }
                 StringBuilder code = new StringBuilder(c.s(0));
                 for (int k = f.index + 1; k < f.list.size() && f.list.get(k).code() == 655; k++) code.append('\n').append(f.list.get(k).s(0));
-                var done = host.script(code.toString(), f.mapId, f.eventId);
-                if (done != null) routeDone = done;          // (a scene: the event waits for it)
+                // the lines the mod's little Ruby runs (variables, parameters, items...); the rest as before
+                StringBuilder rest = new StringBuilder();
+                Ruby.run(code.toString(), world(), line -> rest.append(rest.isEmpty() ? "" : "\n").append(line));
+                if (!rest.isEmpty()) {
+                    var done = host.script(rest.toString(), f.mapId, f.eventId);
+                    if (done != null) routeDone = done;      // (a scene: the event waits for it)
+                }
             }
             case 302 -> {                                   // shop: its goods, then the lines of more (605)
                 List<int[]> goods = new java.util.ArrayList<>();
@@ -448,8 +450,6 @@ public final class Interpreter {
 
     /** {@code cancelType} of a message that is a number input (103): its choices are min, max and digits. */
     public static final int NUMBER_INPUT = -2;
-    private static final Pattern NUMBER_RANGE = Pattern.compile("set_number_range\\(\\s*([^,]+?)\\s*,\\s*([^)]+?)\\s*\\)");
-    private static final Pattern GAME_VAR = Pattern.compile("\\$game_variables\\[(\\d+)]");
     private int numberDigits = 1;
 
     /** The range of a number input: as set_number_range set it, else 0 to the largest number of its digits. */
@@ -459,13 +459,25 @@ public final class Interpreter {
         return new int[] {Math.min(numberMin, max), max};
     }
 
-    /** A number in the game's Ruby: 123, $game_party.gold (the answering player's souls), $game_variables[n]. */
-    private int rubyNumber(String e) {
-        e = e.trim();
-        if (e.matches("-?\\d+")) return Integer.parseInt(e);
-        if (e.equals("$game_party.gold")) return host.gold();
-        Matcher m = GAME_VAR.matcher(e);
-        return m.matches() ? host.state().var(Integer.parseInt(m.group(1))) : 0;
+    /** What the game's Ruby lines reach: the story's state, and the hero of the one who runs the event. */
+    private Ruby.World world() {
+        StoryState st = host.state();
+        return new Ruby.World() {
+            public int var(int id) { return st.var(id); }
+            public void setVar(int id, int value) { st.setVar(id, value); }
+            public int gold() { return host.gold(); }
+            public int items(int id) { return st.count('i', id); }
+            public void gainItem(int id, int n) { st.add('i', id, Math.max(n, -st.count('i', id))); }
+            public int actor(int id, int what) {
+                if (what == -2) return host.actorMaxLevel(id);
+                return host.gameData(3, id, what == -1 ? 0 : 4 + what, mapId, eventId);
+            }
+            public void addParam(int actorId, int k, int v) { host.hero("param", k, v); }
+            public void changeEquip(int actorId, int slot, int itemId) { host.hero("equip", slot, itemId); }
+            public String name(int actorId) { String n = st.name(actorId); return n != null ? n : StoryData.actorName(actorId); }
+            public void setName(int actorId, String name) { st.setName(actorId, name); }
+            public void numberRange(int min, int max) { numberMin = min; numberMax = max; }
+        };
     }
 
     /** 101 and its 401 lines; with the choices of a 102 right after it, as the game shows them together. */
@@ -544,6 +556,7 @@ public final class Interpreter {
                     default -> g < v;
                 };
             }
+            case 12 -> Ruby.truthy(Ruby.eval(c.s(1), world()));   // a script
             case 8 -> s.count('i', c.i(1)) > 0;
             case 9 -> s.count('w', c.i(1)) > 0;
             case 10 -> s.count('a', c.i(1)) > 0;
@@ -566,7 +579,8 @@ public final class Interpreter {
                 case 3, 5, 7 -> c.i(4) == 7 && c.i(5) == 2 ? host.gold() : host.gameData(c.i(4), c.i(5), c.i(6), f.mapId, f.eventId);
                 default -> { skipped++; yield 0; }
             };
-            default -> { skipped++; yield 0; }          // scripts: not yet
+            case 4 -> Ruby.toInt(Ruby.eval(c.s(4), world()));   // a script's value
+            default -> { skipped++; yield 0; }
         };
         for (int id = c.i(0); id <= c.i(1); id++) {
             int a = s.var(id);

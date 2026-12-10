@@ -707,6 +707,46 @@ public final class Bs2McGameTests {
         ni.tick();
         helper.assertValueEqual(state.var(26), 500, "no more than the souls one has");
         helper.assertFalse(ni.running(), "went on after the number");
+        // the game's Ruby lines (CE 221, 223 and the like): variables, the conditional, a loop, a call it does not know
+        java.util.Map<Integer, Integer> vars = new java.util.HashMap<>(java.util.Map.of(38, 55, 204, 3, 14, 2));
+        int[] added = new int[8];
+        java.util.List<String> others = new java.util.ArrayList<>();
+        var rw = new dev.bs2mc.story.Ruby.World() {
+            public int var(int id) { return vars.getOrDefault(id, 0); }
+            public void setVar(int id, int value) { vars.put(id, value); }
+            public int items(int id) { return id == 9 ? 7 : 0; }
+            public void gainItem(int id, int n) { vars.put(-id, n); }
+            public int actor(int id, int what) { return what == -1 ? 5 : what == -2 ? 99 : 100 + what; }
+            public void addParam(int actorId, int k, int v) { added[k] += v; }
+        };
+        dev.bs2mc.story.Ruby.run("""
+                # SEN colour
+                $game_variables[205] =
+                  $game_variables[38] > 70 ? 3 :
+                  $game_variables[38] > 30 ? 6 :
+                  $game_variables[38] > 1 ? 14 : 2
+                $game_party.gain_item($data_items[9], -
+                $game_variables[204])
+                actor = $game_actors[$game_variables[14]]
+                actor.add_param(0, 20 * $game_variables[204])
+                for i in 2..7
+                  actor.add_param(i, 1)
+                end
+                rich_fog_start
+                $game_variables[101] = actor.param(0)
+                $game_variables[102]=((actor.max_level - actor.level).to_f / 10.0).ceil
+                max = [$game_variables[204], 2].min
+                $game_variables[103] = max if $game_variables[204] > max
+                """, rw, others::add);
+        helper.assertValueEqual(vars.get(205), 6, "SEN 55: colour 6");
+        helper.assertValueEqual(vars.get(-9), -3, "3 green souls taken");
+        helper.assertValueEqual(added[0], 60, "MHP +20 x 3");
+        helper.assertValueEqual(added[2] + added[7], 2, "the loop: +1 to atk ... luk");
+        helper.assertValueEqual(others, java.util.List.of("rich_fog_start"), "the weather line goes on as before");
+        helper.assertValueEqual(vars.get(101), 100, "param(0)");
+        helper.assertValueEqual(vars.get(102), 10, "(99 - 5) / 10, up");
+        helper.assertValueEqual(vars.get(103), 2, "x if cond");
+        helper.assertValueEqual(dev.bs2mc.story.Ruby.toInt(dev.bs2mc.story.Ruby.eval("$game_party.item_container(RPG::Item)[9]", rw)), 7, "a script's value");
         // a move route: two steps right, a wait, a turn down; the event ends up two cells on, looking down
         var ev = new dev.bs2mc.story.StoryData.Event(9, "mover", 5, 5, java.util.List.of());
         var route = new dev.bs2mc.data.RObject("RPG::MoveRoute");

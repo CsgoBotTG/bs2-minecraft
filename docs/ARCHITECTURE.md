@@ -67,7 +67,7 @@
 | `Bonfires` | Список костров для телепорта (скрипт 篝火移動). |
 | `PartyDeath` | Смерть без ванильного экрана: призрак, пятно душ (SavedData `bs2mc:soul_stains`), вайп к костру пати (`bs2mc:party_rest`), затем к костру игры (var 29/30/31). |
 | `StoryAudio` | Музыка и фоновые звуки сейчас (чтобы новый игрок услышал то же). |
-| `Ruby` | Исполнитель Ruby-строк событий (подмножество под 68 видов строк игры); незнакомый оператор уходит в `other` (старый путь). Интерфейс `World` — что строки читают/меняют. |
+| `Ruby` | Исполнитель Ruby-строк событий (подмножество под 68 видов строк игры); незнакомый оператор уходит в `other` (старый путь). Интерфейс `World` — что строки читают/меняют. Подключён в `Interpreter` (355, 122 оп. 4, 111 тип 12). |
 | `Scripts`, `GameScripts` | Строки Ruby в событиях (355), которые мод понимает; тексты скриптов игры. |
 
 ### `rpg/` — герой игрока
@@ -101,7 +101,7 @@
 | `StandeeBlock` | Стоячая картинка без коллизии (деревья, столбы). |
 | `BonfireBlock` | Костёр: отдых (лечение, состояния, точка возрождения, враги назад, костёр пати) + событие костра игры. |
 | `KnightSwordItem` | Меч: удар ЛКМ, блок ПКМ. |
-| `Bs2Commands` | `/bs2 game, enemies, enemy, boss, build, enter, reload, newgame, hero, menu, souls, switch, var`. |
+| `Bs2Commands` | `/bs2 game, enemies, enemy, boss, build, enter, reload, newgame, hero, menu, souls, item, use, switch, var`. |
 | `DevShot`, `DevShotClient` | Только при `-Dbs2mc.devShot=true` (`runClientShot`, `tools/dev/shot.sh`): скриншоты без игрока. |
 | `Bs2McGameTests` | GameTest'ы (`runGameTestServer`), регистрация через `RegisterGameTestsEvent`. |
 
