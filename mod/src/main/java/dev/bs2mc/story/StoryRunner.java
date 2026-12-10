@@ -53,6 +53,14 @@ public final class StoryRunner {
         return current != null;
     }
 
+    /** What story runs now and where it stands (/bs2 story). */
+    public static String where() {
+        return current == null ? "no story event runs" : current.where() + (owner == null ? "" : ", answered by " + owner);
+    }
+
+    private static String lastWhere;
+    private static int sameFor;
+
     /** Whether event {@code eventId} of map {@code mapId} is running and in its fight now (its picture gives way to the enemies). */
     public static boolean battling(int mapId, int eventId) {
         return current != null && currentEvent == (((long) mapId << 32) | eventId) && current.fighting();
@@ -67,6 +75,7 @@ public final class StoryRunner {
 
     /** Back to nothing running (the server stopped). */
     public static void reset() {
+        PlayerRoute.reset();
         current = null;
         PARALLEL.clear();
         PARALLEL_PAGE.clear();
@@ -274,6 +283,7 @@ public final class StoryRunner {
     /** Every server tick. */
     public static void tick(MinecraftServer server) {
         StoryAudio.tick(server, partyMap(server));
+        PlayerRoute.tick(server);
         animationTick(server);
         undark(server);
         parallel(server);
@@ -298,6 +308,14 @@ public final class StoryRunner {
             if (shown != null) sendAll(server, shown);
         }
         current.tick();
+        // (a story that has stood on one command for a minute, and does not wait for an answer: in the log)
+        String w = current == null ? null : current.where();
+        if (w != null && w.equals(lastWhere) && !current.awaiting()) {
+            if (++sameFor == 1200) LOGGER.warn("BS2 story: stuck for a minute at {}", w);
+        } else {
+            lastWhere = w;
+            sameFor = 0;
+        }
         // read, and no other message came after it (a wait, a battle, a transfer...): the window goes meanwhile
         if (windowOpen && shown == null && current.running() && !current.awaiting()) {
             windowOpen = false;
@@ -1001,7 +1019,11 @@ public final class StoryRunner {
         @Override
         public java.util.function.BooleanSupplier route(int target, dev.bs2mc.data.RObject route, int mapId, int eventId) {
             int id = target == 0 ? eventId : target;
-            if (target < 0 || mapId <= 0) return null;               // the player: walks and falls by themselves in the world
+            if (target < 0) {                                        // the hero: the party steps together
+                int on = mapId > 0 ? mapId : partyMap(server);
+                return on > 0 ? PlayerRoute.start(server, on, route) : null;
+            }
+            if (mapId <= 0) return null;
             StoryData.Event e = StoryData.event(mapId, id);
             if (e == null) return null;
             return EventMotion.start(mapId, e, StoryState.get(server).page(mapId, e), route);

@@ -10,12 +10,30 @@ public final class ClientMaps {
 
     private ClientMaps() {}
 
-    /** New maps: chunks already drawn are drawn again with their tiles. */
-    public static void set(List<MapLayout> m) {
-        maps = List.copyOf(m);
+    /**
+     * The maps the server told: all of them ({@code all}: chunks already drawn are drawn again with their tiles), or
+     * one more built (only its own chunks are drawn again).
+     */
+    public static void set(List<MapLayout> m, boolean all) {
         Minecraft mc = Minecraft.getInstance();
+        if (all) {
+            maps = List.copyOf(m);
+            mc.execute(() -> {
+                if (mc.levelRenderer != null) mc.levelRenderer.allChanged();
+            });
+            return;
+        }
+        java.util.ArrayList<MapLayout> now = new java.util.ArrayList<>(maps);
+        for (MapLayout add : m) {
+            now.removeIf(old -> old.mapId() == add.mapId());
+            now.add(add);
+        }
+        maps = List.copyOf(now);
         mc.execute(() -> {
-            if (mc.levelRenderer != null) mc.levelRenderer.allChanged();
+            if (mc.levelRenderer == null || mc.level == null) return;
+            for (MapLayout add : m)
+                mc.levelRenderer.setBlocksDirty(add.ox(), mc.level.getMinY(), add.oz(),
+                        add.ox() + add.width() * MapLayout.BLOCKS, mc.level.getMaxY(), add.oz() + add.height() * MapLayout.BLOCKS);
         });
     }
 

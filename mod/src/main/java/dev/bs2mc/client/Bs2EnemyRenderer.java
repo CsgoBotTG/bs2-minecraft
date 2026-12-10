@@ -54,6 +54,12 @@ public class Bs2EnemyRenderer extends EntityRenderer<Bs2Enemy, Bs2EnemyRenderSta
             if (age < 1F) state.popups.add(new Bs2EnemyRenderState.Popup(Integer.toString(p.amount()), age, p.big() ? 0xFFB030 : 0xFFE0A0));
         }
         Telegraph.read(enemy.telegraph(), enemy.level().getGameTime(), partialTicks, state.telegraph);
+        state.parts.clear();
+        for (dev.bs2mc.combat.TelegraphData t : enemy.parts()) {
+            Telegraph.State part = new Telegraph.State();
+            Telegraph.read(t, enemy.level().getGameTime(), partialTicks, part);
+            state.parts.add(part);
+        }
         state.time = (enemy.tickCount + partialTicks) / 20.0F;
         state.dying = enemy.deathTime > 0 ? Math.min(1.0F, (enemy.deathTime + partialTicks) / 20.0F) : 0.0F;
     }
@@ -61,12 +67,13 @@ public class Bs2EnemyRenderer extends EntityRenderer<Bs2Enemy, Bs2EnemyRenderSta
     /** An enemy whose body is out of view may still lay its blow across the screen: then it is drawn anyway. */
     @Override
     protected boolean affectedByCulling(Bs2Enemy enemy) {
-        return enemy.telegraph().none() && enemy.arenaRadius() <= 0;   // (a boss's fog: all round the player)
+        return enemy.telegraph().none() && enemy.parts().isEmpty() && enemy.arenaRadius() <= 0;   // (a boss's fog: all round the player)
     }
 
     @Override
     public void submit(Bs2EnemyRenderState state, PoseStack poseStack, SubmitNodeCollector collector, CameraRenderState camera) {
         Telegraph.submit(state.telegraph, state.x, state.y, state.z, poseStack, collector);
+        for (Telegraph.State part : state.parts) Telegraph.submit(part, state.x, state.y, state.z, poseStack, collector);
         if (state.arenaR > 0) FogWall.submit((float) (state.arenaX - state.x), (float) (state.arenaY - state.y),
                 (float) (state.arenaZ - state.z), state.arenaR, state.time, poseStack, collector);
         poseStack.pushPose();

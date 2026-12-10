@@ -64,8 +64,19 @@ public final class Bs2Commands {
                                 .executes(ctx -> spawn(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "id"), false))
                                 .then(Commands.literal("boss")
                                         .executes(ctx -> spawn(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "id"), true)))))
+                .then(Commands.literal("story")
+                        .executes(ctx -> {
+                            String w = dev.bs2mc.story.StoryRunner.where();
+                            ctx.getSource().sendSuccess(() -> Component.literal("BS2: " + w), false);
+                            return 1;
+                        }))
                 .then(Commands.literal("build")
                         .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                        .then(Commands.literal("all").executes(ctx -> {      // every voxelized map now (a check: ~0.2 s a map)
+                            int n = dev.bs2mc.map.MapBuilder.buildAll();
+                            ctx.getSource().sendSuccess(() -> Component.literal("BS2: " + n + " maps to build, one each half a second (see the log)"), true);
+                            return n;
+                        }))
                         .then(Commands.argument("map", IntegerArgumentType.integer(1, 999))
                                 .executes(ctx -> build(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "map")))))
                 .then(Commands.literal("enter")

@@ -32,6 +32,7 @@ public final class EventMotion {
         int ownIp, stopTicks;
         boolean ownRepeat, ownSkippable, locked;
         int wanderFreq;                           // >0: wanders at random at this frequency whatever its page says (a roaming monster)
+        int blocked;                              // ticks the forced route's step has been blocked
         double jumpLeft;                          // (a jump: how far up it is drawn, in cells - fades to 0)
 
         /** The cell it stands on (or is stepping onto). */
@@ -107,8 +108,12 @@ public final class EventMotion {
     }
 
     /** A move route for event {@code e}: returns whether it is done (a repeating one never is). */
+    /** A forced route's step blocked this long (ticks, 3 s) is taken through whatever blocks it. */
+    static final int BLOCKED_TICKS = 60;
+
     public static java.util.function.BooleanSupplier start(int mapId, StoryData.Event e, StoryData.Page page, RObject route) {
         State s = of(mapId, e, page);
+        s.blocked = 0;
         s.route = route.list("list");
         s.repeat = route.b("repeat");
         s.skippable = route.b("skippable");
@@ -236,6 +241,10 @@ public final class EventMotion {
         List<Object> p = c.list("parameters");
         int code = c.i("code");
         boolean ok = true;
+        // a scene's route blocked for long (a player standing in the way: in the game the player stood still while it
+        // played, here they walk about): the step is taken through them, or the story would wait for ever
+        boolean wasThrough = s.through;
+        if (forced && s.blocked >= BLOCKED_TICKS) s.through = true;
         switch (code) {
             case 1 -> ok = go(g, s, 2);
             case 2 -> ok = go(g, s, 4);
@@ -287,8 +296,13 @@ public final class EventMotion {
             }
             default -> {}                                           // frequency, animations, opacity, sounds, scripts
         }
-        if (ok || skippable) { if (forced) s.ip++; else s.ownIp++; }
-        else s.waitTicks = 1;                                       // blocked: the same step again next tick
+        if (forced && s.blocked >= BLOCKED_TICKS && code != 37 && code != 38) s.through = wasThrough;
+        if (ok || skippable) {
+            if (forced) { s.ip++; s.blocked = 0; } else s.ownIp++;
+        } else {
+            s.waitTicks = 1;                                        // blocked: the same step again next tick
+            if (forced) s.blocked++;
+        }
     }
 
     /** One cell in direction {@code d} (2/4/6/8), if it can go there; turns that way either way. */

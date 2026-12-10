@@ -289,6 +289,16 @@ public final class Interpreter {
         for (int n = 0; n < PER_TICK && !awaiting && waitTicks == 0 && !stack.isEmpty() && !fighting(); n++) step();
     }
 
+    /** Where it stands, for a person looking into a story that does not go on: event, command, what it waits for. */
+    public String where() {
+        Frame f = stack.peek();
+        if (f == null) return "done";
+        Cmd c = f.index < f.list.size() ? f.list.get(f.index) : null;
+        return "map " + f.mapId + " event " + f.eventId + " command #" + f.index + (c == null ? "" : " (" + c.code() + ")")
+                + " depth " + stack.size() + (awaiting ? ", waits for an answer" : "") + (waitTicks > 0 ? ", waits " + waitTicks + " ticks" : "")
+                + (routeDone != null ? ", waits for a move route" : "") + (battle != null && battle.result() < 0 ? ", in a battle" : "");
+    }
+
     /** A battle it started goes on (the event waits for it). */
     public boolean fighting() {
         if (routeDone != null && routeDone.getAsBoolean()) routeDone = null;

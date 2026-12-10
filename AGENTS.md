@@ -53,6 +53,7 @@ tools/dev/shot.sh 45 -PshotAt=31,1.2,57 -PshotYaw=180          # скриншо�
 node tools/inspect/rv.mjs switch 28 [var]                      # где переключатель/переменная ставится и проверяется
 node tools/inspect/rv.mjs coverage                             # какие команды событий интерпретатор ещё не умеет
 # что ломается на настоящих событиях игры: /bs2 eventcheck all (или номера карт) → лог (исключения, зависания, пропуски)
+# сюжет «не идёт»: /bs2 story — событие и команда, на которой оно стоит; все карты построить: /bs2 build all (фоном, ~4 мин)
 # какие Ruby-строки игры мод ещё не исполняет: в игре (оператор) /bs2 skill [learn] <id>` — навыки героя; `/bs2 rubycheck → лог, или
 #   tools/dev/shot.sh 101 -PshotCmd="bs2 rubycheck" -PshotCmdTick=20; grep rubycheck $SHOT_LOG
 node tools/inspect/rv.mjs ce 1 11 | map 45 302 | db Items 1 | scripts <regex> | script <name> | maps [id]

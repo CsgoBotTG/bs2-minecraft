@@ -35,34 +35,43 @@ public record MapLayout(int mapId, int tilesetId, int ox, int oy, int oz, int wi
             Codec.BOOL.optionalFieldOf("vox", false).forGetter(MapLayout::vox)
     ).apply(i, MapLayout::new));
 
+    /**
+     * To a client (MapLayoutPayload). A map built from its .vox needs no tiles there (its blocks know their looks), and
+     * its column tops go as small numbers (height above the map's floor + 1, 0 for none): the whole game is hundreds
+     * of maps, all sent to a player as they join.
+     */
     public static final StreamCodec<RegistryFriendlyByteBuf, MapLayout> STREAM_CODEC = StreamCodec.of(
             (buf, m) -> {
                 buf.writeVarInt(m.mapId); buf.writeVarInt(m.tilesetId);
                 buf.writeInt(m.ox); buf.writeInt(m.oy); buf.writeInt(m.oz);
                 buf.writeVarInt(m.width); buf.writeVarInt(m.height);
-                for (int t : m.tiles) buf.writeVarInt(t);
+                buf.writeBoolean(m.vox);
+                if (!m.vox) for (int t : m.tiles) buf.writeVarInt(t);
                 buf.writeVarInt(m.tops.length);
-                for (int t : m.tops) buf.writeInt(t);
+                for (int t : m.tops) buf.writeVarInt(t == NO_TOP ? 0 : Math.max(0, t - m.oy + 1 + 1024));
                 buf.writeVarInt(m.standees.length);
                 for (int t : m.standees) buf.writeInt(t);
-                buf.writeBoolean(m.vox);
             },
             buf -> {
                 int map = buf.readVarInt(), ts = buf.readVarInt();
                 int x = buf.readInt(), y = buf.readInt(), z = buf.readInt();
                 int w = buf.readVarInt(), h = buf.readVarInt();
                 if (w <= 0 || h <= 0 || w > 1000 || h > 1000) throw new IllegalArgumentException("bad map size " + w + "x" + h);
-                int[] t = new int[w * h * 3];
+                boolean vox = buf.readBoolean();
+                int[] t = new int[vox ? 0 : w * h * 3];
                 for (int k = 0; k < t.length; k++) t[k] = buf.readVarInt();
                 int n = buf.readVarInt();
                 if (n != 0 && n != w * h) throw new IllegalArgumentException("bad map tops " + n);
                 int[] tops = new int[n];
-                for (int k = 0; k < tops.length; k++) tops[k] = buf.readInt();
+                for (int k = 0; k < tops.length; k++) {
+                    int v = buf.readVarInt();
+                    tops[k] = v == 0 ? NO_TOP : v - 1 - 1024 + y;
+                }
                 int ns = buf.readVarInt();
                 if (ns < 0 || ns > 1 << 20) throw new IllegalArgumentException("bad map standees " + ns);
                 int[] st = new int[ns];
                 for (int k = 0; k < ns; k++) st[k] = buf.readInt();
-                return new MapLayout(map, ts, x, y, z, w, h, t, tops, st, buf.readBoolean());
+                return new MapLayout(map, ts, x, y, z, w, h, t, tops, st, vox);
             });
 
     /** Does block column (x, z) lie on this map? */
@@ -73,7 +82,8 @@ public record MapLayout(int mapId, int tilesetId, int ox, int oy, int oz, int wi
     /** Tile of layer {@code layer} (0-2) of the cell under block column (x, z). */
     public int tileAt(int x, int z, int layer) {
         int cx = Math.floorDiv(x - ox, BLOCKS), cy = Math.floorDiv(z - oz, BLOCKS);
-        return tiles[(cx + cy * width) * 3 + layer];
+        int k = (cx + cy * width) * 3 + layer;
+        return k >= 0 && k < tiles.length ? tiles[k] : 0;            // (a client has no tiles of a .vox map)
     }
 
     /** Cell (column, row) of block column (x, z): {cx, cy}. */
@@ -91,7 +101,8 @@ public record MapLayout(int mapId, int tilesetId, int ox, int oy, int oz, int wi
 
     /** Tile of layer {@code layer} of cell (cx, cy), which must be {@link #inside}. */
     public int tile(int cx, int cy, int layer) {
-        return tiles[(cx + cy * width) * 3 + layer];
+        int k = (cx + cy * width) * 3 + layer;
+        return k < tiles.length ? tiles[k] : 0;
     }
 
     /** The y of the top block of cell (cx, cy)'s column; {@link #NO_TOP} for none or off the map. */

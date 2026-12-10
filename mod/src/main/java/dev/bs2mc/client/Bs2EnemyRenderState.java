@@ -14,6 +14,8 @@ public class Bs2EnemyRenderState extends EntityRenderState {
     public dev.bs2mc.entity.Bs2Enemy.Phase phase = dev.bs2mc.entity.Bs2Enemy.Phase.CHASE;
     /** The blow's area on the floor (shape 0: none). */
     public final Telegraph.State telegraph = new Telegraph.State();
+    /** A boss's move: its areas still to come. */
+    public final java.util.List<Telegraph.State> parts = new java.util.ArrayList<>();
     /** Health 0..1, and whether to show the bar over it (hurt, not a boss - a boss has its bar at the top). */
     public float health = 1F;
     public boolean showBar;

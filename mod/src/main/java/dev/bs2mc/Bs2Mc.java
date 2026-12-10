@@ -60,6 +60,7 @@ public class Bs2Mc {
 
     static {
         DATA_SERIALIZERS.register("telegraph", () -> TelegraphData.SERIALIZER);
+        DATA_SERIALIZERS.register("telegraph_list", () -> TelegraphData.LIST_SERIALIZER);
     }
 
     /**

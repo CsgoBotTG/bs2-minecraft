@@ -42,6 +42,10 @@ public record TelegraphData(int shape, double x, double z, double y, double aim,
      */
     public static final EntityDataSerializer<TelegraphData> SERIALIZER = EntityDataSerializer.forValueType(STREAM_CODEC);
 
+    /** Several areas at once (a boss's move: a cross of lines, a rain of blasts...), each with its own landing tick. */
+    public static final EntityDataSerializer<java.util.List<TelegraphData>> LIST_SERIALIZER =
+            EntityDataSerializer.forValueType(STREAM_CODEC.apply(net.minecraft.network.codec.ByteBufCodecs.list(64)));
+
     public boolean none() {
         return shape == 0;
     }

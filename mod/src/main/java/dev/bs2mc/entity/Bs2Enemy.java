@@ -88,6 +88,8 @@ public class Bs2Enemy extends Monster {
      * The area of the blow being wound up, for clients to draw on the floor ({@link TelegraphData#NONE} when none).
      */
     private static final EntityDataAccessor<TelegraphData> TELEGRAPH = SynchedEntityData.defineId(Bs2Enemy.class, TelegraphData.SERIALIZER);
+    /** A boss's own move (BossMoves): its areas still to come, each filling to its own landing tick. */
+    private static final EntityDataAccessor<java.util.List<TelegraphData>> PARTS = SynchedEntityData.defineId(Bs2Enemy.class, TelegraphData.LIST_SERIALIZER);
     /** What is left of the groggy gauge, 0-1 (in steps of 1/62, for the bar); -1 when it has none. */
     private static final EntityDataAccessor<Float> GROGGY = SynchedEntityData.defineId(Bs2Enemy.class, EntityDataSerializers.FLOAT);
     /** A boss fight's arena (the fog round it): its middle and radius in blocks; radius 0 when there is none. */
@@ -119,6 +121,14 @@ public class Bs2Enemy extends Monster {
     Moves.Style style;
     Moves.Plan plan;
     dev.bs2mc.combat.AttackZone zone;
+    /** A boss's own move (BossMoves) going on: its plan, its areas (blocks) with their landing ticks, hits per player. */
+    dev.bs2mc.combat.BossMoves.Plan move;
+    final java.util.List<EnemyCombatGoal.MovePart> moveParts = new java.util.ArrayList<>();
+    final java.util.Map<java.util.UUID, Integer> moveHits = new java.util.HashMap<>();
+    /** No boss move before this game tick (VR BOSS_MOVE_REST: 2.5-5 s between them). */
+    long nextMove;
+    /** A boss's next skill, chosen while it closes in (a move of its own starts from as far as it reaches). */
+    dev.bs2mc.data.SkillData pending;
     private ServerBossEvent bossEvent;
     /** The groggy gauge on the server ({@link Groggy}): what is left, its size (for enemy {@code grogOf}), emptied, last blow. */
     private double grog, grogMax;
@@ -195,6 +205,7 @@ public class Bs2Enemy extends Monster {
         builder.define(PHASE, (byte) 0);
         builder.define(BOSS, false);
         builder.define(TELEGRAPH, TelegraphData.NONE);
+        builder.define(PARTS, java.util.List.of());
         builder.define(GROGGY, -1.0F);
         builder.define(ARENA_X, 0.0F);
         builder.define(ARENA_Y, 0.0F);
@@ -323,6 +334,20 @@ public class Bs2Enemy extends Monster {
         if (phase() == Phase.STAGGER && p != Phase.STAGGER) groggyRefill();     // up again: the gauge is full
         this.entityData.set(PHASE, (byte) p.ordinal());
         if (p != Phase.WINDUP && !telegraph().none()) this.entityData.set(TELEGRAPH, TelegraphData.NONE);
+        if (p != Phase.WINDUP) {                     // (a Break, a stagger: the move's areas still to come go with it)
+            move = null;
+            moveParts.clear();
+            if (!parts().isEmpty()) this.entityData.set(PARTS, java.util.List.of());
+        }
+    }
+
+    /** A boss's move: the areas still to come (clients draw them); empty when it makes none. */
+    public java.util.List<TelegraphData> parts() {
+        return this.entityData.get(PARTS);
+    }
+
+    void setParts(java.util.List<TelegraphData> parts) {
+        this.entityData.set(PARTS, java.util.List.copyOf(parts));
     }
 
     /** The blow's area on the floor ({@link #TELEGRAPH}); NONE when it winds nothing up. */

@@ -1,6 +1,7 @@
 package dev.bs2mc.entity;
 
 import dev.bs2mc.combat.AttackZone;
+import dev.bs2mc.combat.BossMoves;
 import dev.bs2mc.combat.Formula;
 import dev.bs2mc.combat.Moves;
 import dev.bs2mc.combat.PlayerCombat;
@@ -85,7 +86,7 @@ public class EnemyCombatGoal extends Goal {
         enemy.timer -= DT;
         switch (enemy.phase()) {
             case CHASE -> chase(level, target);
-            case WINDUP -> windup(level, target);
+            case WINDUP -> { if (enemy.move != null) moveTick(level, target); else windup(level, target); }
             default -> {                                     // RECOVER, STAGGER, GUARD: wait it out
                 enemy.getNavigation().stop();
                 if (enemy.timer <= 0) {
@@ -106,8 +107,25 @@ public class EnemyCombatGoal extends Goal {
         double dist = Math.hypot(target.getX() - enemy.getX(), target.getZ() - enemy.getZ());
         double reach = body + (1.8 + preferredRange()) * M;
         double strike = enemy.isBoss() ? Math.max(reach, body + 4.5 * M) : reach;
+        // a boss: a skill with a move of its own starts from wherever that move reaches (a charge from afar, a leap,
+        // a rain of blows...); its other skills wait until it is close (VR combat/enemies.js)
+        if (enemy.isBoss() && enemy.cooldown <= 0 && level.getGameTime() >= enemy.nextMove && attackersOn(level, target) < MAX_ATTACKERS) {
+            if (enemy.pending == null) enemy.pending = chooseSkill();
+            if (BossMoves.family(enemy.pending) != null) {
+                SkillData s = enemy.pending;
+                enemy.skill = s;
+                enemy.style = Moves.style(s);
+                enemy.comboStep = 0;
+                if (beginMove(level, target, s)) {
+                    enemy.pending = null;
+                    return;
+                }
+            }
+        }
         if (enemy.cooldown <= 0 && dist < strike + 0.3 * M && enemy.hasLineOfSight(target) && attackersOn(level, target) < MAX_ATTACKERS) {
-            begin(level, target, chooseSkill());
+            SkillData s = enemy.pending != null ? enemy.pending : chooseSkill();
+            enemy.pending = null;
+            begin(level, target, s);
             return;
         }
         if (dist > reach - 0.2 * M) {
@@ -173,6 +191,7 @@ public class EnemyCombatGoal extends Goal {
             }
             default -> { }
         }
+        if (enemy.isBoss() && level.getGameTime() >= enemy.nextMove && beginMove(level, target, s)) return;
         int agi = enemy.params()[6];
         enemy.plan = Moves.plan(s, enemy.style, enemy.isBoss(), enemy.getBbWidth() / 2.0 / M);
         boolean execution = enemy.plan != null && Moves.executes(s);
@@ -403,6 +422,201 @@ public class EnemyCombatGoal extends Goal {
                 level.playSound(null, enemy.getX(), enemy.getY(), enemy.getZ(), SoundEvents.BLAZE_SHOOT, SoundSource.HOSTILE, 0.8F, 1.2F);
             }
         }
+    }
+
+    // ---- a boss's own moves (BossMoves: VR bossacts.js / bossmoves.js) ------------------------------------------
+
+    /** One area of a boss's move, in blocks: the floor's height there, the tick it lands, and whether it has. */
+    static final class MovePart {
+        final AttackZone zone;
+        final double y;
+        final long at;
+        boolean done;
+
+        MovePart(AttackZone zone, double y, long at) {
+            this.zone = zone;
+            this.y = y;
+            this.at = at;
+        }
+    }
+
+    /** The skill as one of the boss's own moves, if it is one and the player is in its reach: true when it began. */
+    private boolean beginMove(ServerLevel level, LivingEntity target, SkillData s) {
+        BossMoves.Family fam = BossMoves.family(s);
+        if (fam == null) return false;
+        double body = enemy.getBbWidth() / 2.0 / M;
+        double ex = enemy.getX() / M, ez = enemy.getZ() / M, tx = target.getX() / M, tz = target.getZ() / M;
+        if (!BossMoves.fits(fam, Math.hypot(tx - ex, tz - ez), body, enemy.hasLineOfSight(target))) return false;
+        BossMoves.Plan plan = BossMoves.plan(fam, s, ex, ez, body, tx, tz, rnd,
+                (a, max) -> clearRun(level, a, max * M) / M,
+                (x, z) -> standable(level, x * M, target.getY(), z * M));
+        if (plan.parts().isEmpty()) return false;
+        enemy.move = plan;
+        enemy.plan = null;
+        enemy.zone = null;
+        enemy.moveParts.clear();
+        enemy.moveHits.clear();
+        enemy.aim = Math.atan2(target.getZ() - enemy.getZ(), target.getX() - enemy.getX());
+        double t = plan.windup() * (enemy.bossPhase() > 0 ? 0.85 : 1);
+        enemy.windupStart = level.getGameTime();
+        enemy.windupEnd = enemy.windupStart + Math.round(t * 20);
+        enemy.windupAge = 0;
+        enemy.timer0 = t;
+        enemy.timer = t + plan.length() - plan.windup() + 0.05;
+        java.util.List<TelegraphData> shown = new java.util.ArrayList<>();
+        int color = plan.certain() ? (plan.blockable() ? PURPLE : CRIMSON) : plan.blockable() ? ORANGE : PINK;
+        for (BossMoves.Part part : plan.parts()) {
+            AttackZone z = part.zone();
+            AttackZone b = new AttackZone(z.shape(), z.x() * M, z.z() * M, z.aim(), z.radius() * M, z.half(), z.width() * M);
+            // (the floor there: the player's where the area lies round them, the boss's where it starts at the boss)
+            double cx = b.shape() == AttackZone.Shape.LINE ? b.x() + Math.cos(b.aim()) * b.radius() / 2 : b.x();
+            double cz = b.shape() == AttackZone.Shape.LINE ? b.z() + Math.sin(b.aim()) * b.radius() / 2 : b.z();
+            boolean nearPlayer = Math.hypot(cx - target.getX(), cz - target.getZ()) < Math.hypot(cx - enemy.getX(), cz - enemy.getZ());
+            double y = (nearPlayer ? target.getY() : enemy.getY()) + 0.1;
+            long at = enemy.windupEnd + Math.round(part.at() * 20);
+            enemy.moveParts.add(new MovePart(b, y, at));
+            shown.add(new TelegraphData(b.shape().ordinal() + 1, b.x(), b.z(), y, b.aim(), b.radius(), b.half(), b.width(), color,
+                    enemy.windupStart, at));
+        }
+        enemy.setParts(shown);
+        enemy.setPhase(Bs2Enemy.Phase.WINDUP);
+        enemy.getNavigation().stop();
+        level.playSound(null, enemy.getX(), enemy.getY(), enemy.getZ(), plan.heavy() ? SoundEvents.RAVAGER_ROAR : SoundEvents.EVOKER_PREPARE_ATTACK,
+                SoundSource.HOSTILE, 1.0F, 0.9F);
+        return true;
+    }
+
+    /** Can one stand at (x, z) near height {@code y}: floor under it, room above it. */
+    private static boolean standable(ServerLevel level, double x, double y, double z) {
+        for (int dy = 1; dy >= -2; dy--) {
+            net.minecraft.core.BlockPos p = net.minecraft.core.BlockPos.containing(x, y - 0.5 + dy, z);
+            if (level.getBlockState(p).getCollisionShape(level, p).isEmpty()) continue;
+            net.minecraft.core.BlockPos up = p.above();
+            return level.getBlockState(up).getCollisionShape(level, up).isEmpty();
+        }
+        return false;
+    }
+
+    /** Each tick of a boss's move: it turns to its aim, every area lands at its tick, then it gets its breath back. */
+    private void moveTick(ServerLevel level, LivingEntity target) {
+        enemy.getNavigation().stop();
+        enemy.windupAge += DT;
+        BossMoves.Plan plan = enemy.move;
+        long now = level.getGameTime();
+        double lookX = enemy.getX() + Math.cos(enemy.aim) * 4, lookZ = enemy.getZ() + Math.sin(enemy.aim) * 4;
+        enemy.getLookControl().setLookAt(lookX, enemy.getEyeY(), lookZ, 30.0F, 30.0F);
+        boolean left = false, struck = false;
+        for (MovePart part : enemy.moveParts) {
+            if (part.done) continue;
+            if (part.at - now == Telegraph_FLASH_TICKS)
+                level.playSound(null, enemy.getX(), enemy.getY(), enemy.getZ(), SoundEvents.NOTE_BLOCK_HAT.value(), SoundSource.HOSTILE, 1.0F, 1.6F);
+            if (part.at > now) { left = true; continue; }
+            part.done = true;
+            struck = true;
+            strikePart(level, plan, part);
+            if (enemy.phase() != Bs2Enemy.Phase.WINDUP || enemy.move == null) return;   // (it fell, a Break...)
+        }
+        if (struck) {
+            java.util.List<TelegraphData> still = new java.util.ArrayList<>();
+            for (TelegraphData t : enemy.parts()) if (t.end() > now) still.add(t);
+            enemy.setParts(still);
+        }
+        if (left) return;
+        enemy.move = null;
+        enemy.moveParts.clear();
+        enemy.setPhase(Bs2Enemy.Phase.RECOVER);
+        enemy.timer = (plan.heavy() || !plan.blockable() ? Moves.RECOVER_HEAVY : Moves.RECOVER_PLAIN) + rnd.nextDouble() * 0.3;
+        enemy.nextMove = now + Math.round((2.5 + rnd.nextDouble() * 2.5) * 20);
+    }
+
+    private static final long Telegraph_FLASH_TICKS = 4;
+
+    /** One area of the move lands: what the boss does with it (a charge, a leap, a blink), the blast, the blows. */
+    private void strikePart(ServerLevel level, BossMoves.Plan plan, MovePart part) {
+        AttackZone z = part.zone;
+        switch (plan.motion()) {
+            case CHARGE, BLINK -> {
+                double body = enemy.getBbWidth() / 2.0;
+                double len = Math.max(0, z.radius() - body);
+                if (plan.motion() == BossMoves.Motion.BLINK) blinkTo(level, z.x(), part.y, z.z());
+                dash(level, z.x(), z.z(), z.aim(), len, part.y);
+            }
+            case LEAP -> blinkTo(level, z.x(), part.y, z.z());
+            default -> { }
+        }
+        // the blast as it lands
+        switch (z.shape()) {
+            case CIRCLE -> {
+                level.sendParticles(ParticleTypes.EXPLOSION, z.x(), part.y + 0.3, z.z(), Math.max(1, (int) (z.radius() / 2)), z.radius() / 3, 0.2, z.radius() / 3, 0);
+                level.playSound(null, z.x(), part.y, z.z(), SoundEvents.GENERIC_EXPLODE.value(), SoundSource.HOSTILE, 0.6F, 1.2F);
+            }
+            case SECTOR -> {
+                level.sendParticles(ParticleTypes.SWEEP_ATTACK, enemy.getX() + Math.cos(z.aim()) * 2, part.y + 1, enemy.getZ() + Math.sin(z.aim()) * 2, 5, 1.2, 0.3, 1.2, 0);
+                level.playSound(null, enemy.getX(), enemy.getY(), enemy.getZ(), SoundEvents.PLAYER_ATTACK_SWEEP, SoundSource.HOSTILE, 1.0F, 0.7F);
+            }
+            case LINE -> {
+                int n = (int) Math.clamp(z.radius() * 1.5, 3, 40);
+                for (int i = 0; i <= n; i++) {
+                    double d = z.radius() * i / n;
+                    level.sendParticles(ParticleTypes.CRIT, z.x() + Math.cos(z.aim()) * d, part.y + 0.4, z.z() + Math.sin(z.aim()) * d, 2, z.width() / 4, 0.2, z.width() / 4, 0);
+                }
+                level.playSound(null, z.x(), part.y, z.z(), SoundEvents.TRIDENT_THROW.value(), SoundSource.HOSTILE, 0.8F, 0.8F);
+            }
+        }
+        SkillData s = enemy.skill;
+        int[] me = enemy.params();
+        double reach = z.radius() + z.width() + 2;
+        double cx = z.shape() == AttackZone.Shape.LINE ? z.x() + Math.cos(z.aim()) * z.radius() / 2 : z.x();
+        double cz = z.shape() == AttackZone.Shape.LINE ? z.z() + Math.sin(z.aim()) * z.radius() / 2 : z.z();
+        AABB box = new AABB(cx - reach, part.y - 3, cz - reach, cx + reach, part.y + enemy.getBbHeight() + 3, cz + reach);
+        double drained = 0;
+        for (Player pl : level.getEntitiesOfClass(Player.class, box, pl -> pl.isAlive() && !pl.isSpectator())) {
+            if (!z.contains(pl.getX(), pl.getZ(), pl.getBbWidth() / 2.0)) continue;
+            int got0 = enemy.moveHits.getOrDefault(pl.getUUID(), 0);
+            if (got0 >= plan.cap()) continue;                 // (a rain: no more of it on one player than its hits)
+            enemy.moveHits.put(pl.getUUID(), got0 + 1);
+            int[] hero = PlayerStates.withRates(dev.bs2mc.rpg.Hero.params(pl), pl);
+            double raw = rawDamage(s, me, hero) * (plan.parts().size() == 1 ? plan.cap() : 1);
+            float dmg = (float) (raw / hero[0] * pl.getMaxHealth());
+            PlayerCombat.Outcome got = PlayerCombat.takeBlow(level, pl, enemy, dmg, plan.blockable(), plan.certain());
+            double share = got == PlayerCombat.Outcome.HIT ? 1 : got == PlayerCombat.Outcome.GUARDED ? PlayerCombat.GUARD_MULT : 0;
+            if (got == PlayerCombat.Outcome.HIT && raw > 0) PlayerStates.struck(pl, level.getGameTime(), enemy.getRandom());
+            if (share > 0) for (SkillData.Effect e : s.addsStates()) {
+                StateData st = Bs2Game.state(e.dataId());
+                if (st != null) PlayerStates.tryAdd(level, pl, st, e.value1(), enemy.getRandom());
+            }
+            drained += raw * share;
+        }
+        if (s.damageType() == 5 && drained > 0) enemy.heal((float) (drained * enemy.hpScale()));
+    }
+
+    /** Gone in a puff and there at (x, y, z) - if the body fits there and it stays in its arena. */
+    private void blinkTo(ServerLevel level, double x, double y, double z) {
+        if (!fits(level, x, y, z)) return;
+        level.sendParticles(ParticleTypes.LARGE_SMOKE, enemy.getX(), enemy.getY() + 1, enemy.getZ(), 12, 0.4, 0.8, 0.4, 0.02);
+        enemy.teleportTo(x, y, z);
+        level.sendParticles(ParticleTypes.LARGE_SMOKE, x, y + 1, z, 12, 0.4, 0.8, 0.4, 0.02);
+        level.playSound(null, x, y, z, SoundEvents.ENDERMAN_TELEPORT, SoundSource.HOSTILE, 0.8F, 0.7F);
+    }
+
+    /** Runs along a band: on to its far end (as far as the body fits), a trail behind it. */
+    private void dash(ServerLevel level, double x, double z, double aim, double len, double y) {
+        double c = Math.cos(aim), s = Math.sin(aim);
+        double best = -1;
+        for (double d = len; d > 0; d -= 0.5) if (fits(level, x + c * d, y, z + s * d)) { best = d; break; }
+        if (best <= 0) return;
+        for (double d = 0; d < best; d += 0.7)
+            level.sendParticles(ParticleTypes.CLOUD, x + c * d, y + 0.3, z + s * d, 1, 0.2, 0.1, 0.2, 0);
+        enemy.teleportTo(x + c * best, y, z + s * best);
+    }
+
+    private boolean fits(ServerLevel level, double x, double y, double z) {
+        if (enemy.arenaRadius() > 0) {
+            Vec3 c = enemy.arenaCenter();
+            if (Math.hypot(x - c.x, z - c.z) > enemy.arenaRadius() - 1.5) return false;
+        }
+        AABB at = enemy.getDimensions(enemy.getPose()).makeBoundingBox(x, y, z);
+        return level.noCollision(enemy, at) && standable(level, x, y + 0.5, z);
     }
 
     // ---- the telegraph -----------------------------------------------------------------------------------------

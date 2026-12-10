@@ -84,6 +84,8 @@ public final class MapBuilder {
      * background one at a time ({@link #tick}); a map the party goes to before that is built then ({@link MapWorld#ensure}).
      */
     public static void prebuild(net.minecraft.server.MinecraftServer server) {
+        loading = 0;
+        loadingChunks.clear();
         QUEUE.clear();
         QUEUED.clear();
         NEAR.clear();
@@ -120,19 +122,73 @@ public final class MapBuilder {
                 }
             }
         }
-        while (!QUEUE.isEmpty()) {
-            int id = QUEUE.pollFirst();
-            QUEUED.remove(id);
-            boolean done = false;
-            for (MapLayout m : MapPlacements.get(level).maps()) if (m.mapId() == id && current(m)) { done = true; break; }
-            if (done) continue;
+        // the next map's chunks are loaded (generated) in the background first - loading them on the server's thread
+        // as it builds held the game up for a third of a second a map - then it is built at once
+        if (loading != 0) {
+            boolean ready = true;
+            for (net.minecraft.world.level.ChunkPos c : loadingChunks) if (!level.getChunkSource().hasChunk(c.x(), c.z())) { ready = false; break; }
+            if (!ready && server.getTickCount() - loadingSince < 600) return;
+            int id = loading;
+            loading = 0;
             try {
-                MapWorld.ensure(level, id);
+                if (!built(level, id)) MapWorld.ensure(level, id);
             } catch (IOException | RuntimeException e) {
                 com.mojang.logging.LogUtils.getLogger().warn("BS2: could not build map {}: {}", id, e.toString());
             }
+            for (net.minecraft.world.level.ChunkPos c : loadingChunks)
+                level.getChunkSource().removeTicketWithRadius(net.minecraft.server.level.TicketType.PLAYER_LOADING, c, 0);
+            loadingChunks.clear();
             return;
         }
+        while (!QUEUE.isEmpty()) {
+            int id = QUEUE.pollFirst();
+            QUEUED.remove(id);
+            if (built(level, id)) continue;
+            int[] size = size(id);
+            BlockPos c = MapWorld.corner(id);
+            for (int cz = (c.getZ() - 2) >> 4; cz <= (c.getZ() + size[1] * MapLayout.BLOCKS + 2) >> 4; cz++)
+                for (int cx = (c.getX() - 2) >> 4; cx <= (c.getX() + size[0] * MapLayout.BLOCKS + 2) >> 4; cx++) {
+                    var pos = new net.minecraft.world.level.ChunkPos(cx, cz);
+                    level.getChunkSource().addTicketWithRadius(net.minecraft.server.level.TicketType.PLAYER_LOADING, pos, 0);
+                    loadingChunks.add(pos);
+                }
+            loading = id;
+            loadingSince = server.getTickCount();
+            return;
+        }
+    }
+
+    private static int loading;
+    private static long loadingSince;
+    private static final java.util.List<net.minecraft.world.level.ChunkPos> loadingChunks = new java.util.ArrayList<>();
+
+    private static boolean built(ServerLevel level, int id) {
+        for (MapLayout m : MapPlacements.get(level).maps()) if (m.mapId() == id && current(m)) return true;
+        return false;
+    }
+
+    /** Map {@code mapId}'s size in cells {width, height}, from its JSON (a big guess when it cannot be read). */
+    private static int[] size(int mapId) {
+        try {
+            JsonObject json = JsonParser.parseString(Files.readString(jsonOf(mapId), StandardCharsets.UTF_8)).getAsJsonObject();
+            return new int[] {json.get("width").getAsInt(), json.get("height").getAsInt()};
+        } catch (IOException | RuntimeException e) {
+            return new int[] {64, 64};
+        }
+    }
+
+    /**
+     * Every voxelized map queued to be built in the background (a check of all of them: one a {@link #tick} - built
+     * in one go, the chunks of hundreds of maps stay loaded and the server runs out of memory). Returns how many.
+     */
+    public static int buildAll() {
+        int n = 0;
+        for (int id = 1; id <= 999; id++) {
+            if (!Files.isRegularFile(voxOf(id)) || !QUEUED.add(id)) continue;
+            QUEUE.addLast(id);
+            n++;
+        }
+        return n;
     }
 
     private static Path voxOf(int mapId) {
@@ -200,7 +256,7 @@ public final class MapBuilder {
         }
         MapLayout layout = new MapLayout(mapId, tilesetId, ox, oy, oz, w, h, tiles, tops, standees, false);
         MapPlacements.get(level).add(layout);
-        for (ServerPlayer pl : level.players()) send(pl);
+        for (ServerPlayer pl : level.players()) added(pl, layout);
         return layout;
     }
 
@@ -274,7 +330,7 @@ public final class MapBuilder {
                 mapId, placed, (t1 - t0) / 1_000_000, (System.nanoTime() - t1) / 1_000_000);
         MapLayout layout = new MapLayout(mapId, BUILD, ox, oy, oz, v.width, v.height, new int[v.width * v.height * 3], tops, new int[0], true);
         MapPlacements.get(level).add(layout);
-        for (ServerPlayer pl : level.players()) send(pl);
+        for (ServerPlayer pl : level.players()) added(pl, layout);
         return layout;
     }
 
@@ -362,9 +418,15 @@ public final class MapBuilder {
         return new int[] {json.get("width").getAsInt() / 2, json.get("height").getAsInt() / 2};
     }
 
-    /** Tells {@code player} every map built in their level. */
+    /** Tells {@code player} every map built in their level (as they come into it). */
     public static void send(ServerPlayer player) {
         if (!player.connection.hasChannel(MapLayoutPayload.TYPE)) return;
-        PacketDistributor.sendToPlayer(player, new MapLayoutPayload(MapPlacements.get(player.level()).maps()));
+        PacketDistributor.sendToPlayer(player, new MapLayoutPayload(MapPlacements.get(player.level()).maps(), true));
+    }
+
+    /** Tells {@code player} of one map just built (or built again) in their level. */
+    private static void added(ServerPlayer player, MapLayout m) {
+        if (!player.connection.hasChannel(MapLayoutPayload.TYPE)) return;
+        PacketDistributor.sendToPlayer(player, new MapLayoutPayload(List.of(m), false));
     }
 }
