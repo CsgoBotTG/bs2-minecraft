@@ -212,7 +212,7 @@ public class EnemyCombatGoal extends Goal {
     private double clearRun(ServerLevel level, double aim, double max) {
         Vec3 from = new Vec3(enemy.getX(), enemy.getY() + enemy.getBbHeight() * 0.6, enemy.getZ());
         Vec3 to = from.add(Math.cos(aim) * max, 0, Math.sin(aim) * max);
-        var hit = level.clip(new ClipContext(from, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, enemy));
+        var hit = level.clip(new ClipContext(from, to, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, enemy));
         return hit.getType() == HitResult.Type.MISS ? max : Math.max(0.5, hit.getLocation().distanceTo(from));
     }
 
@@ -220,11 +220,12 @@ public class EnemyCombatGoal extends Goal {
         enemy.getNavigation().stop();
         enemy.windupAge += DT;
         Moves.Plan p = enemy.plan;
-        // a sure hit keeps turning to the player, a shot's line too, until it flies; an area on the player's spot stays
+        // a sure hit keeps turning to the player, a shot's line too - until a moment before it flies (it held on to the
+        // player to the last tick: no step aside got out of it); an area on the player's spot stays
         // where it was laid - but one that follows does, and a death circle does until a moment before it strikes
         boolean keepOn = p != null && (p.onTarget()
                 ? p.follow() || (p.lockAt() >= 0 && enemy.timer > p.lockAt())
-                : p.certain() || p.shot());
+                : p.certain() || (p.shot() && enemy.timer > Moves.SHOT_LOCK));
         if (target != null && keepOn) {
             enemy.aim = Math.atan2(target.getZ() - enemy.getZ(), target.getX() - enemy.getX());
             enemy.zone = zone(level, target);

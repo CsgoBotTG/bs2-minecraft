@@ -8,6 +8,8 @@
 //   node tools/inspect/rv.mjs db Items 1 [2 3]   entries of a database file (Actors, Classes, Items, Weapons, Armors,
 //                                                Enemies, Skills, States, Troops, Animations, System...) as JSON
 //   node tools/inspect/rv.mjs maps [id]          the map tree (MapInfos): id, name in the editor | name on screen
+//   node tools/inspect/rv.mjs switch 28 [var]    where switch 28 (or with "var": variable 28) is set (121/122) or checked
+//                                                (page conditions, 111) over every map and common event
 //   node tools/inspect/rv.mjs coverage [ids|all] event commands the mod's interpreter does not run yet, counted over
 //                                                maps (default: the playable slice) and all common events
 //
@@ -51,6 +53,28 @@ function supported() {
 
 const [cmd, ...args] = process.argv.slice(2);
 switch (cmd) {
+  case 'switch': {
+    const id = Number(args[0]), isVar = args[1] === 'var';
+    const setCode = isVar ? 122 : 121;
+    const look = (where, list) => list.forEach((c, i) => {
+      const code = at(c, 'code'), p = at(c, 'parameters') || [];
+      const hit = (code === setCode && p[0] <= id && id <= p[1]) || (code === 111 && p[0] === (isVar ? 1 : 0) && p[1] === id);
+      if (hit) console.log(where, '#' + i + ':', line(c).trim());
+    });
+    const ce = load('CommonEvents');
+    ce.forEach((e, k) => { if (e) look(`CE ${k} ${str(at(e, 'name'))}`, at(e, 'list') || []); });
+    for (const f of fs.readdirSync(path.join(GAME, 'Data')).filter(f => /^Map\d{3}\.rvdata2$/.test(f)).sort()) {
+      const mid = Number(f.slice(3, 6));
+      for (const ev of events(load(f.replace('.rvdata2', '')))) (at(ev, 'pages') || []).forEach((pg, pi) => {
+        const cnd = at(pg, 'condition');
+        const w = `map${mid} ev${at(ev, 'id')} (${at(ev, 'x')},${at(ev, 'y')}) p${pi}`;
+        if (!isVar && ((at(cnd, 'switch1_valid') && at(cnd, 'switch1_id') === id) || (at(cnd, 'switch2_valid') && at(cnd, 'switch2_id') === id))) console.log(w, 'page condition');
+        if (isVar && at(cnd, 'variable_valid') && at(cnd, 'variable_id') === id) console.log(w, 'page condition >=', at(cnd, 'variable_value'));
+        look(w, at(pg, 'list') || []);
+      });
+    }
+    break;
+  }
   case 'ce': {
     const ce = load('CommonEvents');
     for (const id of args.map(Number)) {

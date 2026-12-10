@@ -111,6 +111,40 @@ public final class StoryRunner {
         return false;
     }
 
+    private static final Map<java.util.UUID, Long> lastBump = new java.util.HashMap<>();
+
+    /**
+     * A player walking into an event that stands in the way (priority "same as characters": a door, someone) and starts
+     * on touch: the game starts it when the player tries to step into its cell (one cannot stand on it). Where their keys
+     * move them, a little ahead of where they stand; at most once a second.
+     */
+    public static boolean bump(ServerPlayer player, MapLayout m) {
+        if (current != null) return false;
+        var in = player.getLastClientInput();
+        double fw = (in.forward() ? 1 : 0) - (in.backward() ? 1 : 0), side = (in.left() ? 1 : 0) - (in.right() ? 1 : 0);
+        if (fw == 0 && side == 0) return false;
+        double yaw = Math.toRadians(player.getYRot());
+        double mx = -Math.sin(yaw) * fw + Math.cos(yaw) * side, mz = Math.cos(yaw) * fw + Math.sin(yaw) * side;
+        double l = Math.sqrt(mx * mx + mz * mz);
+        int bx = (int) Math.floor(player.getX() + mx / l * 0.9), bz = (int) Math.floor(player.getZ() + mz / l * 0.9);
+        if (!m.covers(bx, bz)) return false;
+        int x = m.cellX(bx), y = m.cellY(bz);
+        if (x == m.cellX(player.getBlockX()) && y == m.cellY(player.getBlockZ())) return false;
+        long now = player.level().getGameTime();
+        Long last = lastBump.get(player.getUUID());
+        if (last != null && now - last < 20) return false;
+        StoryState s = StoryState.get(player.level().getServer());
+        for (StoryData.Event e : StoryData.events(m.mapId())) {
+            if (!at(m.mapId(), e, x, y)) continue;
+            StoryData.Page p = s.page(m.mapId(), e);
+            if (p == null || (p.trigger() != 1 && p.trigger() != 2) || p.priority() != 1 || p.through() || empty(p)) continue;
+            lastBump.put(player.getUUID(), now);
+            start(player.level().getServer(), player, m.mapId(), e, p, null);
+            return true;
+        }
+        return false;
+    }
+
     /** Whether the map has the game's events at all (without the game: none, and the exits work by themselves). */
     public static boolean knows(int mapId) {
         return !StoryData.events(mapId).isEmpty();
@@ -124,14 +158,33 @@ public final class StoryRunner {
         if (m == null) return null;
         StoryState s = StoryState.get(player.level().getServer());
         int bx = player.getBlockX(), bz = player.getBlockZ(), cx = m.cellX(bx), cy = m.cellY(bz);
-        // the way they look, as the game's 4 directions; the cell 1.6 blocks ahead (the next one if that is their own)
-        float yaw = net.minecraft.util.Mth.wrapDegrees(player.getYRot());
-        int dx = 0, dy = 0;
-        if (yaw >= -45 && yaw < 45) dy = 1; else if (yaw >= 45 && yaw < 135) dx = -1; else if (yaw >= -135 && yaw < -45) dx = 1; else dy = -1;
-        int fx = m.cellX((int) Math.floor(player.getX() + dx * 1.6)), fy = m.cellY((int) Math.floor(player.getZ() + dy * 1.6));
-        if (fx == cx && fy == cy) { fx += dx; fy += dy; }
-        Found f = find(m.mapId(), s, fx, fy, true);
-        return f != null ? f : find(m.mapId(), s, cx, cy, false);
+        // what the player looks at, roughly: the event within reach (about a cell and a half) whose cell is nearest the
+        // way they look - not only the one cell straight ahead in the game's four directions, which needed the view
+        // just so (a cell is 2 blocks; one stands anywhere in it)
+        double yaw = Math.toRadians(player.getYRot());
+        double lx = -Math.sin(yaw), lz = Math.cos(yaw);
+        Found best = null;
+        double bestScore = Double.MAX_VALUE;
+        for (StoryData.Event e : StoryData.events(m.mapId())) {
+            int[] at = EventMotion.cell(m.mapId(), e.id());
+            int ex = at == null ? e.x() : at[0], ey = at == null ? e.y() : at[1];
+            if (Math.abs(ex - cx) > 2 || Math.abs(ey - cy) > 2) continue;
+            StoryData.Page p = s.page(m.mapId(), e);
+            if (p == null || empty(p)) continue;
+            boolean own = ex == cx && ey == cy;
+            // the action button starts an action event; a touch event only one in the way (a door, someone: the game's
+            // event bumped into) - not one lying on the floor ahead (a pit, a fall: its touch is meant for the feet)
+            boolean ok = p.trigger() == 0 || (!own && (p.trigger() == 1 || p.trigger() == 2) && p.priority() == 1);
+            if (!ok) continue;
+            double vx = m.ox() + ex * MapLayout.BLOCKS + 1.0 - player.getX(), vz = m.oz() + ey * MapLayout.BLOCKS + 1.0 - player.getZ();
+            double d = Math.sqrt(vx * vx + vz * vz);
+            if (d > 3.4) continue;
+            double cos = d < 1e-3 ? 1.0 : (vx * lx + vz * lz) / d;
+            if (!own && d > 1.2 && cos < 0.5) continue;              // (more than 60 degrees off the way they look)
+            double score = d * (2.0 - cos) + (own ? 1.5 : 0.0);      // (ahead before underfoot, as the game)
+            if (score < bestScore) { bestScore = score; best = new Found(m.mapId(), e, p); }
+        }
+        return best;
     }
 
     private static Found find(int mapId, StoryState s, int x, int y, boolean ahead) {
@@ -290,6 +343,34 @@ public final class StoryRunner {
         if (current == null || !current.awaiting() || !player.getUUID().equals(owner)) return;
         shown = null;
         current.answer(choice);
+    }
+
+    /**
+     * Whether someone of the party holds the game's button {@code b}: the arrows are where their keys move them on the
+     * map (W/A/S/D turned by the way they look: "down" is walking south, as the game's map is drawn), A (Shift, the
+     * game's dash) is sprinting or sneaking, C (the action key) jumping.
+     */
+    static boolean pressed(MinecraftServer server, int b) {
+        for (ServerPlayer p : party(server)) {
+            var in = p.getLastClientInput();
+            if (b == 11 && (in.sprint() || in.shift())) return true;
+            if (b == 13 && in.jump()) return true;
+            if (b != 2 && b != 4 && b != 6 && b != 8) continue;
+            double yaw = Math.toRadians(p.getYRot());
+            double fw = (in.forward() ? 1 : 0) - (in.backward() ? 1 : 0), side = (in.left() ? 1 : 0) - (in.right() ? 1 : 0);
+            if (fw == 0 && side == 0) continue;
+            double mx = -Math.sin(yaw) * fw + Math.cos(yaw) * side, mz = Math.cos(yaw) * fw + Math.sin(yaw) * side;
+            int dir = Math.abs(mz) >= Math.abs(mx) ? (mz > 0 ? 2 : 8) : (mx > 0 ? 6 : 4);
+            if (dir == b) return true;
+        }
+        return false;
+    }
+
+    /** A typed answer (the hero's name) to the message on this player's screen. */
+    public static void answerText(ServerPlayer player, String text) {
+        if (current == null || !current.awaiting() || !player.getUUID().equals(owner)) return;
+        shown = null;
+        current.answerText(text);
     }
 
     /** Every few ticks per player: the "[R] examine" hint, when what is in front of them changes. */
@@ -646,6 +727,11 @@ public final class StoryRunner {
     /** A parallel page's: as the story's, but no messages (passed over) and no fights. */
     private record ParallelHost(MinecraftServer server) implements Interpreter.Host {
         @Override
+        public boolean pressed(int b) {
+            return StoryRunner.pressed(server, b);
+        }
+
+        @Override
         public java.util.function.BooleanSupplier script(String code, int mapId, int eventId) {
             if (effects(server, code)) return null;
             return Scripts.run(state(), code);
@@ -798,6 +884,9 @@ public final class StoryRunner {
 
         @Override
         public void transfer(int mapId, int x, int y, int dir) {
+            // (to "map 0": by variables the game had not set yet - the death event's last bonfire before any; the
+            // party's bonfire, if someone rested, else they stay)
+            if (mapId <= 0) { PartyDeath.toRest(server); return; }
             try {
                 MapWorld.transfer(server, mapId, x, y, dir);
             } catch (IOException e) {
@@ -869,9 +958,34 @@ public final class StoryRunner {
         }
 
         @Override
-        public void nameInput(int actorId) {
+        public boolean pressed(int b) {
+            return StoryRunner.pressed(server, b);
+        }
+
+        @Override
+        public void info(char kind, int id, int n) {
+            if (n == 0) return;
+            String key = (kind == 'g' ? "GOLD" : kind == 'w' ? "WEAPON" : kind == 'a' ? "ARMOR" : "ITEM") + (n > 0 ? "_TEXT_ADD" : "_TEXT_REMOVE");
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile(key + "\\s*=\\s*\"([^\"]*)\"").matcher(GameScripts.find("CUSTOM_GET_WINDOW"));
+            String head = m.find() ? m.group(1) : (n > 0 ? "+" : "-");
+            String what;
+            if (kind == 'g') what = String.valueOf(Math.abs(n));
+            else {
+                var item = dev.bs2mc.rpg.Hero.dbItem(kind, id);
+                what = (item == null ? "#" + id : item.s("name")) + (Math.abs(n) > 1 ? " ×" + Math.abs(n) : "");
+            }
+            net.minecraft.network.chat.Component line = net.minecraft.network.chat.Component.literal(head + "  ").withStyle(net.minecraft.ChatFormatting.GOLD)
+                    .append(net.minecraft.network.chat.Component.literal(what).withStyle(net.minecraft.ChatFormatting.WHITE));
+            for (ServerPlayer p : server.getPlayerList().getPlayers()) {
+                p.sendSystemMessage(line, true);                 // over the hotbar, as the game's line on the map
+                p.sendSystemMessage(line);                       // and in the chat, to read again
+            }
+        }
+
+        @Override
+        public String playerName() {
             ServerPlayer who = owner == null ? null : server.getPlayerList().getPlayer(owner);
-            if (who != null) StoryState.get(server).setName(actorId, who.getGameProfile().name());
+            return who == null ? "" : who.getGameProfile().name();
         }
 
         @Override

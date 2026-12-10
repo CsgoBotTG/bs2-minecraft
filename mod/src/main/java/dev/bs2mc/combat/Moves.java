@@ -106,6 +106,8 @@ public final class Moves {
 
     /** The shortest wind-up anyone can answer (s): a first blow, a blow in a string (reaction time plus a friend's ping). */
     public static final double MIN_WINDUP = 0.6, MIN_COMBO_WINDUP = 0.4;
+    /** A shot's line stops turning after the player this long before it flies (s): the time to step out of it. */
+    public static final double SHOT_LOCK = 0.55;
     /** After a blow it stands open this long (s): a plain one, a heavy (pink) one, a sure heavy (crimson) one. */
     public static final double RECOVER_PLAIN = 0.8, RECOVER_HEAVY = 1.5, RECOVER_CRIMSON = 2.0;
     /** A "wait and see" (Cackle and the like): a gift of an opening, as long as a crimson one's. */

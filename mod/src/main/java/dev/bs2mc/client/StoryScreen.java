@@ -28,6 +28,7 @@ public class StoryScreen extends Screen {
     private boolean sent;
     private int choiceTop = -1;
     private long number;                  // a number input (103): the number being entered
+    private net.minecraft.client.gui.components.EditBox nameBox;   // a name input (303): where the name is typed
 
     public StoryScreen(StoryPayload msg) {
         super(Component.literal("BS2"));
@@ -40,6 +41,31 @@ public class StoryScreen extends Screen {
         this.selected = 0;
         this.sent = false;
         this.number = numberInput() ? range()[0] : 0;
+        if (font != null) nameBox();
+    }
+
+    /** The message is a name input (the game's 303): its "choices" are the most characters and the name offered. */
+    private boolean nameInput() {
+        return msg.cancelType() == dev.bs2mc.story.Interpreter.NAME_INPUT && msg.choices().size() >= 2;
+    }
+
+    @Override
+    protected void init() {
+        nameBox();
+    }
+
+    /** The box to type the name in, while a name input is on screen (for the one who answers it). */
+    private void nameBox() {
+        if (nameBox != null) { removeWidget(nameBox); nameBox = null; }
+        if (!nameInput() || !msg.canAnswer()) return;
+        int w = 160;
+        nameBox = new net.minecraft.client.gui.components.EditBox(font, (width - w) / 2, height - 90, w, 20, Component.translatable("hud.bs2mc.name_input"));
+        int max = 8;
+        try { max = Integer.parseInt(msg.choices().get(0)); } catch (NumberFormatException ignored) {}
+        nameBox.setMaxLength(Math.max(1, max));
+        nameBox.setValue(msg.choices().get(1).length() > max ? msg.choices().get(1).substring(0, max) : msg.choices().get(1));
+        addRenderableWidget(nameBox);
+        setInitialFocus(nameBox);
     }
 
     /** The message is a number input (the game's 103): its "choices" are min, max and digits. */
@@ -86,6 +112,15 @@ public class StoryScreen extends Screen {
         while (!lines.isEmpty() && lines.get(lines.size() - 1).equals(FormattedCharSequence.EMPTY)) lines.remove(lines.size() - 1);
         if (msg.text().isEmpty()) lines.clear();
         int textH = Math.max(lines.size(), msg.text().isEmpty() ? 0 : LINES) * (font.lineHeight + 1);
+        if (nameInput()) {                           // a name input: its box (a widget) and how to confirm it
+            int bx = (width - 200) / 2, by = height - 116;
+            g.fill(bx, by, bx + 200, by + 56, 0xD0101018);
+            g.fill(bx, by, bx + 200, by + 1, 0xFF8C7A5A);
+            g.centeredText(font, Component.translatable("hud.bs2mc.name_input"), width / 2, by + 6, 0xFFF0E8D8);
+            if (!msg.canAnswer()) g.centeredText(font, Component.translatable("hud.bs2mc.story_other"), width / 2, by + 30, 0xFF909090);
+            super.extractRenderState(g, mouseX, mouseY, a);
+            return;
+        }
         boolean num = numberInput();
         int choicesH = num ? 2 * (font.lineHeight + 4) : msg.choices().size() * (font.lineHeight + 4);
         int h = PAD * 2 + Math.max(face ? FACE : 0, textH) + (choicesH > 0 ? choicesH + (textH > 0 ? PAD : 0) : 0);
@@ -132,6 +167,11 @@ public class StoryScreen extends Screen {
     @Override
     public boolean keyPressed(KeyEvent e) {
         if (!msg.canAnswer()) return super.keyPressed(e);
+        if (nameInput()) {
+            if (e.isConfirmation()) { sendName(); return true; }
+            if (e.isEscape()) { send(0); return true; }                    // (the name offered)
+            return super.keyPressed(e);
+        }
         if (numberInput()) {
             long[] r = range();
             if (e.isUp()) setNumber(number + 1);
@@ -161,6 +201,7 @@ public class StoryScreen extends Screen {
     public boolean mouseClicked(MouseButtonEvent e, boolean doubleClick) {
         if (!msg.canAnswer()) return false;
         int n = msg.choices().size();
+        if (nameInput()) return super.mouseClicked(e, doubleClick);
         if (numberInput()) { send((int) number); return true; }
         if (n == 0) { send(0); return true; }
         if (choiceTop >= 0) {
@@ -173,6 +214,13 @@ public class StoryScreen extends Screen {
     @Override
     public boolean shouldCloseOnEsc() {
         return !msg.canAnswer();
+    }
+
+    private void sendName() {
+        if (sent || nameBox == null) return;
+        sent = true;
+        String name = nameBox.getValue().strip();
+        ClientPacketDistributor.sendToServer(name.isEmpty() ? new StoryInputPayload(false, 0) : new StoryInputPayload(false, 0, name));
     }
 
     private void send(int choice) {

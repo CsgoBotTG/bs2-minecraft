@@ -100,7 +100,10 @@ public final class MapEvents {
                 int index = st.graphic != null ? st.graphicIndex : page == null ? 0 : page.characterIndex();
                 if (StoryRunner.battling(mapId, pl.id())) ent.setCustomName(null);   // (in its fight: the enemies stand for it)
                 if (page == null || StoryRunner.battling(mapId, pl.id()) || Symbols.beaten(e, page) || st.transparent || (st.graphic == null && page.tileId() > 0) || sheet.isEmpty()) ent.show("", 0, 2, 1, false);
-                else ent.show(sheet, index, st.dir, page.pattern(), page.priority() == 1 && !st.through && page.trigger() == 0);
+                else {
+                    ent.show(sheet, index, st.dir, page.pattern(), page.priority() == 1 && !st.through && page.trigger() == 0);
+                    ent.look(page.priority(), st.through, page.moveType() > 0 || st.cellX() != e.x() || st.cellY() != e.y());
+                }
             }
         }
     }
@@ -154,7 +157,7 @@ public final class MapEvents {
                 int steps = Math.abs(px - st.cellX()) + Math.abs(py - st.cellY());
                 if (steps > (p.isSprinting() ? set.dashRange() : set.range())) continue;
                 net.minecraft.world.phys.Vec3 from = ent.position().add(0, 1.2, 0);
-                if (level.clip(new net.minecraft.world.level.ClipContext(from, p.getEyePosition(), net.minecraft.world.level.ClipContext.Block.COLLIDER,
+                if (level.clip(new net.minecraft.world.level.ClipContext(from, p.getEyePosition(), net.minecraft.world.level.ClipContext.Block.OUTLINE,
                         net.minecraft.world.level.ClipContext.Fluid.NONE, ent)).getType() != net.minecraft.world.phys.HitResult.Type.MISS) continue;
                 EventMotion.lock(mapId, e.id(), new int[] {px, py});
                 if (set.balloon() > 0) {

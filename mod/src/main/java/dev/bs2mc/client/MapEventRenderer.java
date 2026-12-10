@@ -24,7 +24,8 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
         Identifier texture;
         float u0, v0, u1, v1, w, h, yaw;
         int mode, dir, index, pattern;
-        boolean single;
+        boolean single, rowsFixed;
+        float drop;
         int cols, rows;
         boolean shown;
         int balloon, balloonFrame;
@@ -55,7 +56,16 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
         float fw = size[0] / (float) s.cols, fh = size[1] / (float) s.rows;
         s.w = fw / 16.0F * e.scale();                 // 32 px = 1 tile = 2 blocks
         s.h = fh / 16.0F * e.scale();
-        s.mode = e.mode();
+        s.mode = layMode(e, bare);
+        // a picture drawn high in its frame stands on its lowest drawn pixel (a corpse, a sword: not in the air)
+        BattlerTextures.CharInfo info = BattlerTextures.charInfo(s.texture);
+        int ci = s.single ? 0 : Math.clamp(e.index(), 0, 7);
+        s.drop = s.mode == MapEventEntity.BILLBOARD && info != null ? info.bottom()[ci] / 16.0F * e.scale() : 0.0F;
+        // rows that are not one thing seen from four sides keep the event's own row (sprites.js): things ('!'),
+        // corpses (the rows of their sheets are different drawings), rows left empty, things lying, and someone below
+        // the player who does not move (a fallen body drawn in 2D)
+        s.rowsFixed = s.mode != MapEventEntity.BILLBOARD || sheet.matches("^[!$]*!.*") || CORPSE.matcher(bare).find()
+                || (info != null && !info.views()[ci]) || (e.priority() == 0 && !e.moving());
         s.dir = e.dir();
         s.index = e.index();
         s.pattern = e.pattern();
@@ -71,16 +81,22 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
         int dir = s.dir;
         poseStack.pushPose();
         if (s.mode == MapEventEntity.BILLBOARD) {
+            poseStack.translate(0.0F, -s.drop, 0.0F);
+            poseStack.mulPose(Axis.YP.rotationDegrees(180.0F - camera.yRot));
+        }
+        if (s.mode == MapEventEntity.BILLBOARD && !s.rowsFixed) {
             // the side the camera sees: its facing turned into the camera's frame, where the camera looks from the south
             double dx = camera.pos.x - s.x, dz = camera.pos.z - s.z;
             double th = Math.atan2(dx, dz);
             int[] f = switch (dir) { case 4 -> new int[] {-1, 0}; case 6 -> new int[] {1, 0}; case 8 -> new int[] {0, -1}; default -> new int[] {0, 1}; };
             double ex = f[0] * Math.cos(-th) + f[1] * Math.sin(-th), ez = -f[0] * Math.sin(-th) + f[1] * Math.cos(-th);
             dir = Math.abs(ez) >= Math.abs(ex) ? (ez > 0 ? 2 : 8) : (ex > 0 ? 6 : 4);
-            poseStack.mulPose(Axis.YP.rotationDegrees(180.0F - camera.yRot));
+        } else if (s.mode == MapEventEntity.BILLBOARD) {
+            // (turned already)
         } else if (s.mode == MapEventEntity.PLANE) {
             poseStack.mulPose(Axis.YP.rotationDegrees(-s.yaw));
         } else {
+            poseStack.translate(0.0F, 0.04F, 0.0F);                // (over the floor, not in it)
             poseStack.mulPose(Axis.YP.rotationDegrees(-s.yaw));
             poseStack.mulPose(Axis.XP.rotationDegrees(-90.0F));
         }
@@ -95,11 +111,8 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
             vertex(buffer, pose, 0.5F, 0.0F, u1, v1, light);
             vertex(buffer, pose, 0.5F, 1.0F, u1, v0, light);
             vertex(buffer, pose, -0.5F, 1.0F, u0, v0, light);
-            // and its back (a plane seen from behind: mirrored, as a picture through glass)
-            vertex(buffer, pose, -0.5F, 1.0F, u0, v0, light);
-            vertex(buffer, pose, 0.5F, 1.0F, u1, v0, light);
-            vertex(buffer, pose, 0.5F, 0.0F, u1, v1, light);
-            vertex(buffer, pose, -0.5F, 0.0F, u0, v1, light);
+            // (one face, drawn from both sides - seen from behind mirrored, as a picture through glass: a second face
+            // in the same plane fought it for every pixel, the flicker)
         });
         poseStack.popPose();
         if (s.balloon > 0 && s.mode != MapEventEntity.LYING) {
@@ -123,6 +136,23 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
             }
         }
         super.submit(s, poseStack, collector, camera);      // (its balloon: a roaming monster's "!")
+    }
+
+    private static final java.util.regex.Pattern CORPSE = java.util.regex.Pattern.compile("死体|Damage\\d|骸骨");
+    private static final java.util.regex.Pattern FLAT = java.util.regex.Pattern.compile("血|足跡|footprint|魔法陣|hexagram", java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    /**
+     * How it stands now, by the page that is on (sprites.js layMode): on a wall or in a doorway as the map placed it;
+     * below the player - blood, footprints, magic circles, things ('!') - lying on the floor; someone below the player
+     * (a corpse, a fallen body) upright on its lowest pixel; the rest upright, turned to the camera.
+     */
+    private static int layMode(MapEventEntity e, String bare) {
+        if (e.mode() == MapEventEntity.PLANE) return MapEventEntity.PLANE;
+        boolean object = e.sheet().matches("^[!$]*!.*");
+        if (e.priority() == 0 && (object || FLAT.matcher(bare).find()) && !e.moving()) return MapEventEntity.LYING;
+        if (e.through() && object) return MapEventEntity.LYING;
+        if (e.priority() == 0 && e.mode() == MapEventEntity.LYING && object) return MapEventEntity.LYING;
+        return MapEventEntity.BILLBOARD;
     }
 
     private static void vertex(VertexConsumer buffer, PoseStack.Pose pose, float x, float y, float u, float v, int light) {

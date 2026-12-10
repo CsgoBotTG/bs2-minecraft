@@ -85,6 +85,13 @@ public final class Interpreter {
         default int gold() { return state().count('g', 0); }
 
         default void addGold(int n) { state().add('g', 0, n); }
+        /**
+         * Something gained or lost while switch 22 is on (the game's script 入手インフォ: a line on the map - "Предмет
+         * получен! name"): kind 'i' item, 'w' weapon, 'a' armour, 'g' souls; n how many (below 0: lost).
+         */
+        default void info(char kind, int id, int n) {}
+        /** Whether a player holds the game's button {@code b} (2/4/6/8 arrows, 11 A, 13 C...). */
+        default boolean pressed(int b) { return false; }
 
         /**
          * The hero's side of the story: "party" (129: p0 actor, p1 0 add / 1 remove), "exp" (315: p0 delta), "level"
@@ -128,7 +135,8 @@ public final class Interpreter {
         }
 
         /** Name Input for actor {@code actorId} (the mod: the name of the player who runs the event). */
-        default void nameInput(int actorId) {}
+        /** The name of the player who runs the event (the name a name input offers first). */
+        default String playerName() { return ""; }
 
         /** The screen: fade, tone, flash, pictures (net.ScreenPayload's ops and numbers). */
         default void screen(String op, int[] args, String name) {}
@@ -190,6 +198,7 @@ public final class Interpreter {
     private int waitTicks;
     private boolean awaiting;          // a message or choice on the players' screens
     private int choiceIndent = -1;     // the 102 that the awaited answer is for
+    private int nameActor, nameMax;    // the actor a name input (303) on screen names (0: none), most characters
     private int numberVar;             // the variable a number input (103) on screen fills (0: none)
     private int numberMin = 0, numberMax = -1;   // its range, as the game's script set_number_range sets it (-1: by digits)
     private int answer;
@@ -222,6 +231,17 @@ public final class Interpreter {
     }
 
     /** The player's answer to the message on screen: the choice (0-based), or -1 for cancel. */
+    /** A typed answer: the name for the actor of the name input on screen. */
+    public void answerText(String text) {
+        if (!awaiting || nameActor <= 0) { answer(0); return; }
+        awaiting = false;
+        String name = text.strip();
+        if (name.length() > nameMax) name = name.substring(0, nameMax);
+        if (name.isEmpty()) name = host.playerName();
+        if (!name.isEmpty()) host.state().setName(nameActor, name);
+        nameActor = 0;
+    }
+
     public void answer(int choice) {
         if (!awaiting) {
             if (battle != null) battle.answer(choice);     // (a message of the battle's own events)
@@ -232,6 +252,12 @@ public final class Interpreter {
         if (selectVar > 0) {                             // select item: the chosen key item, or 0
             host.state().setVar(selectVar, choice >= 0 && choice < selectIds.size() ? selectIds.get(choice) : 0);
             selectVar = 0;
+            return;
+        }
+        if (nameActor > 0) {                             // a name input answered without text: the name offered
+            String now = host.playerName();
+            if (!now.isEmpty()) host.state().setName(nameActor, now);
+            nameActor = 0;
             return;
         }
         if (numberVar > 0) {                             // a number input: the number, kept in its range
@@ -359,7 +385,11 @@ public final class Interpreter {
             }
             case 122 -> variables(f, c, s);
             case 123 -> s.setSelf(f.mapId, f.eventId, c.s(0), c.i(1) == 0);
-            case 125 -> host.addGold((c.i(0) == 0 ? 1 : -1) * operand(c.i(1), c.i(2), s));
+            case 125 -> {
+                int n = (c.i(0) == 0 ? 1 : -1) * operand(c.i(1), c.i(2), s);
+                host.addGold(n);
+                if (s.sw(INFO_SWITCH)) host.info('g', 0, n);
+            }
             case 129 -> host.hero("party", c.i(0), c.i(1));
             case 311 -> host.hero("hp", (c.i(2) == 0 ? 1 : -1) * operand(c.i(3), c.i(4), s), c.b(5) ? 1 : 0);
             case 312 -> host.hero("mp", (c.i(2) == 0 ? 1 : -1) * operand(c.i(3), c.i(4), s), 0);
@@ -369,7 +399,11 @@ public final class Interpreter {
             case 319 -> host.hero("equip", c.i(1), c.i(2));
             case 126, 127, 128 -> {
                 char kind = c.code() == 126 ? 'i' : c.code() == 127 ? 'w' : 'a';
-                s.add(kind, c.i(0), (c.i(1) == 0 ? 1 : -1) * operand(c.i(2), c.i(3), s));
+                int n = (c.i(1) == 0 ? 1 : -1) * operand(c.i(2), c.i(3), s);
+                s.add(kind, c.i(0), n);
+                // (the game shows a gain only while switch 22 is on; in 3D, with no item window open, nothing showed
+                // that one had found anything - so every gain is shown, a loss only as the game does)
+                if (s.sw(INFO_SWITCH) || n > 0) host.info(kind, c.i(0), n);
             }
             case 201 -> {
                 boolean direct = c.i(0) == 0;
@@ -476,7 +510,14 @@ public final class Interpreter {
                 var done = host.shop(goods);
                 if (done != null) routeDone = done;          // (the event waits for the shop to close)
             }
-            case 303 -> host.nameInput(c.i(0));            // the hero's name: the player's own
+            case 303 -> {                                   // name input: [actor, max characters] - typed by the player
+                nameActor = c.i(0);
+                nameMax = Math.max(1, c.i(1));
+                awaiting = true;
+                String now = host.playerName();
+                if (now.isEmpty()) now = s.name(nameActor);
+                host.message("", 0, 2, "", List.of(String.valueOf(Math.max(1, c.i(1))), now == null ? "" : now), NAME_INPUT);
+            }
             case 320 -> s.setName(c.i(0), c.s(1));          // change actor name
             case 203 -> {                                   // set event location: direct / by variables
                 if (c.i(1) <= 1) {
@@ -554,6 +595,10 @@ public final class Interpreter {
 
     /** {@code cancelType} of a message that is a number input (103): its choices are min, max and digits. */
     public static final int NUMBER_INPUT = -2;
+    /** The game's switch that shows what is gained (CUSTOM_GET_WINDOW::DISPLAY_FLAG of the script 入手インフォ). */
+    static final int INFO_SWITCH = 22;
+    /** A message's cancel type for a name input (303): its "choices" are the most characters and the name offered. */
+    public static final int NAME_INPUT = -3;
     private int selectVar;
     private List<Integer> selectIds = List.of();
     private int numberDigits = 1;
@@ -669,6 +714,7 @@ public final class Interpreter {
                     default -> g < v;
                 };
             }
+            case 11 -> host.pressed(c.i(1));             // a button held (the player's moving keys as the game's arrows)
             case 12 -> Ruby.truthy(Ruby.eval(c.s(1), world()));   // a script
             case 6 -> host.gameData(5, c.i(1), 2, f.mapId, f.eventId) == c.i(2);   // a character faces a direction (-1 the player)
             case 8 -> s.count('i', c.i(1)) > 0;

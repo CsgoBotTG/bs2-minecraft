@@ -31,6 +31,8 @@ public class MapEventEntity extends Entity {
     private static final EntityDataAccessor<Integer> MODE = SynchedEntityData.defineId(MapEventEntity.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Float> SCALE = SynchedEntityData.defineId(MapEventEntity.class, EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Integer> BALLOON = SynchedEntityData.defineId(MapEventEntity.class, EntityDataSerializers.INT);
+    /** How the page that is on stands: its priority (0 below, 1 same as, 2 above characters) + 4 through + 8 moving. */
+    private static final EntityDataAccessor<Integer> LOOK = SynchedEntityData.defineId(MapEventEntity.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Boolean> SOLID = SynchedEntityData.defineId(MapEventEntity.class, EntityDataSerializers.BOOLEAN);
 
     public int mapId, eventId;
@@ -44,7 +46,7 @@ public class MapEventEntity extends Entity {
 
     @Override
     protected void defineSynchedData(SynchedEntityData.Builder b) {
-        b.define(SHEET, "").define(INDEX, 0).define(DIR, 2).define(PATTERN, 1).define(MODE, BILLBOARD).define(SCALE, 1.0F).define(SOLID, false).define(BALLOON, 0);
+        b.define(SHEET, "").define(INDEX, 0).define(DIR, 2).define(PATTERN, 1).define(MODE, BILLBOARD).define(SCALE, 1.0F).define(SOLID, false).define(BALLOON, 0).define(LOOK, 1);
     }
 
     /** What it shows (the page that is on; an empty sheet: nothing - no page is on, or it shows no picture). */
@@ -56,6 +58,16 @@ public class MapEventEntity extends Entity {
         boolean s = solid && !sheet.isEmpty();
         if (s != entityData.get(SOLID)) entityData.set(SOLID, s);
     }
+
+    /** (server) The page's priority (0-2), whether it is "through", whether it moves about (wanders, is led by a route). */
+    public void look(int priority, boolean through, boolean moving) {
+        int v = (priority & 3) | (through ? 4 : 0) | (moving ? 8 : 0);
+        if (v != entityData.get(LOOK)) entityData.set(LOOK, v);
+    }
+
+    public int priority() { return entityData.get(LOOK) & 3; }
+    public boolean through() { return (entityData.get(LOOK) & 4) != 0; }
+    public boolean moving() { return (entityData.get(LOOK) & 8) != 0; }
 
     /** (server) Balloon icon {@code id} over it (Graphics/System/Balloon.png, row id-1) for its animation's time. */
     public void balloon(int id) {

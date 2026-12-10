@@ -422,8 +422,8 @@ public final class Hero extends SavedData {
         if (p.tickCount % 40 == 0) {
             sync(p);
             // in Wonderland the hero has their weapon in hand: the sword item (guard, blows); adventure mode has no other way
-            if (p.level().dimension() == dev.bs2mc.map.MapWorld.WONDERLAND && !p.isSpectator() && !p.isCreative()
-                    && !p.getInventory().contains(st -> st.getItem() instanceof dev.bs2mc.item.KnightSwordItem)) {
+            if (p.level().dimension() == dev.bs2mc.map.MapWorld.WONDERLAND && !p.isSpectator()
+                    && !p.getInventory().contains(st -> st.getItem() instanceof dev.bs2mc.item.KnightSwordItem)) {   // (creative too)
                 var sword = new net.minecraft.world.item.ItemStack(Bs2Mc.KNIGHT_SWORD.get());
                 if (p.getInventory().getItem(0).isEmpty()) p.getInventory().setItem(0, sword);
                 else p.getInventory().add(sword);

@@ -81,9 +81,14 @@ public class Bs2Mc {
     /** A block of a map built from the game (/bs2 build): its look comes from the player's copy of the game. */
     public static final DeferredBlock<dev.bs2mc.block.TileBlock> TILE = BLOCKS.registerBlock("tile", dev.bs2mc.block.TileBlock::new,
             p -> p.mapColor(MapColor.STONE).strength(1.5F, 6.0F).sound(SoundType.STONE));
-    /** A picture standing on a map (a tree, a stump): no collision, drawn by {@code client.TileModel}. */
+    /** A picture standing on a map (a tree, a stump): solid only over cells the game does not let one into, drawn by {@code client.TileModel}. */
     public static final DeferredBlock<dev.bs2mc.block.StandeeBlock> STANDEE = BLOCKS.registerBlock("standee", dev.bs2mc.block.StandeeBlock::new,
-            p -> p.mapColor(MapColor.PLANT).noCollision().noOcclusion().instabreak().sound(SoundType.GRASS));
+            p -> p.mapColor(MapColor.PLANT).noOcclusion().instabreak().sound(SoundType.GRASS).isViewBlocking((s, l, pos) -> false).isSuffocating((s, l, pos) -> false));
+
+    /** An invisible wall over a map's cell the game does not let one into (map.MapBuilder.SHUT). */
+    public static final DeferredBlock<dev.bs2mc.block.ShutBlock> SHUT = BLOCKS.registerBlock("shut", dev.bs2mc.block.ShutBlock::new,
+            p -> p.mapColor(MapColor.NONE).strength(-1.0F, 3600000.0F).noLootTable().noOcclusion().isViewBlocking((s, l, pos) -> false)
+                    .isSuffocating((s, l, pos) -> false).isValidSpawn((s, l, pos, t) -> false));
 
     /**
      * A first weapon (placeholder until weapons come from the game's Weapons.rvdata2): strikes, and guards while the

@@ -22,7 +22,7 @@ final class Telegraph {
     private static final Identifier WHITE = Identifier.fromNamespaceAndPath(Bs2Mc.MODID, "white");
     private static boolean whiteMade;
     private static final int LIGHT = 0xF000F0;              // full brightness: the warning glows in the dark too
-    private static final float EDGE = 0.14F;
+    private static final float EDGE = 0.22F, FRONT = 0.16F;
 
     /** What the renderer copies from the enemy's synched telegraph for one frame (shape 0 = none). */
     static final class State {
@@ -72,7 +72,9 @@ final class Telegraph {
         if (t.shape == 0) return;
         float ox = (float) (t.x - ex), oz = (float) (t.z - ez), y = (float) (t.y - ey) + 0.06F;
         float ye = y + 0.02F;                               // the edge a little above (no flicker where layers meet)
-        int faint = argb(0.3F, t.color), fill = argb(0.6F, t.color), edge = argb(1.0F, t.flash ? 0xFFF4E0 : t.color);
+        // (stronger than the VR mod's: on the game's dark red floors - carpets, blood - a faint red area did not show)
+        int faint = argb(0.38F, t.color), fill = argb(0.72F, t.color), edge = argb(1.0F, t.flash ? 0xFFF4E0 : t.color);
+        int front = argb(0.95F, 0xFFF4E0);                  // the filling's front: how near the blow is, at a glance
         collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(white()), (pose, buffer) -> {
             float r = (float) t.radius, p = t.progress;
             switch (t.shape) {
@@ -81,6 +83,7 @@ final class Telegraph {
                     band(buffer, pose, ox, y, oz, 0, r * p, a0, a1, fill);
                     band(buffer, pose, ox, y, oz, r * p, r, a0, a1, faint);
                     band(buffer, pose, ox, ye, oz, r - EDGE, r, a0, a1, edge);
+                    band(buffer, pose, ox, ye, oz, Math.max(0, r * p - FRONT), r * p, a0, a1, front);
                     float c0 = (float) Math.cos(a0), s0 = (float) Math.sin(a0), c1 = (float) Math.cos(a1), s1 = (float) Math.sin(a1);
                     strip(buffer, pose, ox, ye, oz, c0, s0, r, edge);
                     strip(buffer, pose, ox, ye, oz, c1, s1, r, edge);
@@ -90,6 +93,7 @@ final class Telegraph {
                     band(buffer, pose, ox, y, oz, 0, r * p, 0, full, fill);
                     band(buffer, pose, ox, y, oz, r * p, r, 0, full, faint);
                     band(buffer, pose, ox, ye, oz, r - EDGE, r, 0, full, edge);
+                    band(buffer, pose, ox, ye, oz, Math.max(0, r * p - FRONT), r * p, 0, full, front);
                 }
                 case 3 -> {                                         // line (a shot)
                     float c = (float) Math.cos(t.aim), s = (float) Math.sin(t.aim), w = (float) t.width / 2;
@@ -97,6 +101,7 @@ final class Telegraph {
                     rect(buffer, pose, ox, y, oz, c, s, r * p, r, -w, w, faint);
                     rect(buffer, pose, ox, ye, oz, c, s, 0, r, -w, -w + EDGE, edge);
                     rect(buffer, pose, ox, ye, oz, c, s, 0, r, w - EDGE, w, edge);
+                    rect(buffer, pose, ox, ye, oz, c, s, Math.max(0, r * p - FRONT), r * p, -w, w, front);
                 }
                 default -> { }
             }

@@ -38,7 +38,7 @@ public final class MapWorld {
 
     /** The map in Wonderland, built now if it is not there yet. */
     public static MapLayout ensure(ServerLevel level, int mapId) throws IOException {
-        for (MapLayout m : MapPlacements.get(level).maps()) if (m.mapId() == mapId) return m;
+        for (MapLayout m : MapPlacements.get(level).maps()) if (m.mapId() == mapId && MapBuilder.current(m)) return m;
         return MapBuilder.build(level, mapId, corner(mapId));
     }
 
@@ -60,6 +60,7 @@ public final class MapWorld {
         com.mojang.logging.LogUtils.getLogger().info("BS2: party to map {} cell {},{}", mapId, cx, cy);
         for (ServerPlayer p : server.getPlayerList().getPlayers()) {
             p.teleportTo(level, px, top + 1.0, pz, Set.of(), yaw, 0.0F, true);
+            SAFE.put(p.getUUID(), new net.minecraft.world.phys.Vec3(px, top + 1.0, pz));
             ARRIVED.put(p.getUUID(), key(mapId, cx, cy));
         }
     }
@@ -96,16 +97,24 @@ public final class MapWorld {
     public static void tick(ServerPlayer player) {
         proportions(player, player.level().dimension() == WONDERLAND);
         if (player.tickCount % 4 != 0 || player.level().dimension() != WONDERLAND || player.isSpectator()) return;
+        if (TOLD.add(player.getUUID()))                     // (once a session: where the controls are)
+            player.sendSystemMessage(Component.translatable("message.bs2mc.help_hint").withStyle(net.minecraft.ChatFormatting.GRAY));
         ServerLevel level = (ServerLevel) player.level();
         int bx = player.getBlockX(), bz = player.getBlockZ();
+        if (fellOff(player)) return;
         for (MapLayout m : MapPlacements.get(level).maps()) {
             if (!m.covers(bx, bz)) continue;
             int cx = m.cellX(bx), cy = m.cellY(bz);
+            boolean overPit = m.top(Math.clamp(cx, 0, m.width() - 1), Math.clamp(cy, 0, m.height() - 1)) == MapLayout.NO_TOP;
+            if (player.onGround() && !overPit) SAFE.put(player.getUUID(), player.position());
+            // walking into a door or someone that starts on touch (they stand in the way: one never steps on their cell)
+            if (player.onGround() && !dev.bs2mc.story.StoryRunner.busy() && dev.bs2mc.story.StoryRunner.bump(player, m)) return;
             Long was = ARRIVED.get(player.getUUID());
             long here = key(m.mapId(), cx, cy);
             if (was != null && was == here) return;
             ARRIVED.remove(player.getUUID());
-            if (!player.onGround() || dev.bs2mc.story.StoryRunner.busy()) return;
+            // (over a pit one is falling: its touch event - the game's fall - starts on the way down)
+            if ((!player.onGround() && !overPit) || dev.bs2mc.story.StoryRunner.busy()) return;
             // the game's events: a touch event here starts (an exit is one: Transfer Player in its page)
             if (dev.bs2mc.story.StoryRunner.touch(player, m, cx, cy) || dev.bs2mc.story.StoryRunner.knows(m.mapId())) return;
             // (without the game's events: the exits as the extractor found them)
@@ -119,6 +128,33 @@ public final class MapWorld {
             }
             return;
         }
+    }
+
+    private static final java.util.Set<java.util.UUID> TOLD = new java.util.HashSet<>();
+
+    /** Where each player last stood on a map's floor (not over a pit). */
+    private static final java.util.Map<java.util.UUID, net.minecraft.world.phys.Vec3> SAFE = new java.util.HashMap<>();
+    /** How far below where one last stood a fall counts as off the map. */
+    static final double FALL_OFF = 12.0;
+
+    /**
+     * A player fallen off the map (over its edge into the void, or down a pit whose event did not take them anywhere):
+     * the game never lets one walk off a map, so they are put back where they last stood, without fall damage.
+     */
+    private static boolean fellOff(ServerPlayer player) {
+        var safe = SAFE.get(player.getUUID());
+        if (safe == null || player.getY() > safe.y - FALL_OFF || dev.bs2mc.story.StoryRunner.busy()) return false;
+        if (player.getY() > safe.y - FALL_OFF * 2 && player.getDeltaMovement().y > -0.1) return false;
+        player.resetFallDistance();
+        player.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
+        player.teleportTo((ServerLevel) player.level(), safe.x, safe.y + 0.1, safe.z, Set.of(), player.getYRot(), player.getXRot(), true);
+        player.sendSystemMessage(Component.translatable("message.bs2mc.fell_off"), true);
+        return true;
+    }
+
+    /** (a new game, a party's transfer: old places are of no use) */
+    public static void forgetSafe(ServerPlayer player) {
+        SAFE.remove(player.getUUID());
     }
 
     private static long key(int mapId, int x, int y) {

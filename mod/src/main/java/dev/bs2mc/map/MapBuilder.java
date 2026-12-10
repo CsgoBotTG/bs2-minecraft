@@ -32,6 +32,22 @@ public final class MapBuilder {
     public static final int GROUND = 2;
     /** Above every column this many blocks are cleared (grass, the last build). */
     public static final int CLEAR = 4;
+    /**
+     * Over a cell the game does not let the player into (walls, furniture, a tree's trunk, rocks, region 50) this many
+     * blocks are shut by an invisible wall, so that one cannot step or jump onto them: RPG Maker's passability, which
+     * the 3D shapes alone do not keep (a low table, a rock drawn flat on the floor).
+     */
+    public static final int SHUT = 5;
+    /**
+     * How maps are built now; a map from .vox built by an older mod (kept in {@link MapLayout#tilesetId}, unused for those)
+     * is built again when the party next comes (2: invisible walls over cells one may not enter).
+     */
+    public static final int BUILD = 2;
+
+    /** Whether map layout {@code m} was built the way maps are built now. */
+    public static boolean current(MapLayout m) {
+        return !m.vox() || m.tilesetId() >= BUILD;
+    }
 
     private MapBuilder() {}
 
@@ -59,7 +75,7 @@ public final class MapBuilder {
         ServerLevel level = server.getLevel(MapWorld.WONDERLAND);
         if (level == null || !Files.isDirectory(mapsDir())) return;
         java.util.Set<Integer> built = new java.util.HashSet<>();
-        for (MapLayout m : MapPlacements.get(level).maps()) built.add(m.mapId());
+        for (MapLayout m : MapPlacements.get(level).maps()) if (current(m)) built.add(m.mapId());
         try (var files = Files.list(mapsDir())) {
             for (Path f : files.toList()) {
                 var name = f.getFileName().toString();
@@ -154,6 +170,8 @@ public final class MapBuilder {
         BlockState air = Blocks.AIR.defaultBlockState();
         java.util.Set<Long> decor = new java.util.HashSet<>();
         for (VoxMap.Free q : v.free) if (!v.isSolid(q.x(), q.y(), q.z())) decor.add(VoxMap.key(q.x(), q.y(), q.z()));
+        boolean[] shutOut = shutCells(mapId, v.width, v.height);
+        BlockState barrier = Bs2Mc.SHUT.get().defaultBlockState(), solidStandee = standee.setValue(dev.bs2mc.block.StandeeBlock.SOLID, true);
         BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
         int placed = 0;
         long t0 = System.nanoTime();
@@ -168,7 +186,12 @@ public final class MapBuilder {
                     boolean shut = v.isSolid(x + 1, y, z) && v.isSolid(x - 1, y, z) && v.isSolid(x, y + 1, z)
                             && v.isSolid(x, y - 1, z) && v.isSolid(x, y, z + 1) && v.isSolid(x, y, z - 1);
                     want = shut ? air : tile;
-                } else want = decor.contains(VoxMap.key(x, y, z)) ? standee : air;
+                } else {
+                    int cx = x / MapLayout.BLOCKS, cy = z / MapLayout.BLOCKS;
+                    int top = cx < v.width && cy < v.height ? v.top(cx, cy) : VoxMap.NO_TOP;
+                    boolean closed = top != VoxMap.NO_TOP && shutOut[cx + cy * v.width] && y > top && y <= top + SHUT;
+                    want = decor.contains(VoxMap.key(x, y, z)) ? (closed ? solidStandee : standee) : closed ? barrier : air;
+                }
                 BlockState has = level.getBlockState(p);
                 if (has == want) continue;
                 // (no neighbour shape updates and no placing side effects: the map's blocks are plain, and a big map was
@@ -203,10 +226,42 @@ public final class MapBuilder {
         }
         com.mojang.logging.LogUtils.getLogger().info("BS2: map {} built from its .vox: {} blocks ({} ms chunks, {} ms blocks)",
                 mapId, placed, (t1 - t0) / 1_000_000, (System.nanoTime() - t1) / 1_000_000);
-        MapLayout layout = new MapLayout(mapId, 0, ox, oy, oz, v.width, v.height, new int[v.width * v.height * 3], tops, new int[0], true);
+        MapLayout layout = new MapLayout(mapId, BUILD, ox, oy, oz, v.width, v.height, new int[v.width * v.height * 3], tops, new int[0], true);
         MapPlacements.get(level).add(layout);
         for (ServerPlayer pl : level.players()) send(pl);
         return layout;
+    }
+
+    /**
+     * The cells of map {@code mapId} the player may not enter (the extractor's {@code pass}: RPG Maker's tile passability
+     * and region 50), but not pits (one falls into them), cells of events (doors, people: their own entity shuts or opens
+     * them) nor exits.
+     */
+    static boolean[] shutCells(int mapId, int w, int h) {
+        boolean[] out = new boolean[w * h];
+        Path json = jsonOf(mapId);
+        if (!Files.exists(json)) return out;
+        try {
+            JsonObject o = JsonParser.parseString(Files.readString(json, StandardCharsets.UTF_8)).getAsJsonObject();
+            for (JsonElement e : o.getAsJsonArray("cells")) {
+                JsonObject c = e.getAsJsonObject();
+                int x = c.get("x").getAsInt(), y = c.get("y").getAsInt();
+                if (x < 0 || y < 0 || x >= w || y >= h) continue;
+                boolean pass = !c.has("pass") || c.get("pass").getAsBoolean();
+                boolean pit = c.has("pit") && c.get("pit").getAsBoolean();
+                out[x + y * w] = !pass && !pit;
+            }
+            if (o.has("exits")) for (JsonElement e : o.getAsJsonArray("exits")) {
+                int x = e.getAsJsonObject().get("x").getAsInt(), y = e.getAsJsonObject().get("y").getAsInt();
+                if (x >= 0 && y >= 0 && x < w && y < h) out[x + y * w] = false;
+            }
+        } catch (IOException | RuntimeException ex) {
+            com.mojang.logging.LogUtils.getLogger().warn("BS2: map {} passability: {}", mapId, ex.toString());
+            return new boolean[w * h];
+        }
+        for (var e : dev.bs2mc.story.StoryData.events(mapId))
+            if (e.x() >= 0 && e.y() >= 0 && e.x() < w && e.y() < h) out[e.x() + e.y() * w] = false;
+        return out;
     }
 
     /**

@@ -35,6 +35,55 @@ public final class BattlerTextures {
 
     private BattlerTextures() {}
 
+    /**
+     * What a character sheet's characters (8, or 1 for a '$' sheet) look like, read from its pixels at load (the VR
+     * mod's sprites.js): {@code bottom} - empty rows under the drawing in every frame (a picture drawn high in its frame
+     * stands on its lowest drawn pixel, not in the air); {@code views} - its four rows are one thing seen from four
+     * sides (a person turning round), false when a row is left empty (the cat drawn facing down only).
+     */
+    public record CharInfo(int[] bottom, boolean[] views) {}
+
+    private static final Map<Identifier, CharInfo> CHAR_INFO = new HashMap<>();
+
+    public static CharInfo charInfo(Identifier id) {
+        return CHAR_INFO.get(id);
+    }
+
+    private static CharInfo readChars(NativeImage img, String name) {
+        String sign = name.replaceAll("^([!$]*).*$", "$1");
+        boolean single = sign.contains("$");
+        int cols = single ? 3 : 12, rows = single ? 4 : 8, n = single ? 1 : 8;
+        int fw = img.getWidth() / cols, fh = img.getHeight() / rows;
+        int[] bottom = new int[n];
+        boolean[] views = new boolean[n];
+        for (int c = 0; c < n; c++) {
+            int bx = single ? 0 : (c % 4) * 3, by = single ? 0 : (c / 4) * 4;
+            int m = fh, drawnRows = 0;
+            for (int r = 0; r < 4; r++) {
+                boolean rowDrawn = false;
+                for (int pt = 0; pt < 3; pt++) {
+                    int last = lastDrawn(img, (bx + pt) * fw, (by + r) * fh, fw, fh);
+                    if (last >= 0) m = Math.min(m, fh - 1 - last);
+                    if (pt == 1 && last >= 0) rowDrawn = true;
+                }
+                if (rowDrawn) drawnRows++;
+            }
+            bottom[c] = m >= fh ? 0 : m;
+            views[c] = drawnRows == 0 || drawnRows == 4;
+        }
+        return new CharInfo(bottom, views);
+    }
+
+    /** The lowest row of a frame with a pixel drawn (alpha over 40), or -1. */
+    private static int lastDrawn(NativeImage img, int x0, int y0, int w, int h) {
+        for (int y = h - 1; y >= 0; y--)
+            for (int x = 0; x < w; x++) {
+                int px = x0 + x, py = y0 + y;
+                if (px < img.getWidth() && py < img.getHeight() && ((img.getPixel(px, py) >>> 24) & 0xFF) > 40) return y;
+            }
+        return -1;
+    }
+
     public static Identifier get(String battler, int hue) {
         if (battler.isEmpty()) return MissingTextureAtlasSprite.getLocation();
         return LOADED.computeIfAbsent(battler + "#" + hue, key -> load("Graphics/Battlers", "battler/", battler, hue));
@@ -79,6 +128,7 @@ public final class BattlerTextures {
             }
             Identifier id = Identifier.fromNamespaceAndPath(Bs2Mc.MODID, prefix + safe(battler) + "_" + hue);
             SIZES.put(id, new int[] {image.getWidth(), image.getHeight()});
+            if (prefix.equals("character/")) CHAR_INFO.put(id, readChars(image, battler));
             if (prefix.equals("character/")) Minecraft.getInstance().getTextureManager().register(id, new DynamicTexture(() -> "bs2mc character " + battler, image));
             else Minecraft.getInstance().getTextureManager().register(id, new SmoothTexture("bs2mc battler " + battler, image));
             return id;
@@ -100,6 +150,7 @@ public final class BattlerTextures {
         for (Identifier id : LOADED.values())
             if (!id.equals(MissingTextureAtlasSprite.getLocation())) textures.release(id);
         LOADED.clear();
+        CHAR_INFO.clear();
     }
 
     /** The battle pictures are painted, not pixel art: smooth (linear) filtering instead of Minecraft's nearest. */

@@ -172,6 +172,15 @@ public final class PartyDeath {
         screen(server, "fade", List.of(255, 30));
     }
 
+    /** Everyone to the party's bonfire (the last one anyone rested at), if there is one. */
+    static void toRest(MinecraftServer server) {
+        Rest r = Rest.get(server);
+        ServerLevel level = r.dimension == null ? null : server.getLevel(ResourceKey.create(Registries.DIMENSION, r.dimension));
+        if (level == null) return;
+        for (ServerPlayer p : server.getPlayerList().getPlayers())
+            if (!p.isSpectator()) p.teleportTo(level, r.pos.getX() + 0.5, r.pos.getY(), r.pos.getZ() + 0.5, Set.of(), r.yaw, 0.0F, true);
+    }
+
     /** The game's common event for a party wipe. */
     static final int DEATH_EVENT = 11;
 

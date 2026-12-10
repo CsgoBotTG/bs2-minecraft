@@ -66,5 +66,17 @@
   "message.bs2mc.skill_cooling": "cooling down %ss",
   "message.bs2mc.skill_armed": "%s is on the blade: the next blow",
   "message.bs2mc.skill_no_target": "no target",
-  "message.bs2mc.skill_nothing": "nothing happened"
+  "message.bs2mc.skill_nothing": "nothing happened",
+  "hud.bs2mc.name_input": "Your name? (Enter to confirm)",
+  "message.bs2mc.fell_off": "There is no way off here - you are back where you stood.",
+  "help.bs2mc.title": "── BLACK SOULS II: controls ──",
+  "help.bs2mc.talk": "%s - examine / talk / answer (the \"examine\" hint shows when something is in front of you). Doors and fog open as you walk into them.",
+  "help.bs2mc.fight": "%s - strike, %s (hold) - guard (damage x0.5; a guard as the edge flashes is perfect), %s - evade (a moment of invulnerability).",
+  "help.bs2mc.flask": "%s - drink a flask (heals; flasks refill at a bonfire).",
+  "help.bs2mc.menu": "%s - hero menu: equipment, bag, items, pledge. %s - skills and magic.",
+  "help.bs2mc.telegraph": "A coloured area on the floor is where an enemy's blow lands; the light band runs to its edge: when it gets there, the blow. A guard holds a red one, not a pink or purple one - get out of those.",
+  "help.bs2mc.bonfire": "A bonfire: examine it to rest (heals, enemies come back) and to travel between bonfires.",
+  "help.bs2mc.death": "Death: your souls stay as a stain where you fell; you are back at the last bonfire (or the area's start).",
+  "help.bs2mc.story": "The story runs by itself: the window at the bottom - read on with the same keys. This help again: /bs2 help.",
+  "message.bs2mc.help_hint": "Controls and tips: /bs2 help"
 }

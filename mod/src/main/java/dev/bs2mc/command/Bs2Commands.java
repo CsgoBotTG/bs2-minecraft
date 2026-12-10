@@ -30,8 +30,29 @@ import net.minecraft.world.entity.EntitySpawnReason;
 public final class Bs2Commands {
     private Bs2Commands() {}
 
+    /** The keys this player has bound (shown with their own bindings by their client). */
+    private static net.minecraft.network.chat.MutableComponent key(String id) {
+        return Component.keybind(id).withStyle(net.minecraft.ChatFormatting.YELLOW);
+    }
+
+    /** How to play, in the chat: the keys (as this player bound them) and what the screen shows. */
+    public static int help(CommandSourceStack src) {
+        src.sendSystemMessage(Component.translatable("help.bs2mc.title").withStyle(net.minecraft.ChatFormatting.GOLD));
+        src.sendSystemMessage(Component.translatable("help.bs2mc.talk", key("key.bs2mc.talk")));
+        src.sendSystemMessage(Component.translatable("help.bs2mc.fight", key("key.attack"), key("key.use"), key("key.bs2mc.evade")));
+        src.sendSystemMessage(Component.translatable("help.bs2mc.flask", key("key.bs2mc.flask")));
+        src.sendSystemMessage(Component.translatable("help.bs2mc.menu", key("key.bs2mc.hero"), key("key.bs2mc.skills")));
+        src.sendSystemMessage(Component.translatable("help.bs2mc.telegraph"));
+        src.sendSystemMessage(Component.translatable("help.bs2mc.bonfire"));
+        src.sendSystemMessage(Component.translatable("help.bs2mc.death"));
+        src.sendSystemMessage(Component.translatable("help.bs2mc.story"));
+        return 1;
+    }
+
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(Commands.literal("bs2")
+                .executes(ctx -> help(ctx.getSource()))
+                .then(Commands.literal("help").executes(ctx -> help(ctx.getSource())))
                 .then(Commands.literal("game").executes(ctx -> game(ctx.getSource())))
                 .then(Commands.literal("enemies")
                         .executes(ctx -> enemies(ctx.getSource(), ""))
