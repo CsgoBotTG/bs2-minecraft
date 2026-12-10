@@ -33,7 +33,17 @@ final class StoryBattle implements Interpreter.Battle {
     private static int wipes;
     private final int wipesAtStart = wipes;
 
+    /** A battle that may be lost took the last wipe (its event goes on with its lose branch: nobody is sent away). */
+    private static boolean lostOnPurpose;
+
+    static boolean takeLostOnPurpose() {
+        boolean was = lostOnPurpose;
+        lostOnPurpose = false;
+        return was;
+    }
+
     static void wiped() {
+        lostOnPurpose = false;
         wipes++;
     }
     private int result = -1;
@@ -101,6 +111,7 @@ final class StoryBattle implements Interpreter.Battle {
         List<ServerPlayer> party = level.players().stream().filter(p -> !p.isSpectator()).toList();
         if (wipes != wipesAtStart || (!party.isEmpty() && party.stream().allMatch(p -> p.isDeadOrDying()))) {
             end();
+            if (canLose) lostOnPurpose = true;
             return result = canLose ? 2 : 3;
         }
         if (canEscape && !party.isEmpty() && party.stream().allMatch(p -> p.position().distanceTo(anchor) > ESCAPE)) {

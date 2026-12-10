@@ -170,7 +170,7 @@ public final class StoryRunner {
                 for (MapLayout m : MapPlacements.get(lvl).maps()) if (m.mapId() == mapId && m.covers(who.getBlockX(), who.getBlockZ())) cell = new int[] {m.cellX(who.getBlockX()), m.cellY(who.getBlockZ())};
             EventMotion.lock(mapId, e.id(), p.directionFix() ? null : cell);
         }
-        LOGGER.debug("BS2 story: map {} event {} ({}) starts", mapId, e == null ? "-" : e.id(), e == null ? "" : e.name());
+        LOGGER.info("BS2 story: map {} event {} ({}) starts", mapId, e == null ? "-" : e.id(), e == null ? "" : e.name());
     }
 
     private static void startCommon(MinecraftServer server, ServerPlayer who, StoryData.Common ce, String key) {
@@ -225,10 +225,10 @@ public final class StoryRunner {
         undark(server);
         parallel(server);
         if (current == null) {
-            Integer ce = pendingCommons.poll();
-            StoryData.Common common = ce == null ? null : StoryData.common(ce);
             List<ServerPlayer> party = party(server);
-            if (common != null && !party.isEmpty()) { startCommon(server, party.getFirst(), common, null); return; }
+            Integer ce = party.isEmpty() ? null : pendingCommons.poll();      // (it waits for someone to run it with)
+            StoryData.Common common = ce == null ? null : StoryData.common(ce);
+            if (common != null) { startCommon(server, party.getFirst(), common, null); return; }
             autorun(server);
             return;
         }
@@ -464,6 +464,24 @@ public final class StoryRunner {
     private static UUID travelFor;
     /** Common events to run once the one running ends (a bonfire's CALL_COMMON on arriving). */
     private static final java.util.ArrayDeque<Integer> pendingCommons = new java.util.ArrayDeque<>();
+
+    /**
+     * Runs one of the game's common events as soon as nothing else runs (it ends the event running now, if any: used
+     * for a party wipe, after which the game's own event would not go on). False: the game has no such event.
+     */
+    public static boolean runCommon(MinecraftServer server, int id) {
+        StoryData.Common ce = StoryData.common(id);
+        if (ce == null || ce.list().isEmpty()) return false;
+        if (current != null) {
+            current = null;
+            currentEvent = 0;
+            owner = null;
+            sendAll(server, StoryPayload.closed());
+        }
+        pendingCommons.addFirst(id);
+        LOGGER.info("BS2 story: common event {} ({}) to run", id, ce.name());
+        return true;
+    }
 
     /** Opens the travel list for the owner of the running event; what the event waits on: the list closed. */
     private static java.util.function.BooleanSupplier openTravel(MinecraftServer server) {

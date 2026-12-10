@@ -126,6 +126,21 @@ public final class PartyDeath {
     }
 
     private static void wipe(MinecraftServer server) {
+        if (StoryBattle.takeLostOnPurpose()) {          // a battle the story lets one lose: up again where they fell
+            for (ServerPlayer p : server.getPlayerList().getPlayers()) if (ghost(p)) revive(p);
+            screen(server, "fade", List.of(255, 30));
+            return;
+        }
+        // the game's own death: its common event 11 (全滅処理) - the first one takes the party to the Library of Dreams
+        // (switch 28), later ones to the last bonfire (variables 29-31, set by the bonfire's common event 1); it also
+        // sets what the story counts on a death. The souls are already in each player's stain (its own gold step finds 0).
+        if (StoryData.common(DEATH_EVENT) != null) {
+            for (ServerPlayer p : server.getPlayerList().getPlayers()) if (ghost(p)) revive(p);
+            ServerLevel w = server.getLevel(MapWorld.WONDERLAND);
+            if (w != null) dev.bs2mc.entity.EnemyRoster.get(w).rest(w);
+            Symbols.comeBack(StoryState.get(server));
+            if (StoryRunner.runCommon(server, DEATH_EVENT)) return;
+        }
         Rest r = Rest.get(server);
         ServerLevel level = r.dimension == null ? null : server.getLevel(ResourceKey.create(Registries.DIMENSION, r.dimension));
         for (ServerPlayer p : server.getPlayerList().getPlayers()) {
@@ -145,8 +160,7 @@ public final class PartyDeath {
             int back = dev.bs2mc.entity.EnemyRoster.get(w).rest(w) + Symbols.comeBack(StoryState.get(server));
             com.mojang.logging.LogUtils.getLogger().info("BS2: wipe - the party at its bonfire {}, {} enemies back", r.pos, back);
         }
-        // the game's last bonfire, as its own death (common event 11) takes the party there: variables 29-31 (x, y,
-        // map) that its bonfire (common event 1) sets
+        // (no death event in the game read: the last bonfire by those variables, if any)
         StoryState st = StoryState.get(server);
         if (st.var(31) > 0 && StoryRunner.knows(st.var(31))) {
             try {
@@ -157,6 +171,9 @@ public final class PartyDeath {
         }
         screen(server, "fade", List.of(255, 30));
     }
+
+    /** The game's common event for a party wipe. */
+    static final int DEATH_EVENT = 11;
 
     private static void revive(ServerPlayer p) {
         int was = p.getPersistentData().getIntOr(GHOST, GameType.ADVENTURE.getId());

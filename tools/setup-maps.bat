@@ -1,6 +1,7 @@
 @echo off
-rem BS2 -> Minecraft: makes the maps of the first playable part (the forest 44/161, Ganover station 45/163/164, the
-rem tower 1, the prologue 185/7/110) from a copy of BLACK SOULS II. Needs Node.js 20+ (https://nodejs.org).
+rem BS2 -> Minecraft: makes the maps of the first playable part (the prologue 7 and its maps, the Crash room 1, the
+rem Rabbit hole 51-55, the Library of Dreams 101, Lutwidge 2 with the fog park 6, the asylum 12, upper Lutwidge 8;
+rem and the forest 44/161 with Ganover station 45/163/164) from a copy of BLACK SOULS II. Needs Node.js 20+.
 rem
 rem   .\setup-maps.bat                     the repository's gamedata -> out\maps (the mod finds them there when
 rem                                        gameDir in config\bs2mc-common.toml is this repository's gamedata folder)
@@ -22,7 +23,7 @@ if not "%~1"=="" (
   goto more
 )
 call npm install || exit /b 1
-node --import ./lib/register.mjs voxelize-map.mjs 1 7 44 45 110 161 163 164 185 %MORE% || exit /b 1
+node --import ./lib/register.mjs voxelize-map.mjs 7 110 97 98 99 185 121 190 191 192 188 189 195 186 187 388 390 389 391 1 51 52 54 136 53 55 132 101 152 198 215 100 181 2 5 166 56 131 4 3 59 58 130 6 12 8 44 45 161 163 164 %MORE% || exit /b 1
 echo.
 echo Done. Start Minecraft with the mod; in the game: /bs2 newgame (or /bs2 enter 44).
 endlocal

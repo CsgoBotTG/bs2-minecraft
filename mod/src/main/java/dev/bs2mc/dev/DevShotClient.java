@@ -97,7 +97,7 @@ public final class DevShotClient {
                     ? new dev.bs2mc.net.StoryInputPayload(true, 0) : new dev.bs2mc.net.StoryInputPayload(false, Integer.parseInt(a[k].trim())));
         }
         if (ticks == Integer.getInteger("bs2mc.devShotSideTick", 200)) shot(mc, "side");
-        if (ticks == 230) {
+        if (ticks == Math.max(230, Integer.getInteger("bs2mc.devShotSideTick", 200) + 30)) {
             LOGGER.info("devShot: done, closing");
             mc.stop();
         }
