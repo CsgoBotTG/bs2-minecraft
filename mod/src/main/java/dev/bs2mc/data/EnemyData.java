@@ -14,7 +14,21 @@ import java.util.List;
  */
 public record EnemyData(int id, String name, String battlerName, int battlerHue, int[] params,
                         int exp, int gold, int hit, int eva, String note, List<Action> actions,
-                        double breakRate, double stunRate) {
+                        double breakRate, double stunRate, java.util.Map<Integer, Double> elementRates) {
+    /** How much element {@code el} hurts it (features code 11, multiplied; 1 when it says nothing). */
+    public double elementRate(int el) {
+        return elementRates.getOrDefault(el, 1.0);
+    }
+
+    /**
+     * VX Ace (Game_Battler#elements_max_rate): of the attack's elements the one that hurts it most; none - 1.
+     */
+    public double elementsMaxRate(java.util.Collection<Integer> els) {
+        double best = els.isEmpty() ? 1.0 : 0.0;
+        for (int el : els) best = Math.max(best, elementRate(el));
+        return best;
+    }
+
     /** The Break state (8, "stunned"): how readily the enemy takes it - 0 when it never does (feature 13 / 14). */
     public static final int BREAK_STATE = 8;
     /** The stun state (13): its rate sizes the groggy gauge; 0 = never stunned, no gauge. */
@@ -55,7 +69,14 @@ public record EnemyData(int id, String name, String battlerName, int battlerHue,
         }
         return new EnemyData(e.i("id"), e.s("name"), e.s("battler_name"), e.i("battler_hue"), params,
                 e.i("exp"), e.i("gold"), e.i("hit"), e.i("eva"), e.s("note"), List.copyOf(actions),
-                stateRate(e, BREAK_STATE), stateRate(e, STUN_STATE));
+                stateRate(e, BREAK_STATE), stateRate(e, STUN_STATE), elementRates(e));
+    }
+
+    static java.util.Map<Integer, Double> elementRates(RObject e) {
+        java.util.Map<Integer, Double> m = new java.util.HashMap<>();
+        for (Object o : e.list("features"))
+            if (o instanceof RObject f && f.i("code") == 11) m.merge(f.i("data_id"), f.d("value"), (a, b) -> a * b);
+        return java.util.Map.copyOf(m);
     }
 
     /** How readily it takes state {@code id}: features code 13 multiply the rate, code 14 makes it immune (0). */

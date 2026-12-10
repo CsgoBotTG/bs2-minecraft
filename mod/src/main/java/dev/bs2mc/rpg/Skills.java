@@ -82,18 +82,39 @@ public final class Skills {
         RObject cls = Hero.dbClass(d.actor());
         if (cls != null) for (Object o : cls.list("learnings"))
             if (o instanceof RObject l && l.i("level") <= d.level()) out.add(l.i("skill_id"));
-        List<RObject> sources = new ArrayList<>();
-        sources.add(Hero.dbActor(d.actor()));
-        sources.add(cls);
-        for (int k = 0; k < Hero.SLOTS; k++) sources.add(Hero.dbItem(k == 0 ? 'w' : 'a', d.equips()[k]));
-        if (d.partner() > 0) sources.add(Hero.dbActor(Hero.spiritActor(d.partner())));
-        for (RObject s : sources) if (s != null) for (Object o : s.list("features"))
+        for (RObject s : sources(p)) if (s != null) for (Object o : s.list("features"))
             if (o instanceof RObject f && f.i("code") == 43) out.add(f.i("data_id"));
         out.addAll(d.learned());
         out.removeAll(d.forgotten());
         out.remove(EVADE);
         out.removeIf(id -> { RObject s = raw(id); return s == null || s.i("stype_id") <= 0 || s.s("name").isBlank(); });
         return List.copyOf(out);
+    }
+
+    /** What gives the hero features: actor, class, the equipment, the covenant's spirit (VX Ace feature_objects). */
+    static List<RObject> sources(ServerPlayer p) {
+        Hero.Data d = Hero.of(p);
+        List<RObject> sources = new ArrayList<>();
+        sources.add(Hero.dbActor(d.actor()));
+        sources.add(Hero.dbClass(d.actor()));
+        for (int k = 0; k < Hero.SLOTS; k++) sources.add(Hero.dbItem(k == 0 ? 'w' : 'a', d.equips()[k]));
+        if (d.partner() > 0) sources.add(Hero.dbActor(Hero.spiritActor(d.partner())));
+        return sources;
+    }
+
+    /** The elements of the hero's plain attack (features code 31: the weapon's fire, light...). */
+    public static java.util.Set<Integer> attackElements(ServerPlayer p) {
+        java.util.Set<Integer> out = new java.util.TreeSet<>();
+        for (RObject s : sources(p)) if (s != null) for (Object o : s.list("features"))
+            if (o instanceof RObject f && f.i("code") == 31) out.add(f.i("data_id"));
+        return out;
+    }
+
+    /** The elements a skill hits with (-1 in the database: the plain attack's; 0: none). */
+    public static java.util.Collection<Integer> elementsOf(ServerPlayer p, int skillId) {
+        RObject s = raw(skillId), dmg = s == null ? null : s.o("damage");
+        int el = dmg == null ? 0 : dmg.i("element_id");
+        return el < 0 ? attackElements(p) : el == 0 ? java.util.List.of() : java.util.List.of(el);
     }
 
     /** Seconds before skill {@code id} can be used again by {@code p} (0: ready). */

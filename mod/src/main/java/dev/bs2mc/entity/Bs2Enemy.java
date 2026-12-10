@@ -576,6 +576,7 @@ public class Bs2Enemy extends Monster {
             // the game's own attack formula (skill 1) with the player's stats (states included) against this enemy's
             double game = playerBlow(p, this.getRandom()) * power;
             dev.bs2mc.data.RObject art = p instanceof net.minecraft.server.level.ServerPlayer spl ? dev.bs2mc.rpg.Skills.takeArmed(spl) : null;
+            game *= elementRate(p, art == null ? 1 : art.i("id"));      // a weakness (light on the hollow, fire on the beasts)
             if (art != null) {                                // a weapon art armed on the blade (rpg.Skills): its formula and states
                 double v = skillDamage(p, Bs2Game.skill(art.i("id")));
                 if (v >= 0) game = v * power;
@@ -644,6 +645,7 @@ public class Bs2Enemy extends Monster {
     public void skillHit(ServerLevel level, Player p, dev.bs2mc.data.SkillData sd, dev.bs2mc.data.RObject raw) {
         double game = skillDamage(p, sd);
         if (game >= 0) {
+            game *= elementRate(p, sd.id());
             if (isBoss()) game = Math.min(game, maxHp() * BOSS_BIG_HIT_CAP);
             spellDamage = (float) (Math.max(1, game) * hpScale());
             this.invulnerableTime = 0;
@@ -718,6 +720,13 @@ public class Bs2Enemy extends Monster {
     public double playerBlowBase(Player p) {
         return Math.max(0, dev.bs2mc.combat.Formula.parse(attackSkill().formula())
                 .eval(dev.bs2mc.combat.PlayerStates.withRates(playerParams(p), p), params()));
+    }
+
+    /** How much the elements of skill {@code skillId} (1: the plain attack) used by {@code p} hurt this enemy. */
+    double elementRate(Player p, int skillId) {
+        EnemyData e = Bs2Game.enemy(enemyId());
+        if (e == null || !(p instanceof net.minecraft.server.level.ServerPlayer sp) || sp.level().getServer() == null) return 1.0;
+        return e.elementsMaxRate(dev.bs2mc.rpg.Skills.elementsOf(sp, skillId));
     }
 
     /** {@link #playerBlowBase} with the skill's spread (VX Ace: ± variance %). */
