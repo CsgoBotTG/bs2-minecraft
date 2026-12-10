@@ -72,6 +72,12 @@ public final class Interpreter {
         /** Game Over (353): the party falls (a wipe to the party's bonfire). */
         default void gameOver() {}
 
+        /** Set Event Location (203): event {@code eventId} of map {@code mapId} to cell (x, y), facing {@code dir} (0: as it is). */
+        default void placeEvent(int eventId, int x, int y, int dir, int mapId) {}
+
+        /** Show Animation (212) on a character (-1 the player, 0 this event, else the event): how long it plays (ticks). */
+        default int animation(int target, int animationId, int mapId, int eventId) { return 0; }
+
         /** Shop Processing (302): goods {type, id, price type, price}; what the event waits on (null: nothing). */
         default java.util.function.BooleanSupplier shop(List<int[]> goods) { return null; }
 
@@ -392,6 +398,16 @@ public final class Interpreter {
             }
             case 303 -> host.nameInput(c.i(0));            // the hero's name: the player's own
             case 320 -> s.setName(c.i(0), c.s(1));          // change actor name
+            case 203 -> {                                   // set event location: direct / by variables
+                if (c.i(1) <= 1) {
+                    int x = c.i(1) == 0 ? c.i(2) : s.var(c.i(2)), y = c.i(1) == 0 ? c.i(3) : s.var(c.i(3));
+                    host.placeEvent(c.i(0) == 0 ? f.eventId : c.i(0), x, y, c.i(4), f.mapId);
+                }
+            }
+            case 212 -> {                                   // show animation on a character
+                int ticks = host.animation(c.i(0), c.i(1), f.mapId, f.eventId);
+                if (c.b(2) && ticks > 0) waitTicks = ticks;
+            }
             case 213 -> {                                   // balloon icon
                 host.balloon(c.i(0), c.i(1), f.mapId, f.eventId);
                 if (c.b(2)) waitTicks = 26;                 // (8 frames of 8, and a little after: 76 frames)

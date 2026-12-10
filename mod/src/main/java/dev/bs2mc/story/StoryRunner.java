@@ -221,6 +221,7 @@ public final class StoryRunner {
     /** Every server tick. */
     public static void tick(MinecraftServer server) {
         StoryAudio.tick(server, partyMap(server));
+        animationTick(server);
         undark(server);
         parallel(server);
         if (current == null) {
@@ -291,6 +292,63 @@ public final class StoryRunner {
         boolean show = current == null && !player.isSpectator() && player.level().dimension() == MapWorld.WONDERLAND && facing(player) != null;
         Boolean was = hint.put(player.getUUID(), show);
         if (was == null || was != show) PacketDistributor.sendToPlayer(player, new StoryHintPayload(show));
+    }
+
+    // ---- animations (Show Animation 212): their sounds at their frames, a burst of sparks on the target ----------
+
+    private static List<?> animations;
+    /** Sounds of animations still to come: {tick, the SE}. */
+    private static final List<Object[]> animationSounds = new java.util.ArrayList<>();
+
+    static int animation(MinecraftServer server, int target, int animationId, int mapId, int eventId) {
+        if (animations == null) {
+            animations = List.of();
+            try {
+                var f = dev.bs2mc.data.Bs2Game.files();
+                if (f != null && f.loadData("Animations") instanceof List<?> l) animations = l;
+            } catch (Exception e) {
+                LOGGER.warn("BS2: no animations: {}", e.toString());
+            }
+        }
+        if (animationId <= 0 || animationId >= animations.size() || !(animations.get(animationId) instanceof dev.bs2mc.data.RObject a)) return 0;
+        long now = server.getTickCount();
+        for (Object t : a.list("timings")) {                // VX Ace: an animation frame is 4 of 60 a second
+            if (!(t instanceof dev.bs2mc.data.RObject tm) || tm.o("se") == null || tm.o("se").s("name").isEmpty()) continue;
+            animationSounds.add(new Object[] {now + tm.i("frame") * 4L / 3, tm.o("se")});
+        }
+        // where: the player, or the event's cell on the map
+        ServerLevel w = server.getLevel(MapWorld.WONDERLAND);
+        ServerPlayer p = heroPlayer(server);
+        net.minecraft.world.phys.Vec3 at = null;
+        if (target < 0 && p != null) at = p.position().add(0, 1.2, 0);
+        else if (w != null) {
+            int id = target == 0 ? eventId : target;
+            int[] c = EventMotion.cell(mapId, id);
+            StoryData.Event e = StoryData.event(mapId, id);
+            if (c == null && e != null) c = new int[] {e.x(), e.y()};
+            for (MapLayout m : MapPlacements.get(w).maps())
+                if (m.mapId() == mapId && c != null) {
+                    int top = m.top(c[0], c[1]);
+                    at = new net.minecraft.world.phys.Vec3(m.ox() + c[0] * MapLayout.BLOCKS + 1.0,
+                            (top == MapLayout.NO_TOP ? m.oy() : top + 1) + 1.0, m.oz() + c[1] * MapLayout.BLOCKS + 1.0);
+                }
+        }
+        if (at != null && w != null) {
+            w.sendParticles(net.minecraft.core.particles.ParticleTypes.CRIT, at.x, at.y, at.z, 24, 0.5, 0.6, 0.5, 0.15);
+            w.sendParticles(net.minecraft.core.particles.ParticleTypes.ENCHANTED_HIT, at.x, at.y, at.z, 12, 0.4, 0.5, 0.4, 0.1);
+        }
+        return Math.max(1, a.i("frame_max") * 4 / 3);
+    }
+
+    private static void animationTick(MinecraftServer server) {
+        if (animationSounds.isEmpty()) return;
+        long now = server.getTickCount();
+        for (var it = animationSounds.iterator(); it.hasNext(); ) {
+            Object[] t = it.next();
+            if ((long) t[0] > now) continue;
+            it.remove();
+            StoryAudio.play(server, "se", (dev.bs2mc.data.RObject) t[1], 0);
+        }
     }
 
     // ---- the hero of the story (dev.bs2mc.rpg.Hero) ----------------------------------------------------------------
@@ -507,6 +565,17 @@ public final class StoryRunner {
         }
 
         @Override
+        public void placeEvent(int eventId, int x, int y, int dir, int mapId) {
+            StoryData.Event e = StoryData.event(mapId, eventId);
+            if (e != null) EventMotion.place(mapId, e, StoryState.get(server).page(mapId, e), x, y, dir);
+        }
+
+        @Override
+        public int animation(int target, int animationId, int mapId, int eventId) {
+            return StoryRunner.animation(server, target, animationId, mapId, eventId);
+        }
+
+        @Override
         public int gold() {
             ServerPlayer p = heroPlayer(server);
             return p == null ? 0 : dev.bs2mc.rpg.Hero.of(p).gold();
@@ -562,6 +631,17 @@ public final class StoryRunner {
         @Override
         public StoryState state() {
             return StoryState.get(server);
+        }
+
+        @Override
+        public void placeEvent(int eventId, int x, int y, int dir, int mapId) {
+            StoryData.Event e = StoryData.event(mapId, eventId);
+            if (e != null) EventMotion.place(mapId, e, StoryState.get(server).page(mapId, e), x, y, dir);
+        }
+
+        @Override
+        public int animation(int target, int animationId, int mapId, int eventId) {
+            return StoryRunner.animation(server, target, animationId, mapId, eventId);
         }
 
         @Override

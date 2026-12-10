@@ -83,6 +83,14 @@ public final class EventMotion {
         return s == null ? null : new int[] {s.tx, s.ty};
     }
 
+    /** Set Event Location: there at once, its route forgotten (the game: moveto). */
+    public static void place(int mapId, StoryData.Event e, StoryData.Page page, int x, int y, int dir) {
+        State s = of(mapId, e, page);
+        s.x = s.tx = x;
+        s.y = s.ty = y;
+        if (dir > 0) s.dir = dir;
+    }
+
     /** The map the party left: its events go back to their places. */
     public static void forget(int mapId) {
         STATES.keySet().removeIf(k -> (int) (k >> 32) == mapId);

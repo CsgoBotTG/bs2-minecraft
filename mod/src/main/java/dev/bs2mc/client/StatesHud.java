@@ -52,7 +52,7 @@ public final class StatesHud {
      */
     private static void hero(GuiGraphicsExtractor g, Minecraft mc) {
         var h = dev.bs2mc.net.HeroPayload.shown;
-        if (h == null || mc.player.isSpectator() || mc.level == null
+        if (h == null || mc.screen != null || mc.player.isSpectator() || mc.level == null
                 || mc.level.dimension() != dev.bs2mc.map.MapWorld.WONDERLAND) return;
         var font = mc.font;
         int hp = Math.round(mc.player.getHealth() / Math.max(1, mc.player.getMaxHealth()) * h.mhp());
