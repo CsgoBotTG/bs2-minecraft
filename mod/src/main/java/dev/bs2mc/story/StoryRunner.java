@@ -366,6 +366,35 @@ public final class StoryRunner {
         return party.isEmpty() ? null : party.getFirst();
     }
 
+    /**
+     * The game's screen effect scripts (ろかん's): the drifting mist (rich_fog_start / _stop), the film noise
+     * (start_noise / end_noise) - kept in the story's flags - and the flash of noise (brain_noise_start). True: it was one.
+     */
+    public static boolean effects(MinecraftServer server, String code) {
+        String c = code.trim();
+        StoryState s = StoryState.get(server);
+        switch (c) {
+            case "rich_fog_start", "rich_fog_stop" -> {
+                s.setFlag("fog", c.endsWith("start") ? "1" : null);
+                screen(server, "fog", new int[] {c.endsWith("start") ? 1 : 0}, "", false);
+            }
+            case "start_noise", "end_noise" -> {
+                s.setFlag("noise", c.startsWith("start") ? "1" : null);
+                screen(server, "noise", new int[] {c.startsWith("start") ? 1 : 0}, "", false);
+            }
+            case "brain_noise_start" -> screen(server, "brain", new int[] {15}, "", false);
+            default -> { return false; }
+        }
+        return true;
+    }
+
+    /** A player comes into the world: the lasting screen effects as they stand. */
+    public static void effectsTo(ServerPlayer p) {
+        StoryState s = StoryState.get(p.level().getServer());
+        for (String k : new String[] {"fog", "noise"})
+            PacketDistributor.sendToPlayer(p, new dev.bs2mc.net.ScreenPayload(k, List.of(s.flag(k) != null ? 1 : 0), "", false));
+    }
+
     /** The game's weather (236) as the server's: 0 clear, 1 rain, 2 storm, 3 snow (rain: snow where the biome is cold). */
     static void weather(MinecraftServer server, int type) {
         int forever = 1_000_000;
@@ -599,6 +628,12 @@ public final class StoryRunner {
     /** A parallel page's: as the story's, but no messages (passed over) and no fights. */
     private record ParallelHost(MinecraftServer server) implements Interpreter.Host {
         @Override
+        public java.util.function.BooleanSupplier script(String code, int mapId, int eventId) {
+            if (effects(server, code)) return null;
+            return Scripts.run(state(), code);
+        }
+
+        @Override
         public boolean wears(char kind, int id) {
             return party(server).stream().anyMatch(p -> dev.bs2mc.rpg.Hero.wears(p, kind, id));
         }
@@ -793,6 +828,7 @@ public final class StoryRunner {
 
         @Override
         public java.util.function.BooleanSupplier script(String code, int mapId, int eventId) {
+            if (effects(server, code)) return null;
             if (code.contains("Scene_ShortMove")) return openTravel(server);
             if (code.contains("Scene_ItemSynthesis")) {           // the weapon upgrades: the synthesis screen
                 ServerPlayer who = heroPlayer(server);

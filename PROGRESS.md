@@ -274,7 +274,12 @@
   экрана: `brain_noise_start` (61, «ззт» на 5 кадров, `Graphics/System/BrainNoise.png`), `rich_fog_start/stop` (30/28),
   `rich_sunshine_*`, `start/end_fallen_leaves`, `start/end_noise`, `start/end_signal`, `ancient_light`.
   `adv_self_switches(map, event, ch, value)` (сброс self-switch по шаблону) — исполняется.
-- Команды оператора для теста: `/bs2 item <id> [n]` (в сумку пати), `/bs2 use <id>` (использовать как из меню).
+- **Эффекты экрана игры** (скрипты ろかん): туман `rich_fog_start/stop` (три листа `System/RichFog` по очереди
+  проявляются и дрейфуют, как в скрипте), плёночный шум `start_noise/end_noise` (`noise_base/dot/line`), вспышка
+  «шума в мозгу» `brain_noise_start` (`BrainNoise` на 15 кадров с дрожанием). Туман и шум хранятся во флагах сюжета и
+  приходят игроку при входе/смене измерения. `/bs2 effect <строка>` — проверить руками. Нет: `rich_sunshine`,
+  листопад, `signal`, `ancient_light`; «шум» не останавливает игру на 15 кадров, как в оригинале.
+- Команды оператора для теста: `/bs2 item <id> [n]` (в сумку пати), `/bs2 use <id>` (использовать как из меню), `/bs2 effect <строка>`.
 
 ## Известные проблемы / нужно от пользователя
 - **RTP RPG Maker VX Ace — есть** (10.12.2026): `gamedata/RTP/Graphics/Tilesets/` (Dungeon/Inside/Outside/World, 8 МБ) из

@@ -95,6 +95,12 @@ public final class Bs2Commands {
                             ctx.getSource().sendSuccess(() -> Component.literal("BS2: " + list.size() + " kinds of Ruby lines not run (see the log)"), false);
                             return list.size();
                         }))
+                // the game's screen effects by hand (rich_fog_start, start_noise, brain_noise_start, ..._stop / end_)
+                .then(Commands.literal("effect")
+                        .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                        .then(Commands.argument("line", com.mojang.brigadier.arguments.StringArgumentType.greedyString())
+                                .executes(ctx -> dev.bs2mc.story.StoryRunner.effects(ctx.getSource().getServer(),
+                                        com.mojang.brigadier.arguments.StringArgumentType.getString(ctx, "line")) ? 1 : 0)))
                 .then(Commands.literal("use")
                         .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                         .then(Commands.argument("id", IntegerArgumentType.integer(1, 9999))

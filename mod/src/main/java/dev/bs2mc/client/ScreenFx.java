@@ -110,6 +110,9 @@ public final class ScreenFx {
                 pic.opacity.go(p.arg(6), ticks);
             }
             case "shake" -> { shakePower = p.arg(0); shakeSpeed = p.arg(1); shakeLeft = p.arg(2); shakeTime = 0; }
+            case "fog" -> fogOn = p.arg(0) != 0;
+            case "noise" -> noiseOn = p.arg(0) != 0;
+            case "brain" -> brainLeft = Math.max(1, p.arg(0) / 3);
             case "erase" -> pictures.remove(p.arg(0));
             case "clear" -> clear();
             default -> {}
@@ -118,11 +121,75 @@ public final class ScreenFx {
 
     private static int shakePower, shakeSpeed, shakeLeft, shakeTime;
 
+    // the game's screen effects (ろかん's scripts): the drifting mist - three sheets of System/RichFog, each fading out
+    // as the other two come in, drifting a pixel every 5 frames; the film noise; the flash of noise
+    private static boolean fogOn, noiseOn;
+    private static int brainLeft, fogStage;
+    private static final float[] fogA = {100, 50, 0};
+    private static final float[] fogX = new float[3], fogY = new float[3];
+    private static final java.util.Random RND = new java.util.Random();
+
+    private static void tickFog() {
+        for (int f = 0; f < 3; f++) {                       // (the script runs at 60 frames: three of them a tick)
+            for (int k = 0; k < 3; k++) fogA[k] = Math.max(0, fogA[k] + (k == fogStage ? -2 : 1));
+            if (fogA[fogStage] <= 0) {
+                fogX[fogStage] = RND.nextInt(W);
+                fogY[fogStage] = RND.nextInt(H);
+                fogStage = (fogStage + 1) % 3;
+            }
+        }
+        for (int k = 0; k < 3; k++) { fogX[k] += 0.6F; fogY[k] += 0.6F; }
+    }
+
+    /** {@code tex} over the game's screen, repeated, its corner moved by (dx, dy) game pixels. */
+    private static void tiled(GuiGraphicsExtractor g, Identifier tex, float dx, float dy, int alpha, float scale, float ox, float oy) {
+        int[] size = BattlerTextures.size(tex);
+        if (size[0] <= 1 || alpha <= 0) return;
+        int tw = size[0], th = size[1];
+        float sx = -(((dx % tw) + tw) % tw), sy = -(((dy % th) + th) % th);
+        for (float y = sy; y < H; y += th)
+            for (float x = sx; x < W; x += tw) {
+                g.pose().pushMatrix();
+                g.pose().translate(ox + x * scale, oy + y * scale);
+                g.pose().scale(scale, scale);
+                g.blit(RenderPipelines.GUI_TEXTURED, tex, 0, 0, 0, 0, tw, th, tw, th, Math.min(255, alpha) << 24 | 0xFFFFFF);
+                g.pose().popMatrix();
+            }
+    }
+
+    private static void renderEffects(GuiGraphicsExtractor g, int gw, int gh) {
+        if (!fogOn && !noiseOn && brainLeft <= 0) return;
+        float scale = Math.max(gw / (float) W, gh / (float) H);         // (covering the window: of the screen, not the world)
+        float ox = (gw - W * scale) / 2.0F, oy = (gh - H * scale) / 2.0F;
+        if (fogOn) {
+            Identifier fog = BattlerTextures.system("RichFog");
+            for (int k = 0; k < 3; k++) tiled(g, fog, fogX[k], fogY[k], (int) fogA[k], scale, ox, oy);
+        }
+        if (noiseOn) {
+            tiled(g, BattlerTextures.system("noise_base"), RND.nextInt(W), RND.nextInt(H), 70, scale, ox, oy);
+            if (RND.nextInt(3) == 0) tiled(g, BattlerTextures.system("noise_line"), 0, RND.nextInt(H), 120, scale, ox, oy);
+            tiled(g, BattlerTextures.system("noise_dot"), RND.nextInt(W), RND.nextInt(H), 110, scale, ox, oy);
+        }
+        if (brainLeft > 0) {                                  // the flash: the noise picture over all, shaken
+            Identifier tex = BattlerTextures.system("BrainNoise");
+            int[] size = BattlerTextures.size(tex);
+            if (size[0] > 1) {
+                g.pose().pushMatrix();
+                g.pose().translate(ox + (RND.nextInt(17) - 8) * scale, oy);
+                g.pose().scale(W * scale / size[0], H * scale / size[1]);
+                g.blit(RenderPipelines.GUI_TEXTURED, tex, 0, 0, 0, 0, size[0], size[1], size[0], size[1], 230 << 24 | 0xFFFFFF);
+                g.pose().popMatrix();
+            }
+        }
+    }
+
     private static void tick() {
         if (shakeLeft > 0) { shakeLeft--; shakeTime++; }
         brightness.tick();
         for (Ramp r : tone) r.tick();
         flash.tick();
+        if (fogOn) tickFog();
+        if (brainLeft > 0) brainLeft--;
         for (Picture p : pictures.values()) {
             p.x.tick(); p.y.tick(); p.zx.tick(); p.zy.tick(); p.opacity.tick();
         }
@@ -165,6 +232,7 @@ public final class ScreenFx {
                 g.pose().popMatrix();
             }
         }
+        renderEffects(g, gw, gh);
         // the flash, then the fade over everything
         if (flash.now > 1) g.fill(0, 0, gw, gh, (int) Math.clamp(flash.now, 0, 255) << 24 | flashColor);
         if (brightness.now < 254) g.fill(0, 0, gw, gh, (255 - (int) Math.clamp(brightness.now, 0, 255)) << 24);

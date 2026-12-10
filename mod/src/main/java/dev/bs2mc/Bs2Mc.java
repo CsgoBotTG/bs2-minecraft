@@ -131,10 +131,14 @@ public class Bs2Mc {
             if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer sp) {
                 dev.bs2mc.map.MapBuilder.send(sp);
                 dev.bs2mc.story.PartyDeath.loggedIn(sp);
+                dev.bs2mc.story.StoryRunner.effectsTo(sp);
             }
         });
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerChangedDimensionEvent event) -> {
-            if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer sp) dev.bs2mc.map.MapBuilder.send(sp);
+            if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer sp) {
+                dev.bs2mc.map.MapBuilder.send(sp);
+                dev.bs2mc.story.StoryRunner.effectsTo(sp);
+            }
         });
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.living.LivingDeathEvent event) -> {
             if (event.getEntity() instanceof net.minecraft.world.entity.player.Player p && !p.level().isClientSide())

@@ -15,7 +15,8 @@ import java.util.function.Consumer;
  * Server to client: what the story does to the screen, as RPG Maker's commands - {@code op} "fade" [brightness 0-255,
  * ticks], "tone" [red, green, blue, gray (-255..255), ticks], "flash" [red, green, blue, alpha, ticks], "pic" [number,
  * origin 0 top-left / 1 centre, x, y, zoom x %, zoom y %, opacity 0-255, blend, ticks] with the picture's name
- * (empty: moves the one shown), "erase" [number], "clear" (all back to normal). {@code adult}: part of an adult scene
+ * (empty: moves the one shown), "erase" [number], "clear" (all back to normal), "fog" [on],
+ * "noise" [on], "brain" [frames] (the game's mist, film noise and flash of noise). {@code adult}: part of an adult scene
  * (the game's switch 20 branch) - a player who chose not to see those does not.
  */
 public record ScreenPayload(String op, List<Integer> args, String name, boolean adult) implements CustomPacketPayload {
