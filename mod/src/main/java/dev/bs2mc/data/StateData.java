@@ -32,6 +32,11 @@ public record StateData(int id, String name, int restriction, int minTurns, int 
         return r;
     }
 
+    /** Does it keep its bearer from dying (feature 14 "state resist" of state 1, death: the game's 不死身)? */
+    public boolean resistsDeath() {
+        for (Feature f : features) if (f.code == 14 && f.dataId == 1) return true;
+        return false;
+    }
     /** HP regeneration per turn, a share of max HP (minus: slip damage - poison, bleeding, burning). */
     public double hpRegen() {
         double r = 0;

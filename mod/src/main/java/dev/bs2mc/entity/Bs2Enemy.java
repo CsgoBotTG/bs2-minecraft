@@ -371,6 +371,64 @@ public class Bs2Enemy extends Monster {
         }
     }
 
+    /** The game's states a battle event gave it (333): only for this fight, not saved. */
+    private final java.util.Set<Integer> eventStates = new java.util.HashSet<>();
+
+    /**
+     * A battle event's state (333): added or taken away. One that resists death (the game's 不死身, state 10) keeps it
+     * standing at no HP; one that holds it still (restriction 4: Break, sleep, stun) staggers it.
+     */
+    public void eventState(int id, boolean add) {
+        if (!add) { eventStates.remove(id); return; }
+        if (id == 1) { if (!immortal() && this.level() instanceof ServerLevel l) this.kill(l); return; }   // death itself
+        var st = Bs2Game.state(id);
+        if (st != null && st.restriction() >= 4 && this.isAlive()) breakEnemy();
+        else eventStates.add(id);
+    }
+
+    /** Does a state it was given keep it from dying (the game's feature "state resist" of death)? */
+    public boolean immortal() {
+        for (int id : eventStates) { var st = Bs2Game.state(id); if (st != null && st.resistsDeath()) return true; }
+        return false;
+    }
+
+    /** HP as the game counts it, in per cent (a battle event's "enemy HP at or under"). */
+    public double hpPercent() {
+        return this.getMaxHealth() <= 0 ? 0 : 100.0 * this.getHealth() / this.getMaxHealth();
+    }
+
+    /** Change Enemy HP (331), in the game's HP: scaled as its health is. */
+    public void addGameHp(int n, boolean allowDeath) {
+        if (!this.isAlive()) return;
+        float hp = (float) (this.getHealth() + n * hpScale());
+        this.setHealth(allowDeath ? hp : Math.max(hp, minHealth()));
+    }
+
+    /** Recover All (334): full HP, its states gone. */
+    public void recoverAll() {
+        eventStates.clear();
+        this.setHealth(this.getMaxHealth());
+    }
+
+    /** Enemy Transform (336): another of the game's enemies, the same share of its HP left. */
+    public void transform(int enemyId) {
+        if (setEnemy(enemyId, false)) {
+            plan = null;
+            zone = null;
+            if (phase() != Phase.STAGGER) { setPhase(Phase.CHASE); timer = 0; }
+        }
+    }
+
+    private float minHealth() {
+        return Math.max(0.01F, this.getMaxHealth() * 0.001F);
+    }
+
+    /** Health as the fight sets it - never down to nothing while it cannot die (a boss's phase waits on it at 0%). */
+    @Override
+    public void setHealth(float health) {
+        super.setHealth(health <= 0 && immortal() ? minHealth() : health);
+    }
+
     /** A bonfire's rest (EnemyRoster): healed, the fight forgotten, back where it was placed. */
     public void backHome(Vec3 home, float yaw) {
         if (arenaRadius() > 0) {

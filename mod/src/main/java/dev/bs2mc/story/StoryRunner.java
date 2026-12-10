@@ -751,7 +751,7 @@ public final class StoryRunner {
             StoryData.Troop troop = StoryData.troop(troopId);
             if (troop == null) return () -> 0;                      // (no such troop: as the game, nothing to fight)
             LOGGER.info("BS2 story: battle with troop {} ({}){}", troopId, troop.name(), boss ? ", a boss" : "");
-            StoryBattle b = StoryBattle.start(who, m, troop, StoryData.event(m.mapId(), eventId), canEscape, canLose, boss);
+            StoryBattle b = StoryBattle.start(who, m, troop, StoryData.event(m.mapId(), eventId), canEscape, canLose, boss, this);
             if (b != null) StoryAudio.battleStarts(server, troop);
             return b;
         }

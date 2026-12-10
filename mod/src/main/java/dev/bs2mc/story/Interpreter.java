@@ -137,6 +137,25 @@ public final class Interpreter {
     /** A battle an event started: -1 while it goes on, then 0 won, 1 escaped, 2 lost; 3: lost and not allowed to (game over). */
     public interface Battle {
         int result();
+
+        /** An answer to a message its own battle events show (they run beside the event that waits for it). */
+        default boolean answer(int choice) { return false; }
+
+        /** One of its own battle events shows a message and waits for the answer. */
+        default boolean awaiting() { return false; }
+    }
+
+    /** What a troop's battle event does to its enemies (331-340); null in events on the map. */
+    public interface Troop {
+        void command(int code, Cmd c);
+    }
+
+    private Troop troop;
+
+    /** This interpreter runs a troop's battle event: its enemy commands go to {@code t}. */
+    public Interpreter troop(Troop t) {
+        this.troop = t;
+        return this;
     }
 
     private Battle battle;
@@ -185,12 +204,15 @@ public final class Interpreter {
     }
 
     public boolean awaiting() {
-        return awaiting;
+        return awaiting || (battle != null && battle.awaiting());
     }
 
     /** The player's answer to the message on screen: the choice (0-based), or -1 for cancel. */
     public void answer(int choice) {
-        if (!awaiting) return;
+        if (!awaiting) {
+            if (battle != null) battle.answer(choice);     // (a message of the battle's own events)
+            return;
+        }
         awaiting = false;
         answer = choice;
         if (selectVar > 0) {                             // select item: the chosen key item, or 0
@@ -499,6 +521,7 @@ public final class Interpreter {
                 host.message("", 0, 1, expand(text.toString(), s), List.of(), 0);
                 return;
             }
+            case 331, 332, 333, 334, 335, 336, 337, 339, 340 -> { if (troop != null) troop.command(c.code(), c); }
             case 318 -> host.hero(c.i(2) == 0 ? "learn" : "forget", c.i(3), 0);   // change skills: [kind, actor, op, skill]
             case 352, 206 -> {}                             // save screen (Minecraft saves itself); vehicles (none here)
             default -> skipped++;

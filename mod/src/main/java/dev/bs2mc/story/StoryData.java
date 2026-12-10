@@ -60,7 +60,19 @@ public final class StoryData {
     public record Member(int enemyId, int x, int y, boolean hidden) {}
 
     /** A troop (Troops.rvdata2): its members, and whether its own battle events change the music (a boss's). */
-    public record Troop(int id, String name, List<Member> members, boolean ownMusic, RObject music) {}
+    public record Troop(int id, String name, List<Member> members, boolean ownMusic, RObject music, List<TroopPage> pages) {
+        public Troop(int id, String name, List<Member> members, boolean ownMusic, RObject music) {
+            this(id, name, members, ownMusic, music, List.of());
+        }
+    }
+
+    /**
+     * A troop's battle event page: when it runs (turn = a "turn" of 6 s here; at a turn's end; enemy {@code enemyIndex}'s
+     * HP at or under {@code enemyHp}%; actor's HP at or under {@code actorHp}%; a switch) and how often ({@code span}: 0
+     * once a battle, 1 once a turn, 2 whenever it holds).
+     */
+    public record TroopPage(boolean turnEnding, boolean turnValid, int turnA, int turnB, boolean enemyValid, int enemyIndex,
+                            int enemyHp, boolean actorValid, int actorHp, boolean switchValid, int switchId, int span, List<Cmd> list) {}
 
     private static final Map<Integer, List<Event>> MAPS = new ConcurrentHashMap<>();
     private static final Map<Integer, java.util.Optional<Passage>> PASSAGE = new ConcurrentHashMap<>();
@@ -193,7 +205,13 @@ public final class StoryData {
                                         music = true;
                                         if (bgm == null && c.list("parameters").size() > 0 && c.list("parameters").get(0) instanceof RObject b) bgm = b;
                                     }
-                            all.add(new Troop(t.i("id"), t.s("name"), List.copyOf(members), music, bgm));
+                            List<TroopPage> pages = new ArrayList<>();
+                            for (Object po : t.list("pages"))
+                                if (po instanceof RObject pg && pg.get("condition") instanceof RObject k)
+                                    pages.add(new TroopPage(k.b("turn_ending"), k.b("turn_valid"), k.i("turn_a"), k.i("turn_b"),
+                                            k.b("enemy_valid"), k.i("enemy_index"), k.i("enemy_hp"), k.b("actor_valid"), k.i("actor_hp"),
+                                            k.b("switch_valid"), k.i("switch_id"), pg.i("span"), cmds(pg.list("list"))));
+                            all.add(new Troop(t.i("id"), t.s("name"), List.copyOf(members), music, bgm, List.copyOf(pages)));
                         }
                 } catch (Exception ex) {
                     com.mojang.logging.LogUtils.getLogger().warn("BS2: no troops: {}", ex.toString());

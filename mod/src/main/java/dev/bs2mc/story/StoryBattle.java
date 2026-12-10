@@ -27,6 +27,19 @@ final class StoryBattle implements Interpreter.Battle {
 
     private final ServerLevel level;
     private final List<Bs2Enemy> enemies = new ArrayList<>();
+    /** The troop's members by their index (as its battle events name them); null: hidden, not out yet. */
+    private final List<Bs2Enemy> byMember = new ArrayList<>();
+    private StoryData.Troop troop;
+    private Interpreter.Host host;
+    private Vec3 ahead = Vec3.ZERO;
+    private float yaw;
+    private boolean boss;
+    /** Its battle events (Game_Troop's pages): the one running, what has run, ticks of fighting, the turn seen. */
+    private Interpreter troopEvent;
+    private final java.util.Set<String> pageDone = new java.util.HashSet<>();
+    private int ticks, turnSeen;
+    private boolean turnEndPending;
+    private long lastTick = -1;
     private final Vec3 anchor;
     private final boolean canEscape, canLose;
     /** Grows with every wipe of the party (PartyDeath): a battle begun before one is lost. */
@@ -58,6 +71,12 @@ final class StoryBattle implements Interpreter.Battle {
     /** Puts troop {@code troop} into the world before {@code who}; null when there is no such troop. */
     static StoryBattle start(ServerPlayer who, MapLayout m, StoryData.Troop troop, StoryData.Event event,
                              boolean canEscape, boolean canLose, boolean boss) {
+        return start(who, m, troop, event, canEscape, canLose, boss, null);
+    }
+
+    /** ... and with {@code host}, its battle events run (their messages, flags and enemy commands). */
+    static StoryBattle start(ServerPlayer who, MapLayout m, StoryData.Troop troop, StoryData.Event event,
+                             boolean canEscape, boolean canLose, boolean boss, Interpreter.Host host) {
         if (troop == null || who == null) return null;
         ServerLevel level = (ServerLevel) who.level();
         Vec3 eye = who.position().add(0, 1.0, 0);
@@ -82,31 +101,143 @@ final class StoryBattle implements Interpreter.Battle {
             anchor = who.position().add(ahead.scale(d));
         }
         StoryBattle b = new StoryBattle(level, anchor, canEscape, canLose);
+        b.troop = troop;
+        b.host = host;
+        b.ahead = ahead;
+        b.yaw = who.getYRot() + 180.0F;
+        b.boss = boss || troop.ownMusic();
         List<StoryData.Member> members = troop.members().stream().filter(x -> !x.hidden())
                 .sorted(Comparator.comparingInt(StoryData.Member::x)).toList();
-        Vec3 side = new Vec3(-ahead.z, 0, ahead.x);       // to the player's right... as seen by them: left to right
+        for (StoryData.Member ignored : troop.members()) b.byMember.add(null);
         for (int k = 0; k < members.size(); k++) {
-            Bs2Enemy e = Bs2Mc.ENEMY.get().create(level, EntitySpawnReason.EVENT);
-            if (e == null) continue;
             double lateral = (k - (members.size() - 1) / 2.0) * 2.2;
-            Vec3 at = anchor.add(side.scale(-lateral));
-            // (its place beside the anchor is past a wall: the anchor)
-            if (level.clip(new ClipContext(anchor.add(0, 1, 0), at.add(0, 1, 0), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, e)).getType() != HitResult.Type.MISS)
-                at = anchor;
-            float yaw = who.getYRot() + 180.0F;
-            e.snapTo(at.x, at.y, at.z, yaw, 0.0F);
-            e.setEnemy(members.get(k).enemyId(), true);
-            e.setBoss(boss || troop.ownMusic());
-            e.setPersistenceRequired();
-            level.addFreshEntity(e);
-            b.enemies.add(e);
+            Bs2Enemy e = b.spawn(members.get(k), lateral);
+            if (e != null) b.byMember.set(troop.members().indexOf(members.get(k)), e);
         }
         return b;
+    }
+
+    /** Member {@code m} comes out {@code lateral} blocks to the side of the anchor (to the player's left: minus). */
+    private Bs2Enemy spawn(StoryData.Member m, double lateral) {
+        Bs2Enemy e = Bs2Mc.ENEMY.get().create(level, EntitySpawnReason.EVENT);
+        if (e == null) return null;
+        Vec3 side = new Vec3(-ahead.z, 0, ahead.x);       // to the player's right... as seen by them: left to right
+        Vec3 at = anchor.add(side.scale(-lateral));
+        // (its place beside the anchor is past a wall: the anchor)
+        if (level.clip(new ClipContext(anchor.add(0, 1, 0), at.add(0, 1, 0), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, e)).getType() != HitResult.Type.MISS)
+            at = anchor;
+        e.snapTo(at.x, at.y, at.z, yaw, 0.0F);
+        e.setEnemy(m.enemyId(), true);
+        e.setBoss(boss);
+        e.setPersistenceRequired();
+        level.addFreshEntity(e);
+        enemies.add(e);
+        return e;
+    }
+
+    // -- its battle events (Game_Troop): VR combat.js updateTroopEvents, a "turn" of 6 s --
+
+    private static final int TURN_TICKS = dev.bs2mc.data.StateData.TURN_SECONDS * 20;
+
+    /** Once a tick: the running battle event goes on, else the first page whose conditions hold starts. */
+    private void updateEvents() {
+        if (host == null || troop == null || troop.pages().isEmpty() || level.getGameTime() == lastTick) return;
+        lastTick = level.getGameTime();
+        if (troopEvent != null && troopEvent.running()) {
+            troopEvent.tick();
+            hold(troopEvent.running() && troopEvent.awaiting());
+            if (troopEvent.running()) return;
+        }
+        hold(false);
+        troopEvent = null;
+        ticks++;
+        int turn = ticks / TURN_TICKS;
+        if (turn > turnSeen) { turnSeen = turn; turnEndPending = true; }
+        if (enemies.stream().allMatch(e -> e.isRemoved() || !e.isAlive())) return;     // won: no page first
+        StoryState s = host.state();
+        List<StoryData.TroopPage> pages = troop.pages();
+        for (int i = 0; i < pages.size(); i++) {
+            StoryData.TroopPage p = pages.get(i);
+            if (p.list().size() <= 1) continue;
+            if (!p.turnEnding() && !p.turnValid() && !p.enemyValid() && !p.actorValid() && !p.switchValid()) continue;
+            String key = p.span() == 1 ? i + ":" + turn : p.span() == 2 ? i + ":m" + ticks / 20 : String.valueOf(i);
+            if (pageDone.contains(key)) continue;
+            if (p.turnEnding() && !turnEndPending) continue;
+            if (p.turnValid() && !(p.turnB() == 0 ? turn == p.turnA() : turn >= p.turnA() && (turn - p.turnA()) % p.turnB() == 0)) continue;
+            if (p.enemyValid()) {
+                Bs2Enemy e = p.enemyIndex() < byMember.size() ? byMember.get(p.enemyIndex()) : null;
+                if (e == null || e.isRemoved() || !e.isAlive() || e.hpPercent() > p.enemyHp()) continue;
+            }
+            if (p.actorValid() && level.players().stream().filter(x -> !x.isSpectator() && x.isAlive())
+                    .allMatch(x -> 100.0 * x.getHealth() / x.getMaxHealth() > p.actorHp())) continue;
+            if (p.switchValid() && !s.sw(p.switchId())) continue;
+            pageDone.add(key);
+            com.mojang.logging.LogUtils.getLogger().info("BS2 story: troop {} battle event page {} (turn {})", troop.id(), i + 1, turn);
+            troopEvent = new Interpreter(host, 0, 0, p.list()).troop(this::command);
+            troopEvent.tick();                        // at once, as the game runs it
+            hold(troopEvent.running() && troopEvent.awaiting());
+            return;
+        }
+        turnEndPending = false;
+    }
+
+    /** While its battle event shows a message, the fight waits (as the game's battle does). */
+    private void hold(boolean on) {
+        for (Bs2Enemy e : enemies) if (!e.isRemoved() && e.isNoAi() != on) e.setNoAi(on);
+    }
+
+    /** A battle event's command on its enemies (331-340; -1: all of them, else the member's index). */
+    private void command(int code, StoryData.Cmd c) {
+        if (code == 340) { end(); result = 1; return; }              // abort battle
+        if (code == 339 && c.i(0) != 0) return;                       // (force action of a party member: not here)
+        int at = code == 339 ? c.i(1) : c.i(0);
+        for (int k = 0; k < byMember.size(); k++) {
+            if (at >= 0 && k != at) continue;
+            Bs2Enemy e = byMember.get(k);
+            if (code == 335) {                                        // a hidden one appears
+                if (e == null && troop != null && k < troop.members().size())
+                    byMember.set(k, spawn(troop.members().get(k), (k - (byMember.size() - 1) / 2.0) * 2.2));
+                continue;
+            }
+            if (e == null || e.isRemoved()) continue;
+            com.mojang.logging.LogUtils.getLogger().info("BS2 story: troop command {} on member {} ({})", code, k, c.params());
+            switch (code) {
+                case 331 -> {
+                    int v = c.i(2) == 0 ? c.i(3) : host.state().var(c.i(3));
+                    e.addGameHp(c.i(1) == 0 ? v : -v, c.b(4));
+                }
+                case 333 -> e.eventState(c.i(2), c.i(1) == 0);
+                case 334 -> e.recoverAll();
+                case 336 -> e.transform(c.i(1));
+                case 339 -> {
+                    var skill = dev.bs2mc.data.Bs2Game.skill(c.i(2));
+                    ServerPlayer target = level.players().stream().filter(x -> !x.isSpectator() && x.isAlive())
+                            .min(Comparator.comparingDouble(x -> x.distanceToSqr(e))).orElse(null);
+                    if (skill != null && target != null && e.isAlive()) e.forceAction(target, skill);
+                }
+                default -> {}                                         // 332 MP, 337 an animation: nothing to show yet
+            }
+        }
+    }
+
+    @Override
+    public boolean answer(int choice) {
+        if (troopEvent == null || !troopEvent.awaiting()) return false;
+        troopEvent.answer(choice);
+        return true;
+    }
+
+    @Override
+    public boolean awaiting() {
+        return troopEvent != null && troopEvent.running() && troopEvent.awaiting();
     }
 
     @Override
     public int result() {
         if (result >= 0) return result;
+        updateEvents();
+        if (result >= 0) return result;
+        if (troopEvent != null && troopEvent.running()) return -1;     // (its event first: a boss's phase as it falls)
         if (enemies.stream().allMatch(e -> e.isRemoved() || !e.isAlive())) return result = 0;
         List<ServerPlayer> party = level.players().stream().filter(p -> !p.isSpectator()).toList();
         if (wipes != wipesAtStart || (!party.isEmpty() && party.stream().allMatch(p -> p.isDeadOrDying()))) {
@@ -123,6 +254,7 @@ final class StoryBattle implements Interpreter.Battle {
 
     /** The enemies still standing leave (lost or escaped: the event's branch says what happens next). */
     private void end() {
+        hold(false);
         for (Bs2Enemy e : enemies) if (!e.isRemoved()) e.discard();
     }
 }
