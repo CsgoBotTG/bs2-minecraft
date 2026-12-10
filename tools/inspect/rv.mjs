@@ -1,7 +1,8 @@
 // Looking into the game's data (read only) - for anyone developing the mod, human or AI.
 //
 //   node tools/inspect/rv.mjs ce 1 11            common events 1 and 11, command by command (indented)
-//   node tools/inspect/rv.mjs map 45 [302 129]   the commands of map 45's events (only these codes, if given)
+//   node tools/inspect/rv.mjs map 45 [302 129]   the commands of map 45's events (only these codes, if given; without codes
+//                                                each page's trigger, conditions and sprite first)
 //   node tools/inspect/rv.mjs scripts <regex>    which of the game's Ruby scripts have lines matching it
 //   node tools/inspect/rv.mjs script <name>      one Ruby script in full (name as `scripts` lists it)
 //   node tools/inspect/rv.mjs db Items 1 [2 3]   entries of a database file (Actors, Classes, Items, Weapons, Armors,
@@ -61,10 +62,21 @@ switch (cmd) {
   case 'map': {
     const [id, ...codes] = args.map(Number);
     for (const ev of events(load(mapFile(id))))
-      at(ev, 'pages').forEach((p, pi) => at(p, 'list').forEach((c, i) => {
+      at(ev, 'pages').forEach((p, pi) => {
+        if (!codes.length) {                       // the page's conditions and trigger, before its commands
+          const k = at(p, 'condition'), on = n => at(k, n);
+          const cond = [on('switch1_valid') && `sw${on('switch1_id')}`, on('switch2_valid') && `sw${on('switch2_id')}`,
+            on('variable_valid') && `v${on('variable_id')}>=${on('variable_value')}`, on('self_switch_valid') && `self ${str(on('self_switch_ch'))}`,
+            on('item_valid') && `item${on('item_id')}`, on('actor_valid') && `actor${on('actor_id')}`].filter(Boolean).join(' ');
+          const g = at(p, 'graphic');
+          console.log(`ev${at(ev, 'id')} ${str(at(ev, 'name'))} (${at(ev, 'x')},${at(ev, 'y')}) p${pi} == trigger ${at(p, 'trigger')}` +
+            ` [${cond}] sprite ${str(at(g, 'character_name'))}:${at(g, 'character_index')} tile ${at(g, 'tile_id')}`);
+        }
+        at(p, 'list').forEach((c, i) => {
         if (!codes.length || codes.includes(at(c, 'code')))
           console.log(`ev${at(ev, 'id')} ${str(at(ev, 'name'))} (${at(ev, 'x')},${at(ev, 'y')}) p${pi} #${i}: ${line(c).trim()}`);
-      }));
+        });
+      });
     break;
   }
   case 'scripts': {

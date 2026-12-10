@@ -68,9 +68,16 @@ public final class DevShotClient {
             mc.player.getAbilities().flying = false;
             if (m != null && DevShot.MAP == 44) mc.player.setPos(m.ox() + 25.0, m.top(12, 24) + 1.0, m.oz() + 49.0);
             else if (m != null && System.getProperty("bs2mc.devShotAt") != null) {   // feet at x,y,z blocks from the map's corner
-                String[] at = System.getProperty("bs2mc.devShotAt").split(",");
-                mc.player.getAbilities().flying = true;
-                mc.player.setPos(m.ox() + Double.parseDouble(at[0]), m.oy() + Double.parseDouble(at[1]), m.oz() + Double.parseDouble(at[2]));
+                String spec = System.getProperty("bs2mc.devShotAt");
+                if (spec.startsWith("cell:")) {             // cell:X,Y - walk onto the map's cell (touch events fire)
+                    String[] c = spec.substring(5).split(",");
+                    int cx = Integer.parseInt(c[0]), cy = Integer.parseInt(c[1]);
+                    mc.player.setPos(m.ox() + cx * 2 + 1.0, m.top(cx, cy) + 1.0, m.oz() + cy * 2 + 1.0);
+                } else {
+                    String[] at = spec.split(",");
+                    mc.player.getAbilities().flying = true;
+                    mc.player.setPos(m.ox() + Double.parseDouble(at[0]), m.oy() + Double.parseDouble(at[1]), m.oz() + Double.parseDouble(at[2]));
+                }
                 mc.player.setYRot(Float.parseFloat(System.getProperty("bs2mc.devShotYaw", "180")));
             } else if (m != null && arrival != null) {         // where the party arrived, looking ahead (yaw -Dbs2mc.devShotYaw)
                 mc.player.setPos(arrival[0], arrival[1], arrival[2]);
