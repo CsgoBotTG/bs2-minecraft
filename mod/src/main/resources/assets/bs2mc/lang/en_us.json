@@ -29,5 +29,9 @@
   "message.bs2mc.ghost_sub": "You are a ghost. An ally resting at a bonfire brings you back",
   "message.bs2mc.wipe_sub": "The party has fallen",
   "message.bs2mc.wipe": "The party at its bonfire",
-  "message.bs2mc.fell": "%s has fallen"
+  "message.bs2mc.fell": "%s has fallen",
+  "hud.bs2mc.hero_level": "Lv %s",
+  "hud.bs2mc.hero_souls": "Souls %s",
+  "message.bs2mc.level_up": "Level up: %s",
+  "message.bs2mc.reward": "+%s souls  +%s EXP"
 }

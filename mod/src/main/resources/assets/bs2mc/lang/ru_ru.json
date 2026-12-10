@@ -29,5 +29,9 @@
   "message.bs2mc.ghost_sub": "Ты призрак. Отдых союзника у костра вернёт тебя",
   "message.bs2mc.wipe_sub": "Пати пала",
   "message.bs2mc.wipe": "Пати у костра",
-  "message.bs2mc.fell": "%s пал"
+  "message.bs2mc.fell": "%s пал",
+  "hud.bs2mc.hero_level": "Ур. %s",
+  "hud.bs2mc.hero_souls": "Души %s",
+  "message.bs2mc.level_up": "Уровень повышен: %s",
+  "message.bs2mc.reward": "+%s душ  +%s опыта"
 }

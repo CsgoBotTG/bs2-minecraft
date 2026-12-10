@@ -293,6 +293,84 @@ public final class StoryRunner {
         if (was == null || was != show) PacketDistributor.sendToPlayer(player, new StoryHintPayload(show));
     }
 
+    // ---- the hero of the story (dev.bs2mc.rpg.Hero) ----------------------------------------------------------------
+
+    /** Whose hero the story changes: the player running it, else the first of the party. */
+    static ServerPlayer heroPlayer(MinecraftServer server) {
+        ServerPlayer who = owner == null ? null : server.getPlayerList().getPlayer(owner);
+        if (who != null) return who;
+        List<ServerPlayer> party = party(server);
+        return party.isEmpty() ? null : party.getFirst();
+    }
+
+    static void heroChange(ServerPlayer p, String what, int p0, int p1) {
+        switch (what) {
+            case "party" -> { if (p1 == 0 && p0 > 1) dev.bs2mc.rpg.Hero.becomeActor(p, p0); }   // (removing: nothing)
+            case "exp" -> dev.bs2mc.rpg.Hero.gainExp(p, p0);
+            case "level" -> dev.bs2mc.rpg.Hero.addLevel(p, p0);
+            case "equip" -> dev.bs2mc.rpg.Hero.equip(p, p0, p1);
+            case "hp" -> {                                   // the hero's HP: a share of the player's health
+                float d = p0 / (float) Math.max(1, dev.bs2mc.rpg.Hero.params(p)[0]) * p.getMaxHealth();
+                float hp = p.getHealth() + d;
+                if (p1 == 0) hp = Math.max(1, hp);
+                if (hp <= 0) p.hurtServer((ServerLevel) p.level(), p.damageSources().generic(), Float.MAX_VALUE);
+                else p.setHealth(Math.min(p.getMaxHealth(), hp));
+            }
+            case "state" -> {
+                var st = dev.bs2mc.data.Bs2Game.state(p1);
+                if (st == null) return;
+                if (p0 == 0) dev.bs2mc.combat.PlayerStates.add((ServerLevel) p.level(), p, st, p.getRandom());
+                else dev.bs2mc.combat.PlayerStates.remove(p, p1, p.level().getGameTime());
+            }
+            default -> {}
+        }
+    }
+
+    static int gameData(MinecraftServer server, int type, int p1, int p2, int mapId, int eventId) {
+        ServerPlayer p = heroPlayer(server);
+        switch (type) {
+            case 3 -> {                                      // the hero: level, EXP, HP, MP, parameters
+                if (p == null) return 0;
+                var d = dev.bs2mc.rpg.Hero.of(p);
+                int[] ps = dev.bs2mc.rpg.Hero.params(p);
+                return switch (p2) {
+                    case 0 -> d.level();
+                    case 1 -> d.exp();
+                    case 2 -> dev.bs2mc.rpg.Hero.hp(p);
+                    case 3 -> ps[1];
+                    default -> p2 - 4 < 8 ? ps[p2 - 4] : 0;
+                };
+            }
+            case 5 -> {                                      // a character's place
+                if (p1 < 0) {
+                    MapLayout m = p == null ? null : mapOf(p);
+                    if (m == null) return 0;
+                    if (p2 == 0) return m.cellX(p.getBlockX());
+                    if (p2 == 1) return m.cellY(p.getBlockZ());
+                    float yaw = net.minecraft.util.Mth.wrapDegrees(p.getYRot());
+                    return yaw >= -45 && yaw < 45 ? 2 : yaw >= 45 && yaw < 135 ? 4 : yaw >= -135 && yaw < -45 ? 6 : 8;
+                }
+                int id = p1 == 0 ? eventId : p1;
+                int[] c = EventMotion.cell(mapId, id);
+                StoryData.Event e = StoryData.event(mapId, id);
+                if (c == null && e != null) c = new int[] {e.x(), e.y()};
+                return c == null ? 0 : p2 == 0 ? c[0] : p2 == 1 ? c[1] : 2;
+            }
+            case 7 -> {
+                return switch (p1) {
+                    case 0 -> partyMap(server);
+                    case 1 -> Math.max(1, party(server).size());
+                    case 2 -> p == null ? 0 : dev.bs2mc.rpg.Hero.of(p).gold();
+                    default -> 0;
+                };
+            }
+            default -> {
+                return 0;
+            }
+        }
+    }
+
+
     // ---- the party -----------------------------------------------------------------------------------------------
 
     private static List<ServerPlayer> party(MinecraftServer server) {
@@ -429,6 +507,29 @@ public final class StoryRunner {
         }
 
         @Override
+        public int gold() {
+            ServerPlayer p = heroPlayer(server);
+            return p == null ? 0 : dev.bs2mc.rpg.Hero.of(p).gold();
+        }
+
+        @Override
+        public void addGold(int n) {
+            ServerPlayer p = heroPlayer(server);
+            if (p != null) dev.bs2mc.rpg.Hero.addGold(p, n);
+        }
+
+        @Override
+        public void hero(String what, int p0, int p1) {
+            ServerPlayer p = heroPlayer(server);
+            if (p != null) heroChange(p, what, p0, p1);
+        }
+
+        @Override
+        public int gameData(int type, int p1, int p2, int mapId, int eventId) {
+            return StoryRunner.gameData(server, type, p1, p2, mapId, eventId);
+        }
+
+        @Override
         public void message(String face, int faceIndex, int position, String text, List<String> choices, int cancelType) {}
 
         @Override
@@ -461,6 +562,29 @@ public final class StoryRunner {
         @Override
         public StoryState state() {
             return StoryState.get(server);
+        }
+
+        @Override
+        public int gold() {
+            ServerPlayer p = heroPlayer(server);
+            return p == null ? 0 : dev.bs2mc.rpg.Hero.of(p).gold();
+        }
+
+        @Override
+        public void addGold(int n) {
+            ServerPlayer p = heroPlayer(server);
+            if (p != null) dev.bs2mc.rpg.Hero.addGold(p, n);
+        }
+
+        @Override
+        public void hero(String what, int p0, int p1) {
+            ServerPlayer p = heroPlayer(server);
+            if (p != null) heroChange(p, what, p0, p1);
+        }
+
+        @Override
+        public int gameData(int type, int p1, int p2, int mapId, int eventId) {
+            return StoryRunner.gameData(server, type, p1, p2, mapId, eventId);
         }
 
         @Override

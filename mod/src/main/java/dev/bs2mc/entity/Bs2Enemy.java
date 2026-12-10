@@ -411,7 +411,24 @@ public class Bs2Enemy extends Monster {
         if (this.level() instanceof ServerLevel level) {
             EnemyRoster roster = EnemyRoster.get(level);
             if (roster.has(this.getUUID())) roster.died(this.getUUID());
+            reward(level);
         }
+    }
+
+    /**
+     * Its souls (the game's gold) and EXP, from the database: to every player alive within 32 blocks, each in full (in
+     * the game the whole party gains them; here each player is a hero of their own).
+     */
+    private void reward(ServerLevel level) {
+        EnemyData e = Bs2Game.enemy(enemyId());
+        if (e == null || (e.exp() <= 0 && e.gold() <= 0)) return;
+        for (ServerPlayer p : level.players()) {
+            if (p.isSpectator() || !p.isAlive() || p.distanceToSqr(this) > 32 * 32) continue;
+            if (e.gold() > 0) dev.bs2mc.rpg.Hero.addGold(p, e.gold());
+            if (e.exp() > 0) dev.bs2mc.rpg.Hero.gainExp(p, e.exp());
+            p.sendSystemMessage(Component.translatable("message.bs2mc.reward", e.gold(), e.exp()), true);
+        }
+        level.sendParticles(ParticleTypes.SOUL, getX(), getY() + getBbHeight() * 0.5, getZ(), 20, 0.4, 0.6, 0.4, 0.02);
     }
 
     /** Can a Break stagger it at all? (Its rate of state 8 is above 0.) */
@@ -490,7 +507,7 @@ public class Bs2Enemy extends Monster {
             this.invulnerableTime = 0;                        // three players hitting in one tick all land (HIT_AGAIN is per player)
         }
         boolean hurt = super.hurtServer(level, source, damage);
-        if (hurt && attacker != null && this.isAlive()) groggyHit(level, playerAttack(), 0, grogMult);
+        if (hurt && attacker != null && this.isAlive()) groggyHit(level, playerAttack(attacker instanceof Player ap ? ap : null), 0, grogMult);
         if (hurt && this.isAlive()) checkBossPhase(level);
         return hurt;
     }
@@ -537,16 +554,14 @@ public class Bs2Enemy extends Monster {
         }
     }
 
-    /** The player's ATK for the groggy gauge (until players have their own stats: the reference hero and weapon). */
-    static int playerAttack() {
-        return playerParams()[2];
+    /** The player's ATK for the groggy gauge (their hero's, dev.bs2mc.rpg.Hero). */
+    static int playerAttack(Player p) {
+        return playerParams(p)[2];
     }
 
-    /** The player's eight parameters (until players have levels and gear: the reference hero with the reference weapon). */
-    public static int[] playerParams() {
-        int[] a = Bs2Game.heroParams(Bs2Game.REFERENCE_LEVEL);
-        a[2] += Groggy.REFERENCE_WEAPON_ATK;
-        return a;
+    /** The player's eight parameters: their hero's class at its level with its equipment (dev.bs2mc.rpg.Hero). */
+    public static int[] playerParams(Player p) {
+        return dev.bs2mc.rpg.Hero.params(p);
     }
 
     private static dev.bs2mc.data.SkillData attackSkill() {
@@ -557,7 +572,7 @@ public class Bs2Enemy extends Monster {
     /** A plain blow of {@code p} on this enemy in game HP, before its random spread: the game's attack (skill 1). */
     public double playerBlowBase(Player p) {
         return Math.max(0, dev.bs2mc.combat.Formula.parse(attackSkill().formula())
-                .eval(dev.bs2mc.combat.PlayerStates.withRates(playerParams(), p), params()));
+                .eval(dev.bs2mc.combat.PlayerStates.withRates(playerParams(p), p), params()));
     }
 
     /** {@link #playerBlowBase} with the skill's spread (VX Ace: ± variance %). */

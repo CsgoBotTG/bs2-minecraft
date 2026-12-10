@@ -72,6 +72,25 @@ public final class Interpreter {
         /** Game Over (353): the party falls (a wipe to the party's bonfire). */
         default void gameOver() {}
 
+        /** Souls (gold) of the hero running the story; the party's count where there are no heroes (tests). */
+        default int gold() { return state().count('g', 0); }
+
+        default void addGold(int n) { state().add('g', 0, n); }
+
+        /**
+         * The hero's side of the story: "party" (129: p0 actor, p1 0 add / 1 remove), "exp" (315: p0 delta), "level"
+         * (316: p0 delta), "hp" (311: p0 delta, p1 1 may kill), "equip" (319: p0 slot, p1 item), "state" (313: p0 0 add /
+         * 1 remove, p1 state).
+         */
+        default void hero(String what, int p0, int p1) {}
+
+        /**
+         * Game data for Control Variables (122 operand 3): type 5 a character's (p1: -1 the player, 0 this event, else
+         * the event id) x / y / direction (p2 0/1/2), type 7 other (p1: 0 map id, 1 party size, 2 gold), type 3 an actor's
+         * (p2: 0 level, 1 EXP, 2 HP, 3 MP, 4+ parameter p2-4).
+         */
+        default int gameData(int type, int p1, int p2, int mapId, int eventId) { return 0; }
+
         /**
          * A Ruby script of the event's (355 and its 655 lines): the few the mod knows do their part (the bonfire travel
          * list, actors' names, spirits); returns what to wait on (a scene open), or null.
@@ -262,9 +281,15 @@ public final class Interpreter {
                     s.setSw(id, c.i(2) == 0);
                 }
             }
-            case 122 -> variables(c, s);
+            case 122 -> variables(f, c, s);
             case 123 -> s.setSelf(f.mapId, f.eventId, c.s(0), c.i(1) == 0);
-            case 125 -> s.add('g', 0, (c.i(0) == 0 ? 1 : -1) * operand(c.i(1), c.i(2), s));
+            case 125 -> host.addGold((c.i(0) == 0 ? 1 : -1) * operand(c.i(1), c.i(2), s));
+            case 129 -> host.hero("party", c.i(0), c.i(1));
+            case 311 -> host.hero("hp", (c.i(2) == 0 ? 1 : -1) * operand(c.i(3), c.i(4), s), c.b(5) ? 1 : 0);
+            case 313 -> host.hero("state", c.i(2), c.i(3));
+            case 315 -> host.hero("exp", (c.i(2) == 0 ? 1 : -1) * operand(c.i(3), c.i(4), s), 0);
+            case 316 -> host.hero("level", (c.i(2) == 0 ? 1 : -1) * operand(c.i(3), c.i(4), s), 0);
+            case 319 -> host.hero("equip", c.i(1), c.i(2));
             case 126, 127, 128 -> {
                 char kind = c.code() == 126 ? 'i' : c.code() == 127 ? 'w' : 'a';
                 s.add(kind, c.i(0), (c.i(1) == 0 ? 1 : -1) * operand(c.i(2), c.i(3), s));
@@ -438,7 +463,7 @@ public final class Interpreter {
             case 2 -> s.self(f.mapId, f.eventId, c.s(1)) == (c.i(2) == 0);
             case 4 -> c.i(1) == 1 && c.i(2) == 0;          // actor in the party: the hero
             case 7 -> {
-                int g = s.count('g', 0), v = c.i(1);
+                int g = host.gold(), v = c.i(1);
                 yield switch (c.i(2)) {
                     case 0 -> g >= v;
                     case 1 -> g <= v;
@@ -455,12 +480,19 @@ public final class Interpreter {
         };
     }
 
-    private void variables(Cmd c, StoryState s) {
+    private void variables(Frame f, Cmd c, StoryState s) {
         int value = switch (c.i(3)) {
             case 0 -> c.i(4);
             case 1 -> s.var(c.i(4));
             case 2 -> c.i(4) + random.nextInt(Math.max(1, c.i(5) - c.i(4) + 1));
-            default -> { skipped++; yield 0; }          // game data, scripts: not yet
+            case 3 -> switch (c.i(4)) {                  // game data
+                case 0 -> s.count('i', c.i(5));
+                case 1 -> s.count('w', c.i(5));
+                case 2 -> s.count('a', c.i(5));
+                case 3, 5, 7 -> c.i(4) == 7 && c.i(5) == 2 ? host.gold() : host.gameData(c.i(4), c.i(5), c.i(6), f.mapId, f.eventId);
+                default -> { skipped++; yield 0; }
+            };
+            default -> { skipped++; yield 0; }          // scripts: not yet
         };
         for (int id = c.i(0); id <= c.i(1); id++) {
             int a = s.var(id);

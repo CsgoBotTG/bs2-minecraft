@@ -303,7 +303,7 @@ public class EnemyCombatGoal extends Goal {
         double drained = 0;                                   // HP taken, in the game's units (an HP drain gives it back)
         for (Player pl : level.getEntitiesOfClass(Player.class, box, pl -> pl.isAlive() && !pl.isSpectator())) {
             if (!z.contains(pl.getX(), pl.getZ(), pl.getBbWidth() / 2.0)) continue;
-            int[] hero = PlayerStates.withRates(Bs2Game.heroParams(Bs2Game.REFERENCE_LEVEL), pl);
+            int[] hero = PlayerStates.withRates(dev.bs2mc.rpg.Hero.params(pl), pl);
             double raw = rawDamage(s, me, hero) * p.hits();
             float dmg = (float) (raw / hero[0] * pl.getMaxHealth());
             if (Moves.executes(s)) {                       // an execution: death below 30% of HP, else 60% of max HP

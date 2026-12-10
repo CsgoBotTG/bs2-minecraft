@@ -1,0 +1,304 @@
+package dev.bs2mc.rpg;
+
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
+import dev.bs2mc.Bs2Mc;
+import dev.bs2mc.data.Bs2Game;
+import dev.bs2mc.data.GameFiles;
+import dev.bs2mc.data.RObject;
+import dev.bs2mc.data.RTable;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.world.level.saveddata.SavedDataType;
+import net.neoforged.neoforge.network.PacketDistributor;
+
+/**
+ * Each player's hero (CLAUDE.md 9.4, 9.7): one of the game's actors (the prologue's statues choose it - Change Party
+ * Member 129 adds actor 2-10, each a class of its own), its level and EXP (the class's EXP curve), souls (the game's
+ * gold) and equipment (weapon, shield, head, body, accessory - weapon/armour ids of the database). Its eight parameters
+ * are the class's at that level plus the equipment's (VX Ace param_base + equips), and the enemies and the player's
+ * blows use them. HP itself stays the player's Minecraft health, as a share: the hero's HP = health / max * MHP.
+ * Kept with the world (SavedData), by player.
+ */
+public final class Hero extends SavedData {
+    /** What one player's hero is. */
+    public static final class Data {
+        int actor, level, exp, gold;
+        final int[] equips = new int[5];
+
+        static final Codec<Data> CODEC = RecordCodecBuilder.create(i -> i.group(
+                Codec.INT.fieldOf("actor").forGetter(d -> d.actor),
+                Codec.INT.fieldOf("level").forGetter(d -> d.level),
+                Codec.INT.optionalFieldOf("exp", 0).forGetter(d -> d.exp),
+                Codec.INT.optionalFieldOf("gold", 0).forGetter(d -> d.gold),
+                Codec.INT.listOf().optionalFieldOf("equips", List.of()).forGetter(d -> java.util.Arrays.stream(d.equips).boxed().toList())
+        ).apply(i, (a, l, e, g, eq) -> {
+            Data d = new Data();
+            d.actor = a; d.level = l; d.exp = e; d.gold = g;
+            for (int k = 0; k < Math.min(5, eq.size()); k++) d.equips[k] = eq.get(k);
+            return d;
+        }));
+
+        public int actor() { return actor; }
+        public int level() { return level; }
+        public int exp() { return exp; }
+        public int gold() { return gold; }
+        public int weapon() { return equips[0]; }
+    }
+
+    private static final Codec<Hero> CODEC = RecordCodecBuilder.create(i -> i.group(
+            Codec.unboundedMap(Codec.STRING, Data.CODEC).optionalFieldOf("heroes", Map.of()).forGetter(h -> Map.copyOf(h.heroes)),
+            Codec.INT.optionalFieldOf("last_actor", 0).forGetter(h -> h.lastActor)
+    ).apply(i, Hero::new));
+    static final SavedDataType<Hero> TYPE = new SavedDataType<>(Identifier.fromNamespaceAndPath(Bs2Mc.MODID, "heroes"), Hero::new, CODEC);
+
+    private final Map<String, Data> heroes = new HashMap<>();
+    /** The actor the story chose last (a player without a hero of their own takes it: one who joins later). */
+    private int lastActor;
+
+    public Hero() {}
+
+    private Hero(Map<String, Data> heroes, int lastActor) {
+        this.heroes.putAll(heroes);
+        this.lastActor = lastActor;
+    }
+
+    static Hero get(MinecraftServer server) {
+        return server.overworld().getDataStorage().computeIfAbsent(TYPE);
+    }
+
+    /** The hero the game starts with before the prologue chooses one (actor 2: the first statue). */
+    static final int DEFAULT_ACTOR = 2;
+
+    /** {@code p}'s hero (made from the story's last chosen actor, or the default, the first time). */
+    public static Data of(ServerPlayer p) {
+        Hero h = get(p.level().getServer());
+        Data d = h.heroes.get(p.getUUID().toString());
+        if (d == null) {
+            d = new Data();
+            become(d, h.lastActor > 0 ? h.lastActor : DEFAULT_ACTOR);
+            h.heroes.put(p.getUUID().toString(), d);
+            h.setDirty();
+        }
+        return d;
+    }
+
+    private static void become(Data d, int actor) {
+        RObject a = Db.actor(actor);
+        d.actor = actor;
+        d.level = a == null ? 1 : Math.max(1, a.i("initial_level"));
+        d.exp = expFor(actor, d.level);
+        List<Object> eq = a == null ? List.of() : a.list("equips");
+        for (int k = 0; k < 5; k++) d.equips[k] = k < eq.size() && eq.get(k) instanceof Number n ? n.intValue() : 0;
+    }
+
+    // ---- what it is ----------------------------------------------------------------------------------------------
+
+    /** The eight parameters (mhp mmp atk def mat mdf agi luk) of {@code p}'s hero; the reference hero for others. */
+    public static int[] params(Player p) {
+        if (!(p instanceof ServerPlayer sp) || sp.level().getServer() == null) {
+            int[] a = Bs2Game.heroParams(Bs2Game.REFERENCE_LEVEL);
+            a[2] += dev.bs2mc.combat.Groggy.REFERENCE_WEAPON_ATK;
+            return a;
+        }
+        Data d = of(sp);
+        int[] out = Db.classParams(d.actor, d.level);
+        if (out == null) {                               // (no game: the reference hero)
+            out = Bs2Game.heroParams(Bs2Game.REFERENCE_LEVEL);
+            out[2] += dev.bs2mc.combat.Groggy.REFERENCE_WEAPON_ATK;
+            return out;
+        }
+        for (int k = 0; k < 5; k++) {
+            int[] e = Db.equipParams(k == 0, d.equips[k]);
+            if (e != null) for (int q = 0; q < 8; q++) out[q] += e[q];
+        }
+        for (int q = 0; q < 8; q++) out[q] = Math.max(q < 2 ? 1 : 0, out[q]);
+        return out;
+    }
+
+    /** The hero's HP now, from the player's health as a share of MHP. */
+    public static int hp(Player p) {
+        return Math.round(p.getHealth() / Math.max(1, p.getMaxHealth()) * params(p)[0]);
+    }
+
+    /** VX Ace's EXP for a level (Game_Actor#exp_for_level with the class's exp_params). */
+    public static int expFor(int actor, int level) {
+        double[] e = Db.expParams(actor);
+        if (level <= 1) return 0;
+        double lv = level, basis = e[0], extra = e[1], accA = e[2], accB = e[3];
+        return (int) Math.round(basis * Math.pow(lv - 1, 0.9 + accA / 250) * lv * (lv + 1) / (6 + lv * lv / 50 / accB) + (lv - 1) * extra);
+    }
+
+    // ---- what happens to it --------------------------------------------------------------------------------------
+
+    /** Souls (the game's gold) gained or lost (negative). */
+    public static void addGold(ServerPlayer p, int n) {
+        Data d = of(p);
+        d.gold = Math.clamp((long) d.gold + n, 0, 99_999_999);
+        get(p.level().getServer()).setDirty();
+        sync(p);
+    }
+
+    /** EXP gained (enemies, the story's Change EXP): levels as the class's curve says, with the game's words. */
+    public static void gainExp(ServerPlayer p, int n) {
+        Data d = of(p);
+        d.exp = Math.max(0, d.exp + n);
+        int max = Db.maxLevel(d.actor), was = d.level;
+        while (d.level < max && d.exp >= expFor(d.actor, d.level + 1)) d.level++;
+        while (d.level > 1 && d.exp < expFor(d.actor, d.level)) d.level--;
+        get(p.level().getServer()).setDirty();
+        if (d.level > was) levelUp(p, d.level);
+        sync(p);
+    }
+
+    /** Change Level (316): {@code n} levels up or down (EXP to the new level's start). */
+    public static void addLevel(ServerPlayer p, int n) {
+        Data d = of(p);
+        int was = d.level;
+        d.level = Math.clamp(d.level + n, 1, Db.maxLevel(d.actor));
+        d.exp = expFor(d.actor, d.level);
+        get(p.level().getServer()).setDirty();
+        if (d.level > was) levelUp(p, d.level);
+        sync(p);
+    }
+
+    /** Change Party Member (129) adding {@code actor}: the player who ran it becomes that hero (the prologue's class). */
+    public static void becomeActor(ServerPlayer p, int actor) {
+        Data d = of(p);
+        int gold = d.gold;
+        become(d, actor);
+        d.gold = gold;
+        Hero h = get(p.level().getServer());
+        h.lastActor = actor;
+        h.setDirty();
+        p.setHealth(p.getMaxHealth());
+        sync(p);
+    }
+
+    /** Change Equipment (319): slot 0 weapon, 1-4 armour; 0 takes it off. */
+    public static void equip(ServerPlayer p, int slot, int id) {
+        if (slot < 0 || slot > 4) return;
+        of(p).equips[slot] = id;
+        get(p.level().getServer()).setDirty();
+        sync(p);
+    }
+
+    /** Full recovery (bonfire, Recover All). Health is already full there; the hero's HUD follows. */
+    public static void recover(ServerPlayer p) {
+        sync(p);
+    }
+
+    private static void levelUp(ServerPlayer p, int level) {
+        p.sendSystemMessage(Component.translatable("message.bs2mc.level_up", level), true);
+        p.level().playSound(null, p.blockPosition(), SoundEvents.PLAYER_LEVELUP, SoundSource.PLAYERS, 0.8F, 0.9F);
+        p.setHealth(p.getMaxHealth());
+    }
+
+    /** The hero's numbers to the player's HUD. */
+    public static void sync(ServerPlayer p) {
+        Data d = of(p);
+        int[] ps = params(p);
+        int next = d.level >= Db.maxLevel(d.actor) ? -1 : expFor(d.actor, d.level + 1);
+        PacketDistributor.sendToPlayer(p, new dev.bs2mc.net.HeroPayload(d.level, ps[0], ps[1], d.gold, d.exp, next, ps[2], ps[3]));
+    }
+
+    /** Every 40 ticks per player: the HUD kept right (equipment and the like change it without a call). */
+    public static void tick(ServerPlayer p) {
+        if (p.tickCount % 40 == 0) sync(p);
+    }
+
+    /** The game's database for heroes: actors, classes, weapons, armours (read once). */
+    static final class Db {
+        private static List<?> actors, classes, weapons, armors;
+        private static boolean loaded;
+
+        static synchronized void load() {
+            if (loaded) return;
+            loaded = true;
+            GameFiles f = Bs2Game.files();
+            if (f == null) return;
+            try {
+                actors = f.loadData("Actors") instanceof List<?> l ? l : null;
+                classes = f.loadData("Classes") instanceof List<?> l ? l : null;
+                weapons = f.loadData("Weapons") instanceof List<?> l ? l : null;
+                armors = f.loadData("Armors") instanceof List<?> l ? l : null;
+            } catch (Exception e) {
+                com.mojang.logging.LogUtils.getLogger().error("BS2: could not read the heroes' database", e);
+            }
+        }
+
+        static RObject actor(int id) {
+            load();
+            return actors != null && id > 0 && id < actors.size() && actors.get(id) instanceof RObject o ? o : null;
+        }
+
+        static RObject cls(int actor) {
+            RObject a = actor(actor);
+            int c = a == null ? 0 : a.i("class_id");
+            return classes != null && c > 0 && c < classes.size() && classes.get(c) instanceof RObject o ? o : null;
+        }
+
+        static int[] classParams(int actor, int level) {
+            RObject c = cls(actor);
+            RTable t = c == null ? null : c.table("params");
+            if (t == null) return null;
+            int lv = Math.clamp(level, 1, t.ysize() - 1);
+            int[] out = new int[8];
+            for (int q = 0; q < 8; q++) out[q] = t.get(q, lv, 0);
+            return out;
+        }
+
+        static double[] expParams(int actor) {
+            RObject c = cls(actor);
+            double[] out = {30, 20, 30, 30};
+            List<Object> l = c == null ? List.of() : c.list("exp_params");
+            for (int k = 0; k < 4 && k < l.size(); k++) if (l.get(k) instanceof Number n) out[k] = n.doubleValue();
+            if (out[3] == 0) out[3] = 1;
+            return out;
+        }
+
+        static int maxLevel(int actor) {
+            RObject a = actor(actor);
+            return a == null ? 99 : Math.max(1, Math.min(99, a.i("max_level")));
+        }
+
+        static int[] equipParams(boolean weapon, int id) {
+            load();
+            List<?> l = weapon ? weapons : armors;
+            if (l == null || id <= 0 || id >= l.size() || !(l.get(id) instanceof RObject o)) return null;
+            List<Object> ps = o.list("params");
+            int[] out = new int[8];
+            for (int q = 0; q < 8 && q < ps.size(); q++) if (ps.get(q) instanceof Number n) out[q] = n.intValue();
+            return out;
+        }
+
+        static String itemName(boolean weapon, int id) {
+            load();
+            List<?> l = weapon ? weapons : armors;
+            return l != null && id > 0 && id < l.size() && l.get(id) instanceof RObject o ? o.s("name") : "";
+        }
+    }
+
+    /** For a fresh database (config changed): read again. */
+    public static synchronized void reload() {
+        Db.loaded = false;
+    }
+
+    /** The equipment's names, for a command to show. */
+    public static List<String> equipNames(ServerPlayer p) {
+        Data d = of(p);
+        List<String> out = new ArrayList<>();
+        for (int k = 0; k < 5; k++) out.add(Db.itemName(k == 0, d.equips[k]));
+        return out;
+    }
+}

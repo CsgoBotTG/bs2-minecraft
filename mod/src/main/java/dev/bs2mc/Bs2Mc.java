@@ -122,6 +122,7 @@ public class Bs2Mc {
                 dev.bs2mc.combat.PlayerStates.tick(sp);
                 PlayerCombat.tick(sp);
                 dev.bs2mc.map.MapWorld.tick(sp);
+                dev.bs2mc.rpg.Hero.tick(sp);
                 if (sp.tickCount % 5 == 0) dev.bs2mc.story.StoryRunner.hint(sp);
             }
         });

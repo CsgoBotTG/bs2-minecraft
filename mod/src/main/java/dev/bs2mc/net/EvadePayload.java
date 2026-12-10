@@ -30,6 +30,7 @@ public record EvadePayload() implements CustomPacketPayload {
         event.registrar("1")
                 .playToServer(TYPE, CODEC, EvadePayload::handle)
                 .playToClient(StatesPayload.TYPE, StatesPayload.CODEC, StatesPayload::handle)
+                .playToClient(HeroPayload.TYPE, HeroPayload.CODEC, HeroPayload::handle)
                 .playToClient(StaminaPayload.TYPE, StaminaPayload.CODEC, StaminaPayload::handle)
                 .playToClient(MapLayoutPayload.TYPE, MapLayoutPayload.CODEC, MapLayoutPayload::handle)
                 .playToClient(StoryPayload.TYPE, StoryPayload.CODEC, StoryPayload::handle)

@@ -34,6 +34,7 @@ public final class StatesHud {
             g.fill(5, 5, 5 + fillW, 10, st.winded() ? 0xFFC04030 : 0xFF50C050);
             y = 16;
         }
+        hero(g, mc);
         for (StatesPayload.Entry e : list) {
             var line = e.seconds() >= 0
                     ? net.minecraft.network.chat.Component.translatable("hud.bs2mc.state_seconds", e.name(), e.seconds())
@@ -42,6 +43,33 @@ public final class StatesHud {
             g.fill(4, y - 2, 10 + w, y + font.lineHeight, 0x90000000);
             g.text(font, line, 7, y, 0xFF000000 | e.color(), true);
             y += font.lineHeight + 4;
+        }
+    }
+
+    /**
+     * The hero (CLAUDE.md 9.7) in the bottom left corner, in Wonderland: level, HP as the game counts it (from the
+     * player's health as a share of MHP), souls, EXP to the next level.
+     */
+    private static void hero(GuiGraphicsExtractor g, Minecraft mc) {
+        var h = dev.bs2mc.net.HeroPayload.shown;
+        if (h == null || mc.player.isSpectator() || mc.level == null
+                || mc.level.dimension() != dev.bs2mc.map.MapWorld.WONDERLAND) return;
+        var font = mc.font;
+        int hp = Math.round(mc.player.getHealth() / Math.max(1, mc.player.getMaxHealth()) * h.mhp());
+        int w = 120, x = 6, y = g.guiHeight() - 40;
+        g.fill(x - 2, y - 2, x + w + 2, y + 34, 0x90000000);
+        g.text(font, net.minecraft.network.chat.Component.translatable("hud.bs2mc.hero_level", h.level()), x, y, 0xFFE8D8B0, true);
+        String souls = net.minecraft.network.chat.Component.translatable("hud.bs2mc.hero_souls", h.souls()).getString();
+        g.text(font, souls, x + w - font.width(souls), y, 0xFFB8D8F0, true);
+        int bar = Math.round(w * Math.clamp(hp / (float) Math.max(1, h.mhp()), 0F, 1F));
+        g.fill(x, y + 11, x + w, y + 20, 0xFF301010);
+        g.fill(x, y + 11, x + bar, y + 20, 0xFFB02828);
+        String hps = hp + " / " + h.mhp();
+        g.text(font, hps, x + (w - font.width(hps)) / 2, y + 12, 0xFFFFFFFF, true);
+        if (h.next() > 0) {
+            int ex = Math.round(w * Math.clamp(h.exp() / (float) h.next(), 0F, 1F));
+            g.fill(x, y + 23, x + w, y + 26, 0xFF202020);
+            g.fill(x, y + 23, x + ex, y + 26, 0xFFD0B040);
         }
     }
 }
