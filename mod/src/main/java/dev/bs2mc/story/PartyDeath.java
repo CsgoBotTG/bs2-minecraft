@@ -5,6 +5,7 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
 import dev.bs2mc.Bs2Mc;
 import dev.bs2mc.map.MapWorld;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
@@ -63,10 +64,12 @@ public final class PartyDeath {
         player.clearFire();
         player.removeAllEffects();
         dev.bs2mc.combat.PlayerStates.clear(player);
+        int lost = Stains.drop(player);
         player.getPersistentData().putInt(GHOST, player.gameMode().getId());
         player.setGameMode(GameType.SPECTATOR);
-        title(player, Component.translatable("message.bs2mc.you_died"), Component.translatable(
-                alive(server).isEmpty() ? "message.bs2mc.wipe_sub" : "message.bs2mc.ghost_sub"));
+        title(player, Component.translatable("message.bs2mc.you_died"), lost > 0
+                ? Component.translatable("message.bs2mc.souls_dropped", lost)
+                : Component.translatable(alive(server).isEmpty() ? "message.bs2mc.wipe_sub" : "message.bs2mc.ghost_sub"));
         player.level().playSound(null, player.blockPosition(), SoundEvents.WITHER_SPAWN, SoundSource.PLAYERS, 0.4F, 0.6F);
         for (ServerPlayer p : server.getPlayerList().getPlayers())
             if (p != player) p.sendSystemMessage(Component.translatable("message.bs2mc.fell", player.getDisplayName()), true);
@@ -88,6 +91,7 @@ public final class PartyDeath {
     public static void tick(MinecraftServer server) {
         if (wipeIn >= 0 && --wipeIn < 0) wipe(server);
         if (server.getTickCount() % 10 != 0) return;
+        Stains.tick(server);
         List<ServerPlayer> alive = alive(server);
         for (ServerPlayer g : server.getPlayerList().getPlayers()) {
             if (!ghost(g)) continue;
@@ -140,6 +144,16 @@ public final class PartyDeath {
         if (w != null) {
             int back = dev.bs2mc.entity.EnemyRoster.get(w).rest(w) + Symbols.comeBack(StoryState.get(server));
             com.mojang.logging.LogUtils.getLogger().info("BS2: wipe - the party at its bonfire {}, {} enemies back", r.pos, back);
+        }
+        // the game's last bonfire, as its own death (common event 11) takes the party there: variables 29-31 (x, y,
+        // map) that its bonfire (common event 1) sets
+        StoryState st = StoryState.get(server);
+        if (st.var(31) > 0 && StoryRunner.knows(st.var(31))) {
+            try {
+                MapWorld.transfer(server, st.var(31), st.var(29), st.var(30), 2);
+            } catch (java.io.IOException e) {
+                com.mojang.logging.LogUtils.getLogger().warn("BS2: wipe - no map {} for the bonfire", st.var(31));
+            }
         }
         screen(server, "fade", List.of(255, 30));
     }
@@ -205,6 +219,75 @@ public final class PartyDeath {
 
         public BlockPos pos() {
             return pos;
+        }
+    }
+
+    /**
+     * Souls left where their owner fell (BS2: common events 11 / 32 - the souls lost at death wait at that place;
+     * here one stain per player). Everyone sees it (soul flames); only the owner takes the souls back, walking onto it.
+     * A new death burns the old one. Kept with the world (SavedData).
+     */
+    public static final class Stains extends SavedData {
+        record Stain(Identifier dimension, double x, double y, double z, int souls) {
+            static final Codec<Stain> CODEC = RecordCodecBuilder.create(i -> i.group(
+                    Identifier.CODEC.fieldOf("dimension").forGetter(Stain::dimension),
+                    Codec.DOUBLE.fieldOf("x").forGetter(Stain::x),
+                    Codec.DOUBLE.fieldOf("y").forGetter(Stain::y),
+                    Codec.DOUBLE.fieldOf("z").forGetter(Stain::z),
+                    Codec.INT.fieldOf("souls").forGetter(Stain::souls)
+            ).apply(i, Stain::new));
+        }
+
+        private static final Codec<Stains> CODEC = Codec.unboundedMap(Codec.STRING, Stain.CODEC)
+                .xmap(Stains::new, s -> Map.copyOf(s.stains));
+        static final SavedDataType<Stains> TYPE = new SavedDataType<>(
+                Identifier.fromNamespaceAndPath(Bs2Mc.MODID, "soul_stains"), Stains::new, CODEC);
+        /** How near the owner takes the souls back (blocks). */
+        static final double REACH = 1.8;
+
+        private final Map<String, Stain> stains = new java.util.HashMap<>();
+
+        public Stains() {}
+
+        private Stains(Map<String, Stain> m) {
+            stains.putAll(m);
+        }
+
+        static Stains get(MinecraftServer server) {
+            return server.overworld().getDataStorage().computeIfAbsent(TYPE);
+        }
+
+        /** {@code p} fell: all their souls to a stain here (their old one burns). The souls lost (0: none). */
+        static int drop(ServerPlayer p) {
+            int souls = dev.bs2mc.rpg.Hero.of(p).gold();
+            Stains s = get(p.level().getServer());
+            if (s.stains.remove(p.getUUID().toString()) != null) s.setDirty();
+            if (souls <= 0) return 0;
+            dev.bs2mc.rpg.Hero.addGold(p, -souls);
+            s.stains.put(p.getUUID().toString(), new Stain(p.level().dimension().identifier(), p.getX(), p.getY(), p.getZ(), souls));
+            s.setDirty();
+            return souls;
+        }
+
+        static void tick(MinecraftServer server) {
+            Stains s = get(server);
+            if (s.stains.isEmpty()) return;
+            for (var it = s.stains.entrySet().iterator(); it.hasNext(); ) {
+                var e = it.next();
+                Stain st = e.getValue();
+                ServerLevel level = server.getLevel(ResourceKey.create(Registries.DIMENSION, st.dimension()));
+                if (level == null) continue;
+                level.sendParticles(net.minecraft.core.particles.ParticleTypes.SOUL_FIRE_FLAME, st.x(), st.y() + 0.3, st.z(), 4, 0.25, 0.3, 0.25, 0.01);
+                level.sendParticles(net.minecraft.core.particles.ParticleTypes.SOUL, st.x(), st.y() + 0.6, st.z(), 1, 0.2, 0.3, 0.2, 0.01);
+                ServerPlayer owner = server.getPlayerList().getPlayer(java.util.UUID.fromString(e.getKey()));
+                if (owner == null || owner.isSpectator() || owner.level() != level
+                        || owner.distanceToSqr(st.x(), st.y(), st.z()) > REACH * REACH) continue;
+                it.remove();
+                s.setDirty();
+                dev.bs2mc.rpg.Hero.addGold(owner, st.souls());
+                owner.sendSystemMessage(Component.translatable("message.bs2mc.souls_back", st.souls()), true);
+                level.playSound(null, owner.blockPosition(), SoundEvents.SOUL_ESCAPE.value(), SoundSource.PLAYERS, 1.0F, 1.2F);
+            }
         }
     }
 }

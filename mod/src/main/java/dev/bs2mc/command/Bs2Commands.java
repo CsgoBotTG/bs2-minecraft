@@ -62,6 +62,16 @@ public final class Bs2Commands {
                 .then(Commands.literal("newgame")
                         .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                         .executes(ctx -> newGame(ctx.getSource())))
+                // the player's hero: what it is; souls by hand (testing)
+                .then(Commands.literal("hero").executes(ctx -> hero(ctx.getSource())))
+                .then(Commands.literal("souls")
+                        .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                        .then(Commands.argument("amount", IntegerArgumentType.integer(-99_999_999, 99_999_999))
+                                .executes(ctx -> {
+                                    var p = ctx.getSource().getPlayerOrException();
+                                    dev.bs2mc.rpg.Hero.addGold(p, IntegerArgumentType.getInteger(ctx, "amount"));
+                                    return hero(ctx.getSource());
+                                })))
                 // the story's flags by hand (testing a scene, getting past one that does not run yet)
                 .then(Commands.literal("switch")
                         .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
@@ -195,5 +205,14 @@ public final class Bs2Commands {
     private static int reload(CommandSourceStack source) {
         Bs2Game.reload();
         return game(source);
+    }
+
+    private static int hero(CommandSourceStack src) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        var p = src.getPlayerOrException();
+        var d = dev.bs2mc.rpg.Hero.of(p);
+        int[] ps = dev.bs2mc.rpg.Hero.params(p);
+        src.sendSuccess(() -> Component.translatable("command.bs2mc.hero", d.actor(), d.level(), d.exp(), d.gold(),
+                dev.bs2mc.rpg.Hero.hp(p), ps[0], ps[2], ps[3], ps[6], String.join(", ", dev.bs2mc.rpg.Hero.equipNames(p).stream().filter(x -> !x.isEmpty()).toList())), false);
+        return 1;
     }
 }

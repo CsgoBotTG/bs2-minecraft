@@ -56,7 +56,7 @@ public final class StatesHud {
                 || mc.level.dimension() != dev.bs2mc.map.MapWorld.WONDERLAND) return;
         var font = mc.font;
         int hp = Math.round(mc.player.getHealth() / Math.max(1, mc.player.getMaxHealth()) * h.mhp());
-        int w = 120, x = 6, y = g.guiHeight() - 40;
+        int w = Math.clamp((g.guiWidth() - 182) / 2 - 14, 70, 120), x = 6, y = g.guiHeight() - 40;   // (beside the hotbar)
         g.fill(x - 2, y - 2, x + w + 2, y + 34, 0x90000000);
         g.text(font, net.minecraft.network.chat.Component.translatable("hud.bs2mc.hero_level", h.level()), x, y, 0xFFE8D8B0, true);
         String souls = net.minecraft.network.chat.Component.translatable("hud.bs2mc.hero_souls", h.souls()).getString();

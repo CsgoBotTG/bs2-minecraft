@@ -33,5 +33,8 @@
   "hud.bs2mc.hero_level": "Lv %s",
   "hud.bs2mc.hero_souls": "Souls %s",
   "message.bs2mc.level_up": "Level up: %s",
-  "message.bs2mc.reward": "+%s souls  +%s EXP"
+  "message.bs2mc.reward": "+%s souls  +%s EXP",
+  "message.bs2mc.souls_dropped": "Souls lost: %s. They wait where you fell",
+  "message.bs2mc.souls_back": "Souls recovered: %s",
+  "command.bs2mc.hero": "Hero: actor %s, Lv %s (EXP %s), souls %s; HP %s/%s, ATK %s, DEF %s, AGI %s; equipment: %s"
 }
