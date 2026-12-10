@@ -136,6 +136,7 @@ public final class StoryData {
         battleBgm = null;
         SYSTEM_AUDIO.clear();
         MAP_AUDIO.clear();
+        REGION_CALLS.clear();
     }
 
     /** The events of map {@code mapId} (empty without the game or the map). */
@@ -266,6 +267,35 @@ public final class StoryData {
             }
             return java.util.Optional.empty();
         }).orElse(null);
+    }
+
+    private static final Map<Integer, Map<Integer, int[]>> REGION_CALLS = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * The game's script リージョンイベント: lines "RCE:region,common event,type" in the map's note - stepping into that
+     * region (type 0) or standing in it (type 1) runs the common event (the prologue's floor falling in, map 97/98).
+     * Region -> {common event, type}.
+     */
+    public static Map<Integer, int[]> regionCalls(int mapId) {
+        return REGION_CALLS.computeIfAbsent(mapId, id -> {
+            GameFiles files = Bs2Game.files();
+            Map<Integer, int[]> out = new java.util.HashMap<>();
+            try {
+                if (files != null && files.loadData(String.format(Locale.ROOT, "Map%03d", id)) instanceof RObject map) {
+                    var m = java.util.regex.Pattern.compile("RCE:(\\d+),(\\d+),(\\d+)", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(map.s("note"));
+                    while (m.find()) out.put(Integer.parseInt(m.group(1)), new int[] {Integer.parseInt(m.group(2)), Integer.parseInt(m.group(3))});
+                }
+            } catch (Exception ignored) {
+                // no map: no calls
+            }
+            return out;
+        });
+    }
+
+    /** The region id of cell (x, y) of map {@code mapId} (0 without the map). */
+    public static int region(int mapId, int x, int y) {
+        Passage p = passage(mapId);
+        return p == null ? 0 : (p.data().get(x, y, 3) >> 8) & 0xFF;
     }
 
     /** The music and background sound map {@code mapId} plays when the party comes ({bgm, bgs}, null where it does not). */

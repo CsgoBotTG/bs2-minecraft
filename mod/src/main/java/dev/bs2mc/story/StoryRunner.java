@@ -87,6 +87,7 @@ public final class StoryRunner {
         shown = null;
         spent.clear();
         lastCell.clear();
+        lastRegion.clear();
         hint.clear();
     }
 
@@ -108,6 +109,7 @@ public final class StoryRunner {
     public static boolean touch(ServerPlayer player, MapLayout m, int x, int y) {
         long cell = ((long) m.mapId() << 40) | ((long) x << 20) | y;
         Long was = lastCell.put(player.getUUID(), cell);
+        if (current == null) regionCall(player, m.mapId(), x, y, was == null || was != cell);
         if (current != null || (was != null && was == cell)) return current != null;
         StoryState s = StoryState.get(player.level().getServer());
         for (StoryData.Event e : StoryData.events(m.mapId())) {
@@ -118,6 +120,21 @@ public final class StoryRunner {
             return true;
         }
         return false;
+    }
+
+    private static final Map<UUID, Integer> lastRegion = new HashMap<>();
+
+    /** The map note's region calls (StoryData.regionCalls): a common event when one steps into (or stands in) a region. */
+    private static void regionCall(ServerPlayer player, int mapId, int x, int y, boolean moved) {
+        int region = StoryData.region(mapId, x, y);
+        Integer was = lastRegion.put(player.getUUID(), mapId << 8 | region);
+        int[] call = StoryData.regionCalls(mapId).get(region);
+        if (call == null || pendingCommons.contains(call[0])) return;
+        if (call[1] == 0 && was != null && was == (mapId << 8 | region)) return;      // type 0: only on coming in
+        if (call[1] != 0 && !moved && was != null) return;                              // (type 1: each step here)
+        pendingCommons.add(call[0]);
+        pendingFor = player.getUUID();
+        LOGGER.info("BS2 story: map {} region {} runs common event {}", mapId, region, call[0]);
     }
 
     private static final Map<java.util.UUID, Long> lastBump = new java.util.HashMap<>();
