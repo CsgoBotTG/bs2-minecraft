@@ -24,5 +24,10 @@
   "key.bs2mc.talk": "Осмотреть / говорить",
   "screen.bs2mc.travel": "Переместиться к костру",
   "hud.bs2mc.examine": "[%s] Осмотреть",
-  "hud.bs2mc.story_other": "отвечает другой игрок"
+  "hud.bs2mc.story_other": "отвечает другой игрок",
+  "message.bs2mc.you_died": "ВЫ ПОГИБЛИ",
+  "message.bs2mc.ghost_sub": "Ты призрак. Отдых союзника у костра вернёт тебя",
+  "message.bs2mc.wipe_sub": "Пати пала",
+  "message.bs2mc.wipe": "Пати у костра",
+  "message.bs2mc.fell": "%s пал"
 }

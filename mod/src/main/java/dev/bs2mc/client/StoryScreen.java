@@ -21,7 +21,7 @@ import java.util.List;
  * reads along (Esc closes it for them). The world goes on behind it (no pause, no blur).
  */
 public class StoryScreen extends Screen {
-    private static final int FACE = 64, PAD = 8, LINES = 4;
+    private static final int FACE = 40, PAD = 5, LINES = 2;
     private StoryPayload msg;
     private int selected;
     private boolean sent;
@@ -52,24 +52,23 @@ public class StoryScreen extends Screen {
     @Override
     public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float a) {
         var font = this.font;
-        int w = Math.min(width - 20, 460);
+        int w = Math.min(width - 40, Math.max(240, width * 3 / 5));   // a strip at the bottom, not over the whole screen
         // (an adult scene's line, for a player who chose not to see those: "…", no face)
         boolean veiled = msg.adult() && Bs2ClientConfig.HIDE_ADULT.get() && !msg.text().isEmpty();
         boolean face = !msg.face().isEmpty() && !veiled;
         int textX0 = PAD + (face ? FACE + PAD : 0);
         List<FormattedCharSequence> lines = new ArrayList<>();
-        for (String line : (veiled ? "……" : msg.text()).split("\n", -1))
-            lines.addAll(font.split(styled(line), w - textX0 - PAD));
+        for (String line : (veiled ? "……" : msg.text()).split("\n", -1)) {
+            line = line.replaceAll("^[\\s\u3000]+|[\\s\u3000]+$", "");   // (the game centres lines with wide spaces)
+            if (!line.isEmpty() || !lines.isEmpty()) lines.addAll(font.split(styled(line), w - textX0 - PAD));
+        }
+        while (!lines.isEmpty() && lines.get(lines.size() - 1).equals(FormattedCharSequence.EMPTY)) lines.remove(lines.size() - 1);
         if (msg.text().isEmpty()) lines.clear();
-        int textH = Math.max(lines.size(), msg.text().isEmpty() ? 0 : LINES) * (font.lineHeight + 2);
+        int textH = Math.max(lines.size(), msg.text().isEmpty() ? 0 : LINES) * (font.lineHeight + 1);
         int choicesH = msg.choices().size() * (font.lineHeight + 4);
         int h = PAD * 2 + Math.max(face ? FACE : 0, textH) + (choicesH > 0 ? choicesH + (textH > 0 ? PAD : 0) : 0);
         int x = (width - w) / 2;
-        int y = switch (msg.position()) {
-            case 0 -> 10;
-            case 1 -> (height - h) / 2;
-            default -> height - h - 34;              // above the hotbar
-        };
+        int y = height - h - 26;                     // always at the bottom, just above the hotbar (the scene stays visible)
         g.fill(x, y, x + w, y + h, 0xD0101018);
         g.fill(x, y, x + w, y + 1, 0xFF8C7A5A);
         g.fill(x, y + h - 1, x + w, y + h, 0xFF8C7A5A);
@@ -82,7 +81,7 @@ public class StoryScreen extends Screen {
         int ty = y + PAD;
         for (FormattedCharSequence line : lines) {
             g.text(font, line, x + textX0, ty, 0xFFF0E8D8, true);
-            ty += font.lineHeight + 2;
+            ty += font.lineHeight + 1;
         }
         choiceTop = -1;
         if (!msg.choices().isEmpty()) {

@@ -29,6 +29,13 @@ final class StoryBattle implements Interpreter.Battle {
     private final List<Bs2Enemy> enemies = new ArrayList<>();
     private final Vec3 anchor;
     private final boolean canEscape, canLose;
+    /** Grows with every wipe of the party (PartyDeath): a battle begun before one is lost. */
+    private static int wipes;
+    private final int wipesAtStart = wipes;
+
+    static void wiped() {
+        wipes++;
+    }
     private int result = -1;
 
     private StoryBattle(ServerLevel level, Vec3 anchor, boolean canEscape, boolean canLose) {
@@ -92,7 +99,7 @@ final class StoryBattle implements Interpreter.Battle {
         if (result >= 0) return result;
         if (enemies.stream().allMatch(e -> e.isRemoved() || !e.isAlive())) return result = 0;
         List<ServerPlayer> party = level.players().stream().filter(p -> !p.isSpectator()).toList();
-        if (!party.isEmpty() && party.stream().allMatch(p -> p.isDeadOrDying())) {
+        if (wipes != wipesAtStart || (!party.isEmpty() && party.stream().allMatch(p -> p.isDeadOrDying()))) {
             end();
             return result = canLose ? 2 : 3;
         }

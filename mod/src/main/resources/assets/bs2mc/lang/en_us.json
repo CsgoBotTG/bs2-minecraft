@@ -24,5 +24,10 @@
   "key.bs2mc.talk": "Examine / talk",
   "screen.bs2mc.travel": "Travel to a bonfire",
   "hud.bs2mc.examine": "[%s] Examine",
-  "hud.bs2mc.story_other": "another player answers"
+  "hud.bs2mc.story_other": "another player answers",
+  "message.bs2mc.you_died": "YOU DIED",
+  "message.bs2mc.ghost_sub": "You are a ghost. An ally resting at a bonfire brings you back",
+  "message.bs2mc.wipe_sub": "The party has fallen",
+  "message.bs2mc.wipe": "The party at its bonfire",
+  "message.bs2mc.fell": "%s has fallen"
 }

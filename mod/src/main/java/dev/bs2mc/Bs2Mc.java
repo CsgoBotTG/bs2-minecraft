@@ -127,7 +127,10 @@ public class Bs2Mc {
         });
         // the maps built in the level: to a player arriving in it
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedInEvent event) -> {
-            if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer sp) dev.bs2mc.map.MapBuilder.send(sp);
+            if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer sp) {
+                dev.bs2mc.map.MapBuilder.send(sp);
+                dev.bs2mc.story.PartyDeath.loggedIn(sp);
+            }
         });
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerChangedDimensionEvent event) -> {
             if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer sp) dev.bs2mc.map.MapBuilder.send(sp);
@@ -135,17 +138,22 @@ public class Bs2Mc {
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.living.LivingDeathEvent event) -> {
             if (event.getEntity() instanceof net.minecraft.world.entity.player.Player p && !p.level().isClientSide())
                 dev.bs2mc.combat.PlayerStates.clear(p);
+            // in Wonderland: a ghost by the party, or the party's wipe (dev.bs2mc.story.PartyDeath), not the death screen
+            if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer sp && dev.bs2mc.story.PartyDeath.died(sp))
+                event.setCanceled(true);
         });
         // the game's events: the one running goes on, autoruns start (dev.bs2mc.story)
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.tick.ServerTickEvent.Post event) ->
             {
                 dev.bs2mc.story.StoryRunner.tick(event.getServer());
                 dev.bs2mc.story.MapEvents.tick(event.getServer());
+                dev.bs2mc.story.PartyDeath.tick(event.getServer());
             });
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.server.ServerStoppedEvent event) ->
             {
                 dev.bs2mc.story.StoryRunner.reset();
                 dev.bs2mc.story.MapEvents.reset();
+                dev.bs2mc.story.PartyDeath.reset();
             });
         modEventBus.addListener(EvadePayload::register);
         Bs2McGameTests.register(modEventBus);
