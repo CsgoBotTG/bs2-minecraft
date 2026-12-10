@@ -22,6 +22,9 @@ import java.util.regex.Pattern;
  * skipped by going on to the next command at its own depth ("command_skip").
  */
 public final class Interpreter {
+    /** The game's switch "Hシーン表示しない" (do not show the H scenes). */
+    public static final int ADULT_OFF_SWITCH = 20;
+
     /** What the interpreter acts on: the story's flags, the players' screens, the world. */
     public interface Host {
         StoryState state();
@@ -62,6 +65,12 @@ public final class Interpreter {
 
         /** A fight of the event's is over (0 won, 1 escaped, 2 lost): the music before it comes back. */
         default void battleOver(int result) {}
+
+        /** Recover All (314): actor {@code actorId}, 0 the whole party - the players heal, their states go. */
+        default void recover(int actorId) {}
+
+        /** Game Over (353): the party falls (a wipe to the party's bonfire). */
+        default void gameOver() {}
 
         /**
          * A Ruby script of the event's (355 and its 655 lines): the few the mod knows do their part (the bonfire travel
@@ -245,7 +254,14 @@ public final class Interpreter {
                 for (int k = 0; k < f.list.size(); k++)
                     if (f.list.get(k).code() == 118 && f.list.get(k).s(0).equals(label)) { f.index = k; break; }
             }
-            case 121 -> { for (int id = c.i(0); id <= c.i(1); id++) s.setSw(id, c.i(2) == 0); }
+            case 121 -> {
+                for (int id = c.i(0); id <= c.i(1); id++) {
+                    // switch 20 "Hシーン表示しない" stays off on the server: the scenes run for everyone (the story
+                    // the same for all), each player hides them for themselves (client config, CLAUDE.md 9.5)
+                    if (id == ADULT_OFF_SWITCH && c.i(2) == 0) continue;
+                    s.setSw(id, c.i(2) == 0);
+                }
+            }
             case 122 -> variables(c, s);
             case 123 -> s.setSelf(f.mapId, f.eventId, c.s(0), c.i(1) == 0);
             case 125 -> s.add('g', 0, (c.i(0) == 0 ? 1 : -1) * operand(c.i(1), c.i(2), s));
@@ -315,6 +331,13 @@ public final class Interpreter {
                 if (col != null) host.screen("flash", new int[] {col.i("red"), col.i("green"), col.i("blue"), col.i("alpha"), ticks}, "");
                 if (c.b(2)) waitTicks = Math.max(1, ticks);
             }
+            case 225 -> {                                   // shake the screen: power, speed, frames, wait
+                int ticks = (c.i(2) + 2) / 3;
+                host.screen("shake", new int[] {c.i(0), c.i(1), ticks}, "");
+                if (c.b(3)) waitTicks = Math.max(1, ticks);
+            }
+            case 314 -> host.recover(c.i(0) == 0 ? c.i(1) : s.var(c.i(1)));
+            case 353 -> { host.gameOver(); stack.clear(); return; }
             case 231, 232 -> {                              // show / move picture
                 boolean move = c.code() == 232;
                 int x = c.i(3) == 0 ? c.i(4) : s.var(c.i(4)), y = c.i(3) == 0 ? c.i(5) : s.var(c.i(5));

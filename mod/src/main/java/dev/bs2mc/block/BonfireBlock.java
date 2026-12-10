@@ -53,15 +53,20 @@ public class BonfireBlock extends Block {
     @Override
     protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
         if (level instanceof ServerLevel serverLevel && player instanceof ServerPlayer sp) {
-            rest(serverLevel, pos, sp);
-            // the game's own bonfire event there (lights it for the travel list; "travel / leave")
-            dev.bs2mc.story.StoryRunner.bonfire(sp, pos);
+            // the game's own bonfire event there (lights it for the travel list; "travel / leave"); it says its own words
+            boolean game = dev.bs2mc.story.StoryRunner.bonfire(sp, pos);
+            rest(serverLevel, pos, sp, !game);
         }
         return InteractionResult.SUCCESS;
     }
 
     /** Resting at a bonfire (server side). */
     public static void rest(ServerLevel level, BlockPos bonfire, ServerPlayer player) {
+        rest(level, bonfire, player, true);
+    }
+
+    /** Resting; {@code title}: the mod's "BONFIRE LIT" (not where the game's bonfire event shows its own message). */
+    public static void rest(ServerLevel level, BlockPos bonfire, ServerPlayer player, boolean title) {
         player.setHealth(player.getMaxHealth());
         player.clearFire();
         dev.bs2mc.combat.PlayerStates.clear(player);
@@ -70,9 +75,11 @@ public class BonfireBlock extends Block {
         var spot = LevelData.RespawnData.of(level.dimension(), player.blockPosition(), player.getYRot(), 0.0F);
         player.setRespawnPosition(new ServerPlayer.RespawnConfig(spot, true), false);
         dev.bs2mc.story.PartyDeath.rested(player);               // the party's bonfire now; the ghosts stand up here
-        player.connection.send(new ClientboundSetTitlesAnimationPacket(10, 50, 20));
-        player.connection.send(new ClientboundSetTitleTextPacket(Component.translatable("message.bs2mc.bonfire_lit")));
-        player.connection.send(new ClientboundSetSubtitleTextPacket(Component.translatable("message.bs2mc.bonfire_rest")));
+        if (title) {
+            player.connection.send(new ClientboundSetTitlesAnimationPacket(10, 50, 20));
+            player.connection.send(new ClientboundSetTitleTextPacket(Component.translatable("message.bs2mc.bonfire_lit")));
+            player.connection.send(new ClientboundSetSubtitleTextPacket(Component.translatable("message.bs2mc.bonfire_rest")));
+        }
         level.playSound(null, bonfire, SoundEvents.FIRECHARGE_USE, SoundSource.BLOCKS, 1.0F, 0.8F);
         level.sendParticles(ParticleTypes.FLAME, bonfire.getX() + 0.5, bonfire.getY() + 0.6, bonfire.getZ() + 0.5, 30, 0.3, 0.4, 0.3, 0.02);
         // the party's enemies come back (CLAUDE.md 9.11): every placed enemy of this level, for everyone

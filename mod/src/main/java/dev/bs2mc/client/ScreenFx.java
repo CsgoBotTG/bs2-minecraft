@@ -63,10 +63,19 @@ public final class ScreenFx {
         modEventBus.addListener((RegisterGuiLayersEvent event) ->
                 event.registerAboveAll(Identifier.fromNamespaceAndPath(Bs2Mc.MODID, "screen_fx"), ScreenFx::render));
         net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.ClientTickEvent.Post e) -> tick());
+        // Shake Screen (225): the camera sways side to side (RPG Maker moves the picture; here the view turns)
+        net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.ViewportEvent.ComputeCameraAngles e) -> {
+            if (shakeLeft <= 0) return;
+            double t = (shakeTime + e.getPartialTick()) * (0.15 + shakeSpeed * 0.12);
+            float a = (float) (Math.sin(t * Math.PI * 2) * shakePower * 0.35);
+            e.setYaw(e.getYaw() + a);
+            e.setRoll(e.getRoll() + a * 0.5F);
+        });
         net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent.LoggingOut e) -> clear());
     }
 
     private static void clear() {
+        shakeLeft = 0;
         brightness.go(255, 0);
         for (Ramp r : tone) r.go(0, 0);
         flash.go(0, 0);
@@ -100,13 +109,17 @@ public final class ScreenFx {
                 pic.zy.go(p.arg(5), ticks);
                 pic.opacity.go(p.arg(6), ticks);
             }
+            case "shake" -> { shakePower = p.arg(0); shakeSpeed = p.arg(1); shakeLeft = p.arg(2); shakeTime = 0; }
             case "erase" -> pictures.remove(p.arg(0));
             case "clear" -> clear();
             default -> {}
         }
     }
 
+    private static int shakePower, shakeSpeed, shakeLeft, shakeTime;
+
     private static void tick() {
+        if (shakeLeft > 0) { shakeLeft--; shakeTime++; }
         brightness.tick();
         for (Ramp r : tone) r.tick();
         flash.tick();

@@ -85,9 +85,14 @@ public final class StoryRunner {
 
     /** The examine key: the event in front of the player (any start but autorun/parallel), or under them (action). */
     public static void talk(ServerPlayer player) {
-        if (current != null) return;
+        if (current != null || player.isSpectator()) return;      // (a ghost: PartyDeath)
         Found f = facing(player);
-        if (f != null) start(player.level().getServer(), player, f.map, f.event, f.page, null);
+        if (f == null) return;
+        // the game's bonfire: the rest of the mod as well (heal, respawn point, enemies back, the party's bonfire) -
+        // one key for the bonfire, as in the game
+        if (f.event.pages().stream().anyMatch(p -> p.characterName().contains("篝火")) && player.level() instanceof ServerLevel lvl)
+            dev.bs2mc.block.BonfireBlock.rest(lvl, player.blockPosition(), player, false);
+        start(player.level().getServer(), player, f.map, f.event, f.page, null);
     }
 
     /** Player {@code player} on cell (x, y) of a map: a touch event there starts. True when one did. */
@@ -283,7 +288,7 @@ public final class StoryRunner {
 
     /** Every few ticks per player: the "[R] examine" hint, when what is in front of them changes. */
     public static void hint(ServerPlayer player) {
-        boolean show = current == null && player.level().dimension() == MapWorld.WONDERLAND && facing(player) != null;
+        boolean show = current == null && !player.isSpectator() && player.level().dimension() == MapWorld.WONDERLAND && facing(player) != null;
         Boolean was = hint.put(player.getUUID(), show);
         if (was == null || was != show) PacketDistributor.sendToPlayer(player, new StoryHintPayload(show));
     }
@@ -491,6 +496,21 @@ public final class StoryRunner {
         @Override
         public void battleOver(int result) {
             StoryAudio.battleOver(server, result);
+        }
+
+        @Override
+        public void recover(int actorId) {
+            for (ServerPlayer p : party(server)) {
+                p.setHealth(p.getMaxHealth());
+                p.clearFire();
+                dev.bs2mc.combat.PlayerStates.clear(p);
+                dev.bs2mc.combat.PlayerCombat.refill(p);
+            }
+        }
+
+        @Override
+        public void gameOver() {
+            PartyDeath.gameOver(server);
         }
 
         @Override

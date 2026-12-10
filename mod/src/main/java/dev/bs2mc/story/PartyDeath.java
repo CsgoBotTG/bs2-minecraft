@@ -79,6 +79,11 @@ public final class PartyDeath {
         return true;
     }
 
+    /** The story's Game Over (353): everyone falls at once - the wipe. */
+    public static void gameOver(MinecraftServer server) {
+        for (ServerPlayer p : alive(server)) died(p);
+    }
+
     /** Every server tick: the wipe's countdown, ghosts kept by the party. */
     public static void tick(MinecraftServer server) {
         if (wipeIn >= 0 && --wipeIn < 0) wipe(server);
@@ -149,7 +154,9 @@ public final class PartyDeath {
     }
 
     private static List<ServerPlayer> alive(MinecraftServer server) {
-        return server.getPlayerList().getPlayers().stream().filter(p -> !p.isSpectator() && p.isAlive() && !ghost(p)).toList();
+        // (only those in Wonderland: one standing in another world is not with the party)
+        return server.getPlayerList().getPlayers().stream().filter(p -> !p.isSpectator() && p.isAlive() && !ghost(p)
+                && p.level().dimension() == MapWorld.WONDERLAND).toList();
     }
 
     private static void title(ServerPlayer p, Component title, Component sub) {

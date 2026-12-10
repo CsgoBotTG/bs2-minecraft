@@ -69,6 +69,7 @@ public class StoryState extends SavedData {
     }
 
     public boolean sw(int id) {
+        if (id == Interpreter.ADULT_OFF_SWITCH) return false;   // always off on the server (see Interpreter, 121)
         return switches.contains(id);
     }
 

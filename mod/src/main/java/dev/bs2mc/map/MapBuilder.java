@@ -153,9 +153,19 @@ public final class MapBuilder {
         }
         int[] tops = new int[v.width * v.height];
         for (int i = 0; i < tops.length; i++) tops[i] = v.tops[i] == VoxMap.NO_TOP ? MapLayout.NO_TOP : oy + v.tops[i];
-        // the game's bonfires (from the extractor's JSON, if it is there): a bonfire block on the cell
+        // the game's bonfires: a bonfire block where the game's fire is (its event's cell); without the game's events,
+        // where the extractor's JSON puts them (the cell one stands on beside it)
+        java.util.List<int[]> fires = new java.util.ArrayList<>();
+        for (var e : dev.bs2mc.story.StoryData.events(mapId))
+            if (e.pages().stream().anyMatch(pg -> pg.characterName().contains("篝火"))) fires.add(new int[] {e.x(), e.y()});
+        for (int[] f : fires) {
+            int t = f[0] < 0 || f[1] < 0 || f[0] >= v.width || f[1] >= v.height ? VoxMap.NO_TOP : v.top(f[0], f[1]);
+            if (t == VoxMap.NO_TOP) continue;
+            level.setBlock(p.set(ox + f[0] * MapLayout.BLOCKS, oy + t + 1, oz + f[1] * MapLayout.BLOCKS),
+                    Bs2Mc.BONFIRE.get().defaultBlockState(), Block.UPDATE_CLIENTS);
+        }
         Path json = jsonOf(mapId);
-        if (Files.exists(json)) {
+        if (fires.isEmpty() && Files.exists(json)) {
             JsonObject o = JsonParser.parseString(Files.readString(json, StandardCharsets.UTF_8)).getAsJsonObject();
             if (o.has("bonfires")) for (JsonElement e : o.getAsJsonArray("bonfires")) {
                 int bx = e.getAsJsonObject().get("x").getAsInt(), by = e.getAsJsonObject().get("y").getAsInt();
