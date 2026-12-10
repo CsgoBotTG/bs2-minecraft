@@ -27,6 +27,7 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
         boolean single;
         int cols, rows;
         boolean shown;
+        int balloon, balloonFrame;
     }
 
     public MapEventRenderer(EntityRendererProvider.Context context) {
@@ -59,6 +60,9 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
         s.index = e.index();
         s.pattern = e.pattern();
         s.yaw = e.getYRot();
+        s.balloon = e.balloonId();
+        // the game's balloon: 8 frames of 8 (at 60 a second), the last held
+        s.balloonFrame = Math.min(7, (int) ((e.tickCount - e.balloonStart + partialTicks) * 3 / 8));
     }
 
     @Override
@@ -98,6 +102,26 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
             vertex(buffer, pose, -0.5F, 0.0F, u0, v1, light);
         });
         poseStack.popPose();
+        if (s.balloon > 0 && s.mode != MapEventEntity.LYING) {
+            Identifier tex = BattlerTextures.system("Balloon");
+            int[] size = BattlerTextures.size(tex);
+            if (size[0] > 1) {
+                float u0b = s.balloonFrame * 32F / size[0], u1b = (s.balloonFrame + 1) * 32F / size[0];
+                float v0b = (s.balloon - 1) * 32F / size[1], v1b = s.balloon * 32F / size[1];
+                poseStack.pushPose();
+                poseStack.translate(0.0F, s.h + 0.1F, 0.0F);
+                poseStack.mulPose(Axis.YP.rotationDegrees(180.0F - camera.yRot));
+                poseStack.scale(1.2F, 1.2F, 1.0F);
+                int bright = 0xF000F0;                       // (a balloon is never in the dark)
+                collector.submitCustomGeometry(poseStack, RenderTypes.entityCutout(tex), (pose, buffer) -> {
+                    vertex(buffer, pose, -0.5F, 0.0F, u0b, v1b, bright);
+                    vertex(buffer, pose, 0.5F, 0.0F, u1b, v1b, bright);
+                    vertex(buffer, pose, 0.5F, 1.0F, u1b, v0b, bright);
+                    vertex(buffer, pose, -0.5F, 1.0F, u0b, v0b, bright);
+                });
+                poseStack.popPose();
+            }
+        }
         super.submit(s, poseStack, collector, camera);      // (its balloon: a roaming monster's "!")
     }
 

@@ -52,6 +52,17 @@ public final class BattlerTextures {
         return LOADED.computeIfAbsent("char:" + name, key -> load("Graphics/Characters", "character/", name, 0));
     }
 
+    /** A picture of Graphics/System (balloons...), pixel art. */
+    public static Identifier system(String name) {
+        return LOADED.computeIfAbsent("sys:" + name, key -> load("Graphics/System", "character/", name, 0));
+    }
+
+    /** A picture of Graphics/Pictures (the story's: scenes, CG) - painted, drawn smooth. */
+    public static Identifier picture(String name) {
+        if (name.isEmpty()) return MissingTextureAtlasSprite.getLocation();
+        return LOADED.computeIfAbsent("pic:" + name, key -> load("Graphics/Pictures", "picture/", name, 0));
+    }
+
     private static Identifier load(String folder, String prefix, String battler, int hue) {
         GameFiles files = Bs2Game.files();
         String path = files == null ? null : files.find(folder, battler, ".png");

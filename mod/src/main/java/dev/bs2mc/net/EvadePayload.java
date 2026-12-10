@@ -35,6 +35,7 @@ public record EvadePayload() implements CustomPacketPayload {
                 .playToClient(StoryPayload.TYPE, StoryPayload.CODEC, StoryPayload::handle)
                 .playToClient(StoryHintPayload.TYPE, StoryHintPayload.CODEC, StoryHintPayload::handle)
                 .playToClient(AudioPayload.TYPE, AudioPayload.CODEC, AudioPayload::handle)
+                .playToClient(ScreenPayload.TYPE, ScreenPayload.CODEC, ScreenPayload::handle)
                 .playToServer(StoryInputPayload.TYPE, StoryInputPayload.CODEC, StoryInputPayload::handle);
     }
 

@@ -104,6 +104,12 @@ public final class MapEvents {
         }
     }
 
+    /** Balloon icon {@code id} over event {@code eventId} of map {@code mapId}, if it stands there as an entity. */
+    static void balloon(int mapId, int eventId, int id) {
+        MapEventEntity ent = LIVE.get(((long) mapId << 32) | eventId);
+        if (ent != null && !ent.isRemoved()) ent.balloon(id);
+    }
+
     /** A roaming monster that noticed a player: who, and the ticks left before its fight begins. */
     private record Notice(java.util.UUID player, int left) {}
 
@@ -151,8 +157,7 @@ public final class MapEvents {
                         net.minecraft.world.level.ClipContext.Fluid.NONE, ent)).getType() != net.minecraft.world.phys.HitResult.Type.MISS) continue;
                 EventMotion.lock(mapId, e.id(), new int[] {px, py});
                 if (set.balloon() > 0) {
-                    ent.setCustomName(net.minecraft.network.chat.Component.literal("!").withStyle(net.minecraft.ChatFormatting.RED, net.minecraft.ChatFormatting.BOLD));
-                    ent.setCustomNameVisible(true);
+                    ent.balloon(set.balloon());
                     level.playSound(null, ent.blockPosition(), net.minecraft.sounds.SoundEvents.NOTE_BLOCK_BELL.value(),
                             net.minecraft.sounds.SoundSource.HOSTILE, 0.6F, 1.6F);
                 }

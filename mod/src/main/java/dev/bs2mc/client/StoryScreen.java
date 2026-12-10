@@ -53,10 +53,12 @@ public class StoryScreen extends Screen {
     public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float a) {
         var font = this.font;
         int w = Math.min(width - 20, 460);
-        boolean face = !msg.face().isEmpty();
+        // (an adult scene's line, for a player who chose not to see those: "…", no face)
+        boolean veiled = msg.adult() && Bs2ClientConfig.HIDE_ADULT.get() && !msg.text().isEmpty();
+        boolean face = !msg.face().isEmpty() && !veiled;
         int textX0 = PAD + (face ? FACE + PAD : 0);
         List<FormattedCharSequence> lines = new ArrayList<>();
-        for (String line : clean(msg.text()).split("\n", -1))
+        for (String line : (veiled ? "……" : clean(msg.text())).split("\n", -1))
             lines.addAll(font.split(Component.literal(line), w - textX0 - PAD));
         if (msg.text().isEmpty()) lines.clear();
         int textH = Math.max(lines.size(), msg.text().isEmpty() ? 0 : LINES) * (font.lineHeight + 2);

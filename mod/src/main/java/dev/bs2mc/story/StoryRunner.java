@@ -71,6 +71,7 @@ public final class StoryRunner {
         PARALLEL.clear();
         PARALLEL_PAGE.clear();
         StoryAudio.reset();
+        dark = false;
         owner = null;
         shown = null;
         spent.clear();
@@ -213,6 +214,7 @@ public final class StoryRunner {
     /** Every server tick. */
     public static void tick(MinecraftServer server) {
         StoryAudio.tick(server, partyMap(server));
+        undark(server);
         parallel(server);
         if (current == null) {
             autorun(server);
@@ -306,7 +308,33 @@ public final class StoryRunner {
     private static void sendAll(MinecraftServer server, StoryPayload base) {
         for (ServerPlayer p : party(server))
             PacketDistributor.sendToPlayer(p, new StoryPayload(base.face(), base.faceIndex(), base.position(), base.text(),
-                    base.choices(), base.cancelType(), !base.close() && p.getUUID().equals(owner), base.close()));
+                    base.choices(), base.cancelType(), !base.close() && p.getUUID().equals(owner), base.close(), base.adult()));
+    }
+
+    /** The screen faded to black by the story; ticks since nothing of the story has run. */
+    private static boolean dark;
+    private static int idleDark;
+
+    /** Sends a screen effect to everyone in Wonderland. */
+    static void screen(MinecraftServer server, String op, int[] args, String name, boolean adult) {
+        if (op.equals("fade")) dark = args[0] == 0;
+        ServerLevel w = server.getLevel(MapWorld.WONDERLAND);
+        if (w == null) return;
+        List<Integer> list = new java.util.ArrayList<>();
+        for (int a : args) list.add(a);
+        dev.bs2mc.net.ScreenPayload p = new dev.bs2mc.net.ScreenPayload(op, List.copyOf(list), name == null ? "" : name, adult);
+        for (ServerPlayer pl : w.players()) PacketDistributor.sendToPlayer(pl, p);
+    }
+
+    /**
+     * The screen left black with no story running for a second (a fade-in the mod does not reach yet - a scene it
+     * passes over): it comes back, the world must stay playable.
+     */
+    private static void undark(MinecraftServer server) {
+        if (!dark || current != null) { idleDark = 0; return; }
+        if (++idleDark < 20) return;
+        idleDark = 0;
+        screen(server, "fade", new int[] {255, 10}, "", false);
     }
 
     /** A parallel page's: as the story's, but no messages (passed over) and no fights. */
@@ -333,6 +361,16 @@ public final class StoryRunner {
         public void audio(String kind, dev.bs2mc.data.RObject file, int fade) {
             StoryAudio.play(server, kind, file, fade);
         }
+
+        @Override
+        public void screen(String op, int[] args, String name) {
+            StoryRunner.screen(server, op, args, name, false);
+        }
+
+        @Override
+        public void balloon(int target, int id, int mapId, int eventId) {
+            MapEvents.balloon(mapId, target == 0 ? eventId : target, id);
+        }
     }
 
     private record ServerHost(MinecraftServer server) implements Interpreter.Host {
@@ -343,7 +381,7 @@ public final class StoryRunner {
 
         @Override
         public void message(String face, int faceIndex, int position, String text, List<String> choices, int cancelType) {
-            shown = new StoryPayload(face, faceIndex, position, text, choices, cancelType, false, false);
+            shown = new StoryPayload(face, faceIndex, position, text, choices, cancelType, false, false, current != null && current.adult());
             windowOpen = true;
             sendAll(server, shown);
         }
@@ -374,6 +412,16 @@ public final class StoryRunner {
         @Override
         public void battleOver(int result) {
             StoryAudio.battleOver(server, result);
+        }
+
+        @Override
+        public void screen(String op, int[] args, String name) {
+            StoryRunner.screen(server, op, args, name, current != null && current.adult());
+        }
+
+        @Override
+        public void balloon(int target, int id, int mapId, int eventId) {
+            MapEvents.balloon(mapId, target == 0 ? eventId : target, id);
         }
 
         @Override

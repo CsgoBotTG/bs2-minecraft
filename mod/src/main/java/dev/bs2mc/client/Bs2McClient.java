@@ -13,7 +13,9 @@ import net.neoforged.neoforge.client.event.EntityRenderersEvent;
  */
 @Mod(value = Bs2Mc.MODID, dist = Dist.CLIENT)
 public class Bs2McClient {
-    public Bs2McClient(IEventBus modEventBus) {
+    public Bs2McClient(IEventBus modEventBus, net.neoforged.fml.ModContainer modContainer) {
+        modContainer.registerConfig(net.neoforged.fml.config.ModConfig.Type.CLIENT, Bs2ClientConfig.SPEC);
+        ScreenFx.register(modEventBus);
         modEventBus.addListener(Bs2McClient::registerRenderers);
         EvadeKey.register(modEventBus);
         TalkKey.register(modEventBus);

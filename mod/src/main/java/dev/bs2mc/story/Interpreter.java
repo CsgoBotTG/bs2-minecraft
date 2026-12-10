@@ -62,6 +62,12 @@ public final class Interpreter {
 
         /** A fight of the event's is over (0 won, 1 escaped, 2 lost): the music before it comes back. */
         default void battleOver(int result) {}
+
+        /** The screen: fade, tone, flash, pictures (net.ScreenPayload's ops and numbers). */
+        default void screen(String op, int[] args, String name) {}
+
+        /** Balloon icon {@code id} over event {@code target} of map {@code mapId} (-1: the player, 0: the event running). */
+        default void balloon(int target, int id, int mapId, int eventId) {}
     }
 
     /** A battle an event started: -1 while it goes on, then 0 won, 1 escaped, 2 lost; 3: lost and not allowed to (game over). */
@@ -71,6 +77,9 @@ public final class Interpreter {
 
     private Battle battle;
     private java.util.function.BooleanSupplier routeDone;
+    /** In an adult scene's branch (the game's switch 20, "Hシーン表示しない", off): from its 111 in frame number
+     * {@code adultDepth} (counted from the bottom) until that 111's 412; -1: not. Called events inherit it. */
+    private int adultDepth = -1, adultIndent;
 
     /** Commands at most in one tick (a loop that never waits must not hang the server). */
     static final int PER_TICK = 2000;
@@ -160,6 +169,11 @@ public final class Interpreter {
         return false;
     }
 
+    /** Whether what runs now is part of an adult scene (see adultDepth). */
+    public boolean adult() {
+        return adultDepth >= 0;
+    }
+
     /** Commands passed over because they are not ported yet. */
     public int skipped() {
         return skipped;
@@ -174,6 +188,8 @@ public final class Interpreter {
         Cmd c = f.list.get(f.index);
         StoryState s = host.state();
         int indent = c.indent();
+        if (adultDepth >= 0 && (stack.size() < adultDepth || (stack.size() == adultDepth && c.code() == 412 && indent == adultIndent)))
+            adultDepth = -1;
         switch (c.code()) {
             case 0, 108, 408, 401, 405, 505, 655, 118, 404, 412, 605 -> {}         // ends, comments, labels, lines of others
             case 101 -> { message(f, c); return; }
@@ -187,6 +203,8 @@ public final class Interpreter {
             case 403 -> { if (f.branch.getOrDefault(indent, -1) != 4) skip(f); }
             case 111 -> {
                 boolean r = condition(f, c, s);
+                // the scenes' switch, read while they are on: what follows up to its end is an adult scene
+                if (adultDepth < 0 && c.i(0) == 0 && c.i(1) == 20 && !s.sw(20)) { adultDepth = stack.size(); adultIndent = indent; }
                 f.branch.put(indent, r ? 1 : 0);
                 if (!r) skip(f);
             }
@@ -270,6 +288,34 @@ public final class Interpreter {
             case 250 -> host.audio("se", audioFile(c), 0);
             case 132 -> host.audio("battle", audioFile(c), 0);
             case 251 -> {}                                  // (stop sound effects: they are short)
+            case 221, 222 -> {                              // fade out / in: half a second, waited for
+                host.screen("fade", new int[] {c.code() == 221 ? 0 : 255, 10}, "");
+                waitTicks = 10;
+            }
+            case 223 -> {                                   // tint the screen
+                var t = audioFile(c);
+                int ticks = (c.i(1) + 2) / 3;
+                if (t != null) host.screen("tone", new int[] {t.i("red"), t.i("green"), t.i("blue"), t.i("gray"), ticks}, "");
+                if (c.b(2)) waitTicks = Math.max(1, ticks);
+            }
+            case 224 -> {                                   // flash
+                var col = audioFile(c);
+                int ticks = (c.i(1) + 2) / 3;
+                if (col != null) host.screen("flash", new int[] {col.i("red"), col.i("green"), col.i("blue"), col.i("alpha"), ticks}, "");
+                if (c.b(2)) waitTicks = Math.max(1, ticks);
+            }
+            case 231, 232 -> {                              // show / move picture
+                boolean move = c.code() == 232;
+                int x = c.i(3) == 0 ? c.i(4) : s.var(c.i(4)), y = c.i(3) == 0 ? c.i(5) : s.var(c.i(5));
+                int ticks = move ? (c.i(10) + 2) / 3 : 0;
+                host.screen("pic", new int[] {c.i(0), c.i(2), x, y, c.i(6), c.i(7), c.i(8), c.i(9), ticks}, move ? "" : c.s(1));
+                if (move && c.b(11)) waitTicks = Math.max(1, ticks);
+            }
+            case 235 -> host.screen("erase", new int[] {c.i(0)}, "");
+            case 213 -> {                                   // balloon icon
+                host.balloon(c.i(0), c.i(1), f.mapId, f.eventId);
+                if (c.b(2)) waitTicks = 26;                 // (8 frames of 8, and a little after: 76 frames)
+            }
             default -> skipped++;
         }
         f.index++;

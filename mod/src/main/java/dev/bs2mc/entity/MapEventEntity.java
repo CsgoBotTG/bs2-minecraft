@@ -30,6 +30,7 @@ public class MapEventEntity extends Entity {
     private static final EntityDataAccessor<Integer> PATTERN = SynchedEntityData.defineId(MapEventEntity.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> MODE = SynchedEntityData.defineId(MapEventEntity.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Float> SCALE = SynchedEntityData.defineId(MapEventEntity.class, EntityDataSerializers.FLOAT);
+    private static final EntityDataAccessor<Integer> BALLOON = SynchedEntityData.defineId(MapEventEntity.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Boolean> SOLID = SynchedEntityData.defineId(MapEventEntity.class, EntityDataSerializers.BOOLEAN);
 
     public int mapId, eventId;
@@ -43,7 +44,7 @@ public class MapEventEntity extends Entity {
 
     @Override
     protected void defineSynchedData(SynchedEntityData.Builder b) {
-        b.define(SHEET, "").define(INDEX, 0).define(DIR, 2).define(PATTERN, 1).define(MODE, BILLBOARD).define(SCALE, 1.0F).define(SOLID, false);
+        b.define(SHEET, "").define(INDEX, 0).define(DIR, 2).define(PATTERN, 1).define(MODE, BILLBOARD).define(SCALE, 1.0F).define(SOLID, false).define(BALLOON, 0);
     }
 
     /** What it shows (the page that is on; an empty sheet: nothing - no page is on, or it shows no picture). */
@@ -54,6 +55,30 @@ public class MapEventEntity extends Entity {
         if (pattern != entityData.get(PATTERN)) entityData.set(PATTERN, pattern);
         boolean s = solid && !sheet.isEmpty();
         if (s != entityData.get(SOLID)) entityData.set(SOLID, s);
+    }
+
+    /** (server) Balloon icon {@code id} over it (Graphics/System/Balloon.png, row id-1) for its animation's time. */
+    public void balloon(int id) {
+        entityData.set(BALLOON, id);
+        balloonTicks = 26;
+    }
+
+    private int balloonTicks;
+    /** (client) The tick its balloon came, for the animation. */
+    public int balloonStart;
+
+    public int balloonId() { return entityData.get(BALLOON); }
+
+    @Override
+    public void tick() {
+        super.tick();
+        if (!level().isClientSide() && balloonTicks > 0 && --balloonTicks == 0) entityData.set(BALLOON, 0);
+    }
+
+    @Override
+    public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
+        super.onSyncedDataUpdated(key);
+        if (BALLOON.equals(key)) balloonStart = tickCount;
     }
 
     public void place(int mode, float scale) {
