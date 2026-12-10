@@ -83,6 +83,12 @@ public final class EventMotion {
         return s == null ? null : new int[] {s.tx, s.ty};
     }
 
+    /** The direction event {@code eventId} of map {@code mapId} faces now (2/4/6/8), or 0 when it has not moved. */
+    public static int dir(int mapId, int eventId) {
+        State s = STATES.get(key(mapId, eventId));
+        return s == null ? 0 : s.dir;
+    }
+
     /** Set Event Location: there at once, its route forgotten (the game: moveto). */
     public static void place(int mapId, StoryData.Event e, StoryData.Page page, int x, int y, int dir) {
         State s = of(mapId, e, page);

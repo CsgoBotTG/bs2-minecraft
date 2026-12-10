@@ -44,6 +44,7 @@ cd tools && npm install                                        # один раз
 cd tools && node --import ./lib/register.mjs voxelize-map.mjs 1 44 45 161   # карты игры -> out/maps/*.vox
 tools/dev/shot.sh 45 -PshotAt=31,1.2,57 -PshotYaw=180          # скриншот клиента без монитора (Linux, Xvfb)
 node tools/inspect/rv.mjs coverage                             # какие команды событий интерпретатор ещё не умеет
+# что ломается на настоящих событиях игры: /bs2 eventcheck all (или номера карт) → лог (исключения, зависания, пропуски)
 # какие Ruby-строки игры мод ещё не исполняет: в игре (оператор) /bs2 rubycheck → лог, или
 #   tools/dev/shot.sh 101 -PshotCmd="bs2 rubycheck" -PshotCmdTick=20; grep rubycheck $SHOT_LOG
 node tools/inspect/rv.mjs ce 1 11 | map 45 302 | db Items 1 | scripts <regex> | script <name> | maps [id]

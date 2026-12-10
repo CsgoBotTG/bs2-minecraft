@@ -194,6 +194,17 @@ public final class Interpreter {
     private int numberMin = 0, numberMax = -1;   // its range, as the game's script set_number_range sets it (-1: by digits)
     private int answer;
     private int skipped;
+    /** What was passed over, by kind ("cmd 283", "if 6" a condition's type, "var 3/4" game data): for /bs2 eventcheck. */
+    private final java.util.Map<String, Integer> skippedKinds = new java.util.TreeMap<>();
+
+    private void skip(String kind) {
+        skipped++;
+        skippedKinds.merge(kind, 1, Integer::sum);
+    }
+
+    public java.util.Map<String, Integer> skippedKinds() {
+        return skippedKinds;
+    }
 
     public Interpreter(Host host, int mapId, int eventId, List<Cmd> list) {
         this.host = host;
@@ -526,8 +537,10 @@ public final class Interpreter {
             }
             case 331, 332, 333, 334, 335, 336, 337, 339, 340 -> { if (troop != null) troop.command(c.code(), c); }
             case 318 -> host.hero(c.i(2) == 0 ? "learn" : "forget", c.i(3), 0);   // change skills: [kind, actor, op, skill]
-            case 352, 206 -> {}                             // save screen (Minecraft saves itself); vehicles (none here)
-            default -> skipped++;
+            case 352, 206, 604, 283, 284, 281, 138, 211, 216, 261 -> {}   // save screen, vehicles, battle end, battle
+                                                            // background, parallax, map name, window colour, transparency,
+                                                            // followers, movie: nothing of them here                             // save screen (Minecraft saves itself); vehicles (none here)
+            default -> skip("cmd " + c.code());
         }
         f.index++;
     }
@@ -656,11 +669,12 @@ public final class Interpreter {
                 };
             }
             case 12 -> Ruby.truthy(Ruby.eval(c.s(1), world()));   // a script
+            case 6 -> host.gameData(5, c.i(1), 2, f.mapId, f.eventId) == c.i(2);   // a character faces a direction (-1 the player)
             case 8 -> s.count('i', c.i(1)) > 0;
             case 9 -> s.count('w', c.i(1)) > 0 || (c.b(2) && host.wears('w', c.i(1)));     // (include equipped)
             case 10 -> s.count('a', c.i(1)) > 0 || (c.b(2) && host.wears('a', c.i(1)));
             default -> {
-                skipped++;
+                skip("if " + c.i(0));
                 yield false;                              // timer, enemies, facing, buttons, scripts, vehicles: not yet
             }
         };
@@ -676,10 +690,10 @@ public final class Interpreter {
                 case 1 -> s.count('w', c.i(5));
                 case 2 -> s.count('a', c.i(5));
                 case 3, 5, 7 -> c.i(4) == 7 && c.i(5) == 2 ? host.gold() : host.gameData(c.i(4), c.i(5), c.i(6), f.mapId, f.eventId);
-                default -> { skipped++; yield 0; }
+                default -> { skip("var 3/" + c.i(4)); yield 0; }
             };
             case 4 -> Ruby.toInt(Ruby.eval(c.s(4), world()));   // a script's value
-            default -> { skipped++; yield 0; }
+            default -> { skip("var " + c.i(3)); yield 0; }
         };
         for (int id = c.i(0); id <= c.i(1); id++) {
             int a = s.var(id);

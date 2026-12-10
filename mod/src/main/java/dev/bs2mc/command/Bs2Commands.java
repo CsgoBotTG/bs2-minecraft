@@ -84,6 +84,21 @@ public final class Bs2Commands {
                                 .then(Commands.argument("count", IntegerArgumentType.integer(-999, 999))
                                         .executes(ctx -> item(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "id"),
                                                 IntegerArgumentType.getInteger(ctx, "count"))))))
+                // developers: every event of the maps (and the common events) run on a scratch state - what breaks (to the log)
+                .then(Commands.literal("eventcheck")
+                        .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                        .then(Commands.argument("maps", com.mojang.brigadier.arguments.StringArgumentType.greedyString())
+                                .executes(ctx -> {
+                                    String arg = com.mojang.brigadier.arguments.StringArgumentType.getString(ctx, "maps").trim();
+                                    java.util.List<Integer> maps = new java.util.ArrayList<>();
+                                    if (arg.equals("all")) for (int m = 1; m <= 410; m++) maps.add(m);
+                                    else for (String t : arg.split("[ ,]+")) maps.add(Integer.parseInt(t));
+                                    var out = dev.bs2mc.story.EventCheck.run(maps, true);
+                                    var log = com.mojang.logging.LogUtils.getLogger();
+                                    for (String l : out) log.info("BS2 eventcheck: {}", l);
+                                    ctx.getSource().sendSuccess(() -> Component.literal("BS2: " + out.get(out.size() - 1 - 0).toString()), false);
+                                    return 1;
+                                })))
                 // developers: which of the game's Ruby lines the mod does not run yet (to the log)
                 .then(Commands.literal("rubycheck")
                         .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))

@@ -464,6 +464,11 @@ public final class StoryRunner {
                 int[] c = EventMotion.cell(mapId, id);
                 StoryData.Event e = StoryData.event(mapId, id);
                 if (c == null && e != null) c = new int[] {e.x(), e.y()};
+                if (p2 == 2) {                               // its direction: as it moved, else its page's
+                    int d = EventMotion.dir(mapId, id);
+                    if (d == 0 && e != null) { var pg = StoryState.get(server).page(mapId, e); d = pg == null ? 2 : pg.direction(); }
+                    return d;
+                }
                 return c == null ? 0 : p2 == 0 ? c[0] : p2 == 1 ? c[1] : 2;
             }
             case 7 -> {

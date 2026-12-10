@@ -102,7 +102,8 @@
 | `StandeeBlock` | Стоячая картинка без коллизии (деревья, столбы). |
 | `BonfireBlock` | Костёр: отдых (лечение, состояния, точка возрождения, враги назад, костёр пати) + событие костра игры. |
 | `KnightSwordItem` | Меч: удар ЛКМ, блок ПКМ. |
-| `Bs2Commands` | `/bs2 game, enemies, enemy, boss, build, enter, reload, newgame, hero, menu, souls, item, use, effect, rubycheck, switch, var`. |
+| `Bs2Commands` | `/bs2 game, enemies, enemy, boss, build, enter, reload, newgame, hero, menu, souls, item, use, effect, rubycheck, eventcheck, switch, var`. |
+| `story/EventCheck` | Для `/bs2 eventcheck`: все события карт вхолостую (черновой `StoryState`), исключения/зависания/пропуски по видам (`Interpreter.skippedKinds`). |
 | `story/RubyCheck` | Для `/bs2 rubycheck`: все Ruby-строки игры вхолостую через `Ruby`, список того, что не исполняется. |
 | `DevShot`, `DevShotClient` | Только при `-Dbs2mc.devShot=true` (`runClientShot`, `tools/dev/shot.sh`): скриншоты без игрока. |
 | `Bs2McGameTests` | GameTest'ы (`runGameTestServer`), регистрация через `RegisterGameTestsEvent`. |
