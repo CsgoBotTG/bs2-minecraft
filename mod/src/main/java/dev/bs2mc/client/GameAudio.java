@@ -48,7 +48,7 @@ public final class GameAudio {
     private static final int FORMAT = 84;
 
     private static Track bgm, bgs;
-    private static final Set<String> missing = new HashSet<>();
+    private static final Set<String> missing = new HashSet<>(), played = new HashSet<>();
 
     private GameAudio() {}
 
@@ -121,11 +121,16 @@ public final class GameAudio {
 
     private static boolean exists(String kind, String name) {
         GameFiles files = Bs2Game.files();
-        if (files != null && (files.find("Audio/" + folder(kind), name, ".ogg") != null || wavOf(kind, name) != null)) return true;
+        String ogg = files == null ? null : files.find("Audio/" + folder(kind), name, ".ogg");
+        String wav = ogg == null ? wavOf(kind, name) : null;
+        if (ogg != null || wav != null) {
+            if (played.add(kind + "/" + name)) LOGGER.info("BS2 audio: playing {}", ogg != null ? ogg : wav);
+            return true;
+        }
         if (missing.add(kind + "/" + name)) {
             String other = files == null ? null : files.find("Audio/" + folder(kind), name, ".mp3", ".m4a", ".mid", ".midi");
             if (other != null) LOGGER.warn("BS2 audio: {} is not played (only .ogg and .wav are)", other);
-            else LOGGER.warn("BS2 audio: no Audio/{}/{} in the game (.ogg or .wav)", folder(kind), name);
+            else LOGGER.warn("BS2 audio: no Audio/{}/{} in the game or the RTP (.ogg or .wav; {})", folder(kind), name, files);
         }
         return false;
     }

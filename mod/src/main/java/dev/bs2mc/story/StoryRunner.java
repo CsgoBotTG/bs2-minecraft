@@ -445,11 +445,16 @@ public final class StoryRunner {
         if (was == null || was != show) PacketDistributor.sendToPlayer(player, new StoryHintPayload(show));
     }
 
-    // ---- animations (Show Animation 212): their sounds at their frames, a burst of sparks on the target ----------
+    // ---- animations (Show Animation 212): their sounds at their frames, their pictures (AnimEntity) on the target ----
 
     private static List<?> animations;
     /** Sounds of animations still to come: {tick, the SE}. */
     private static final List<Object[]> animationSounds = new java.util.ArrayList<>();
+
+    /** /bs2 anim: an animation on the player (event -1) or on an event of the party's map. */
+    public static int debugAnimation(MinecraftServer server, int animationId, int event) {
+        return animation(server, event, animationId, partyMap(server), Math.max(event, 0));
+    }
 
     static int animation(MinecraftServer server, int target, int animationId, int mapId, int eventId) {
         if (animations == null) {
@@ -467,26 +472,39 @@ public final class StoryRunner {
             if (!(t instanceof dev.bs2mc.data.RObject tm) || tm.o("se") == null || tm.o("se").s("name").isEmpty()) continue;
             animationSounds.add(new Object[] {now + tm.i("frame") * 4L / 3, tm.o("se")});
         }
-        // where: the player, or the event's cell on the map
+        // where: before the player's eyes (small), or on the event - its picture if it is out, else its cell - at the
+        // height of a person (1.6 m), its head or feet as the animation says (screen.js animAnchor)
         ServerLevel w = server.getLevel(MapWorld.WONDERLAND);
         ServerPlayer p = heroPlayer(server);
         net.minecraft.world.phys.Vec3 at = null;
-        if (target < 0 && p != null) at = p.position().add(0, 1.2, 0);
-        else if (w != null) {
+        float size = 1.0F;
+        double h = 1.6 / 0.75;
+        if (target < 0 && p != null) {
+            at = p.getEyePosition().add(p.getViewVector(1.0F).scale(1.7)).add(0, -0.33, 0);
+            size = 0.45F;
+        } else if (w != null) {
             int id = target == 0 ? eventId : target;
-            int[] c = EventMotion.cell(mapId, id);
-            StoryData.Event e = StoryData.event(mapId, id);
-            if (c == null && e != null) c = new int[] {e.x(), e.y()};
-            for (MapLayout m : MapPlacements.get(w).maps())
-                if (m.mapId() == mapId && c != null) {
-                    int top = m.top(c[0], c[1]);
-                    at = new net.minecraft.world.phys.Vec3(m.ox() + c[0] * MapLayout.BLOCKS + 1.0,
-                            (top == MapLayout.NO_TOP ? m.oy() : top + 1) + 1.0, m.oz() + c[1] * MapLayout.BLOCKS + 1.0);
-                }
+            var live = MapEvents.live(mapId, id);
+            if (live != null) at = live.position();
+            else {
+                int[] c = EventMotion.cell(mapId, id);
+                StoryData.Event e = StoryData.event(mapId, id);
+                if (c == null && e != null) c = new int[] {e.x(), e.y()};
+                for (MapLayout m : MapPlacements.get(w).maps())
+                    if (m.mapId() == mapId && c != null) {
+                        int top = m.top(c[0], c[1]);
+                        at = new net.minecraft.world.phys.Vec3(m.ox() + c[0] * MapLayout.BLOCKS + 1.0,
+                                top == MapLayout.NO_TOP ? m.oy() : top + 1, m.oz() + c[1] * MapLayout.BLOCKS + 1.0);
+                    }
+            }
+            if (at != null) at = at.add(0, h / 2 + (a.i("position") == 0 ? h / 2 : a.i("position") == 2 ? -h / 2 : 0), 0);
         }
-        if (at != null && w != null) {
-            w.sendParticles(net.minecraft.core.particles.ParticleTypes.CRIT, at.x, at.y, at.z, 24, 0.5, 0.6, 0.5, 0.15);
-            w.sendParticles(net.minecraft.core.particles.ParticleTypes.ENCHANTED_HIT, at.x, at.y, at.z, 12, 0.4, 0.5, 0.4, 0.1);
+        int life = Math.max(1, a.i("frame_max") * 4 / 3);
+        if (at != null && w != null && p != null && p.level() == w) {
+            var anim = new dev.bs2mc.entity.AnimEntity(dev.bs2mc.Bs2Mc.ANIM.get(), w);
+            anim.setPos(at.x, at.y, at.z);
+            anim.set(animationId, size, life);
+            w.addFreshEntity(anim);
         }
         return Math.max(1, a.i("frame_max") * 4 / 3);
     }

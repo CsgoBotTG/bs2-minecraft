@@ -109,6 +109,12 @@ public final class BattlerTextures {
         return LOADED.computeIfAbsent("char:" + name, key -> load("Graphics/Characters", "character/", name, 0));
     }
 
+    /** A sheet of an animation (Graphics/Animations: cells of 192 x 192, 5 a row), its hue turned as the animation says. */
+    public static Identifier animation(String name, int hue) {
+        if (name.isEmpty()) return MissingTextureAtlasSprite.getLocation();
+        return LOADED.computeIfAbsent("anim:" + name + "#" + hue, key -> load("Graphics/Animations", "anim/", name, hue));
+    }
+
     /** A picture of Graphics/System (balloons...), pixel art. */
     public static Identifier system(String name) {
         return LOADED.computeIfAbsent("sys:" + name, key -> load("Graphics/System", "character/", name, 0));

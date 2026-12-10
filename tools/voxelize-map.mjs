@@ -489,7 +489,9 @@ function placeEvent(ev, page, view, door, someone) {
     const s = view.spotOnSolid(X, Y, page.priority_type === 0 && !view.onSideWall(X, Y));
     if (s && FACING[s.side]) {
       const n = FACING[s.side][0];
-      return { ...out, x: s.x * 2 + n[0] * 0.03, y: s.y * 2, z: s.z * 2 + n[2] * 0.03, mode: someone ? 0 : 1, yaw: yawOf[s.side] };
+      // flat on the face, as sprites.js flatSpot (someone too: turned to the camera it went half into the wall - Cheshire
+      // on the Rabbit Hole's wall)
+      return { ...out, x: s.x * 2 + n[0] * 0.05, y: s.y * 2, z: s.z * 2 + n[2] * 0.05, mode: 1, yaw: yawOf[s.side] };
     }
     if (s) return { ...out, x: s.x * 2, y: s.y * 2 + 0.02, z: s.z * 2 };
   }

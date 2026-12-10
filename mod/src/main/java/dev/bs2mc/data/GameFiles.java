@@ -65,6 +65,12 @@ public final class GameFiles {
             List<Path> rtp = new ArrayList<>();
             if (rtpDir != null && Files.isDirectory(rtpDir)) rtp.add(rtpDir);
             else if (Files.isDirectory(c.resolve("RTP"))) rtp.add(c.resolve("RTP"));
+            // and the RTP as its installer puts it on Windows (what the game itself reads: animations, sounds, tilesets)
+            for (String pf : new String[] {System.getenv("CommonProgramFiles(x86)"), System.getenv("CommonProgramFiles")}) {
+                if (pf == null) continue;
+                Path sys = Path.of(pf, "Enterbrain", "RGSS3", "RPGVXAce");
+                if (Files.isDirectory(sys) && !rtp.contains(sys)) rtp.add(sys);
+            }
             return new GameFiles(c.toAbsolutePath().normalize(), archive, rtp);
         }
         throw new IOException("BLACK SOULS II not found in " + dir + " (pick the folder with Game.exe and Data or Game.rgss3a)");

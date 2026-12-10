@@ -42,5 +42,6 @@ public class Bs2McClient {
     private static void registerRenderers(EntityRenderersEvent.RegisterRenderers event) {
         event.registerEntityRenderer(Bs2Mc.ENEMY.get(), Bs2EnemyRenderer::new);
         event.registerEntityRenderer(Bs2Mc.MAP_EVENT.get(), MapEventRenderer::new);
+        event.registerEntityRenderer(Bs2Mc.ANIM.get(), AnimRenderer::new);
     }
 }

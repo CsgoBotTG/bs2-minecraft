@@ -70,6 +70,10 @@ public class Bs2Mc {
     public static final DeferredHolder<EntityType<?>, EntityType<Bs2Enemy>> ENEMY = ENTITIES.registerEntityType("enemy",
             Bs2Enemy::new, MobCategory.MONSTER, b -> b.sized(0.8F, 2.4F).clientTrackingRange(10).updateInterval(1));   // every tick: a lunge must read on time
 
+    /** One of the game's animations playing in the world (Show Animation 212): drawn by each client from its own game. */
+    public static final DeferredHolder<EntityType<?>, EntityType<dev.bs2mc.entity.AnimEntity>> ANIM = ENTITIES.registerEntityType("anim",
+            dev.bs2mc.entity.AnimEntity::new, MobCategory.MISC, b -> b.sized(4.0F, 4.0F).clientTrackingRange(10).updateInterval(20).noSummon().noSave());
+
     /** One of the game's events on a map (dev.bs2mc.story.MapEvents): its picture, a cell wide, in the way or not. */
     public static final DeferredHolder<EntityType<?>, EntityType<dev.bs2mc.entity.MapEventEntity>> MAP_EVENT = ENTITIES.registerEntityType("map_event",
             dev.bs2mc.entity.MapEventEntity::new, MobCategory.MISC, b -> b.sized(1.8F, 2.8F).clientTrackingRange(10).updateInterval(2).noSummon());   // (often: its steps read smoothly)

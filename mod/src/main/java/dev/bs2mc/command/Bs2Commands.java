@@ -64,6 +64,13 @@ public final class Bs2Commands {
                                 .executes(ctx -> spawn(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "id"), false))
                                 .then(Commands.literal("boss")
                                         .executes(ctx -> spawn(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "id"), true)))))
+                .then(Commands.literal("anim")                    // one of the game's animations: on you, or on an event of the party's map
+                        .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                        .then(Commands.argument("id", IntegerArgumentType.integer(1))
+                                .executes(ctx -> dev.bs2mc.story.StoryRunner.debugAnimation(ctx.getSource().getServer(), IntegerArgumentType.getInteger(ctx, "id"), -1))
+                                .then(Commands.argument("event", IntegerArgumentType.integer(1))
+                                        .executes(ctx -> dev.bs2mc.story.StoryRunner.debugAnimation(ctx.getSource().getServer(),
+                                                IntegerArgumentType.getInteger(ctx, "id"), IntegerArgumentType.getInteger(ctx, "event"))))))
                 .then(Commands.literal("story")
                         .executes(ctx -> {
                             String w = dev.bs2mc.story.StoryRunner.where();

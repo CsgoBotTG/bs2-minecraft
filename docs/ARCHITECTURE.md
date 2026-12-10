@@ -96,6 +96,7 @@
 | `EnemyCombatGoal` | ИИ врага (VR `combat/enemies.js`): подойти, выбрать действие, замах, удар. |
 | `EnemyRoster` | SavedData `bs2mc:enemies`: где чей «дом»; возрождение после отдыха у костра. |
 | `MapEventEntity` | Событие игры на карте (человек, дверь, сундук) — билборд со спрайтом. |
+| `AnimEntity` | Анимация игры (Show Animation 212) в мире: id и размер; сервер убирает её по окончании, клиент рисует (`AnimRenderer`). Не сохраняется. |
 
 ### `block/`, `item/`, `command/`, `dev/`, `test/`
 | Класс | Что делает |
@@ -136,6 +137,7 @@
 | `StoryScreen` | Окно сообщения внизу экрана (лицо, текст, `\C[n]`, выборы). |
 | `MenuScreen`, `TravelScreen` | Меню списком; список костров. |
 | `ScreenFx` | Эффекты экрана (затемнение, тряска камеры, CG). |
+| `AnimRenderer` | Анимации игры (Data/Animations) на сущности `AnimEntity`: ячейки кадров лицом к камере, обычное/аддитивное смешивание. |
 | `GameAudio` | Музыка/звуки из файлов игры (глушит музыку MC); `.ogg` — через MC, `.wav` — свой `WavStream` (Java Sound → PCM16). |
 | `StatesHud` | Состояния + панель героя (слева снизу). |
 | `Bs2EnemyRenderer`, `BattlerTextures`, `MapEventRenderer` | Враги и события как билборды. `BattlerTextures.CharInfo` — по пикселям листа: пустые строки под рисунком (стоять на нижнем пикселе) и «4 ряда = один персонаж»; `MapEventRenderer.layMode` — стоять/лежать по текущей странице (`MapEventEntity.look`). |

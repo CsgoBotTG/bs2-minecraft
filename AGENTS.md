@@ -22,7 +22,7 @@
 исправить. Файлы с префиксом `_ARCHIVE_` — устаревшие редакции, читать их не нужно.
 
 ## Жёсткие правила (нарушать нельзя)
-- **`gamedata/` и `vendor/` — только чтение.** Исключение: `gamedata/RTP/` (RTP RPG Maker, кладётся целиком).
+- **`gamedata/` и `vendor/` — только чтение.** Исключение: `gamedata/RTP/` (RTP RPG Maker, кладётся целиком). Мод сам находит и RTP, установленный в Windows (`CommonProgramFiles(x86)/Enterbrain/RGSS3/RPGVXAce`); в `gamedata/RTP/` нет `Graphics/Animations` — такие анимации в облаке рисуются частицами.
   Не удалять их и не добавлять в `.gitignore`: репозиторий приватный, облачным агентам эти файлы нужны.
 - **`gamedata/Graphics/Pictures/` (CG) в git нет намеренно.** Не пытаться восстановить; нужна картинка — попросить файл у пользователя.
 - **В jar мода — ничего из игры.** Карты, тайлы, звуки, тексты мод читает у игрока из его копии игры во время работы.
@@ -56,6 +56,7 @@ node tools/inspect/rv.mjs coverage                             # какие ко
 # сюжет «не идёт»: /bs2 story — событие и команда, на которой оно стоит; все карты построить: /bs2 build all (фоном, ~4 мин)
 # какие Ruby-строки игры мод ещё не исполняет: в игре (оператор) /bs2 skill [learn] <id>` — навыки героя; `/bs2 rubycheck → лог, или
 #   tools/dev/shot.sh 101 -PshotCmd="bs2 rubycheck" -PshotCmdTick=20; grep rubycheck $SHOT_LOG
+# в игре: /bs2 anim <id> [событие] — проиграть анимацию игры (проверка AnimRenderer)
 node tools/inspect/rv.mjs map 51 0   # шапки страниц: dir/pat/prio/fix/through + маршрут move_type 3
 node tools/inspect/rv.mjs ce 1 11 | map 45 302 | db Items 1 | scripts <regex> | script <name> | maps [id]
 ```
