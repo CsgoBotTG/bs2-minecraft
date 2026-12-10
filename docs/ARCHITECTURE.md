@@ -48,7 +48,7 @@
 | Класс | Что делает |
 |---|---|
 | `VoxMap` | Формат `.vox` (gzip, big-endian, версия 2): колонны блоков, вид каждой грани, свободные квады. Описание формата — в шапке класса. |
-| `MapBuilder` | Ставит карту в мир: из `.vox` (основной путь) или по клеткам JSON (старый). Ставит костры на клетки событий 篝火. `prebuild` строит все карты при старте сервера. |
+| `MapBuilder` | `BUILD` — версия постройки (у vox-карт в `MapLayout.tilesetId`; старая — карта перестраивается), `shutCells` — непроходимые клетки по `pass` экстрактора. Ставит карту в мир: из `.vox` (основной путь) или по клеткам JSON (старый). Ставит костры на клетки событий 篝火. `prebuild` строит все карты при старте сервера. |
 | `MapWorld` | Измерение Wonderland, переход пати на карту (`transfer`), пропорции игрока. |
 | `MapLayout`, `MapPlacements` | Где стоит карта; SavedData `bs2mc:maps` со списком построенных. |
 | `MapExits` | Выходы карты (Transfer Player). |
@@ -99,10 +99,11 @@
 | Класс | Что делает |
 |---|---|
 | `TileBlock` | Блок карты; вид рисует `client/TileModel`. |
-| `StandeeBlock` | Стоячая картинка без коллизии (деревья, столбы). |
+| `StandeeBlock` | Стоячая картинка (деревья, столбы); твёрдая (`SOLID`) только над клетками, куда в игре не пройти. |
+| `ShutBlock` | Невидимая стена `bs2mc:shut` над непроходимыми клетками (`MapBuilder.SHUT` блоков): коллизия есть, обводки и попадания нет. |
 | `BonfireBlock` | Костёр: отдых (лечение, состояния, точка возрождения, враги назад, костёр пати) + событие костра игры. |
 | `KnightSwordItem` | Меч: удар ЛКМ, блок ПКМ. |
-| `Bs2Commands` | `/bs2 game, enemies, enemy, boss, build, enter, reload, newgame, hero, menu, souls, item, use, effect, rubycheck, eventcheck, switch, var`. |
+| `Bs2Commands` | `/bs2` и `/bs2 help` (управление для всех), `/bs2 game, enemies, enemy, boss, build, enter, reload, newgame, hero, menu, souls, item, use, effect, rubycheck, eventcheck, switch, var`. |
 | `story/EventCheck` | Для `/bs2 eventcheck`: все события карт вхолостую (черновой `StoryState`), исключения/зависания/пропуски по видам (`Interpreter.skippedKinds`). |
 | `story/RubyCheck` | Для `/bs2 rubycheck`: все Ruby-строки игры вхолостую через `Ruby`, список того, что не исполняется. |
 | `DevShot`, `DevShotClient` | Только при `-Dbs2mc.devShot=true` (`runClientShot`, `tools/dev/shot.sh`): скриншоты без игрока. |
@@ -135,7 +136,7 @@
 | `ScreenFx` | Эффекты экрана (затемнение, тряска камеры, CG). |
 | `GameAudio` | Музыка/звуки из файлов игры (глушит музыку MC). |
 | `StatesHud` | Состояния + панель героя (слева снизу). |
-| `Bs2EnemyRenderer`, `BattlerTextures`, `MapEventRenderer` | Враги и события как билборды. |
+| `Bs2EnemyRenderer`, `BattlerTextures`, `MapEventRenderer` | Враги и события как билборды. `BattlerTextures.CharInfo` — по пикселям листа: пустые строки под рисунком (стоять на нижнем пикселе) и «4 ряда = один персонаж»; `MapEventRenderer.layMode` — стоять/лежать по текущей странице (`MapEventEntity.look`). |
 | `Telegraph`, `FogWall` | Зоны ударов на полу, туман арены. |
 | `TalkKey` (R), `EvadeKey` (Alt), `FlaskKey` (G) | Клавиши. |
 | `Bs2ClientConfig` | `config/bs2mc-client.toml`: `hideAdultScenes` и т. п. |
@@ -160,6 +161,10 @@
   рендер-состояния (`*RenderState`) у сущностей; GeckoLib 5 — пакет `com.geckolib`.
 
 ## 6. Грабли
+- Два квада в одной плоскости (лицо и «изнанка») у `entityCutout` (он без отсечения граней) мерцают — рисовать одну грань.
+- Биом чанка сохраняется в мире: смена биома Wonderland (чёрное небо) видна только в новых чанках/мирах.
+- В облачном `mod/run/options.txt` должно быть `onboardAccessibility:false`, иначе `runClientShot` ждёт экран доступности.
+- Проверки видимости (`level.clip`) — `ClipContext.Block.OUTLINE`: невидимые стены `bs2mc:shut` не закрывают обзор.
 - `java` в PATH облака — 21; Gradle нужен `JAVA_HOME=/opt/jdk-25`.
 - Русский текст в выводе Node/Java без `LC_ALL=C.UTF-8` превращается в `?`.
 - Атласы VR-мода под Node — только через `tools/lib/atlas-fix.mjs` (баг ленивого `drawImage` в `@napi-rs/canvas`).

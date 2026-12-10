@@ -50,6 +50,7 @@ cd mod && JAVA_HOME=/opt/jdk-25 ./gradlew runGameTestServer    # GameTest'ы (~4
 cd tools && npm install                                        # один раз
 cd tools && node --import ./lib/register.mjs voxelize-map.mjs 1 44 45 161   # карты игры -> out/maps/*.vox
 tools/dev/shot.sh 45 -PshotAt=31,1.2,57 -PshotYaw=180          # скриншот клиента без монитора (Linux, Xvfb)
+node tools/inspect/rv.mjs switch 28 [var]                      # где переключатель/переменная ставится и проверяется
 node tools/inspect/rv.mjs coverage                             # какие команды событий интерпретатор ещё не умеет
 # что ломается на настоящих событиях игры: /bs2 eventcheck all (или номера карт) → лог (исключения, зависания, пропуски)
 # какие Ruby-строки игры мод ещё не исполняет: в игре (оператор) /bs2 skill [learn] <id>` — навыки героя; `/bs2 rubycheck → лог, или
