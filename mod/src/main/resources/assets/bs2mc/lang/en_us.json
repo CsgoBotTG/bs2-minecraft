@@ -54,5 +54,8 @@
   "slot.bs2mc.accessory": "Ring",
   "hud.bs2mc.number_keys": "↑↓ ±1  ←→ ±100  Shift+←→ min/max  digits, Backspace  [R]/Enter - done",
   "screen.bs2mc.synth": "Weapon upgrade",
-  "screen.bs2mc.synth_none": "No recipes yet"
+  "screen.bs2mc.synth_none": "No recipes yet",
+  "screen.bs2mc.covenant": "Covenant",
+  "screen.bs2mc.covenant_on": "Pledge (one at a time)",
+  "screen.bs2mc.covenant_off": "Your covenant - click to break it"
 }

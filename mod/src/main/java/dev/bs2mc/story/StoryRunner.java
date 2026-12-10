@@ -372,6 +372,15 @@ public final class StoryRunner {
      */
     public static boolean effects(MinecraftServer server, String code) {
         String c = code.trim();
+        var forsaken = java.util.regex.Pattern.compile("remove_spirit\\((\\d+)\\)|Spirits\\.remove_partner\\(\\s*\\d+\\s*,\\s*(\\d+)\\s*\\)").matcher(c);
+        while (forsaken.find())                              // (a covenant the story ends: nobody is pledged to it any more)
+            dev.bs2mc.rpg.Hero.forsake(server, Integer.parseInt(forsaken.group(1) != null ? forsaken.group(1) : forsaken.group(2)));
+        var added = java.util.regex.Pattern.compile("add_spirit\\((\\d+)\\)").matcher(c);
+        if (added.find()) {                                  // (the party's flags first, then the covenant passed on)
+            Scripts.run(StoryState.get(server), c);
+            dev.bs2mc.rpg.Hero.spiritAdded(server, Integer.parseInt(added.group(1)));
+            return true;
+        }
         StoryState s = StoryState.get(server);
         switch (c) {
             case "rich_fog_start", "rich_fog_stop" -> {

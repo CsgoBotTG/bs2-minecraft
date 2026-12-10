@@ -44,6 +44,8 @@ public final class Hero extends SavedData {
         final int[] plus = new int[8];
         /** Herbal flasks left (item 1 of the game: 50% HP); -1 until the first refill. */
         int flasks = -1;
+        /** The covenant: the spirit this hero is pledged to (the game's 誓約 partner; 0: none). Each player's own. */
+        int partner;
 
         static final Codec<Data> CODEC = RecordCodecBuilder.create(i -> i.group(
                 Codec.INT.fieldOf("actor").forGetter(d -> d.actor),
@@ -52,10 +54,11 @@ public final class Hero extends SavedData {
                 Codec.INT.optionalFieldOf("gold", 0).forGetter(d -> d.gold),
                 Codec.INT.listOf().optionalFieldOf("equips", List.of()).forGetter(d -> java.util.Arrays.stream(d.equips).boxed().toList()),
                 Codec.INT.optionalFieldOf("flasks", -1).forGetter(d -> d.flasks),
-                Codec.INT.listOf().optionalFieldOf("plus", List.of()).forGetter(d -> java.util.Arrays.stream(d.plus).boxed().toList())
-        ).apply(i, (a, l, e, g, eq, fl, pl) -> {
+                Codec.INT.listOf().optionalFieldOf("plus", List.of()).forGetter(d -> java.util.Arrays.stream(d.plus).boxed().toList()),
+                Codec.INT.optionalFieldOf("partner", 0).forGetter(d -> d.partner)
+        ).apply(i, (a, l, e, g, eq, fl, pl, pa) -> {
             Data d = new Data();
-            d.actor = a; d.level = l; d.exp = e; d.gold = g; d.flasks = fl;
+            d.actor = a; d.level = l; d.exp = e; d.gold = g; d.flasks = fl; d.partner = pa;
             for (int k = 0; k < Math.min(SLOTS, eq.size()); k++) d.equips[k] = eq.get(k);
             for (int k = 0; k < Math.min(8, pl.size()); k++) d.plus[k] = pl.get(k);
             return d;
@@ -67,6 +70,73 @@ public final class Hero extends SavedData {
         public int gold() { return gold; }
         public int weapon() { return equips[0]; }
         public int equip(int slot) { return equips[slot]; }
+        public int partner() { return partner; }
+    }
+
+    // ---- the covenant (the game's scripts 誓約 / 誓約データベース) -----------------------------------------------------
+    // Spirit n is actor SPIRIT_ACTOR[n] of the database (the first 32: actors 17-48, then 72-99, 102-105, 115-118); the hero
+    // takes on its features - parameter rates (21), special parameters (23: 3 = pharmacology, what healing heals) - at
+    // affinity 3 (x 1.0, as every pair in BS2). One partner at a time (MAX[1] = 1). Which spirits there are, the story says
+    // ($game_party.add_spirit - the party's, in the story's flags 's'); whom to pledge to, each player chooses.
+
+    private static final int[] SPIRIT_ACTOR = new int[69];
+    static {
+        for (int n = 1; n <= 32; n++) SPIRIT_ACTOR[n] = 16 + n;
+        for (int n = 33; n <= 60; n++) SPIRIT_ACTOR[n] = 39 + n;
+        for (int n = 61; n <= 64; n++) SPIRIT_ACTOR[n] = 41 + n;
+        for (int n = 65; n <= 68; n++) SPIRIT_ACTOR[n] = 50 + n;
+    }
+
+    /** The database actor of spirit {@code n}, or 0. */
+    public static int spiritActor(int n) {
+        return n > 0 && n < SPIRIT_ACTOR.length ? SPIRIT_ACTOR[n] : 0;
+    }
+
+    /** The name of spirit {@code n} (its actor's), or "". */
+    public static String spiritName(int n) {
+        RObject a = Db.actor(spiritActor(n));
+        return a == null ? "" : a.s("name");
+    }
+
+    /** {@code p}'s hero pledges to spirit {@code n} (0: to none). */
+    public static void pledge(ServerPlayer p, int n) {
+        Data d = of(p);
+        if (d.partner == n) return;
+        d.partner = n;
+        get(p.level().getServer()).setDirty();
+        sync(p);
+    }
+
+    /** The story took spirit {@code n} away (remove_spirit / Spirits.remove_partner): no one is pledged to it any more. */
+    public static void forsake(net.minecraft.server.MinecraftServer server, int n) {
+        String name = spiritName(n);
+        for (ServerPlayer p : server.getPlayerList().getPlayers()) if (of(p).partner == n) { pledge(p, 0); if (!name.isEmpty()) GROWN.put(p.getUUID(), name); }
+        Hero h = get(server);
+        for (Data d : h.heroes.values()) if (d.partner == n) { d.partner = 0; h.setDirty(); }
+    }
+
+    /** Who lost a covenant just now, by the spirit's name: the story's next spirit of that name (Nod's, grown) takes it on. */
+    private static final Map<java.util.UUID, String> GROWN = new java.util.HashMap<>();
+
+    /** The story gave spirit {@code n} (add_spirit): those whose covenant of that name it just ended are pledged to it. */
+    public static void spiritAdded(net.minecraft.server.MinecraftServer server, int n) {
+        String name = spiritName(n);
+        for (ServerPlayer p : server.getPlayerList().getPlayers())
+            if (!name.isEmpty() && name.equals(GROWN.remove(p.getUUID()))) pledge(p, n);
+    }
+
+    /** The partner's features of a code (21: rate of parameter data, 23: special parameter data), multiplied. */
+    private static double partnerRate(Data d, int code, int data) {
+        RObject a = Db.actor(spiritActor(d.partner));
+        double r = 1;
+        if (a != null) for (Object o : a.list("features"))
+            if (o instanceof RObject f && f.i("code") == code && f.i("data_id") == data) r *= f.d("value");
+        return r;
+    }
+
+    /** How much healing heals the hero (pharmacology: the covenant's special parameter 3). */
+    public static double pharmacology(Player p) {
+        return p instanceof ServerPlayer sp && sp.level().getServer() != null ? partnerRate(of(sp), 23, 3) : 1;
     }
 
     private static final Codec<Hero> CODEC = RecordCodecBuilder.create(i -> i.group(
@@ -144,6 +214,7 @@ public final class Hero extends SavedData {
             if (e != null) for (int q = 0; q < 8; q++) out[q] += e[q];
         }
         for (int q = 0; q < 8; q++) out[q] += d.plus[q];
+        if (d.partner > 0) for (int q = 0; q < 8; q++) out[q] = (int) (out[q] * partnerRate(d, 21, q));
         for (int q = 0; q < 8; q++) out[q] = Math.max(q < 2 ? 1 : 0, out[q]);
         return out;
     }
@@ -282,7 +353,7 @@ public final class Hero extends SavedData {
         if (done == null || p.level().getGameTime() < done) return;
         SIPPING.remove(p.getUUID());
         if (!p.isAlive() || p.isSpectator()) return;
-        p.heal(p.getMaxHealth() * 0.5F);
+        p.heal((float) (p.getMaxHealth() * 0.5F * pharmacology(p)));
         if (p.level() instanceof net.minecraft.server.level.ServerLevel l)
             l.sendParticles(net.minecraft.core.particles.ParticleTypes.HAPPY_VILLAGER, p.getX(), p.getY() + 1.0, p.getZ(), 10, 0.3, 0.5, 0.3, 0);
     }

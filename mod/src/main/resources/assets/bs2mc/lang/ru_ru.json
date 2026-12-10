@@ -54,5 +54,8 @@
   "slot.bs2mc.accessory": "Кольцо",
   "hud.bs2mc.number_keys": "↑↓ ±1  ←→ ±100  Shift+←→ мин/макс  цифры, Backspace  [R]/Enter — готово",
   "screen.bs2mc.synth": "Улучшение оружия",
-  "screen.bs2mc.synth_none": "Нет доступных рецептов"
+  "screen.bs2mc.synth_none": "Нет доступных рецептов",
+  "screen.bs2mc.covenant": "Клятва",
+  "screen.bs2mc.covenant_on": "Дать клятву (одна за раз)",
+  "screen.bs2mc.covenant_off": "Ваша клятва — нажмите, чтобы разорвать"
 }

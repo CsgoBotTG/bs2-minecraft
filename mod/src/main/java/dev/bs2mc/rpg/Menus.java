@@ -117,6 +117,18 @@ public final class Menus {
             e.add(new MenuPayload.Entry(o.s("name"), about('i', o), "×" + s.count('i', id), usable, false));
             acts.add(new Act("use", 'i', id, -1));
         }
+        List<Integer> spirits = s.owned('s');
+        if (!spirits.isEmpty()) {                            // the covenant: whom this hero is pledged to (each their own)
+            e.add(header("screen.bs2mc.covenant")); acts.add(null);
+            for (int n : spirits) {
+                String name = Hero.spiritName(n);
+                if (name.isEmpty()) continue;
+                boolean mine = d.partner() == n;
+                e.add(new MenuPayload.Entry((mine ? "▶ " : "") + name, Component.translatable(mine ? "screen.bs2mc.covenant_off" : "screen.bs2mc.covenant_on").getString(),
+                        "", true, false));
+                acts.add(new Act("pledge", 's', n, -1));
+            }
+        }
         HERO.put(p.getUUID(), acts);
         int[] ps = Hero.params(p);
         String footer = Component.translatable("screen.bs2mc.hero_line", d.level(), Hero.hp(p), ps[0], ps[2], ps[3], ps[6], d.gold()).getString();
@@ -146,6 +158,11 @@ public final class Menus {
                 if (was != 0) s.add(a.slot == 0 ? 'w' : 'a', was, 1);
                 Hero.equip(p, a.slot, a.id);
                 p.level().playSound(null, p.blockPosition(), SoundEvents.ARMOR_EQUIP_IRON.value(), SoundSource.PLAYERS, 0.8F, 1.0F);
+            }
+            case "pledge" -> {                                // pledge to it, or (pledged already) break it
+                if (s.count('s', a.id) <= 0) return;
+                Hero.pledge(p, d.partner() == a.id ? 0 : a.id);
+                p.level().playSound(null, p.blockPosition(), SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS, 1.0F, 0.8F);
             }
             case "use" -> {
                 if (s.count('i', a.id) <= 0 || !use(p, Hero.dbItem('i', a.id))) return;
@@ -184,7 +201,7 @@ public final class Menus {
             switch (ef.i("code")) {
                 case 11 -> {
                     double hp = ef.d("value1") * mhp + ef.d("value2");
-                    if (hp > 0) { p.heal((float) (hp / mhp * p.getMaxHealth())); did = true; }
+                    if (hp > 0) { p.heal((float) (hp * Hero.pharmacology(p) / mhp * p.getMaxHealth())); did = true; }
                 }
                 case 22 -> {
                     if (dev.bs2mc.combat.PlayerStates.has(p, ef.i("data_id"))) {
