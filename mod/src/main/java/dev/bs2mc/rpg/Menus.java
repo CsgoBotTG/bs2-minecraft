@@ -189,7 +189,8 @@ public final class Menus {
     }
 
     /**
-     * An item's effects on the hero (RPG::UsableItem::Effect): 11 HP (rate, + points), 22 removes a state, 44 runs a
+     * An item's (or a skill's) effects on the hero (RPG::UsableItem::Effect): 11 HP (rate, + points), 12 MP, 21 adds a
+     * state (chance), 22 removes a state, 44 runs a
      * common event of the game (the coloured souls: how many to use, then the parameter up; the dead men's souls).
      */
     static boolean use(ServerPlayer p, RObject item) {
@@ -202,6 +203,17 @@ public final class Menus {
                 case 11 -> {
                     double hp = ef.d("value1") * mhp + ef.d("value2");
                     if (hp > 0) { p.heal((float) (hp * Hero.pharmacology(p) / mhp * p.getMaxHealth())); did = true; }
+                }
+                case 12 -> {
+                    int mp = (int) Math.round(ef.d("value1") * Hero.params(p)[1] + ef.d("value2"));
+                    if (mp > 0) { Hero.addMp(p, mp); did = true; }
+                }
+                case 21 -> {
+                    var st = dev.bs2mc.data.Bs2Game.state(ef.i("data_id"));
+                    if (st != null && ef.i("data_id") > 1 && p.getRandom().nextDouble() < ef.d("value1")) {
+                        dev.bs2mc.combat.PlayerStates.add((net.minecraft.server.level.ServerLevel) p.level(), p, st, p.getRandom());
+                        did = true;
+                    }
                 }
                 case 22 -> {
                     if (dev.bs2mc.combat.PlayerStates.has(p, ef.i("data_id"))) {
@@ -238,6 +250,7 @@ public final class Menus {
                 else buy(p, index);
             }
             case "synth" -> Synthesis.pick(p, index);
+            case "skills" -> Skills.pick(p, index);
             case "hero" -> {
                 if (index == -2) openHero(p);
                 else if (index < 0) HERO.remove(p.getUUID());
@@ -250,6 +263,7 @@ public final class Menus {
     public static void reset() {
         SHOPS.clear();
         Synthesis.reset();
+        Skills.reset();
         HERO.clear();
     }
 }

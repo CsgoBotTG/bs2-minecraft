@@ -57,5 +57,14 @@
   "screen.bs2mc.synth_none": "No recipes yet",
   "screen.bs2mc.covenant": "Covenant",
   "screen.bs2mc.covenant_on": "Pledge (one at a time)",
-  "screen.bs2mc.covenant_off": "Your covenant - click to break it"
+  "screen.bs2mc.covenant_off": "Your covenant - click to break it",
+  "key.bs2mc.skills": "Skills",
+  "screen.bs2mc.skills": "Skills",
+  "screen.bs2mc.skills_none": "No skills",
+  "message.bs2mc.skill_never": "cannot be used",
+  "message.bs2mc.skill_no_mp": "not enough MP",
+  "message.bs2mc.skill_cooling": "cooling down %ss",
+  "message.bs2mc.skill_armed": "%s is on the blade: the next blow",
+  "message.bs2mc.skill_no_target": "no target",
+  "message.bs2mc.skill_nothing": "nothing happened"
 }

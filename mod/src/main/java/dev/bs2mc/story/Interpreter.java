@@ -362,6 +362,7 @@ public final class Interpreter {
             case 125 -> host.addGold((c.i(0) == 0 ? 1 : -1) * operand(c.i(1), c.i(2), s));
             case 129 -> host.hero("party", c.i(0), c.i(1));
             case 311 -> host.hero("hp", (c.i(2) == 0 ? 1 : -1) * operand(c.i(3), c.i(4), s), c.b(5) ? 1 : 0);
+            case 312 -> host.hero("mp", (c.i(2) == 0 ? 1 : -1) * operand(c.i(3), c.i(4), s), 0);
             case 313 -> host.hero("state", c.i(2), c.i(3));
             case 315 -> host.hero("exp", (c.i(2) == 0 ? 1 : -1) * operand(c.i(3), c.i(4), s), 0);
             case 316 -> host.hero("level", (c.i(2) == 0 ? 1 : -1) * operand(c.i(3), c.i(4), s), 0);

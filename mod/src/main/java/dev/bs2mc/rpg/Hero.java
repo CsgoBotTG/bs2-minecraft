@@ -46,6 +46,9 @@ public final class Hero extends SavedData {
         int flasks = -1;
         /** The covenant: the spirit this hero is pledged to (the game's 誓約 partner; 0: none). Each player's own. */
         int partner;
+        /** MP left (-1: full); skills the story taught (318) or took away, beyond the class's at its level. */
+        int mp = -1;
+        final java.util.Set<Integer> learned = new java.util.TreeSet<>(), forgotten = new java.util.TreeSet<>();
 
         static final Codec<Data> CODEC = RecordCodecBuilder.create(i -> i.group(
                 Codec.INT.fieldOf("actor").forGetter(d -> d.actor),
@@ -55,10 +58,15 @@ public final class Hero extends SavedData {
                 Codec.INT.listOf().optionalFieldOf("equips", List.of()).forGetter(d -> java.util.Arrays.stream(d.equips).boxed().toList()),
                 Codec.INT.optionalFieldOf("flasks", -1).forGetter(d -> d.flasks),
                 Codec.INT.listOf().optionalFieldOf("plus", List.of()).forGetter(d -> java.util.Arrays.stream(d.plus).boxed().toList()),
-                Codec.INT.optionalFieldOf("partner", 0).forGetter(d -> d.partner)
-        ).apply(i, (a, l, e, g, eq, fl, pl, pa) -> {
+                Codec.INT.optionalFieldOf("partner", 0).forGetter(d -> d.partner),
+                Codec.INT.optionalFieldOf("mp", -1).forGetter(d -> d.mp),
+                Codec.INT.listOf().optionalFieldOf("learned", List.of()).forGetter(d -> List.copyOf(d.learned)),
+                Codec.INT.listOf().optionalFieldOf("forgotten", List.of()).forGetter(d -> List.copyOf(d.forgotten))
+        ).apply(i, (a, l, e, g, eq, fl, pl, pa, mp, le, fo) -> {
             Data d = new Data();
-            d.actor = a; d.level = l; d.exp = e; d.gold = g; d.flasks = fl; d.partner = pa;
+            d.actor = a; d.level = l; d.exp = e; d.gold = g; d.flasks = fl; d.partner = pa; d.mp = mp;
+            d.learned.addAll(le);
+            d.forgotten.addAll(fo);
             for (int k = 0; k < Math.min(SLOTS, eq.size()); k++) d.equips[k] = eq.get(k);
             for (int k = 0; k < Math.min(8, pl.size()); k++) d.plus[k] = pl.get(k);
             return d;
@@ -66,12 +74,44 @@ public final class Hero extends SavedData {
 
         public int actor() { return actor; }
         public int level() { return level; }
+        public int[] equips() { return equips; }
         public int exp() { return exp; }
         public int gold() { return gold; }
         public int weapon() { return equips[0]; }
         public int equip(int slot) { return equips[slot]; }
         public int partner() { return partner; }
+        public java.util.Set<Integer> learned() { return learned; }
+        public java.util.Set<Integer> forgotten() { return forgotten; }
     }
+
+    /** The hero's MP now (full until something spent it). */
+    public static int mp(ServerPlayer p) {
+        int max = params(p)[1];
+        int mp = of(p).mp;
+        return mp < 0 ? max : Math.min(mp, max);
+    }
+
+    /** MP up or down (spent by a skill, back from an item), kept within 0..MMP. */
+    public static void addMp(ServerPlayer p, int n) {
+        Data d = of(p);
+        int max = params(p)[1];
+        int now = Math.clamp((long) mp(p) + n, 0, max);
+        d.mp = now >= max ? -1 : now;
+        get(p.level().getServer()).setDirty();
+        sync(p);
+    }
+
+    /** The story teaches the hero skill {@code id} (318) or takes it away. */
+    public static void learn(ServerPlayer p, int id, boolean learn) {
+        Data d = of(p);
+        if (learn) { d.learned.add(id); d.forgotten.remove(id); }
+        else { d.learned.remove(id); d.forgotten.add(id); }
+        get(p.level().getServer()).setDirty();
+    }
+
+    /** The database's actor / class / weapon or armour of the hero (for the skills: learnings and features). */
+    static RObject dbActor(int id) { return Db.actor(id); }
+    static RObject dbClass(int actor) { return Db.cls(actor); }
 
     // ---- the covenant (the game's scripts 誓約 / 誓約データベース) -----------------------------------------------------
     // Spirit n is actor SPIRIT_ACTOR[n] of the database (the first 32: actors 17-48, then 72-99, 102-105, 115-118); the hero
@@ -303,6 +343,8 @@ public final class Hero extends SavedData {
 
     /** Full recovery (bonfire, Recover All). Health is already full there; the hero's HUD follows. */
     public static void recover(ServerPlayer p) {
+        of(p).mp = -1;
+        get(p.level().getServer()).setDirty();
         sync(p);
     }
 
@@ -329,6 +371,7 @@ public final class Hero extends SavedData {
     /** At a bonfire / after a wipe: the flasks full again. */
     public static void refill(ServerPlayer p) {
         of(p).flasks = maxFlasks(p);
+        of(p).mp = -1;                                   // (and MP: the bonfire recovers all)
         get(p.level().getServer()).setDirty();
         sync(p);
     }
@@ -370,7 +413,7 @@ public final class Hero extends SavedData {
         Data d = of(p);
         int[] ps = params(p);
         int next = d.level >= Db.maxLevel(d.actor) ? -1 : expFor(d.actor, d.level + 1);
-        PacketDistributor.sendToPlayer(p, new dev.bs2mc.net.HeroPayload(d.level, ps[0], ps[1], d.gold, d.exp, next, ps[2], ps[3], flasks(p)));
+        PacketDistributor.sendToPlayer(p, new dev.bs2mc.net.HeroPayload(d.level, ps[0], ps[1], d.gold, d.exp, next, ps[2], ps[3], flasks(p), mp(p)));
     }
 
     /** Every 40 ticks per player: the HUD kept right (equipment and the like change it without a call). */

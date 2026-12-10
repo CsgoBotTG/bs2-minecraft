@@ -419,6 +419,8 @@ public final class StoryRunner {
             case "level" -> dev.bs2mc.rpg.Hero.addLevel(p, p0);
             case "equip" -> dev.bs2mc.rpg.Hero.equip(p, p0, p1);
             case "param" -> dev.bs2mc.rpg.Hero.addParam(p, p0, p1);
+            case "mp" -> dev.bs2mc.rpg.Hero.addMp(p, p0);
+            case "learn", "forget" -> dev.bs2mc.rpg.Hero.learn(p, p0, what.equals("learn"));
             case "hp" -> {                                   // the hero's HP: a share of the player's health
                 float d = p0 / (float) Math.max(1, dev.bs2mc.rpg.Hero.params(p)[0]) * p.getMaxHealth();
                 float hp = p.getHealth() + d;
@@ -829,6 +831,7 @@ public final class StoryRunner {
                 p.clearFire();
                 dev.bs2mc.combat.PlayerStates.clear(p);
                 dev.bs2mc.combat.PlayerCombat.refill(p);
+                dev.bs2mc.rpg.Hero.recover(p);              // (MP too)
             }
         }
 

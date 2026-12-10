@@ -70,10 +70,15 @@ public final class StatesHud {
         g.fill(x, y + 11, x + bar, y + 20, 0xFFB02828);
         String hps = hp + " / " + h.mhp();
         g.text(font, hps, x + (w - font.width(hps)) / 2, y + 12, 0xFFFFFFFF, true);
+        if (h.mmp() > 0) {                              // MP: a thin blue bar under HP
+            int mb = Math.round(w * Math.clamp(h.mp() / (float) h.mmp(), 0F, 1F));
+            g.fill(x, y + 22, x + w, y + 25, 0xFF101830);
+            g.fill(x, y + 22, x + mb, y + 25, 0xFF3070D0);
+        }
         if (h.next() > 0) {
             int ex = Math.round(w * Math.clamp(h.exp() / (float) h.next(), 0F, 1F));
-            g.fill(x, y + 23, x + w, y + 26, 0xFF202020);
-            g.fill(x, y + 23, x + ex, y + 26, 0xFFD0B040);
+            g.fill(x, y + 28, x + w, y + 31, 0xFF202020);
+            g.fill(x, y + 28, x + ex, y + 31, 0xFFD0B040);
         }
     }
 }

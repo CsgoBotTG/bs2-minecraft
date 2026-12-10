@@ -206,7 +206,19 @@ public final class Bs2McGameTests {
         ServerPlayer player = helper.makeMockServerPlayerInLevel();
         try {
             player.setHealth(5.0F);
+            int mmp = dev.bs2mc.rpg.Hero.params(player)[1];
+            if (mmp > 5) {                                    // MP spent by a skill, back at the bonfire
+                dev.bs2mc.rpg.Hero.addMp(player, -5);
+                helper.assertTrue(dev.bs2mc.rpg.Hero.mp(player) == mmp - 5, "MP should be " + (mmp - 5) + ", is " + dev.bs2mc.rpg.Hero.mp(player));
+            }
+            if (dev.bs2mc.rpg.Skills.raw(13) != null) {       // (with the game) a skill the story teaches is in the list, one it takes is not
+                dev.bs2mc.rpg.Hero.learn(player, 13, true);
+                helper.assertTrue(dev.bs2mc.rpg.Skills.known(player).contains(13), "a learned skill should be known");
+                dev.bs2mc.rpg.Hero.learn(player, 13, false);
+                helper.assertTrue(!dev.bs2mc.rpg.Skills.known(player).contains(13), "a forgotten skill should not be known");
+            }
             helper.useBlock(bonfire, player);
+            helper.assertTrue(dev.bs2mc.rpg.Hero.mp(player) == mmp, "bonfire should refill MP");
 
             helper.assertTrue(player.getHealth() >= player.getMaxHealth(),
                     "bonfire should heal to full, health is " + player.getHealth());

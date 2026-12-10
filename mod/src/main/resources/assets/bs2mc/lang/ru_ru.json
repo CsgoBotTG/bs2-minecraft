@@ -57,5 +57,14 @@
   "screen.bs2mc.synth_none": "Нет доступных рецептов",
   "screen.bs2mc.covenant": "Клятва",
   "screen.bs2mc.covenant_on": "Дать клятву (одна за раз)",
-  "screen.bs2mc.covenant_off": "Ваша клятва — нажмите, чтобы разорвать"
+  "screen.bs2mc.covenant_off": "Ваша клятва — нажмите, чтобы разорвать",
+  "key.bs2mc.skills": "Навыки",
+  "screen.bs2mc.skills": "Навыки",
+  "screen.bs2mc.skills_none": "Навыков нет",
+  "message.bs2mc.skill_never": "нельзя использовать",
+  "message.bs2mc.skill_no_mp": "не хватает MP",
+  "message.bs2mc.skill_cooling": "перезарядка %s с",
+  "message.bs2mc.skill_armed": "%s — на клинке: следующий удар",
+  "message.bs2mc.skill_no_target": "нет цели",
+  "message.bs2mc.skill_nothing": "ничего не произошло"
 }

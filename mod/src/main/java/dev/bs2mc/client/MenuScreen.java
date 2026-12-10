@@ -24,6 +24,8 @@ import org.lwjgl.glfw.GLFW;
  */
 public class MenuScreen extends Screen {
     public static final KeyMapping KEY = new KeyMapping("key.bs2mc.hero", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_B, EvadeKey.CATEGORY);
+    /** The hero's skills (dev.bs2mc.rpg.Skills): V. */
+    public static final KeyMapping SKILLS = new KeyMapping("key.bs2mc.skills", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_V, EvadeKey.CATEGORY);
     private static final int ROW = 12, PAD = 8;
     private MenuPayload menu;
     private int selected = -1, top, listTop = -1, visible;
@@ -50,11 +52,13 @@ public class MenuScreen extends Screen {
             } else if (mc.screen instanceof MenuScreen s && s.menu.kind().equals(p.kind())) s.show(p);
             else mc.setScreen(new MenuScreen(p));
         });
-        modEventBus.addListener((RegisterKeyMappingsEvent event) -> event.register(KEY));
+        modEventBus.addListener((RegisterKeyMappingsEvent event) -> { event.register(KEY); event.register(SKILLS); });
         NeoForge.EVENT_BUS.addListener((ClientTickEvent.Post e) -> {
             Minecraft mc = Minecraft.getInstance();
             while (KEY.consumeClick())
                 if (mc.player != null && mc.screen == null) ClientPacketDistributor.sendToServer(new MenuPickPayload("hero", -2));
+            while (SKILLS.consumeClick())
+                if (mc.player != null && mc.screen == null) ClientPacketDistributor.sendToServer(new MenuPickPayload("skills", -2));
         });
     }
 
@@ -120,7 +124,7 @@ public class MenuScreen extends Screen {
         if (e.isUp()) { move(-1); return true; }
         if (e.isDown()) { move(1); return true; }
         if (e.isSelection()) { pick(selected); return true; }
-        if (e.isEscape() || (KEY.matches(e) && menu.kind().equals("hero"))) { close(); return true; }
+        if (e.isEscape() || (KEY.matches(e) && menu.kind().equals("hero")) || (SKILLS.matches(e) && menu.kind().equals("skills"))) { close(); return true; }
         return super.keyPressed(e);
     }
 

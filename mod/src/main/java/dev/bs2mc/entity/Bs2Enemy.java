@@ -526,7 +526,10 @@ public class Bs2Enemy extends Monster {
         Player attacker = null;
         double grogMult = 0;
         if (level.getGameTime() < roarUntil && !source.is(net.minecraft.tags.DamageTypeTags.BYPASSES_INVULNERABILITY)) return false;
-        if (source.getEntity() instanceof Player p) {
+        if (spellDamage >= 0) {                              // a spell of the hero's (skillHit): its damage as it is
+            damage = spellDamage;
+            spellDamage = -1;
+        } else if (source.getEntity() instanceof Player p) {
             if (source.getDirectEntity() != p) return false;  // arrows and the like: only the game's weapons hurt its enemies
             long now = level.getGameTime();
             Long last = hitBy.get(p.getUUID());
@@ -536,6 +539,13 @@ public class Bs2Enemy extends Monster {
             float power = PlayerCombat.damageMult(p, now);
             // the game's own attack formula (skill 1) with the player's stats (states included) against this enemy's
             double game = playerBlow(p, this.getRandom()) * power;
+            dev.bs2mc.data.RObject art = p instanceof net.minecraft.server.level.ServerPlayer spl ? dev.bs2mc.rpg.Skills.takeArmed(spl) : null;
+            if (art != null) {                                // a weapon art armed on the blade (rpg.Skills): its formula and states
+                double v = skillDamage(p, Bs2Game.skill(art.i("id")));
+                if (v >= 0) game = v * power;
+                skillStates(art);
+                level.sendParticles(ParticleTypes.ENCHANTED_HIT, getX(), getY() + getBbHeight() * 0.6, getZ(), 16, 0.3, 0.4, 0.3, 0.2);
+            }
             // how hard it hit: Minecraft's own scale of a half-charged swing
             double charge = 0.2 + 0.8 * strength * strength;
             game *= charge;
@@ -568,6 +578,47 @@ public class Bs2Enemy extends Monster {
         if (hurt && attacker != null && this.isAlive()) groggyHit(level, playerAttack(attacker instanceof Player ap ? ap : null), 0, grogMult);
         if (hurt && this.isAlive()) checkBossPhase(level);
         return hurt;
+    }
+
+    // ---- the hero's skills (dev.bs2mc.rpg.Skills) ----------------------------------------------------------------
+
+    /** Damage of a spell about to land (game HP × hpScale), or -1. */
+    private float spellDamage = -1;
+
+    /** A skill's damage from {@code p} on this enemy in game HP (formula × repeats, with its spread), or -1 if none. */
+    double skillDamage(Player p, dev.bs2mc.data.SkillData s) {
+        if (s == null || (s.damageType() != 1 && s.damageType() != 5)) return -1;
+        dev.bs2mc.combat.Formula f = dev.bs2mc.combat.Formula.parse(s.formula());
+        if (f == null) return -1;
+        double v = Math.max(0, f.eval(dev.bs2mc.combat.PlayerStates.withRates(playerParams(p), p), params()));
+        v += (this.getRandom().nextDouble() * 2 - 1) * v * s.variance() / 100.0;
+        return v * Math.max(1, s.repeats());
+    }
+
+    /** A skill's "add state" effects on this enemy (by chance): Break and the like stagger it (see eventState). */
+    void skillStates(dev.bs2mc.data.RObject s) {
+        for (Object o : s.list("effects"))
+            if (o instanceof dev.bs2mc.data.RObject e && e.i("code") == 21 && this.getRandom().nextDouble() < e.d("value1")) {
+                var st = Bs2Game.state(e.i("data_id"));
+                if (st != null && st.restriction() >= 4 && this.isAlive()) breakEnemy();
+            }
+    }
+
+    /** A spell (or anything aimed at enemies that is not a weapon art) from {@code p} lands on it. */
+    public void skillHit(ServerLevel level, Player p, dev.bs2mc.data.SkillData sd, dev.bs2mc.data.RObject raw) {
+        double game = skillDamage(p, sd);
+        if (game >= 0) {
+            if (isBoss()) game = Math.min(game, maxHp() * BOSS_BIG_HIT_CAP);
+            spellDamage = (float) (Math.max(1, game) * hpScale());
+            this.invulnerableTime = 0;
+            boolean hurt = hurtServer(level, level.damageSources().indirectMagic(p, p), spellDamage);
+            spellDamage = -1;
+            if (hurt && this.isAlive()) {
+                if (this.getTarget() == null) this.setTarget(p);
+                groggyHit(level, playerParams(p)[4], 0, 1);
+            }
+        }
+        skillStates(raw);
     }
 
     // ---- a boss's phases ------------------------------------------------------------------------------------------

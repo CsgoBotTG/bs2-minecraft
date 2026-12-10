@@ -121,6 +121,22 @@ public final class Bs2Commands {
                         .then(Commands.argument("id", IntegerArgumentType.integer(1, 9999))
                                 .executes(ctx -> dev.bs2mc.rpg.Menus.useItem(ctx.getSource().getPlayerOrException(),
                                         IntegerArgumentType.getInteger(ctx, "id")) ? 1 : 0)))
+                // the hero's skills: list them / learn one / use one as if picked in the V menu
+                .then(Commands.literal("skill")
+                        .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                        .executes(ctx -> {
+                            var p = ctx.getSource().getPlayerOrException();
+                            var ids = dev.bs2mc.rpg.Skills.known(p);
+                            StringBuilder sb = new StringBuilder("MP " + dev.bs2mc.rpg.Hero.mp(p) + ":");
+                            for (int id : ids) { var s = dev.bs2mc.rpg.Skills.raw(id); sb.append(' ').append(id).append(' ').append(s.s("name")).append(';'); }
+                            ctx.getSource().sendSuccess(() -> Component.literal(sb.toString()), false);
+                            return ids.size();
+                        })
+                        .then(Commands.literal("learn").then(Commands.argument("id", IntegerArgumentType.integer(1, 9999))
+                                .executes(ctx -> { dev.bs2mc.rpg.Hero.learn(ctx.getSource().getPlayerOrException(), IntegerArgumentType.getInteger(ctx, "id"), true); return 1; })))
+                        .then(Commands.argument("id", IntegerArgumentType.integer(1, 9999))
+                                .executes(ctx -> dev.bs2mc.rpg.Skills.use(ctx.getSource().getPlayerOrException(),
+                                        IntegerArgumentType.getInteger(ctx, "id")) ? 1 : 0)))
                 // the story's flags by hand (testing a scene, getting past one that does not run yet)
                 .then(Commands.literal("switch")
                         .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
@@ -253,6 +269,8 @@ public final class Bs2Commands {
 
     private static int reload(CommandSourceStack source) {
         Bs2Game.reload();
+        dev.bs2mc.rpg.Hero.reload();
+        dev.bs2mc.rpg.Skills.reload();
         return game(source);
     }
 
