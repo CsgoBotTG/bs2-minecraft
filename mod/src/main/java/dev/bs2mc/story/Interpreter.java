@@ -571,6 +571,11 @@ public final class Interpreter {
             public void numberRange(int min, int max) { numberMin = min; numberMax = max; }
             public void recipe(char kind, int id, boolean on) { dev.bs2mc.rpg.Synthesis.set(st, kind, id, on); }
             public boolean recipeOn(char kind, int id) { return dev.bs2mc.rpg.Synthesis.on(st, kind, id); }
+            public void selfSwitches(int mapId, int eventId, String ch, boolean on) {
+                if (!on) st.clearSelf(mapId, eventId, ch);
+                else if (mapId >= 0 && eventId >= 0)                   // (on for "all": not in the game)
+                    for (String c : ch == null ? List.of("A", "B", "C", "D") : List.of(ch)) st.setSelf(mapId, eventId, c, true);
+            }
         };
     }
 

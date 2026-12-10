@@ -266,6 +266,14 @@
   (`w_recipe_switch_on(id)`, CE 7 «武器レシピ追加» — по оружию, что есть в сумке или надето: условие 111 «оружие» теперь
   учитывает надетое). Экран — как магазин (`MenuPayload "synth"`), вызывается `SceneManager.call(Scene_ItemSynthesis)`
   (кузнец, ev5 店). Материалы — из сумки пати, цена (в BS2 0) — души того, кто куёт. Новое оружие кладётся в сумку.
+- **`/bs2 rubycheck`** (оператор, для разработчиков) — прогоняет все Ruby-строки игры (355/655 всех карт и общих событий)
+  через `Ruby` вхолостую и пишет в лог, чего мод ещё не исполняет. На 10.12: 22 вида. Логика: клятвы
+  (`$game_party.add/remove_spirit`, `Spirits.remove_partner` — 1300 строк; сейчас хранятся как общий счётчик 's',
+  по §9.4 должны быть у каждого игрока свои; это партнёр-дух с бонусами к параметрам по совместимости, скрипт
+  `誓約データベース`), `reset_stealth` (50), `actor_loss_cool_time` (3), `$game_party.steps =` (1). Остальное — эффекты
+  экрана: `brain_noise_start` (61, «ззт» на 5 кадров, `Graphics/System/BrainNoise.png`), `rich_fog_start/stop` (30/28),
+  `rich_sunshine_*`, `start/end_fallen_leaves`, `start/end_noise`, `start/end_signal`, `ancient_light`.
+  `adv_self_switches(map, event, ch, value)` (сброс self-switch по шаблону) — исполняется.
 - Команды оператора для теста: `/bs2 item <id> [n]` (в сумку пати), `/bs2 use <id>` (использовать как из меню).
 
 ## Известные проблемы / нужно от пользователя

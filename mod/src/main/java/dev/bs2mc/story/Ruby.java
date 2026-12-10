@@ -37,6 +37,8 @@ public final class Ruby {
         /** The synthesis script's recipes (w_recipe_switch_on(id) ...): kind 'i' / 'w' / 'a', id 0 = all of the kind. */
         default void recipe(char kind, int id, boolean on) {}
         default boolean recipeOn(char kind, int id) { return false; }
+        /** adv_self_switches(map, event, channel, value): -1 / null = "all". */
+        default void selfSwitches(int mapId, int eventId, String ch, boolean on) {}
     }
 
     private static final java.util.regex.Pattern RECIPE =
@@ -83,6 +85,12 @@ public final class Ruby {
         } catch (RuntimeException e) {
             return null;
         }
+    }
+
+    /** A number or a list of numbers, as a list. */
+    private static List<Integer> ids(Object v) {
+        if (v instanceof List<?> l) return l.stream().map(Ruby::toInt).toList();
+        return List.of(toInt(v));
     }
 
     public static int toInt(Object v) {
@@ -525,6 +533,17 @@ public final class Ruby {
                 List<Object> args = callArgs();
                 if (t.s.equals("set_number_range") && args.size() == 2) {
                     if (!dry) w.numberRange(toInt(args.get(0)), toInt(args.get(1)));
+                    return null;
+                }
+                if (t.s.equals("adv_self_switches") && args.size() == 4) {
+                    if (!dry) {
+                        Object m = args.get(0), e = args.get(1), ch = args.get(2);
+                        boolean on = truthy(args.get(3));
+                        List<Integer> maps = "all".equals(m) ? List.of(-1) : ids(m), events = "all".equals(e) ? List.of(-1) : ids(e);
+                        List<String> chs = "all".equals(ch) ? java.util.Collections.singletonList(null)
+                                : ch instanceof List<?> l ? l.stream().map(String::valueOf).toList() : List.of(String.valueOf(ch));
+                        for (int mi : maps) for (int ei : events) for (String c : chs) w.selfSwitches(mi, ei, c, on);
+                    }
                     return null;
                 }
                 var rm = RECIPE.matcher(t.s);                  // [iwa]_recipe_switch_on/off(id), _on?(id), [iwa_]recipe_all_switch_on/off

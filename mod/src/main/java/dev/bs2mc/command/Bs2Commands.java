@@ -84,6 +84,17 @@ public final class Bs2Commands {
                                 .then(Commands.argument("count", IntegerArgumentType.integer(-999, 999))
                                         .executes(ctx -> item(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "id"),
                                                 IntegerArgumentType.getInteger(ctx, "count"))))))
+                // developers: which of the game's Ruby lines the mod does not run yet (to the log)
+                .then(Commands.literal("rubycheck")
+                        .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                        .executes(ctx -> {
+                            var list = dev.bs2mc.story.RubyCheck.unknown(410);
+                            var log = com.mojang.logging.LogUtils.getLogger();
+                            log.info("BS2 rubycheck: {} kinds of statements not run", list.size());
+                            for (var e : list) log.info("BS2 rubycheck: {} x {}", e.getValue(), e.getKey().replace('\n', ' '));
+                            ctx.getSource().sendSuccess(() -> Component.literal("BS2: " + list.size() + " kinds of Ruby lines not run (see the log)"), false);
+                            return list.size();
+                        }))
                 .then(Commands.literal("use")
                         .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                         .then(Commands.argument("id", IntegerArgumentType.integer(1, 9999))

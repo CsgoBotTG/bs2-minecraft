@@ -100,6 +100,15 @@ public class StoryState extends SavedData {
         if (on ? self.add(k) : self.remove(k)) changed();
     }
 
+    /** Self switches off by pattern (the game's adv_self_switches): map / event -1 = all, ch null = A-D. */
+    public void clearSelf(int mapId, int eventId, String ch) {
+        if (self.removeIf(k -> {
+            String[] p = k.split(":");
+            return (mapId < 0 || p[0].equals(String.valueOf(mapId))) && (eventId < 0 || p[1].equals(String.valueOf(eventId)))
+                    && (ch == null || p[2].equals(ch));
+        })) changed();
+    }
+
     /** How many of item {@code id} of a kind ('i' item, 'w' weapon, 'a' armour, 'g' gold with id 0) the party has. */
     public int count(char kind, int id) {
         return items.getOrDefault(kind + String.valueOf(id), 0);
