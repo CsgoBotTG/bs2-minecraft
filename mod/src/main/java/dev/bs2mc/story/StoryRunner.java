@@ -123,6 +123,20 @@ public final class StoryRunner {
         return false;
     }
 
+    /** Event {@code eventId} of map {@code m} walked into the player on cell (x, y): it starts (trigger "event touch"). */
+    static void touchedBy(ServerLevel level, MapLayout m, int eventId, int x, int y) {
+        if (current != null) return;
+        StoryData.Event e = StoryData.event(m.mapId(), eventId);
+        if (e == null) return;
+        StoryData.Page p = StoryState.get(level.getServer()).page(m.mapId(), e);
+        if (p == null || p.trigger() != 2 || empty(p) || Symbols.symbolId(p) >= 0) return;   // (a roaming monster: Symbols)
+        for (ServerPlayer pl : level.players())
+            if (!pl.isSpectator() && m.covers(pl.getBlockX(), pl.getBlockZ()) && m.cellX(pl.getBlockX()) == x && m.cellY(pl.getBlockZ()) == y) {
+                start(level.getServer(), pl, m.mapId(), e, p, null);
+                return;
+            }
+    }
+
     private static final Map<UUID, Integer> lastRegion = new HashMap<>();
 
     /** The map note's region calls (StoryData.regionCalls): a common event when one steps into (or stands in) a region. */

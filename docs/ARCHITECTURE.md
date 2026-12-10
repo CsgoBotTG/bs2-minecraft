@@ -70,6 +70,7 @@
 | `client.ThreatHud` | Слой HUD: стрелка у края экрана на замах врага, задевающий игрока, вне взгляда (телеграф и `parts`). |
 | `EnemyData.elementsMaxRate` | Стихии: удар/навык героя × сопротивление врага (особенность 11), правило VX Ace; источники особенностей героя — `Skills.sources`. |
 | `Bs2Enemy.selfBuff` | Навык врага на себя (стиль BUFF): состояния на время (`buffs`), их ставки параметров в `params()`; 33/135 — без Break (`unbreakableNow`). |
+| `StoryRunner.touchedBy` | Триггер «касание события»: событие из `EventMotion` шагнуло в клетку игрока (`EventMotion.TOUCHED`, разбирает `MapEvents.tick`). |
 | `combat.Tune` | Множители баланса для плейтеста (`/bs2 tune`), SavedData `bs2mc:tune`; читаются в `Bs2Enemy.applyHp/moveSpeed/hurtServer`, `EnemyCombatGoal` (замах), `PlayerCombat.hurt`. |
 | `PartyDeath` | Смерть без ванильного экрана: «при смерти» в коопе (лежит 200 тиков, подъём ПКМ союзника — `use`, событие `EntityInteract`; поза `setForcedPose` + `ScreenPayload` `downed` своему клиенту; враги не берут целью), призрак, пятно душ (SavedData `bs2mc:soul_stains`), вайп к костру пати (`bs2mc:party_rest`), затем к костру игры (var 29/30/31). |
 | `StoryAudio` | Музыка и фоновые звуки сейчас (чтобы новый игрок услышал то же); `routeSe` — «Play SE» (44) из маршрутов событий и героя. |

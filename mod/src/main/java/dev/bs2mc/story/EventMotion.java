@@ -34,6 +34,7 @@ public final class EventMotion {
         int wanderFreq;                           // >0: wanders at random at this frequency whatever its page says (a roaming monster)
         int blocked;                              // ticks the forced route's step has been blocked
         double jumpLeft;                          // (a jump: how far up it is drawn, in cells - fades to 0)
+        int eventId;                              // whose state it is
 
         /** The cell it stands on (or is stepping onto). */
         public int cellX() { return tx; }
@@ -57,6 +58,7 @@ public final class EventMotion {
     public static State of(int mapId, StoryData.Event e, StoryData.Page page) {
         State s = STATES.computeIfAbsent(key(mapId, e.id()), k -> {
             State n = new State();
+            n.eventId = e.id();
             n.x = n.tx = e.x();
             n.y = n.ty = e.y();
             n.dir = page == null ? 2 : page.direction();
@@ -148,6 +150,9 @@ public final class EventMotion {
     public static void unlockAll() {
         for (State s : STATES.values()) s.locked = false;
     }
+
+    /** Events that walked into a player this tick: {map, event, cell x, cell y} - MapEvents starts them. */
+    static final List<int[]> TOUCHED = new java.util.ArrayList<>();
 
     /** What an event bumps into on its map this tick: the passage, the cells of the players, the story (for the others). */
     private record Ground(int mapId, StoryData.Passage passage, List<int[]> players, StoryState story) {}
@@ -338,7 +343,11 @@ public final class EventMotion {
         if (s.through) return true;
         if (g.passage != null && (!g.passage.passable(x, y, d) || !g.passage.passable(x2, y2, 10 - d))) return false;
         boolean normal = s.page != null && s.page.priority() == 1;
-        if (normal) for (int[] p : g.players) if (p[0] == x2 && p[1] == y2) return false;
+        if (normal) for (int[] p : g.players) if (p[0] == x2 && p[1] == y2) {
+            // "event touch" (trigger 2): walking into a player starts it (Game_Event#check_event_trigger_touch)
+            if (s.page.trigger() == 2 && s.eventId > 0) TOUCHED.add(new int[] {g.mapId, s.eventId, x2, y2});
+            return false;
+        }
         // any other event on that cell that does not let others through (the game: for an event, whatever its priority)
         for (StoryData.Event e : StoryData.events(g.mapId)) {
             State o = STATES.get(key(g.mapId, e.id()));

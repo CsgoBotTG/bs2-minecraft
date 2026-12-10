@@ -71,6 +71,8 @@ public final class MapEvents {
             for (ServerPlayer p : level.players())
                 if (m.covers(p.getBlockX(), p.getBlockZ()) && !p.isSpectator()) cells.add(new int[] {m.cellX(p.getBlockX()), m.cellY(p.getBlockZ())});
             EventMotion.tick(mapId, state, cells);
+            for (int[] t : EventMotion.TOUCHED) StoryRunner.touchedBy(level, m, t[1], t[2], t[3]);
+            EventMotion.TOUCHED.clear();
             if (server.getTickCount() % 4 == 0) symbols(level, m, state);
             for (Place pl : places(mapId)) {
                 StoryData.Event e = StoryData.event(mapId, pl.id());
