@@ -34,7 +34,13 @@ public final class Ruby {
         default void setName(int actorId, String name) {}
         /** set_number_range(min, max): the range of the next number input. */
         default void numberRange(int min, int max) {}
+        /** The synthesis script's recipes (w_recipe_switch_on(id) ...): kind 'i' / 'w' / 'a', id 0 = all of the kind. */
+        default void recipe(char kind, int id, boolean on) {}
+        default boolean recipeOn(char kind, int id) { return false; }
     }
+
+    private static final java.util.regex.Pattern RECIPE =
+            java.util.regex.Pattern.compile("(?:([iwa])_)?recipe_(all_)?switch_(on|off)(\\?)?");
 
     private final World w;
     private final Consumer<String> other;
@@ -519,6 +525,14 @@ public final class Ruby {
                 List<Object> args = callArgs();
                 if (t.s.equals("set_number_range") && args.size() == 2) {
                     if (!dry) w.numberRange(toInt(args.get(0)), toInt(args.get(1)));
+                    return null;
+                }
+                var rm = RECIPE.matcher(t.s);                  // [iwa]_recipe_switch_on/off(id), _on?(id), [iwa_]recipe_all_switch_on/off
+                if (rm.matches()) {
+                    String kinds = rm.group(1) == null ? "iwa" : rm.group(1);
+                    boolean all = rm.group(2) != null, on = rm.group(3).equals("on");
+                    if (rm.group(4) != null) return args.size() == 1 && w.recipeOn(kinds.charAt(0), toInt(args.get(0)));
+                    if (!dry) for (char k : kinds.toCharArray()) w.recipe(k, all ? 0 : toInt(args.get(0)), on);
                     return null;
                 }
                 throw new Unknown();

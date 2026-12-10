@@ -52,5 +52,7 @@
   "slot.bs2mc.head": "Голова",
   "slot.bs2mc.body": "Тело",
   "slot.bs2mc.accessory": "Кольцо",
-  "hud.bs2mc.number_keys": "↑↓ ±1  ←→ ±100  Shift+←→ мин/макс  цифры, Backspace  [R]/Enter — готово"
+  "hud.bs2mc.number_keys": "↑↓ ±1  ←→ ±100  Shift+←→ мин/макс  цифры, Backspace  [R]/Enter — готово",
+  "screen.bs2mc.synth": "Улучшение оружия",
+  "screen.bs2mc.synth_none": "Нет доступных рецептов"
 }

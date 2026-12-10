@@ -52,5 +52,7 @@
   "slot.bs2mc.head": "Head",
   "slot.bs2mc.body": "Body",
   "slot.bs2mc.accessory": "Ring",
-  "hud.bs2mc.number_keys": "↑↓ ±1  ←→ ±100  Shift+←→ min/max  digits, Backspace  [R]/Enter - done"
+  "hud.bs2mc.number_keys": "↑↓ ±1  ←→ ±100  Shift+←→ min/max  digits, Backspace  [R]/Enter - done",
+  "screen.bs2mc.synth": "Weapon upgrade",
+  "screen.bs2mc.synth_none": "No recipes yet"
 }

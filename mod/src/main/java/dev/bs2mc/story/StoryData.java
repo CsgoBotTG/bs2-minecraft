@@ -128,6 +128,7 @@ public final class StoryData {
         PASSAGE.clear();
         Symbols.clear();
         GameScripts.clear();
+        dev.bs2mc.rpg.Synthesis.clear();
         Bonfires.clear();
         commons = null;
         actorNames = null;

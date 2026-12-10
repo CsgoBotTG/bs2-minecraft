@@ -113,6 +113,9 @@ public final class Interpreter {
             return out;
         }
 
+        /** Does a hero of the party wear this weapon ('w') or armour ('a')? */
+        default boolean wears(char kind, int id) { return false; }
+
         /** Weather (236): 0 none, 1 rain, 2 storm, 3 snow; power 1..9; over {@code ticks}. */
         default void weather(int type, int power, int ticks) {}
 
@@ -566,6 +569,8 @@ public final class Interpreter {
             public String name(int actorId) { String n = st.name(actorId); return n != null ? n : StoryData.actorName(actorId); }
             public void setName(int actorId, String name) { st.setName(actorId, name); }
             public void numberRange(int min, int max) { numberMin = min; numberMax = max; }
+            public void recipe(char kind, int id, boolean on) { dev.bs2mc.rpg.Synthesis.set(st, kind, id, on); }
+            public boolean recipeOn(char kind, int id) { return dev.bs2mc.rpg.Synthesis.on(st, kind, id); }
         };
     }
 
@@ -647,8 +652,8 @@ public final class Interpreter {
             }
             case 12 -> Ruby.truthy(Ruby.eval(c.s(1), world()));   // a script
             case 8 -> s.count('i', c.i(1)) > 0;
-            case 9 -> s.count('w', c.i(1)) > 0;
-            case 10 -> s.count('a', c.i(1)) > 0;
+            case 9 -> s.count('w', c.i(1)) > 0 || (c.b(2) && host.wears('w', c.i(1)));     // (include equipped)
+            case 10 -> s.count('a', c.i(1)) > 0 || (c.b(2) && host.wears('a', c.i(1)));
             default -> {
                 skipped++;
                 yield false;                              // timer, enemies, facing, buttons, scripts, vehicles: not yet

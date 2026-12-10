@@ -94,6 +94,14 @@ public final class Hero extends SavedData {
     static final int DEFAULT_ACTOR = 2;
 
     /** {@code p}'s hero (made from the story's last chosen actor, or the default, the first time). */
+    /** Does {@code p}'s hero wear weapon ('w') or armour ('a') {@code id}? (Slot 0 the weapon, slot 1 either.) */
+    public static boolean wears(ServerPlayer p, char kind, int id) {
+        int[] e = of(p).equips;
+        for (int k = 0; k < SLOTS; k++)
+            if (e[k] == id && (k == 1 || (kind == 'w') == (k == 0))) return true;
+        return false;
+    }
+
     public static Data of(ServerPlayer p) {
         Hero h = get(p.level().getServer());
         Data d = h.heroes.get(p.getUUID().toString());

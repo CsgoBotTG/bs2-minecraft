@@ -769,6 +769,21 @@ public final class Bs2McGameTests {
         helper.assertValueEqual(vars.get(102), 10, "(99 - 5) / 10, up");
         helper.assertValueEqual(vars.get(103), 2, "x if cond");
         helper.assertValueEqual(dev.bs2mc.story.Ruby.toInt(dev.bs2mc.story.Ruby.eval("$game_party.item_container(RPG::Item)[9]", rw)), 7, "a script's value");
+        // the synthesis script's recipes (CE 7): turned on by the story's Ruby lines, asked about with ...?(id)
+        java.util.Set<String> rcp = new java.util.HashSet<>();
+        var recipes = new dev.bs2mc.story.Ruby.World() {
+            public int var(int id) { return 0; }
+            public void setVar(int id, int value) {}
+            public void recipe(char kind, int id, boolean on) { if (on) rcp.add(kind + "" + id); else rcp.remove(kind + "" + id); }
+            public boolean recipeOn(char kind, int id) { return rcp.contains(kind + "" + id); }
+        };
+        dev.bs2mc.story.Ruby.run("w_recipe_switch_on(102)\nw_recipe_switch_on(103)\nw_recipe_switch_off(103)\na_recipe_switch_on(7)", recipes, others::add);
+        helper.assertValueEqual(rcp, java.util.Set.of("w102", "a7"), "recipes on and off");
+        helper.assertTrue(dev.bs2mc.story.Ruby.truthy(dev.bs2mc.story.Ruby.eval("w_recipe_switch_on?(102)", recipes)), "asked: on");
+        var w102 = dev.bs2mc.rpg.Synthesis.all().stream().filter(r -> r.kind() == 'w' && r.id() == 102).findFirst();
+        if (!dev.bs2mc.rpg.Synthesis.all().isEmpty())                    // (with the game's scripts: its recipe for the Knight Sword +1)
+            helper.assertValueEqual(w102.map(r -> r.parts().toString()).orElse(""),
+                    "[Part[kind=i, id=26, count=1], Part[kind=w, id=101, count=1]]", "the recipe read from the game's script");
         // a move route: two steps right, a wait, a turn down; the event ends up two cells on, looking down
         var ev = new dev.bs2mc.story.StoryData.Event(9, "mover", 5, 5, java.util.List.of());
         var route = new dev.bs2mc.data.RObject("RPG::MoveRoute");

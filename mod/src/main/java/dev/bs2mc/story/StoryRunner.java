@@ -599,6 +599,11 @@ public final class StoryRunner {
     /** A parallel page's: as the story's, but no messages (passed over) and no fights. */
     private record ParallelHost(MinecraftServer server) implements Interpreter.Host {
         @Override
+        public boolean wears(char kind, int id) {
+            return party(server).stream().anyMatch(p -> dev.bs2mc.rpg.Hero.wears(p, kind, id));
+        }
+
+        @Override
         public void weather(int type, int power, int ticks) {
             StoryRunner.weather(server, type);
         }
@@ -677,6 +682,11 @@ public final class StoryRunner {
     }
 
     private record ServerHost(MinecraftServer server) implements Interpreter.Host {
+        @Override
+        public boolean wears(char kind, int id) {
+            return party(server).stream().anyMatch(p -> dev.bs2mc.rpg.Hero.wears(p, kind, id));
+        }
+
         @Override
         public void weather(int type, int power, int ticks) {
             StoryRunner.weather(server, type);
@@ -784,6 +794,13 @@ public final class StoryRunner {
         @Override
         public java.util.function.BooleanSupplier script(String code, int mapId, int eventId) {
             if (code.contains("Scene_ShortMove")) return openTravel(server);
+            if (code.contains("Scene_ItemSynthesis")) {           // the weapon upgrades: the synthesis screen
+                ServerPlayer who = heroPlayer(server);
+                if (who == null) return null;
+                windowOpen = false;
+                sendAll(server, StoryPayload.closed());
+                return dev.bs2mc.rpg.Synthesis.open(who);
+            }
             return Scripts.run(state(), code);
         }
 

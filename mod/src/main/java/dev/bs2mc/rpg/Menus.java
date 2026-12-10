@@ -220,6 +220,7 @@ public final class Menus {
                 if (index < 0) SHOPS.remove(p.getUUID());
                 else buy(p, index);
             }
+            case "synth" -> Synthesis.pick(p, index);
             case "hero" -> {
                 if (index == -2) openHero(p);
                 else if (index < 0) HERO.remove(p.getUUID());
@@ -231,6 +232,7 @@ public final class Menus {
 
     public static void reset() {
         SHOPS.clear();
+        Synthesis.reset();
         HERO.clear();
     }
 }
