@@ -122,6 +122,11 @@ public final class PartyDeath {
         for (ServerPlayer p : server.getPlayerList().getPlayers()) {
             if (!ghost(p)) continue;
             if (level != null) p.teleportTo(level, r.pos.getX() + 0.5, r.pos.getY(), r.pos.getZ() + 0.5, Set.of(), r.yaw, 0.0F, true);
+            else if (p.getRespawnConfig() != null) {            // nobody rested yet: their own bonfire, if any
+                var at = p.getRespawnConfig().respawnData();
+                ServerLevel own = server.getLevel(at.dimension());
+                if (own != null) p.teleportTo(own, at.pos().getX() + 0.5, at.pos().getY(), at.pos().getZ() + 0.5, Set.of(), at.yaw(), 0.0F, true);
+            }
             revive(p);
             title(p, Component.translatable("message.bs2mc.wipe"), Component.empty());
         }

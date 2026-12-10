@@ -52,7 +52,7 @@ public final class DevShotClient {
             var id = dev.bs2mc.client.GameAudio.idForCheck("se", "Move");
             LOGGER.info("devShot: sound {} {}", id, mc.getResourceManager().getResource(net.minecraft.client.resources.sounds.Sound.SOUND_LISTER.idToFile(id)).isPresent() ? "found" : "MISSING");
         }
-        if (ticks == 2 && System.getProperty("bs2mc.devShotCmd") != null)
+        if (ticks == Integer.getInteger("bs2mc.devShotCmdTick", 2) && System.getProperty("bs2mc.devShotCmd") != null)
             for (String c : System.getProperty("bs2mc.devShotCmd").split(";")) if (!c.isBlank()) mc.player.connection.sendCommand(c.trim());
         dev.bs2mc.map.MapLayout m = DevShot.MAP > 0 ? dev.bs2mc.client.ClientMaps.find(DevShot.MAP) : null;
         if (m != null && ticks == 99) arrival = new double[] {mc.player.getX(), mc.player.getY(), mc.player.getZ(), mc.player.getYRot()};
