@@ -1130,6 +1130,12 @@ public final class StoryRunner {
 
         @Override
         public void balloon(int target, int id, int mapId, int eventId) {
+            if (target < 0) {                               // over the hero: on everyone's screen (the party is the hero)
+                var payload = new dev.bs2mc.net.ScreenPayload("balloon", List.of(id), "", false);
+                for (ServerPlayer p : server.getPlayerList().getPlayers())
+                    if (p.connection.hasChannel(dev.bs2mc.net.ScreenPayload.TYPE)) PacketDistributor.sendToPlayer(p, payload);
+                return;
+            }
             MapEvents.balloon(mapId, target == 0 ? eventId : target, id);
         }
 

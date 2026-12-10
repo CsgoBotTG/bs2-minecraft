@@ -115,6 +115,7 @@ public final class ScreenFx {
             case "brain" -> brainLeft = Math.max(1, p.arg(0) / 3);
             case "erase" -> pictures.remove(p.arg(0));
             case "clear" -> clear();
+            case "balloon" -> { heroBalloon = p.arg(0); heroBalloonAt = net.minecraft.util.Util.getMillis(); }
             case "downed" -> {      // lying "при смерти" (dev.bs2mc.story.PartyDeath): the own player crawls
                 var me = net.minecraft.client.Minecraft.getInstance().player;
                 if (me != null) me.setForcedPose(p.arg(0) != 0 ? net.minecraft.world.entity.Pose.SWIMMING : null);
@@ -199,10 +200,32 @@ public final class ScreenFx {
         }
     }
 
+    /** The hero's balloon (213 on the player): which one (0 none) and when it came - drawn at the top of the screen. */
+    private static int heroBalloon;
+    private static long heroBalloonAt;
+
     private static void render(GuiGraphicsExtractor g, net.minecraft.client.DeltaTracker delta) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null) return;
         int gw = g.guiWidth(), gh = g.guiHeight();
+        if (heroBalloon > 0) {
+            // the game's balloon over the hero: 8 frames of 8 at 60 a second, the last one held a little (76 frames)
+            long ms = net.minecraft.util.Util.getMillis() - heroBalloonAt;
+            if (ms > 76 * 1000 / 60) heroBalloon = 0;
+            else {
+                Identifier tex = BattlerTextures.system("Balloon");
+                int[] size = BattlerTextures.size(tex);
+                if (size[0] > 1) {
+                    int frame = (int) Math.min(7, ms * 60 / 1000 / 8);
+                    var pose = g.pose();
+                    pose.pushMatrix();
+                    pose.translate(gw / 2F - 32, gh * 0.22F - 32);
+                    pose.scale(2F, 2F);
+                    g.blit(RenderPipelines.GUI_TEXTURED, tex, 0, 0, frame * 32, (heroBalloon - 1) * 32, 32, 32, size[0], size[1], 0xFFFFFFFF);
+                    pose.popMatrix();
+                }
+            }
+        }
         // the tint: RPG Maker adds the tone to every pixel; here a veil - dark for a negative tone, light for a positive
         float r = tone[0].now, gr = tone[1].now, b = tone[2].now, avg = (r + gr + b) / 3.0F;
         if (Math.abs(avg) > 1 || Math.abs(r - gr) > 1 || Math.abs(gr - b) > 1) {
