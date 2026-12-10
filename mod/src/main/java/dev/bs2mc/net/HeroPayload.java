@@ -12,14 +12,14 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
  * Server to client: the player's hero (dev.bs2mc.rpg.Hero) for the HUD - level, MHP, MMP, souls, EXP now and at the
  * next level (-1 at the top), ATK, DEF. The hero's HP the client works out from the player's health (a share of MHP).
  */
-public record HeroPayload(int level, int mhp, int mmp, int souls, int exp, int next, int atk, int def) implements CustomPacketPayload {
+public record HeroPayload(int level, int mhp, int mmp, int souls, int exp, int next, int atk, int def, int flasks) implements CustomPacketPayload {
     public static final Type<HeroPayload> TYPE = new Type<>(Identifier.fromNamespaceAndPath(Bs2Mc.MODID, "hero"));
     public static final StreamCodec<ByteBuf, HeroPayload> CODEC = new StreamCodec<>() {
         @Override
         public HeroPayload decode(ByteBuf b) {
             return new HeroPayload(ByteBufCodecs.VAR_INT.decode(b), ByteBufCodecs.VAR_INT.decode(b), ByteBufCodecs.VAR_INT.decode(b),
                     ByteBufCodecs.VAR_INT.decode(b), ByteBufCodecs.VAR_INT.decode(b), ByteBufCodecs.INT.decode(b),
-                    ByteBufCodecs.VAR_INT.decode(b), ByteBufCodecs.VAR_INT.decode(b));
+                    ByteBufCodecs.VAR_INT.decode(b), ByteBufCodecs.VAR_INT.decode(b), ByteBufCodecs.VAR_INT.decode(b));
         }
 
         @Override
@@ -32,6 +32,7 @@ public record HeroPayload(int level, int mhp, int mmp, int souls, int exp, int n
             ByteBufCodecs.INT.encode(b, p.next);
             ByteBufCodecs.VAR_INT.encode(b, p.atk);
             ByteBufCodecs.VAR_INT.encode(b, p.def);
+            ByteBufCodecs.VAR_INT.encode(b, p.flasks);
         }
     };
 

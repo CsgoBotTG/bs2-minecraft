@@ -36,5 +36,8 @@
   "message.bs2mc.reward": "+%s souls  +%s EXP",
   "message.bs2mc.souls_dropped": "Souls lost: %s. They wait where you fell",
   "message.bs2mc.souls_back": "Souls recovered: %s",
-  "command.bs2mc.hero": "Hero: actor %s, Lv %s (EXP %s), souls %s; HP %s/%s, ATK %s, DEF %s, AGI %s; equipment: %s"
+  "command.bs2mc.hero": "Hero: actor %s, Lv %s (EXP %s), souls %s; HP %s/%s, ATK %s, DEF %s, AGI %s; equipment: %s",
+  "key.bs2mc.flask": "Sip from the flask",
+  "hud.bs2mc.flasks": "[%s] Flasks: %s",
+  "message.bs2mc.no_flasks": "The flasks are empty: refill at a bonfire"
 }

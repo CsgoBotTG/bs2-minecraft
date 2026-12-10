@@ -74,7 +74,8 @@ public class BonfireBlock extends Block {
         // respawn where the player stands now (a free spot beside the bonfire); forced: no bed needed there
         var spot = LevelData.RespawnData.of(level.dimension(), player.blockPosition(), player.getYRot(), 0.0F);
         player.setRespawnPosition(new ServerPlayer.RespawnConfig(spot, true), false);
-        dev.bs2mc.story.PartyDeath.rested(player);               // the party's bonfire now; the ghosts stand up here
+        dev.bs2mc.story.PartyDeath.rested(player);
+        dev.bs2mc.rpg.Hero.refill(player);                       // the herbal flasks full again (the game's bonfire)               // the party's bonfire now; the ghosts stand up here
         if (title) {
             player.connection.send(new ClientboundSetTitlesAnimationPacket(10, 50, 20));
             player.connection.send(new ClientboundSetTitleTextPacket(Component.translatable("message.bs2mc.bonfire_lit")));

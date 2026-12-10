@@ -35,16 +35,19 @@ public final class Hero extends SavedData {
     public static final class Data {
         int actor, level, exp, gold;
         final int[] equips = new int[5];
+        /** Herbal flasks left (item 1 of the game: 50% HP); -1 until the first refill. */
+        int flasks = -1;
 
         static final Codec<Data> CODEC = RecordCodecBuilder.create(i -> i.group(
                 Codec.INT.fieldOf("actor").forGetter(d -> d.actor),
                 Codec.INT.fieldOf("level").forGetter(d -> d.level),
                 Codec.INT.optionalFieldOf("exp", 0).forGetter(d -> d.exp),
                 Codec.INT.optionalFieldOf("gold", 0).forGetter(d -> d.gold),
-                Codec.INT.listOf().optionalFieldOf("equips", List.of()).forGetter(d -> java.util.Arrays.stream(d.equips).boxed().toList())
-        ).apply(i, (a, l, e, g, eq) -> {
+                Codec.INT.listOf().optionalFieldOf("equips", List.of()).forGetter(d -> java.util.Arrays.stream(d.equips).boxed().toList()),
+                Codec.INT.optionalFieldOf("flasks", -1).forGetter(d -> d.flasks)
+        ).apply(i, (a, l, e, g, eq, fl) -> {
             Data d = new Data();
-            d.actor = a; d.level = l; d.exp = e; d.gold = g;
+            d.actor = a; d.level = l; d.exp = e; d.gold = g; d.flasks = fl;
             for (int k = 0; k < Math.min(5, eq.size()); k++) d.equips[k] = eq.get(k);
             return d;
         }));
@@ -198,6 +201,58 @@ public final class Hero extends SavedData {
         sync(p);
     }
 
+    // ---- the herbal flask ----------------------------------------------------------------------------------------
+
+    /** Ticks a sip takes (docs/combat-design.md: 24): the player slowed meanwhile; a blow does not stop it. */
+    static final int SIP_TICKS = 24;
+    /** Flasks when the story has not said how many (variable 1 of the game: the flasks' maximum). */
+    static final int DEFAULT_FLASKS = 3;
+    private static final Map<java.util.UUID, Long> SIPPING = new HashMap<>();
+
+    /** How many flasks a bonfire fills (the game: variable 1, as its bonfire event 1 gives item 1). */
+    static int maxFlasks(ServerPlayer p) {
+        int v = dev.bs2mc.story.StoryState.get(p.level().getServer()).var(1);
+        return v > 0 ? v : DEFAULT_FLASKS;
+    }
+
+    public static int flasks(ServerPlayer p) {
+        Data d = of(p);
+        if (d.flasks < 0) d.flasks = maxFlasks(p);
+        return d.flasks;
+    }
+
+    /** At a bonfire / after a wipe: the flasks full again. */
+    public static void refill(ServerPlayer p) {
+        of(p).flasks = maxFlasks(p);
+        get(p.level().getServer()).setDirty();
+        sync(p);
+    }
+
+    /** The player uses item {@code item} (1: a sip of the herbal flask: 50% HP, as the game's item 1). */
+    public static void use(ServerPlayer p, int item) {
+        if (item != 1 || p.isSpectator() || !p.isAlive() || SIPPING.containsKey(p.getUUID())) return;
+        if (flasks(p) <= 0) {
+            p.sendSystemMessage(Component.translatable("message.bs2mc.no_flasks"), true);
+            return;
+        }
+        of(p).flasks--;
+        get(p.level().getServer()).setDirty();
+        SIPPING.put(p.getUUID(), p.level().getGameTime() + SIP_TICKS);
+        p.addEffect(new net.minecraft.world.effect.MobEffectInstance(net.minecraft.world.effect.MobEffects.SLOWNESS, SIP_TICKS, 2, false, false));
+        p.level().playSound(null, p.blockPosition(), SoundEvents.GENERIC_DRINK.value(), SoundSource.PLAYERS, 1.0F, 0.9F);
+        sync(p);
+    }
+
+    private static void sip(ServerPlayer p) {
+        Long done = SIPPING.get(p.getUUID());
+        if (done == null || p.level().getGameTime() < done) return;
+        SIPPING.remove(p.getUUID());
+        if (!p.isAlive() || p.isSpectator()) return;
+        p.heal(p.getMaxHealth() * 0.5F);
+        if (p.level() instanceof net.minecraft.server.level.ServerLevel l)
+            l.sendParticles(net.minecraft.core.particles.ParticleTypes.HAPPY_VILLAGER, p.getX(), p.getY() + 1.0, p.getZ(), 10, 0.3, 0.5, 0.3, 0);
+    }
+
     private static void levelUp(ServerPlayer p, int level) {
         p.sendSystemMessage(Component.translatable("message.bs2mc.level_up", level), true);
         p.level().playSound(null, p.blockPosition(), SoundEvents.PLAYER_LEVELUP, SoundSource.PLAYERS, 0.8F, 0.9F);
@@ -209,11 +264,12 @@ public final class Hero extends SavedData {
         Data d = of(p);
         int[] ps = params(p);
         int next = d.level >= Db.maxLevel(d.actor) ? -1 : expFor(d.actor, d.level + 1);
-        PacketDistributor.sendToPlayer(p, new dev.bs2mc.net.HeroPayload(d.level, ps[0], ps[1], d.gold, d.exp, next, ps[2], ps[3]));
+        PacketDistributor.sendToPlayer(p, new dev.bs2mc.net.HeroPayload(d.level, ps[0], ps[1], d.gold, d.exp, next, ps[2], ps[3], flasks(p)));
     }
 
     /** Every 40 ticks per player: the HUD kept right (equipment and the like change it without a call). */
     public static void tick(ServerPlayer p) {
+        if (!SIPPING.isEmpty()) sip(p);
         if (p.tickCount % 40 == 0) sync(p);
     }
 

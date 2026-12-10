@@ -165,6 +165,7 @@ public final class PartyDeath {
         p.setHealth(p.getMaxHealth());
         dev.bs2mc.combat.PlayerStates.clear(p);
         dev.bs2mc.combat.PlayerCombat.refill(p);
+        dev.bs2mc.rpg.Hero.refill(p);
     }
 
     private static List<ServerPlayer> alive(MinecraftServer server) {
