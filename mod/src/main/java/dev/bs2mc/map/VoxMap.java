@@ -25,36 +25,61 @@ import java.util.zip.GZIPInputStream;
  */
 public final class VoxMap {
     public static final int NO_TOP = Integer.MIN_VALUE;
+    public static final int VERSION = 2;
 
     public final int mapId, width, height, sx, sy, sz, y0;
-    public final int[][] atlasSize;            // [atlas] = {w, h} in pixels
+    public final String[] sprites;             // the pictures, as textures/block/vox/<name>.png of the generated pack
+    public final int[][] spriteSize;           // [sprite] = {w, h} in pixels (of one frame)
     public final int[] tops;                   // per cell (x + y·width): block y one stands on, or NO_TOP
     private final short[][] runs;              // per column (x + z·sx): from, to, from, to...
     public final List<Face> faces;
     public final List<Free> free;
 
-    /** One layer of a face: atlas, and u, v (pixels) of the face's 4 corners in Minecraft's order (FaceInfo). */
-    public record Layer(int atlas, float[] uv) {}
+    /** One layer of a face: sprite, and u, v (its pixels) of the face's 4 corners in Minecraft's order (FaceInfo). */
+    public record Layer(int sprite, float[] uv) {}
 
     /** The face of block (x, y, z) toward direction {@code dir} (Direction ordinal), lowest layer first. */
     public record Face(int x, int y, int z, int dir, Layer[] layers) {}
 
     /** A free quad kept by block (x, y, z): its corners relative to that block (blocks), their pixels, its normal. */
-    public record Free(int x, int y, int z, int atlas, boolean bothSides, float[] pos, float[] uv, float[] normal) {}
+    public record Free(int x, int y, int z, int sprite, boolean bothSides, float[] pos, float[] uv, float[] normal) {}
 
-    private VoxMap(int mapId, int width, int height, int sx, int sy, int sz, int y0, int[][] atlasSize, int[] tops,
+    private VoxMap(int mapId, int width, int height, int sx, int sy, int sz, int y0, String[] sprites, int[][] spriteSize, int[] tops,
                    short[][] runs, List<Face> faces, List<Free> free) {
         this.mapId = mapId; this.width = width; this.height = height;
         this.sx = sx; this.sy = sy; this.sz = sz; this.y0 = y0;
-        this.atlasSize = atlasSize; this.tops = tops; this.runs = runs; this.faces = faces; this.free = free;
+        this.sprites = sprites; this.spriteSize = spriteSize; this.tops = tops; this.runs = runs; this.faces = faces; this.free = free;
     }
 
     public static Path fileOf(Path dir, int mapId) {
         return dir.resolve(String.format("Map%03d.vox", mapId));
     }
 
-    public static Path atlasOf(Path dir, int mapId, int atlas) {
-        return dir.resolve(String.format("Map%03d_vox%d.png", mapId, atlas));
+    /** The map's own picture k (2: the events' pictures, 3: the parallax floor), beside its .vox. */
+    public static Path pictureOf(Path dir, int mapId, int k) {
+        return dir.resolve(String.format("Map%03d_vox%d.png", mapId, k));
+    }
+
+    /** The tiles of every voxelized map, one picture each (named by their pixels: shared by the maps). */
+    public static Path tilesOf(Path dir) {
+        return dir.resolve("tiles");
+    }
+
+    /** Just the names of the pictures map file {@code file} draws with (its header: quick). */
+    public static String[] spriteNames(Path file) throws IOException {
+        try (InputStream raw = Files.newInputStream(file); DataInputStream in = new DataInputStream(new GZIPInputStream(raw, 1 << 16))) {
+            if (!"BS2V".equals(new String(in.readNBytes(4), java.nio.charset.StandardCharsets.US_ASCII)) || in.readInt() != VERSION)
+                throw new IOException("not a .vox file of version " + VERSION + " (voxelize the map again): " + file);
+            in.skipNBytes(7 * 4);
+            int ns = in.readInt();
+            if (ns < 0 || ns > 65535) throw new IOException("bad .vox sprites in " + file);
+            String[] names = new String[ns];
+            for (int k = 0; k < ns; k++) {
+                names[k] = new String(in.readNBytes(in.readUnsignedShort()), java.nio.charset.StandardCharsets.UTF_8);
+                in.skipNBytes(8);
+            }
+            return names;
+        }
     }
 
     public static VoxMap load(Path file) throws IOException {
@@ -62,15 +87,20 @@ public final class VoxMap {
             byte[] magic = in.readNBytes(4);
             if (!"BS2V".equals(new String(magic, java.nio.charset.StandardCharsets.US_ASCII))) throw new IOException("not a .vox file: " + file);
             int version = in.readInt();
-            if (version != 1) throw new IOException("unknown .vox version " + version + " (voxelize the map again): " + file);
+            if (version != VERSION) throw new IOException("unknown .vox version " + version + " (voxelize the map again): " + file);
             int mapId = in.readInt(), w = in.readInt(), h = in.readInt();
             int sx = in.readInt(), sy = in.readInt(), sz = in.readInt(), y0 = in.readInt();
             if (w <= 0 || h <= 0 || w > 1000 || h > 1000 || sx != w * 2 || sz != h * 2 || sy <= 0 || sy > 4096)
                 throw new IOException("bad .vox size in " + file);
-            int na = in.readInt();
-            if (na < 0 || na > 8) throw new IOException("bad .vox atlases in " + file);
-            int[][] atlas = new int[na][];
-            for (int k = 0; k < na; k++) atlas[k] = new int[] {in.readInt(), in.readInt()};
+            int ns = in.readInt();
+            if (ns < 0 || ns > 65535) throw new IOException("bad .vox sprites in " + file);
+            String[] sprites = new String[ns];
+            int[][] spriteSize = new int[ns][];
+            for (int k = 0; k < ns; k++) {
+                sprites[k] = new String(in.readNBytes(in.readUnsignedShort()), java.nio.charset.StandardCharsets.UTF_8);
+                if (!sprites[k].matches("[a-z0-9_/]+")) throw new IOException("bad .vox sprite name in " + file);
+                spriteSize[k] = new int[] {in.readInt(), in.readInt()};
+            }
             int[] tops = new int[w * h];
             for (int i = 0; i < tops.length; i++) tops[i] = in.readInt();
             short[][] runs = new short[sx * sz][];
@@ -86,7 +116,7 @@ public final class VoxMap {
                 int x = in.readShort(), y = in.readShort(), z = in.readShort(), d = in.readUnsignedByte(), nl = in.readUnsignedByte();
                 Layer[] layers = new Layer[nl];
                 for (int l = 0; l < nl; l++) {
-                    int a = in.readUnsignedByte();
+                    int a = in.readUnsignedShort();
                     float[] uv = new float[8];
                     for (int k = 0; k < 8; k++) uv[k] = in.readFloat();
                     layers[l] = new Layer(a, uv);
@@ -96,7 +126,7 @@ public final class VoxMap {
             int nq = in.readInt();
             List<Free> free = new ArrayList<>(nq);
             for (int i = 0; i < nq; i++) {
-                int x = in.readShort(), y = in.readShort(), z = in.readShort(), a = in.readUnsignedByte(), flags = in.readUnsignedByte();
+                int x = in.readShort(), y = in.readShort(), z = in.readShort(), a = in.readUnsignedShort(), flags = in.readUnsignedByte();
                 float[] pos = new float[12], uv = new float[8], n = new float[3];
                 for (int k = 0; k < 4; k++) {
                     pos[k * 3] = in.readFloat(); pos[k * 3 + 1] = in.readFloat(); pos[k * 3 + 2] = in.readFloat();
@@ -105,7 +135,7 @@ public final class VoxMap {
                 for (int k = 0; k < 3; k++) n[k] = in.readFloat();
                 free.add(new Free(x, y, z, a, (flags & 1) != 0, pos, uv, n));
             }
-            return new VoxMap(mapId, w, h, sx, sy, sz, y0, atlas, tops, runs, faces, free);
+            return new VoxMap(mapId, w, h, sx, sy, sz, y0, sprites, spriteSize, tops, runs, faces, free);
         }
     }
 

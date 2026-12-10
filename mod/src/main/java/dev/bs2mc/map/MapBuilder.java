@@ -130,6 +130,10 @@ public final class MapBuilder {
         for (VoxMap.Free q : v.free) if (!v.isSolid(q.x(), q.y(), q.z())) decor.add(VoxMap.key(q.x(), q.y(), q.z()));
         BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
         int placed = 0;
+        long t0 = System.nanoTime();
+        for (int cz = (oz) >> 4; cz <= (oz + v.sz - 1) >> 4; cz++)
+            for (int cx = (ox) >> 4; cx <= (ox + v.sx - 1) >> 4; cx++) level.getChunk(cx, cz);
+        long t1 = System.nanoTime();
         for (int z = 0; z < v.sz; z++) for (int x = 0; x < v.sx; x++) {
             for (int y = v.y0; y < v.y0 + v.sy + CLEAR; y++) {
                 p.set(ox + x, oy + y, oz + z);
@@ -141,7 +145,9 @@ public final class MapBuilder {
                 } else want = decor.contains(VoxMap.key(x, y, z)) ? standee : air;
                 BlockState has = level.getBlockState(p);
                 if (has == want) continue;
-                level.setBlock(p, want, Block.UPDATE_CLIENTS);
+                // (no neighbour shape updates and no placing side effects: the map's blocks are plain, and a big map was
+                // seconds of them)
+                level.setBlock(p, want, Block.UPDATE_CLIENTS | Block.UPDATE_SKIP_ALL_SIDEEFFECTS);
                 if (want != air) placed++;
             }
         }
@@ -159,7 +165,8 @@ public final class MapBuilder {
                         Bs2Mc.BONFIRE.get().defaultBlockState(), Block.UPDATE_CLIENTS);
             }
         }
-        com.mojang.logging.LogUtils.getLogger().info("BS2: map {} built from its .vox: {} blocks", mapId, placed);
+        com.mojang.logging.LogUtils.getLogger().info("BS2: map {} built from its .vox: {} blocks ({} ms chunks, {} ms blocks)",
+                mapId, placed, (t1 - t0) / 1_000_000, (System.nanoTime() - t1) / 1_000_000);
         MapLayout layout = new MapLayout(mapId, 0, ox, oy, oz, v.width, v.height, new int[v.width * v.height * 3], tops, new int[0], true);
         MapPlacements.get(level).add(layout);
         for (ServerPlayer pl : level.players()) send(pl);

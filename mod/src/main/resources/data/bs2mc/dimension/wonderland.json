@@ -1,5 +1,5 @@
 {
-  "type": "minecraft:overworld",
+  "type": "bs2mc:wonderland",
   "generator": {
     "type": "minecraft:flat",
     "settings": {

@@ -18,6 +18,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { createCanvas } from '@napi-rs/canvas';
 
@@ -25,7 +26,8 @@ const SRC = '../vendor/bs2vr/BLACKSOULS_VR/app/src/';
 const { initAssets } = await import(SRC + 'assets.js');
 const { $data, loadDatabase, loadMap, mapName } = await import(SRC + 'data.js');
 const { MapGrid } = await import(SRC + 'mapmesh.js');
-const { T } = await import(SRC + 'mapgen/common.js');
+const { T, PAD, SLOT } = await import(SRC + 'mapgen/common.js');
+const TS = SLOT - 2 * PAD;          // (a tile: 32 px)
 const { buildGeometry } = await import(SRC + 'mapgen/geometry.js');
 const { buildMeshes } = await import(SRC + 'mapgen/meshes.js');
 const { loadImage } = await import(SRC + 'assets.js');
@@ -37,7 +39,8 @@ const { loadScriptData } = await import(SRC + 'scriptdata.js');
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const OUT = path.resolve(process.env.BS2_OUT_DIR || path.join(here, '../out/maps'));
-export const VOX_VERSION = 1;
+export const VOX_VERSION = 2;
+const TILES = path.join(OUT, 'tiles');     // every map's tiles, one picture each, named by their pixels (shared)
 const BLOCK = T / 2;                // metres per block: 1 tile = 2 blocks
 const NO_TOP = -2147483648;
 
@@ -252,7 +255,7 @@ export async function voxelizeMap(mapId, arrivals) {
           const st = paramOf(q, pt);
           return uvAt(q, st[0], st[1]);
         });
-        return { atlas: q.atlas, uv };
+        return { atlas: q.atlas, uv: uv.map(([u, v]) => [u, v]) };
       });
       faces.push({ x, y, z, d, layers });
     }
@@ -285,22 +288,68 @@ export async function voxelizeMap(mapId, arrivals) {
   // ---- write
   const base = path.join(OUT, `Map${String(mapId).padStart(3, '0')}`);
   fs.mkdirSync(OUT, { recursive: true });
-  const sheets = [
-    [M.staticAtlas.canvas, M.staticAtlas.W, M.staticAtlas.H],
-    [M.animAtlas.canvas, M.animAtlas.regionW, M.animAtlas.H],        // (frame 0 of the animated tiles)
-    [evAtlas, evAtlas.width, evAtlas.height],
-    [parAtlas, parAtlas.width, parAtlas.height],
-  ];
-  const atl = sheets.map(([canvas, w, h], k) => {
-    const c = createCanvas(w, h);
-    c.getContext('2d').putImageData(canvas.getContext('2d').getImageData(0, 0, w, h), 0, 0);
+  // the pictures: each tile of the VR mod's atlases (0 static, 1 animated: its 3 frames as a strip, Minecraft animates it)
+  // a sprite of its own, shared by every map that draws the same pixels; the events' pictures and the parallax floor
+  // a sprite of the map's own. Layers and free quads then say which sprite, and u, v in its pixels.
+  const sprites = [], spriteIx = new Map(), slotSprite = new Map();
+  const addSprite = (name, sw, sh) => {
+    if (!spriteIx.has(name)) { spriteIx.set(name, sprites.length); sprites.push([name, sw, sh]); }
+    return spriteIx.get(name);
+  };
+  const pix = [M.staticAtlas, M.animAtlas].map(A => A.canvas.getContext('2d').getImageData(0, 0, A.W, A.H));
+  const tileOf = (atlas, slot) => {
+    const key = atlas * 1e7 + slot;
+    if (slotSprite.has(key)) return slotSprite.get(key);
+    const A = atlas ? M.animAtlas : M.staticAtlas, src = pix[atlas];
+    const frames = atlas ? Math.max(1, Math.round(A.W / A.regionW)) : 1;
+    const px = (slot % A.cols) * SLOT + PAD, py = Math.floor(slot / A.cols) * SLOT + PAD;
+    const data = new Uint8ClampedArray(TS * TS * 4 * frames);
+    for (let f = 0; f < frames; f++) for (let y = 0; y < TS; y++) {
+      const from = ((py + y) * A.W + f * (A.regionW || 0) + px) * 4;
+      data.set(src.data.subarray(from, from + TS * 4), ((f * TS + y) * TS) * 4);
+    }
+    const hash = crypto.createHash('sha1').update(Buffer.from(data.buffer)).update(String(frames)).digest('hex').slice(0, 16);
+    const file = path.join(TILES, hash + '.png');
+    if (!fs.existsSync(file)) {
+      const c = createCanvas(TS, TS * frames);
+      const id = c.getContext('2d').createImageData(TS, TS * frames);
+      id.data.set(data);
+      c.getContext('2d').putImageData(id, 0, 0);
+      fs.writeFileSync(file, c.toBuffer('image/png'));
+      // (A1 animation: 0.5 s a frame like RPG Maker, as the VR mod plays it = 10 ticks)
+      if (frames > 1) fs.writeFileSync(file + '.mcmeta', JSON.stringify({ animation: { frametime: 10 } }));
+    }
+    const ix = addSprite('t/' + hash, TS, TS);
+    slotSprite.set(key, ix);
+    return ix;
+  };
+  let offSlot = 0;
+  // -> [sprite, uv in its pixels]
+  const toSprite = (atlas, uv) => {
+    if (atlas >= 2) return [addSprite(voxSpriteName(mapId, atlas), atlasPics[atlas].width, atlasPics[atlas].height), uv];
+    const A = atlas ? M.animAtlas : M.staticAtlas;
+    const mu = uv.reduce((a, c) => a + c[0], 0) / uv.length, mv = uv.reduce((a, c) => a + c[1], 0) / uv.length;
+    const col = Math.min(A.cols - 1, Math.max(0, Math.floor(mu / SLOT))), row = Math.max(0, Math.floor(mv / SLOT));
+    const x0 = col * SLOT + PAD, y0s = row * SLOT + PAD;
+    const local = uv.map(([u, v]) => [u - x0, v - y0s]);
+    if (local.some(([u, v]) => u < -1 || u > TS + 1 || v < -1 || v > TS + 1)) offSlot++;
+    return [tileOf(atlas, row * A.cols + col), local.map(([u, v]) => [Math.min(TS, Math.max(0, u)), Math.min(TS, Math.max(0, v))])];
+  };
+  fs.mkdirSync(TILES, { recursive: true });
+  const atlasPics = [null, null, evAtlas, parAtlas];
+  for (const k of [2, 3]) {
+    const c = createCanvas(atlasPics[k].width, atlasPics[k].height);
+    c.getContext('2d').putImageData(atlasPics[k].getContext('2d').getImageData(0, 0, c.width, c.height), 0, 0);
     fs.writeFileSync(`${base}_vox${k}.png`, c.toBuffer('image/png'));
-    return [w, h];
-  });
+  }
+  for (const k of [0, 1]) fs.rmSync(`${base}_vox${k}.png`, { force: true });    // (version 1's whole atlases)
+  for (const f of faces) for (const l of f.layers) [l.sprite, l.uv] = toSprite(l.atlas, l.uv);
+  for (const f of free) [f.sprite, f.uv] = toSprite(f.atlas, f.uv);
   const w = new Writer();
   w.bytes(Buffer.from('BS2V')); w.i32(VOX_VERSION);
   w.i32(mapId); w.i32(grid.w); w.i32(grid.h); w.i32(sx); w.i32(sy); w.i32(sz); w.i32(y0);
-  w.i32(atl.length); for (const [aw, ah] of atl) { w.i32(aw); w.i32(ah); }
+  w.i32(sprites.length);
+  for (const [name, sw, sh] of sprites) { const b = Buffer.from(name, 'utf8'); w.i16(b.length); w.bytes(b); w.i32(sw); w.i32(sh); }
   for (const t of tops) w.i32(t);
   // solids as runs per column: n, then (from, to) pairs of block y
   for (let z = 0; z < sz; z++) for (let x = 0; x < sx; x++) {
@@ -316,11 +365,11 @@ export async function voxelizeMap(mapId, arrivals) {
   w.i32(faces.length);
   for (const f of faces) {
     w.i16(f.x); w.i16(f.y); w.i16(f.z); w.u8(f.d); w.u8(f.layers.length);
-    for (const l of f.layers) { w.u8(l.atlas); for (const [u, v] of l.uv) { w.f32(u); w.f32(v); } }
+    for (const l of f.layers) { w.u16(l.sprite); for (const [u, v] of l.uv) { w.f32(u); w.f32(v); } }
   }
   w.i32(free.length);
   for (const f of free) {
-    w.i16(f.o[0]); w.i16(f.o[1]); w.i16(f.o[2]); w.u8(f.atlas); w.u8(f.both ? 1 : 0);
+    w.i16(f.o[0]); w.i16(f.o[1]); w.i16(f.o[2]); w.u16(f.sprite); w.u8(f.both ? 1 : 0);
     for (let k = 0; k < 4; k++) { w.f32(f.p[k][0]); w.f32(f.p[k][1]); w.f32(f.p[k][2]); w.f32(f.uv[k][0]); w.f32(f.uv[k][1]); }
     w.f32(f.n[0]); w.f32(f.n[1]); w.f32(f.n[2]);
   }
@@ -328,7 +377,7 @@ export async function voxelizeMap(mapId, arrivals) {
   fs.writeFileSync(base + '.vox', bin);
   const nSolid = solid.reduce((n, v) => n + v, 0);
   return { mapId, name: mapName(mapId), size: [sx, sy, sz], y0, solid: nSolid, faces: faces.length, bare, free: free.length,
-    quads: quads.length, unused: quads.filter(q => !q.used).length, bytes: bin.length, atlas: atl };
+    quads: quads.length, unused: quads.filter(q => !q.used).length, bytes: bin.length, sprites: sprites.length, offSlot };
 }
 
 // ---------------------------------------------------------------------------
@@ -434,12 +483,16 @@ async function parallaxFloor(map, grid, quads) {
   return c;
 }
 
+// The mod's name for a map's own picture k (2 the events', 3 the parallax floor): textures/block/vox/<name>.png
+function voxSpriteName(mapId, k) { return `map${String(mapId).padStart(3, '0')}_${k}`; }
+
 class Writer {
   constructor() { this.buf = Buffer.alloc(1 << 20); this.n = 0; }
   room(k) { if (this.n + k > this.buf.length) { const b = Buffer.alloc(Math.max(this.buf.length * 2, this.n + k)); this.buf.copy(b, 0, 0, this.n); this.buf = b; } }
   bytes(b) { this.room(b.length); b.copy(this.buf, this.n); this.n += b.length; }
   i32(v) { this.room(4); this.buf.writeInt32BE(v, this.n); this.n += 4; }
   i16(v) { this.room(2); this.buf.writeInt16BE(v, this.n); this.n += 2; }
+  u16(v) { this.room(2); this.buf.writeUInt16BE(v, this.n); this.n += 2; }
   u8(v) { this.room(1); this.buf.writeUInt8(v, this.n); this.n += 1; }
   f32(v) { this.room(4); this.buf.writeFloatBE(v, this.n); this.n += 4; }
   done() { return this.buf.subarray(0, this.n); }
@@ -457,7 +510,7 @@ async function main() {
     try {
       await exportMap(id, arrivals, { png2d: false, bonfires });     // (MapNNN.json too: entrances, exits, bonfires)
       const r = await voxelizeMap(id, arrivals);
-      console.log(`Map${String(id).padStart(3, '0')} ${r.size.join('x')} y0=${r.y0} solid=${r.solid} faces=${r.faces} (bare ${r.bare}) free=${r.free} quads=${r.quads} unused=${r.unused} atlas=${JSON.stringify(r.atlas)} ${(r.bytes / 1024).toFixed(0)} KB (${Date.now() - t0} ms) ${r.name}`);
+      console.log(`Map${String(id).padStart(3, '0')} ${r.size.join('x')} y0=${r.y0} solid=${r.solid} faces=${r.faces} (bare ${r.bare}) free=${r.free} quads=${r.quads} unused=${r.unused} sprites=${r.sprites}${r.offSlot ? ' OFF-SLOT=' + r.offSlot : ''} ${(r.bytes / 1024).toFixed(0)} KB (${Date.now() - t0} ms) ${r.name}`);
     } catch (e) {
       console.error(`Map${String(id).padStart(3, '0')} FAILED: ${e.stack || e}`);
     }

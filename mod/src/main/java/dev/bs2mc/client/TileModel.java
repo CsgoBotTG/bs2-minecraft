@@ -194,9 +194,11 @@ public final class TileModel implements DynamicBlockStateModel {
 
     private static final Map<Long, Optional<Part>> VOX_PARTS = new ConcurrentHashMap<>();
     private static volatile TextureAtlas voxAtlasSeen;
+    /** Per map: its .vox's sprites in the block atlas (null: not in the pack). */
+    private static final Map<Integer, TextureAtlasSprite[]> VOX_SPRITES = new ConcurrentHashMap<>();
 
     /**
-     * Block {@code pos} of a map built from its .vox: its open faces (each up to three layers of the VR mod's atlas, a
+     * Block {@code pos} of a map built from its .vox: its open faces (each up to three layers of the VR mod's tiles, a
      * hair apart) and the free quads it keeps (pictures, grilles: drawn whichever way one looks, both sides). Made once
      * per block and kept; null when it shows nothing.
      */
@@ -206,6 +208,7 @@ public final class TileModel implements DynamicBlockStateModel {
         TextureAtlas atlas = Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS);
         if (atlas != voxAtlasSeen) {
             VOX_PARTS.clear();
+            VOX_SPRITES.clear();
             voxAtlasSeen = atlas;
         }
         int x = pos.getX() - m.ox(), y = pos.getY() - m.oy(), z = pos.getZ() - m.oz();
@@ -216,11 +219,14 @@ public final class TileModel implements DynamicBlockStateModel {
     private Part buildVoxPart(VoxMap v, TextureAtlas atlas, int x, int y, int z) {
         VoxMap.Look look = v.looks().get(VoxMap.key(x, y, z));
         if (look == null) return null;
-        TextureAtlasSprite[] sprites = new TextureAtlasSprite[v.atlasSize.length];
-        for (int k = 0; k < sprites.length; k++) {
-            TextureAtlasSprite s = atlas.getSprite(Identifier.fromNamespaceAndPath(dev.bs2mc.Bs2Mc.MODID, "block/vox/" + TilePack.voxSpriteName(v.mapId, k)));
-            sprites[k] = s == atlas.missingSprite() ? null : s;
-        }
+        TextureAtlasSprite[] sprites = VOX_SPRITES.computeIfAbsent(v.mapId, id -> {
+            TextureAtlasSprite[] a = new TextureAtlasSprite[v.sprites.length];
+            for (int k = 0; k < a.length; k++) {
+                TextureAtlasSprite s = atlas.getSprite(Identifier.fromNamespaceAndPath(dev.bs2mc.Bs2Mc.MODID, "block/vox/" + v.sprites[k]));
+                a[k] = s == atlas.missingSprite() ? null : s;
+            }
+            return a;
+        });
         Map<Direction, List<BakedQuad>> quads = new EnumMap<>(Direction.class);
         for (Direction d : Direction.values()) {
             VoxMap.Face f = look.faces()[d.ordinal()];
@@ -228,14 +234,14 @@ public final class TileModel implements DynamicBlockStateModel {
             List<BakedQuad> list = new ArrayList<>(f.layers().length);
             for (int l = 0; l < f.layers().length; l++) {
                 VoxMap.Layer layer = f.layers()[l];
-                TextureAtlasSprite s = layer.atlas() < sprites.length ? sprites[layer.atlas()] : null;
+                TextureAtlasSprite s = layer.sprite() < sprites.length ? sprites[layer.sprite()] : null;
                 if (s == null) continue;
                 float lift = l * 0.002F;
                 float[][] c = CUBE[d.ordinal()];
                 Vector3f[] vs = new Vector3f[4];
                 for (int i = 0; i < 4; i++)
                     vs[i] = new Vector3f(c[i][0] + d.getStepX() * lift, c[i][1] + d.getStepY() * lift, c[i][2] + d.getStepZ() * lift);
-                list.add(pixelQuad(vs, layer.uv(), s, v.atlasSize[layer.atlas()], d, false));
+                list.add(pixelQuad(vs, layer.uv(), s, v.spriteSize[layer.sprite()], d, false));
             }
             // a face no quad of the VR mod's scene lies on (the ground under the map, its outer edge): plain dark, as the
             // VR mod backs its walls
@@ -244,14 +250,14 @@ public final class TileModel implements DynamicBlockStateModel {
         }
         List<BakedQuad> inside = new ArrayList<>();
         for (VoxMap.Free q : look.free()) {
-            TextureAtlasSprite s = q.atlas() < sprites.length ? sprites[q.atlas()] : null;
+            TextureAtlasSprite s = q.sprite() < sprites.length ? sprites[q.sprite()] : null;
             if (s == null) continue;
             Vector3f[] vs = new Vector3f[4];
             for (int i = 0; i < 4; i++) vs[i] = new Vector3f(q.pos()[i * 3], q.pos()[i * 3 + 1], q.pos()[i * 3 + 2]);
             float[] n = q.normal();
             Direction d = Direction.getApproximateNearest(n[0], n[1], n[2]);
-            inside.add(pixelQuad(vs, q.uv(), s, v.atlasSize[q.atlas()], d, false));
-            if (q.bothSides()) inside.add(pixelQuad(vs, q.uv(), s, v.atlasSize[q.atlas()], d.getOpposite(), true));
+            inside.add(pixelQuad(vs, q.uv(), s, v.spriteSize[q.sprite()], d, false));
+            if (q.bothSides()) inside.add(pixelQuad(vs, q.uv(), s, v.spriteSize[q.sprite()], d.getOpposite(), true));
         }
         if (quads.isEmpty() && inside.isEmpty()) return null;
         return new Part(quads, inside, fallback);

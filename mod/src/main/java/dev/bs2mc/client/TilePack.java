@@ -51,37 +51,104 @@ public final class TilePack {
     }
 
     /**
-     * The texture atlases of the maps voxelized on this computer (tools/voxelize-map.mjs writes MapNNN_vox0.png, the
-     * VR mod's tiles, _vox1.png the first frame of its animated ones, _vox2.png the events' pictures, _vox3.png a parallax
-     * floor, beside MapNNN.vox): as
-     * {@code bs2mc:block/vox/mapNNN_k}, which {@link TileModel} draws the blocks of those maps with.
+     * The pictures of the maps voxelized on this computer (tools/voxelize-map.mjs, beside the MapNNN.vox files): the
+     * tiles of all of them in {@code tiles/} (one picture a tile, named by its pixels, so maps share them; an animated
+     * one as a strip of frames with its .mcmeta) and each map's own {@code MapNNN_vox2.png} (the events' pictures) and
+     * {@code _vox3.png} (a parallax floor): as {@code bs2mc:block/vox/t/<hash>} and {@code bs2mc:block/vox/mapNNN_k},
+     * which {@link TileModel} draws the blocks of those maps with.
      */
-    private static int voxAtlases(Path root) throws IOException {
+    private static int voxPictures(Path root) throws IOException {
         Path dir = root.resolve("assets").resolve(Bs2Mc.MODID).resolve("textures").resolve("block").resolve("vox");
-        Files.createDirectories(dir);
+        Files.createDirectories(dir.resolve("t"));
         Path maps = dev.bs2mc.map.MapBuilder.mapsDir();
-        if (!Files.isDirectory(maps)) return 0;
-        int n = 0;
-        try (var list = Files.list(maps)) {
+        // only what the maps there draw with: the block atlas holds every picture at once (all 410 maps: ~95 Mpx)
+        java.util.Set<String> want = new java.util.HashSet<>();
+        if (Files.isDirectory(maps)) try (var list = Files.list(maps)) {
             for (Path vox : (Iterable<Path>) list::iterator) {
-                String name = vox.getFileName().toString();
-                if (!name.matches("Map\\d{3}\\.vox")) continue;
-                int id = Integer.parseInt(name.substring(3, 6));
-                for (int k = 0; k < 4; k++) {          // tiles, animated tiles' frame 0, events' pictures, parallax floor
-                    Path png = dev.bs2mc.map.VoxMap.atlasOf(maps, id, k);
-                    if (!Files.exists(png)) continue;
-                    Path to = dir.resolve(voxSpriteName(id, k) + ".png");
-                    if (!Files.exists(to) || Files.size(to) != Files.size(png) || Files.getLastModifiedTime(to).compareTo(Files.getLastModifiedTime(png)) < 0)
-                        Files.copy(png, to, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                    n++;
+                if (!vox.getFileName().toString().matches("Map\\d{3}\\.vox")) continue;
+                try {
+                    java.util.Collections.addAll(want, dev.bs2mc.map.VoxMap.spriteNames(vox));
+                } catch (IOException e) {
+                    LOGGER.warn("BS2: {}", e.getMessage());
                 }
             }
         }
+        long pixels = 0;
+        int n = 0;
+        for (String name : want) {
+            Path from = name.startsWith("t/") ? dev.bs2mc.map.VoxMap.tilesOf(maps).resolve(name.substring(2) + ".png")
+                    : dev.bs2mc.map.VoxMap.pictureOf(maps, Integer.parseInt(name.substring(3, 6)), name.charAt(7) - '0');
+            if (!Files.exists(from)) continue;
+            Path to = dir.resolve(name + ".png");
+            copyIfNewer(from, to);
+            Path meta = from.resolveSibling(from.getFileName() + ".mcmeta");
+            if (Files.exists(meta)) copyIfNewer(meta, to.resolveSibling(to.getFileName() + ".mcmeta"));
+            pixels += Files.size(from) > 0 ? pictureSize(to) : 0;
+            n++;
+        }
+        // and nothing else (a map voxelized again, or taken away: its pictures leave the atlas)
+        try (var old = Files.walk(dir)) {
+            for (Path f : (Iterable<Path>) old::iterator) {
+                if (!Files.isRegularFile(f)) continue;
+                String rel = dir.relativize(f).toString().replace('\\', '/').replaceAll("\\.png(\\.mcmeta)?$", "");
+                if (!want.contains(rel)) Files.delete(f);
+            }
+        }
+        LOGGER.info("BS2: {} pictures of voxelized maps in the pack ({} Mpx)", n, pixels / 1_000_000);
+        if (pixels > 64_000_000L)
+            LOGGER.warn("BS2: the maps' pictures are {} Mpx: the block atlas may not fit the graphics card - voxelize only the maps you play", pixels / 1_000_000);
         return n;
     }
 
-    static String voxSpriteName(int mapId, int atlas) {
-        return String.format("map%03d_%d", mapId, atlas);
+    /**
+     * A sheet as a PNG whose sides are whole 16 pixels (transparent past the picture): one sheet 272 x 351 took the
+     * block atlas's mipmaps away (Minecraft keeps them only as far as every sprite's size halves evenly), and far
+     * tiles shimmered. The tiles' pixels stay where they were (TileModel reads the sprite's size).
+     */
+    private static void writePadded(byte[] bytes, Path png) throws IOException {
+        try (com.mojang.blaze3d.platform.NativeImage img = com.mojang.blaze3d.platform.NativeImage.read(bytes)) {
+            int w = img.getWidth(), h = img.getHeight(), pw = (w + 15) / 16 * 16, ph = (h + 15) / 16 * 16;
+            if (pw == w && ph == h) { Files.write(png, bytes); return; }
+            try (com.mojang.blaze3d.platform.NativeImage out = new com.mojang.blaze3d.platform.NativeImage(pw, ph, true)) {
+                for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) out.setPixel(x, y, img.getPixel(x, y));
+                out.writeToFile(png);
+            }
+        }
+    }
+
+    /**
+     * The tilesets of the maps that are built by cells (exported, MapNNN.json, but not voxelized): only their sheets go
+     * in the block atlas - a voxelized map draws with its own pictures, and all 234 sheets made it 16384 x 8192.
+     */
+    private static Set<Integer> cellTilesets() throws IOException {
+        Set<Integer> ids = new HashSet<>();
+        Path maps = dev.bs2mc.map.MapBuilder.mapsDir();
+        if (!Files.isDirectory(maps)) return ids;
+        java.util.regex.Pattern tileset = java.util.regex.Pattern.compile("\"tileset\":\\{\"id\":(\\d+)");
+        try (var list = Files.list(maps)) {
+            for (Path json : (Iterable<Path>) list::iterator) {
+                String name = json.getFileName().toString();
+                if (!name.matches("Map\\d{3}\\.json") || Files.exists(json.resolveSibling(name.replace(".json", ".vox")))) continue;
+                byte[] head;
+                try (var in = Files.newInputStream(json)) { head = in.readNBytes(4096); }
+                var m = tileset.matcher(new String(head, StandardCharsets.UTF_8));
+                if (m.find()) ids.add(Integer.parseInt(m.group(1)));
+            }
+        }
+        return ids;
+    }
+
+    /** Width x height of a PNG (its header). */
+    private static long pictureSize(Path png) throws IOException {
+        try (var in = new java.io.DataInputStream(Files.newInputStream(png))) {
+            in.skipNBytes(16);
+            return (long) in.readInt() * in.readInt();
+        }
+    }
+
+    private static void copyIfNewer(Path from, Path to) throws IOException {
+        if (!Files.exists(to) || Files.size(to) != Files.size(from) || Files.getLastModifiedTime(to).compareTo(Files.getLastModifiedTime(from)) < 0)
+            Files.copy(from, to, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
     }
 
     /** Writes (or brings up to date) the pack; null without the game. */
@@ -96,19 +163,32 @@ public final class TilePack {
                     + "\"min_format\":[" + FORMAT + ",0],\"max_format\":[" + FORMAT + ",0]}}", StandardCharsets.UTF_8);
             Set<String> done = new HashSet<>();
             int n = 0;
+            Set<Integer> cellMaps = cellTilesets();
             for (TilesetData ts : Bs2Game.tilesets()) {
-                if (ts == null) continue;
+                if (ts == null || !cellMaps.contains(ts.id())) continue;
                 for (String sheet : ts.sheets()) {
                     if (sheet.isEmpty() || !done.add(sheet)) continue;
                     String path = files.find("Graphics/Tilesets", sheet, ".png");
                     if (path == null) continue;                 // an RTP sheet without the RTP
                     Path png = dir.resolve(TilesetData.sheetKey(sheet) + ".png");
                     byte[] bytes = files.read(path);
-                    if (!Files.exists(png) || Files.size(png) != bytes.length) Files.write(png, bytes);
+                    Path stamp = dir.resolve(TilesetData.sheetKey(sheet) + ".len");
+                    String len = String.valueOf(bytes.length);
+                    if (!Files.exists(png) || !Files.exists(stamp) || !Files.readString(stamp).equals(len)) {
+                        writePadded(bytes, png);
+                        Files.writeString(stamp, len);
+                    }
                     n++;
                 }
             }
-            n += voxAtlases(root);
+            try (var old = Files.list(dir)) {             // (sheets no map built by cells draws with: out of the atlas)
+                for (Path f : (Iterable<Path>) old::iterator) {
+                    String key = f.getFileName().toString().replaceAll("\\.(png|len)$", "");
+                    if (Bs2Game.tilesets().stream().noneMatch(ts -> ts != null && cellMaps.contains(ts.id())
+                            && ts.sheets().stream().anyMatch(sh -> !sh.isEmpty() && TilesetData.sheetKey(sh).equals(key)))) Files.delete(f);
+                }
+            }
+            n += voxPictures(root);
             LOGGER.info("BS2 tiles pack: {} sheets in {}", n, root);
             return root;
         } catch (IOException | RuntimeException e) {
