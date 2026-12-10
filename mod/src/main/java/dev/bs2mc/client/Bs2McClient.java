@@ -24,9 +24,13 @@ public class Bs2McClient {
             event.registerModel(net.minecraft.resources.Identifier.fromNamespaceAndPath(dev.bs2mc.Bs2Mc.MODID, "standee"), TileModel.Unbaked.STANDEE_CODEC);
         });
         modEventBus.addListener((net.neoforged.neoforge.event.AddPackFindersEvent event) -> {
-            if (event.getPackType() == net.minecraft.server.packs.PackType.CLIENT_RESOURCES) event.addRepositorySource(TilePack::load);
+            if (event.getPackType() == net.minecraft.server.packs.PackType.CLIENT_RESOURCES) {
+                event.addRepositorySource(TilePack::load);
+                event.addRepositorySource(GameAudio::load);
+            }
         });
         dev.bs2mc.net.MapLayoutPayload.receiver = ClientMaps::set;
+        GameAudio.register();
         DevShotClient.register();                        // development only (-Dbs2mc.devShot=true)
     }
 

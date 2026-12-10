@@ -53,6 +53,15 @@ public final class Interpreter {
         default java.util.function.BooleanSupplier route(int target, dev.bs2mc.data.RObject route, int mapId, int eventId) {
             return null;
         }
+
+        /**
+         * The game's sound: {@code kind} "bgm", "bgs", "me", "se" with its RPG::AudioFile (null with {@code fade}: fade
+         * that one out over so many seconds), "save" / "resume" (the music), "battle" (the music of the fights to come).
+         */
+        default void audio(String kind, dev.bs2mc.data.RObject file, int fade) {}
+
+        /** A fight of the event's is over (0 won, 1 escaped, 2 lost): the music before it comes back. */
+        default void battleOver(int result) {}
     }
 
     /** A battle an event started: -1 while it goes on, then 0 won, 1 escaped, 2 lost; 3: lost and not allowed to (game over). */
@@ -137,6 +146,10 @@ public final class Interpreter {
     }
 
     /** The music chosen just before the battle (132) is not the usual battle music: a boss fight, as the VR mod tells. */
+    private static dev.bs2mc.data.RObject audioFile(Cmd c) {
+        return !c.params().isEmpty() && c.params().get(0) instanceof dev.bs2mc.data.RObject o ? o : null;
+    }
+
     private static boolean bossMusic(Frame f) {
         for (int k = f.index - 1; k >= 0; k--) {
             Cmd c = f.list.get(k);
@@ -229,6 +242,7 @@ public final class Interpreter {
                     int r = battle.result();
                     if (r < 0) return;
                     battle = null;
+                    host.battleOver(r);
                     if (r == 3) { stack.clear(); return; }   // lost where losing is not allowed: the game would end
                     f.branch.put(indent, r);
                     break;
@@ -246,6 +260,16 @@ public final class Interpreter {
             case 601 -> { if (f.branch.getOrDefault(indent, -1) != 0) skip(f); }
             case 602 -> { if (f.branch.getOrDefault(indent, -1) != 1) skip(f); }
             case 603 -> { if (f.branch.getOrDefault(indent, -1) != 2) skip(f); }
+            case 241 -> host.audio("bgm", audioFile(c), 0);
+            case 242 -> host.audio("bgm", null, c.i(0));
+            case 243 -> host.audio("save", null, 0);
+            case 244 -> host.audio("resume", null, 0);
+            case 245 -> host.audio("bgs", audioFile(c), 0);
+            case 246 -> host.audio("bgs", null, c.i(0));
+            case 249 -> host.audio("me", audioFile(c), 0);
+            case 250 -> host.audio("se", audioFile(c), 0);
+            case 132 -> host.audio("battle", audioFile(c), 0);
+            case 251 -> {}                                  // (stop sound effects: they are short)
             default -> skipped++;
         }
         f.index++;

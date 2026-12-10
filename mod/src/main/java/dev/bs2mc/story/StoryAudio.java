@@ -1,0 +1,94 @@
+package dev.bs2mc.story;
+
+import dev.bs2mc.data.RObject;
+import dev.bs2mc.map.MapWorld;
+import dev.bs2mc.net.AudioPayload;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.neoforge.network.PacketDistributor;
+
+import java.util.HashSet;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * The game's sound on the server, as RPG Maker keeps it: the music and the background sound playing now (each player
+ * in Wonderland hears them, one who comes later too), the music saved by Save BGM, that of the fights (Change Battle
+ * BGM), the music of a map the party comes to (its autoplay), the fight's music and the one before it after.
+ */
+public final class StoryAudio {
+    private static AudioPayload bgm, bgs, saved, beforeBattle;
+    private static RObject battleBgm;                       // (Change Battle BGM; null: the system's)
+    private static int lastMap;
+    private static final Set<UUID> heard = new HashSet<>();
+
+    private StoryAudio() {}
+
+    public static void reset() {
+        bgm = bgs = saved = beforeBattle = null;
+        battleBgm = null;
+        lastMap = 0;
+        heard.clear();
+    }
+
+    private static AudioPayload of(String kind, RObject f) {
+        return new AudioPayload(kind, f == null ? "" : f.s("name"), f == null ? 100 : f.i("volume"), f == null ? 100 : f.i("pitch"), 0);
+    }
+
+    /** What an event plays (Interpreter.Host#audio). */
+    static void play(MinecraftServer server, String kind, RObject file, int fade) {
+        switch (kind) {
+            case "bgm" -> { bgm = file == null ? null : of("bgm", file); send(server, file == null ? new AudioPayload("bgm", "", 0, 0, fade) : bgm); }
+            case "bgs" -> { bgs = file == null ? null : of("bgs", file); send(server, file == null ? new AudioPayload("bgs", "", 0, 0, fade) : bgs); }
+            case "save" -> saved = bgm;
+            case "resume" -> { bgm = saved; send(server, bgm != null ? bgm : new AudioPayload("bgm", "", 0, 0, 0)); }
+            case "battle" -> battleBgm = file;
+            default -> { if (file != null) send(server, of(kind, file)); }      // me, se
+        }
+    }
+
+    /** A fight begins: its music (the troop's own - a boss's -, else the one chosen for fights, else the system's). */
+    static void battleStarts(MinecraftServer server, StoryData.Troop troop) {
+        beforeBattle = bgm;
+        RObject music = troop != null && troop.music() != null ? troop.music() : battleBgm != null ? battleBgm : StoryData.systemAudio("battle_bgm");
+        if (music == null || music.s("name").isEmpty()) return;
+        bgm = of("bgm", music);
+        send(server, bgm);
+    }
+
+    /** It is over: won, the victory tune; the music from before. */
+    static void battleOver(MinecraftServer server, int result) {
+        if (result == 0) {
+            RObject me = StoryData.systemAudio("battle_end_me");
+            if (me != null && !me.s("name").isEmpty()) send(server, of("me", me));
+        }
+        bgm = beforeBattle;
+        beforeBattle = null;
+        send(server, bgm != null ? bgm : new AudioPayload("bgm", "", 0, 0, 1));
+    }
+
+    /** Every tick: the party came to another map (its music, if it has its own); players who came since hear what plays. */
+    static void tick(MinecraftServer server, int partyMap) {
+        if (partyMap != lastMap && partyMap > 0) {
+            RObject[] a = StoryData.mapAudio(partyMap);
+            if (a[0] != null && !a[0].s("name").isEmpty()) play(server, "bgm", a[0], 0);
+            if (a[1] != null && !a[1].s("name").isEmpty()) play(server, "bgs", a[1], 0);
+        }
+        if (partyMap > 0) lastMap = partyMap;
+        ServerLevel w = server.getLevel(MapWorld.WONDERLAND);
+        if (w == null) return;
+        for (ServerPlayer p : w.players()) {
+            if (!heard.add(p.getUUID())) continue;
+            if (bgm != null) PacketDistributor.sendToPlayer(p, bgm);
+            if (bgs != null) PacketDistributor.sendToPlayer(p, bgs);
+        }
+        heard.removeIf(id -> w.getPlayerByUUID(id) == null);
+    }
+
+    private static void send(MinecraftServer server, AudioPayload p) {
+        ServerLevel w = server.getLevel(MapWorld.WONDERLAND);
+        if (w == null) return;
+        for (ServerPlayer pl : w.players()) PacketDistributor.sendToPlayer(pl, p);
+    }
+}

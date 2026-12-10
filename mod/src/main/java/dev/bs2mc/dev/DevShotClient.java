@@ -48,6 +48,10 @@ public final class DevShotClient {
         ticks++;
         if (ticks == 1) mc.options.hideGui = true;
         // -Dbs2mc.devShotCmd="bs2 switch 14 on;...": commands before the shots (flags a scene needs)
+        if (ticks == 3) {                                // the game's sounds: the pack hands them over (no sound device here)
+            var id = dev.bs2mc.client.GameAudio.idForCheck("se", "Move");
+            LOGGER.info("devShot: sound {} {}", id, mc.getResourceManager().getResource(net.minecraft.client.resources.sounds.Sound.SOUND_LISTER.idToFile(id)).isPresent() ? "found" : "MISSING");
+        }
         if (ticks == 2 && System.getProperty("bs2mc.devShotCmd") != null)
             for (String c : System.getProperty("bs2mc.devShotCmd").split(";")) if (!c.isBlank()) mc.player.connection.sendCommand(c.trim());
         dev.bs2mc.map.MapLayout m = DevShot.MAP > 0 ? dev.bs2mc.client.ClientMaps.find(DevShot.MAP) : null;

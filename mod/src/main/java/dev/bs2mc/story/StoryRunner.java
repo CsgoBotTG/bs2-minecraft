@@ -70,6 +70,7 @@ public final class StoryRunner {
         current = null;
         PARALLEL.clear();
         PARALLEL_PAGE.clear();
+        StoryAudio.reset();
         owner = null;
         shown = null;
         spent.clear();
@@ -211,6 +212,7 @@ public final class StoryRunner {
 
     /** Every server tick. */
     public static void tick(MinecraftServer server) {
+        StoryAudio.tick(server, partyMap(server));
         parallel(server);
         if (current == null) {
             autorun(server);
@@ -326,6 +328,11 @@ public final class StoryRunner {
         public java.util.function.BooleanSupplier route(int target, dev.bs2mc.data.RObject route, int mapId, int eventId) {
             return new ServerHost(server).route(target, route, mapId, eventId);
         }
+
+        @Override
+        public void audio(String kind, dev.bs2mc.data.RObject file, int fade) {
+            StoryAudio.play(server, kind, file, fade);
+        }
     }
 
     private record ServerHost(MinecraftServer server) implements Interpreter.Host {
@@ -359,7 +366,19 @@ public final class StoryRunner {
             StoryData.Troop troop = StoryData.troop(troopId);
             if (troop == null) return () -> 0;                      // (no such troop: as the game, nothing to fight)
             LOGGER.info("BS2 story: battle with troop {} ({}){}", troopId, troop.name(), boss ? ", a boss" : "");
-            return StoryBattle.start(who, m, troop, StoryData.event(m.mapId(), eventId), canEscape, canLose, boss);
+            StoryBattle b = StoryBattle.start(who, m, troop, StoryData.event(m.mapId(), eventId), canEscape, canLose, boss);
+            if (b != null) StoryAudio.battleStarts(server, troop);
+            return b;
+        }
+
+        @Override
+        public void battleOver(int result) {
+            StoryAudio.battleOver(server, result);
+        }
+
+        @Override
+        public void audio(String kind, dev.bs2mc.data.RObject file, int fade) {
+            StoryAudio.play(server, kind, file, fade);
         }
 
         @Override

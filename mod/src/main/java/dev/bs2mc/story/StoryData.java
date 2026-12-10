@@ -60,7 +60,7 @@ public final class StoryData {
     public record Member(int enemyId, int x, int y, boolean hidden) {}
 
     /** A troop (Troops.rvdata2): its members, and whether its own battle events change the music (a boss's). */
-    public record Troop(int id, String name, List<Member> members, boolean ownMusic) {}
+    public record Troop(int id, String name, List<Member> members, boolean ownMusic, RObject music) {}
 
     private static final Map<Integer, List<Event>> MAPS = new ConcurrentHashMap<>();
     private static final Map<Integer, java.util.Optional<Passage>> PASSAGE = new ConcurrentHashMap<>();
@@ -119,6 +119,8 @@ public final class StoryData {
         actorNames = null;
         troops = null;
         battleBgm = null;
+        SYSTEM_AUDIO.clear();
+        MAP_AUDIO.clear();
     }
 
     /** The events of map {@code mapId} (empty without the game or the map). */
@@ -182,10 +184,14 @@ public final class StoryData {
                             for (Object mo : t.list("members"))
                                 if (mo instanceof RObject m) members.add(new Member(m.i("enemy_id"), m.i("x"), m.i("y"), m.b("hidden")));
                             boolean music = false;
+                            RObject bgm = null;                     // (the first music its battle events play: a boss's)
                             for (Object po : t.list("pages"))
                                 if (po instanceof RObject pg) for (Object co : pg.list("list"))
-                                    if (co instanceof RObject c && (c.i("code") == 241 || c.i("code") == 132)) music = true;
-                            all.add(new Troop(t.i("id"), t.s("name"), List.copyOf(members), music));
+                                    if (co instanceof RObject c && (c.i("code") == 241 || c.i("code") == 132)) {
+                                        music = true;
+                                        if (bgm == null && c.list("parameters").size() > 0 && c.list("parameters").get(0) instanceof RObject b) bgm = b;
+                                    }
+                            all.add(new Troop(t.i("id"), t.s("name"), List.copyOf(members), music, bgm));
                         }
                 } catch (Exception ex) {
                     com.mojang.logging.LogUtils.getLogger().warn("BS2: no troops: {}", ex.toString());
@@ -211,6 +217,36 @@ public final class StoryData {
             battleBgm = b;
         }
         return b;
+    }
+
+    private static final Map<String, java.util.Optional<RObject>> SYSTEM_AUDIO = new ConcurrentHashMap<>();
+    private static final Map<Integer, RObject[]> MAP_AUDIO = new ConcurrentHashMap<>();
+
+    /** A sound of System.rvdata2 ("battle_bgm", "battle_end_me"...): an RPG::AudioFile, or null. */
+    public static RObject systemAudio(String key) {
+        return SYSTEM_AUDIO.computeIfAbsent(key, k -> {
+            GameFiles files = Bs2Game.files();
+            try {
+                if (files != null && files.loadData("System") instanceof RObject sys) return java.util.Optional.ofNullable(sys.o(k));
+            } catch (Exception ignored) {
+                // no system data: no such sound
+            }
+            return java.util.Optional.empty();
+        }).orElse(null);
+    }
+
+    /** The music and background sound map {@code mapId} plays when the party comes ({bgm, bgs}, null where it does not). */
+    public static RObject[] mapAudio(int mapId) {
+        return MAP_AUDIO.computeIfAbsent(mapId, id -> {
+            GameFiles files = Bs2Game.files();
+            try {
+                if (files != null && files.loadData(String.format(Locale.ROOT, "Map%03d", id)) instanceof RObject map)
+                    return new RObject[] {map.b("autoplay_bgm") ? map.o("bgm") : null, map.b("autoplay_bgs") ? map.o("bgs") : null};
+            } catch (Exception ignored) {
+                // no such map: nothing plays
+            }
+            return new RObject[2];
+        });
     }
 
     /** The name of actor {@code id} (for \N[n] in messages); "" when unknown. */
