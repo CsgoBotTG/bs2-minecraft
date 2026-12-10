@@ -46,6 +46,12 @@ public final class BattlerTextures {
         return LOADED.computeIfAbsent("face:" + name, key -> load("Graphics/Faces", "face/", name, 0));
     }
 
+    /** A character sheet (Graphics/Characters: people, monsters, doors, things) - pixel art, drawn sharp. */
+    public static Identifier character(String name) {
+        if (name.isEmpty()) return MissingTextureAtlasSprite.getLocation();
+        return LOADED.computeIfAbsent("char:" + name, key -> load("Graphics/Characters", "character/", name, 0));
+    }
+
     private static Identifier load(String folder, String prefix, String battler, int hue) {
         GameFiles files = Bs2Game.files();
         String path = files == null ? null : files.find(folder, battler, ".png");
@@ -62,7 +68,8 @@ public final class BattlerTextures {
             }
             Identifier id = Identifier.fromNamespaceAndPath(Bs2Mc.MODID, prefix + safe(battler) + "_" + hue);
             SIZES.put(id, new int[] {image.getWidth(), image.getHeight()});
-            Minecraft.getInstance().getTextureManager().register(id, new SmoothTexture("bs2mc battler " + battler, image));
+            if (prefix.equals("character/")) Minecraft.getInstance().getTextureManager().register(id, new DynamicTexture(() -> "bs2mc character " + battler, image));
+            else Minecraft.getInstance().getTextureManager().register(id, new SmoothTexture("bs2mc battler " + battler, image));
             return id;
         } catch (IOException | RuntimeException e) {
             LOGGER.warn("Could not load enemy picture {}", path, e);

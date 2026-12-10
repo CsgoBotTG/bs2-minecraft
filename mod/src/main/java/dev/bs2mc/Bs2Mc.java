@@ -69,6 +69,10 @@ public class Bs2Mc {
     public static final DeferredHolder<EntityType<?>, EntityType<Bs2Enemy>> ENEMY = ENTITIES.registerEntityType("enemy",
             Bs2Enemy::new, MobCategory.MONSTER, b -> b.sized(0.8F, 2.4F).clientTrackingRange(10).updateInterval(1));   // every tick: a lunge must read on time
 
+    /** One of the game's events on a map (dev.bs2mc.story.MapEvents): its picture, a cell wide, in the way or not. */
+    public static final DeferredHolder<EntityType<?>, EntityType<dev.bs2mc.entity.MapEventEntity>> MAP_EVENT = ENTITIES.registerEntityType("map_event",
+            dev.bs2mc.entity.MapEventEntity::new, MobCategory.MISC, b -> b.sized(1.8F, 2.8F).clientTrackingRange(10).updateInterval(20).noSummon());
+
     /** Bonfire (костёр): rest to heal and set the respawn point - BLACK SOULS II's checkpoint. */
     public static final DeferredBlock<BonfireBlock> BONFIRE = BLOCKS.registerBlock("bonfire", BonfireBlock::new,
             p -> p.mapColor(MapColor.PODZOL).strength(-1.0F, 3600000.0F)    // unbreakable, like bedrock (adventure world)
@@ -134,9 +138,15 @@ public class Bs2Mc {
         });
         // the game's events: the one running goes on, autoruns start (dev.bs2mc.story)
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.tick.ServerTickEvent.Post event) ->
-                dev.bs2mc.story.StoryRunner.tick(event.getServer()));
+            {
+                dev.bs2mc.story.StoryRunner.tick(event.getServer());
+                dev.bs2mc.story.MapEvents.tick(event.getServer());
+            });
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.server.ServerStoppedEvent event) ->
-                dev.bs2mc.story.StoryRunner.reset());
+            {
+                dev.bs2mc.story.StoryRunner.reset();
+                dev.bs2mc.story.MapEvents.reset();
+            });
         modEventBus.addListener(EvadePayload::register);
         Bs2McGameTests.register(modEventBus);
         DevShot.register();                              // development only (-Dbs2mc.devShot=true)

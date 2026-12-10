@@ -1,0 +1,102 @@
+package dev.bs2mc.entity;
+
+import net.minecraft.network.syncher.EntityDataAccessor;
+import net.minecraft.network.syncher.EntityDataSerializers;
+import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.storage.ValueInput;
+import net.minecraft.world.level.storage.ValueOutput;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * One of the game's events standing on a map (a person, a monster, a door, a chest...) as the page that is on now
+ * shows it: its character sheet (Graphics/Characters), which of its characters, the way it faces, its pattern. The
+ * server sets them ({@link dev.bs2mc.story.MapEvents}); each client draws the picture from its own copy of the game.
+ * How it is drawn: {@link #BILLBOARD} turned to the camera (and showing the side the camera sees, as the VR mod's
+ * people do), {@link #PLANE} upright, the way its yaw says (a door in its doorway, a thing on a wall), {@link #LYING}
+ * flat on the floor. One in the way ("same as characters", not "through") cannot be walked through: a closed door
+ * shuts its way. Not saved with the world: the server puts the events of the party's map back when they are gone.
+ */
+public class MapEventEntity extends Entity {
+    public static final int BILLBOARD = 0, PLANE = 1, LYING = 2;
+
+    private static final EntityDataAccessor<String> SHEET = SynchedEntityData.defineId(MapEventEntity.class, EntityDataSerializers.STRING);
+    private static final EntityDataAccessor<Integer> INDEX = SynchedEntityData.defineId(MapEventEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Integer> DIR = SynchedEntityData.defineId(MapEventEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Integer> PATTERN = SynchedEntityData.defineId(MapEventEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Integer> MODE = SynchedEntityData.defineId(MapEventEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Float> SCALE = SynchedEntityData.defineId(MapEventEntity.class, EntityDataSerializers.FLOAT);
+    private static final EntityDataAccessor<Boolean> SOLID = SynchedEntityData.defineId(MapEventEntity.class, EntityDataSerializers.BOOLEAN);
+
+    public int mapId, eventId;
+
+    public MapEventEntity(EntityType<? extends MapEventEntity> type, Level level) {
+        super(type, level);
+        this.noPhysics = true;
+        this.setNoGravity(true);
+        this.setInvulnerable(true);
+    }
+
+    @Override
+    protected void defineSynchedData(SynchedEntityData.Builder b) {
+        b.define(SHEET, "").define(INDEX, 0).define(DIR, 2).define(PATTERN, 1).define(MODE, BILLBOARD).define(SCALE, 1.0F).define(SOLID, false);
+    }
+
+    /** What it shows (the page that is on; an empty sheet: nothing - no page is on, or it shows no picture). */
+    public void show(String sheet, int index, int dir, int pattern, boolean solid) {
+        if (!sheet.equals(entityData.get(SHEET))) entityData.set(SHEET, sheet);
+        if (index != entityData.get(INDEX)) entityData.set(INDEX, index);
+        if (dir != entityData.get(DIR)) entityData.set(DIR, dir);
+        if (pattern != entityData.get(PATTERN)) entityData.set(PATTERN, pattern);
+        boolean s = solid && !sheet.isEmpty();
+        if (s != entityData.get(SOLID)) entityData.set(SOLID, s);
+    }
+
+    public void place(int mode, float scale) {
+        entityData.set(MODE, mode);
+        entityData.set(SCALE, scale);
+    }
+
+    public String sheet() { return entityData.get(SHEET); }
+    public int index() { return entityData.get(INDEX); }
+    public int dir() { return entityData.get(DIR); }
+    public int pattern() { return entityData.get(PATTERN); }
+    public int mode() { return entityData.get(MODE); }
+    public float scale() { return entityData.get(SCALE); }
+    public boolean solid() { return entityData.get(SOLID); }
+
+    @Override
+    public boolean canBeCollidedWith(@Nullable Entity other) {
+        return solid();
+    }
+
+    @Override
+    public boolean isPushable() {
+        return false;
+    }
+
+    @Override
+    public boolean isPickable() {
+        return false;
+    }
+
+    @Override
+    public boolean shouldBeSaved() {
+        return false;
+    }
+
+    @Override
+    public boolean hurtServer(ServerLevel level, DamageSource source, float damage) {
+        return false;
+    }
+
+    @Override
+    protected void readAdditionalSaveData(ValueInput input) {}
+
+    @Override
+    protected void addAdditionalSaveData(ValueOutput output) {}
+}

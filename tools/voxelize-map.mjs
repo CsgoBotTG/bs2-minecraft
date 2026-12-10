@@ -148,7 +148,8 @@ export async function voxelizeMap(mapId, arrivals) {
   const quads = sceneQuads(M);
   // more atlases: [2] the events' pictures (never a face's layer: always free quads), [3] the parallax floor
   const nScene = quads.length;
-  const evAtlas = await eventPictures(map, view, quads);
+  const living = [];
+  const evAtlas = await eventPictures(map, view, quads, living);
   for (let k = nScene; k < quads.length; k++) prepare(quads[k]).decal = true;
   const nEv = quads.length;
   const parAtlas = await parallaxFloor(map, grid, quads);
@@ -374,10 +375,12 @@ export async function voxelizeMap(mapId, arrivals) {
     w.f32(f.n[0]); w.f32(f.n[1]); w.f32(f.n[2]);
   }
   const bin = zlib.gzipSync(w.done());
+  // the living events: where the mod puts their entities (blocks from the map's corner, as the .vox)
+  fs.writeFileSync(base + '_events.json', JSON.stringify({ format: 1, mapId, events: living }));
   fs.writeFileSync(base + '.vox', bin);
   const nSolid = solid.reduce((n, v) => n + v, 0);
   return { mapId, name: mapName(mapId), size: [sx, sy, sz], y0, solid: nSolid, faces: faces.length, bare, free: free.length,
-    quads: quads.length, unused: quads.filter(q => !q.used).length, bytes: bin.length, sprites: sprites.length, offSlot };
+    quads: quads.length, unused: quads.filter(q => !q.used).length, bytes: bin.length, sprites: sprites.length, offSlot, living: living.length };
 }
 
 // ---------------------------------------------------------------------------
@@ -396,14 +399,26 @@ const FACING = {           // a side of a block: normal, and right as one looks 
 // (eyes on the side-view tower, a door in its doorway), lying on the floor (corpses, blood, things below the player),
 // else upright as a cross. Still pictures: they do not move or change yet (that is the event interpreter's work).
 // Adds them to quads as atlas 2; returns that atlas (a canvas).
-async function eventPictures(map, view, quads) {
+async function eventPictures(map, view, quads, living) {
   const frames = [];
+  const conditional = c => c.switch1_valid || c.switch2_valid || c.self_switch_valid || c.item_valid || c.actor_valid
+    || (c.variable_valid && c.variable_value > 0);
   for (const ev of map.events.values()) {
     let page = null;
-    for (let i = ev.pages.length - 1; i >= 0 && !page; i--) {
-      const c = ev.pages[i].condition;
-      if (!(c.switch1_valid || c.switch2_valid || c.self_switch_valid || c.item_valid || c.actor_valid
-          || (c.variable_valid && c.variable_value > 0))) page = ev.pages[i];
+    for (let i = ev.pages.length - 1; i >= 0 && !page; i--) if (!conditional(ev.pages[i].condition)) page = ev.pages[i];
+    // what it shows can change (pages that look different, or the one it shows is on only by the story), or it is
+    // someone (a person, a monster: turned to the camera): the mod's map_event entity draws it, from the page that is
+    // on - here only where it stands and how
+    const looks = new Set(ev.pages.map(p => { const g = p.graphic; return [g.character_name, g.character_index, g.direction, g.pattern, g.tile_id].join('|'); }));
+    const shown = page || ev.pages.find(p => p.graphic.character_name && !p.graphic.tile_id);
+    const sg = shown?.graphic;
+    if (sg?.character_name && !sg.tile_id && !/篝火/.test(sg.character_name)) {
+      const door0 = /door|ドア|扉|門|gate/i.test(sg.character_name);
+      const someone = !/^!/.test(sg.character_name) && !door0;
+      if (looks.size > 1 || !page || conditional(page.condition) || someone) {
+        living.push(placeEvent(ev, shown, view, door0, someone));
+        continue;
+      }
     }
     const g = page?.graphic;
     if (!g || !g.character_name || g.tile_id > 0 || /篝火/.test(g.character_name)) continue;   // (bonfires: the mod's block)
@@ -462,6 +477,27 @@ async function eventPictures(map, view, quads) {
   return c;
 }
 
+// Where a living event stands and how the mod draws it (MapEventEntity: 0 billboard, 1 upright plane by yaw, 2 lying) -
+// the same places as the pictures above: on a wall, in a doorway, on the floor, upright on its cell.
+function placeEvent(ev, page, view, door, someone) {
+  const X = ev.x, Y = ev.y;
+  const out = { id: ev.id, x: X * 2 + 1, y: 0, z: Y * 2 + 1, mode: 0, yaw: 0, scale: someone ? 1.25 : 1.0, priority: page.priority_type };
+  const yawOf = { S: 0, N: 180, E: -90, W: 90 };
+  if ((view.onSideWall(X, Y) || view.isSolid(X, Y)) && !(door && !view.isSolid(X, Y))) {
+    const s = view.spotOnSolid(X, Y, page.priority_type === 0 && !view.onSideWall(X, Y));
+    if (s && FACING[s.side]) {
+      const n = FACING[s.side][0];
+      return { ...out, x: s.x * 2 + n[0] * 0.03, y: s.y * 2, z: s.z * 2 + n[2] * 0.03, mode: someone ? 0 : 1, yaw: yawOf[s.side] };
+    }
+    if (s) return { ...out, x: s.x * 2, y: s.y * 2 + 0.02, z: s.z * 2 };
+  }
+  const f0 = view.floorAt(X, Y);
+  const base = (Number.isFinite(f0) ? f0 : 0) * 2;
+  if (door) return { ...out, y: base, z: Y * 2 + 0.06, mode: 1 };
+  if (page.priority_type === 0 && !someone) return { ...out, y: base + 0.03, mode: 2 };
+  return { ...out, y: base + (page.priority_type === 2 ? 2 : 0) };
+}
+
 // A floor drawn as the map's parallax ("yuka*" pictures: the 遠景床 script, mapgen/meshes.js): one quad per tile at the
 // height of the floor (0), the picture repeated from the map's corner as the VR mod lays it. Atlas 3 (the picture).
 async function parallaxFloor(map, grid, quads) {
@@ -510,7 +546,7 @@ async function main() {
     try {
       await exportMap(id, arrivals, { png2d: false, bonfires });     // (MapNNN.json too: entrances, exits, bonfires)
       const r = await voxelizeMap(id, arrivals);
-      console.log(`Map${String(id).padStart(3, '0')} ${r.size.join('x')} y0=${r.y0} solid=${r.solid} faces=${r.faces} (bare ${r.bare}) free=${r.free} quads=${r.quads} unused=${r.unused} sprites=${r.sprites}${r.offSlot ? ' OFF-SLOT=' + r.offSlot : ''} ${(r.bytes / 1024).toFixed(0)} KB (${Date.now() - t0} ms) ${r.name}`);
+      console.log(`Map${String(id).padStart(3, '0')} ${r.size.join('x')} y0=${r.y0} solid=${r.solid} faces=${r.faces} (bare ${r.bare}) free=${r.free} quads=${r.quads} unused=${r.unused} sprites=${r.sprites} living=${r.living}${r.offSlot ? ' OFF-SLOT=' + r.offSlot : ''} ${(r.bytes / 1024).toFixed(0)} KB (${Date.now() - t0} ms) ${r.name}`);
     } catch (e) {
       console.error(`Map${String(id).padStart(3, '0')} FAILED: ${e.stack || e}`);
     }
