@@ -117,6 +117,24 @@ public final class Skills {
         return el < 0 ? attackElements(p) : el == 0 ? java.util.List.of() : java.util.List.of(el);
     }
 
+    /**
+     * How much an enemy's skill hurts the hero by its element (VX Ace element_rate: features code 11 of the hero's
+     * actor, class, equipment, covenant and states - poison makes "poison-special" blows hurt more). The enemy's plain
+     * attack (-1) counts as physical (element 1).
+     */
+    public static double heroElementRate(net.minecraft.world.entity.player.Player pl, int skillId) {
+        RObject s = raw(skillId), dmg = s == null ? null : s.o("damage");
+        int el = dmg == null ? 0 : dmg.i("element_id");
+        if (el < 0) el = 1;
+        if (el == 0 || !(pl instanceof ServerPlayer p) || p.level().getServer() == null) return 1.0;
+        double r = 1.0;
+        for (RObject src : sources(p)) if (src != null) for (Object o : src.list("features"))
+            if (o instanceof RObject f && f.i("code") == 11 && f.i("data_id") == el) r *= f.d("value");
+        for (var st : dev.bs2mc.combat.PlayerStates.states(p))
+            for (var f : st.features()) if (f.code() == 11 && f.dataId() == el) r *= f.value();
+        return r;
+    }
+
     /** Seconds before skill {@code id} can be used again by {@code p} (0: ready). */
     public static double cooling(ServerPlayer p, int id) {
         Long until = COOLING.getOrDefault(p.getUUID(), Map.of()).get(id);

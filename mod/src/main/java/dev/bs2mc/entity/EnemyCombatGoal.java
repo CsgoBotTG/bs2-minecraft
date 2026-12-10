@@ -328,7 +328,7 @@ public class EnemyCombatGoal extends Goal {
         for (Player pl : level.getEntitiesOfClass(Player.class, box, pl -> pl.isAlive() && !pl.isSpectator())) {
             if (!z.contains(pl.getX(), pl.getZ(), pl.getBbWidth() / 2.0)) continue;
             int[] hero = PlayerStates.withRates(dev.bs2mc.rpg.Hero.params(pl), pl);
-            double raw = rawDamage(s, me, hero) * p.hits();
+            double raw = rawDamage(s, me, hero) * p.hits() * dev.bs2mc.rpg.Skills.heroElementRate(pl, s.id());
             float dmg = (float) (raw / hero[0] * pl.getMaxHealth());
             if (Moves.executes(s)) {                       // an execution: death below 30% of HP, else 60% of max HP
                 dmg = pl.getHealth() < pl.getMaxHealth() * Moves.EXECUTION_KILL_BELOW ? pl.getHealth() + 1000F
@@ -582,7 +582,7 @@ public class EnemyCombatGoal extends Goal {
             if (got0 >= plan.cap()) continue;                 // (a rain: no more of it on one player than its hits)
             enemy.moveHits.put(pl.getUUID(), got0 + 1);
             int[] hero = PlayerStates.withRates(dev.bs2mc.rpg.Hero.params(pl), pl);
-            double raw = rawDamage(s, me, hero) * (plan.parts().size() == 1 ? plan.cap() : 1);
+            double raw = rawDamage(s, me, hero) * (plan.parts().size() == 1 ? plan.cap() : 1) * dev.bs2mc.rpg.Skills.heroElementRate(pl, s.id());
             float dmg = (float) (raw / hero[0] * pl.getMaxHealth());
             PlayerCombat.Outcome got = PlayerCombat.takeBlow(level, pl, enemy, dmg, plan.blockable(), plan.certain());
             double share = got == PlayerCombat.Outcome.HIT ? 1 : got == PlayerCombat.Outcome.GUARDED ? PlayerCombat.GUARD_MULT : 0;
