@@ -366,6 +366,13 @@ public final class StoryRunner {
         return party.isEmpty() ? null : party.getFirst();
     }
 
+    /** The game's weather (236) as the server's: 0 clear, 1 rain, 2 storm, 3 snow (rain: snow where the biome is cold). */
+    static void weather(MinecraftServer server, int type) {
+        int forever = 1_000_000;
+        if (type == 0) server.setWeatherParameters(forever, 0, false, false);
+        else server.setWeatherParameters(0, forever, true, type == 2);
+    }
+
     static void heroChange(ServerPlayer p, String what, int p0, int p1) {
         switch (what) {
             case "party" -> { if (p1 == 0 && p0 > 1) dev.bs2mc.rpg.Hero.becomeActor(p, p0); }   // (removing: nothing)
@@ -592,6 +599,11 @@ public final class StoryRunner {
     /** A parallel page's: as the story's, but no messages (passed over) and no fights. */
     private record ParallelHost(MinecraftServer server) implements Interpreter.Host {
         @Override
+        public void weather(int type, int power, int ticks) {
+            StoryRunner.weather(server, type);
+        }
+
+        @Override
         public StoryState state() {
             return StoryState.get(server);
         }
@@ -665,6 +677,11 @@ public final class StoryRunner {
     }
 
     private record ServerHost(MinecraftServer server) implements Interpreter.Host {
+        @Override
+        public void weather(int type, int power, int ticks) {
+            StoryRunner.weather(server, type);
+        }
+
         @Override
         public StoryState state() {
             return StoryState.get(server);

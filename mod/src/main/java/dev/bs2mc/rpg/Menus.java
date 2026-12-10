@@ -88,6 +88,7 @@ public final class Menus {
     static void openHero(ServerPlayer p) {
         if (p.isSpectator() || dev.bs2mc.story.StoryRunner.busy()) return;
         StoryState s = StoryState.get(p.level().getServer());
+        if (s.flag("noMenu") != null) return;               // the story closed the menu (135)
         Hero.Data d = Hero.of(p);
         List<MenuPayload.Entry> e = new ArrayList<>();
         List<Act> acts = new ArrayList<>();

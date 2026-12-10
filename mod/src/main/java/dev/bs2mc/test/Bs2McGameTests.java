@@ -707,6 +707,28 @@ public final class Bs2McGameTests {
         ni.tick();
         helper.assertValueEqual(state.var(26), 500, "no more than the souls one has");
         helper.assertFalse(ni.running(), "went on after the number");
+        // select item (104): the chosen key item's id; the menu closed (135); scrolling text (105) as one message
+        java.util.List<String> listed = new java.util.ArrayList<>();
+        java.util.List<dev.bs2mc.story.StoryData.Cmd> sel = java.util.List.of(
+                cmd(135, 0, 0), cmd(104, 0, 15), cmd(105, 0, 2, false), cmd(405, 0, "a"), cmd(405, 0, "b"), cmd(0, 0));
+        var si = new dev.bs2mc.story.Interpreter(new dev.bs2mc.story.Interpreter.Host() {
+            public dev.bs2mc.story.StoryState state() { return state; }
+            public void message(String face, int faceIndex, int position, String text, java.util.List<String> choices, int cancel) {
+                listed.add(text + choices);
+            }
+            public void transfer(int mapId, int x, int y, int dir) {}
+            public java.util.List<Object[]> keyItems() { return java.util.List.of(new Object[] {40, "Key"}, new Object[] {41, "Rose"}); }
+        }, 1, 4, sel);
+        si.tick();
+        helper.assertTrue(state.flag("noMenu") != null, "the menu closed");
+        si.answer(1);
+        si.tick();
+        helper.assertValueEqual(state.var(15), 41, "the chosen key item");
+        si.answer(0);
+        si.tick();
+        helper.assertValueEqual(listed, java.util.List.of("[Key, Rose]", "a\nb[]"), "the item list, then the text");
+        helper.assertFalse(si.running(), "went on after the text");
+        state.setFlag("noMenu", null);
         // the game's Ruby lines (CE 221, 223 and the like): variables, the conditional, a loop, a call it does not know
         java.util.Map<Integer, Integer> vars = new java.util.HashMap<>(java.util.Map.of(38, 55, 204, 3, 14, 2));
         int[] added = new int[8];

@@ -130,6 +130,16 @@ public class StoryState extends SavedData {
         changed();
     }
 
+    /** A small flag of the story's own (menu access, an actor's sprite...), kept with the names; null if unset. */
+    public String flag(String key) {
+        return names.get("#" + key);
+    }
+
+    public void setFlag(String key, String value) {
+        if (value == null) names.remove("#" + key); else names.put("#" + key, value);
+        changed();
+    }
+
     /** Everything back to a new game. */
     public void reset() {
         names.clear();

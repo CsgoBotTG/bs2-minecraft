@@ -103,6 +103,19 @@ public final class Interpreter {
         /** The highest level actor {@code id} can reach. */
         default int actorMaxLevel(int id) { return 99; }
 
+        /** The key items (item type 2) in the party's bag, for "select item" (104): id and name. */
+        default List<Object[]> keyItems() {
+            List<Object[]> out = new ArrayList<>();
+            for (int id : state().owned('i')) {
+                var o = dev.bs2mc.rpg.Hero.dbItem('i', id);
+                if (o != null && o.i("itype_id") == 2) out.add(new Object[] {id, o.s("name")});
+            }
+            return out;
+        }
+
+        /** Weather (236): 0 none, 1 rain, 2 storm, 3 snow; power 1..9; over {@code ticks}. */
+        default void weather(int type, int power, int ticks) {}
+
         /**
          * A Ruby script of the event's (355 and its 655 lines): the few the mod knows do their part (the bonfire travel
          * list, actors' names, spirits); returns what to wait on (a scene open), or null.
@@ -180,6 +193,11 @@ public final class Interpreter {
         if (!awaiting) return;
         awaiting = false;
         answer = choice;
+        if (selectVar > 0) {                             // select item: the chosen key item, or 0
+            host.state().setVar(selectVar, choice >= 0 && choice < selectIds.size() ? selectIds.get(choice) : 0);
+            selectVar = 0;
+            return;
+        }
         if (numberVar > 0) {                             // a number input: the number, kept in its range
             int[] r = numberRange(numberDigits);
             host.state().setVar(numberVar, Math.max(r[0], Math.min(r[1], choice)));
@@ -437,6 +455,52 @@ public final class Interpreter {
                 host.balloon(c.i(0), c.i(1), f.mapId, f.eventId);
                 if (c.b(2)) waitTicks = 26;                 // (8 frames of 8, and a little after: 76 frames)
             }
+            case 322 -> {                                   // change actor graphic: kept, for the sprite and face
+                s.setFlag("sprite" + c.i(0), c.s(1) + "|" + c.i(2));
+                s.setFlag("face" + c.i(0), c.s(3) + "|" + c.i(4));
+            }
+            case 134, 135, 136 -> s.setFlag(c.code() == 134 ? "noSave" : c.code() == 135 ? "noMenu" : "noEncounter",
+                    c.i(0) == 0 ? "1" : null);              // 0 = disable, 1 = enable
+            case 204 -> {                                   // scroll map: the game waits while it scrolls
+                double perFrame = Math.pow(2, c.i(2)) / 256.0;
+                waitTicks = Math.max(1, (int) Math.ceil(c.i(1) / perFrame / 3));
+            }
+            case 104 -> {                                   // select item: a key item's id into the variable, 0 = none
+                List<Object[]> keys = host.keyItems();
+                selectVar = c.i(0);
+                selectIds = new ArrayList<>();
+                List<String> names = new ArrayList<>();
+                for (Object[] k : keys) { selectIds.add((Integer) k[0]); names.add((String) k[1]); }
+                if (names.isEmpty()) { s.setVar(selectVar, 0); selectVar = 0; }
+                else {
+                    awaiting = true;
+                    host.message("", 0, 2, "", names, names.size() + 1);
+                }
+            }
+            case 236 -> {                                   // weather: :none / :rain / :storm / :snow, power, frames, wait
+                host.weather(switch (c.s(0)) { case "rain" -> 1; case "storm" -> 2; case "snow" -> 3; default -> 0; },
+                        c.i(1), (c.i(2) + 2) / 3);
+                if (c.b(3)) waitTicks = Math.max(1, (c.i(2) + 2) / 3);
+            }
+            case 124 -> {                                   // timer: start (seconds) / stop
+                if (c.i(0) == 0) s.setFlag("timer", String.valueOf(System.currentTimeMillis() + c.i(1) * 1000L));
+                else s.setFlag("timer", null);
+            }
+            case 105 -> {                                   // scrolling text: shown as one message, its 405 lines
+                StringBuilder text = new StringBuilder();
+                int k = f.index + 1;
+                while (k < f.list.size() && f.list.get(k).code() == 405) {
+                    if (!text.isEmpty()) text.append('\n');
+                    text.append(f.list.get(k).s(0));
+                    k++;
+                }
+                f.index = k;
+                awaiting = true;
+                host.message("", 0, 1, expand(text.toString(), s), List.of(), 0);
+                return;
+            }
+            case 318 -> host.hero(c.i(2) == 0 ? "learn" : "forget", c.i(3), 0);   // change skills: [kind, actor, op, skill]
+            case 352, 206 -> {}                             // save screen (Minecraft saves itself); vehicles (none here)
             default -> skipped++;
         }
         f.index++;
@@ -450,6 +514,8 @@ public final class Interpreter {
 
     /** {@code cancelType} of a message that is a number input (103): its choices are min, max and digits. */
     public static final int NUMBER_INPUT = -2;
+    private int selectVar;
+    private List<Integer> selectIds = List.of();
     private int numberDigits = 1;
 
     /** The range of a number input: as set_number_range set it, else 0 to the largest number of its digits. */
