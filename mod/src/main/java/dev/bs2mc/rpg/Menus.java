@@ -221,6 +221,15 @@ public final class Menus {
                         did = true;
                     }
                 }
+                case 31, 32 -> {                            // a buff / debuff: ±25% of a parameter for value1 turns (VX Ace)
+                    int k = ef.i("data_id"), turns = Math.max(1, (int) Math.round(ef.d("value1")));
+                    boolean up = ef.i("code") == 31;
+                    String name = new String[] {"HP", "MP", "ATK", "DEF", "MAT", "MDF", "AGI", "LUK"}[Math.clamp(k, 0, 7)] + (up ? " ↑" : " ↓");
+                    var buff = new dev.bs2mc.data.StateData(9000 + (up ? 0 : 10) + k, name, 0, turns, turns, 2, false, 100, "", "",
+                            java.util.List.of(new dev.bs2mc.data.StateData.Feature(21, k, up ? 1.25 : 0.75)));
+                    dev.bs2mc.combat.PlayerStates.add((net.minecraft.server.level.ServerLevel) p.level(), p, buff, p.getRandom());
+                    did = true;
+                }
                 case 42 -> {                                // grow: a parameter up for good (the coloured souls)
                     Hero.addParam(p, ef.i("data_id"), (int) Math.round(ef.d("value1")));
                     p.sendSystemMessage(Component.translatable("message.bs2mc.grow." + ef.i("data_id"), (int) Math.round(ef.d("value1"))), true);
