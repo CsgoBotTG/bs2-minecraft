@@ -79,5 +79,13 @@
   "help.bs2mc.death": "Смерть: души остаются пятном на месте гибели; вернёшься к последнему костру (или к началу области).",
   "help.bs2mc.story": "Сюжет идёт сам: окно внизу — читать дальше теми же кнопками. Справка снова — /bs2 help.",
   "message.bs2mc.help_hint": "Управление и подсказки — /bs2 help",
-  "message.bs2mc.bonfire_how": "Костёр зажжён. Подойди к нему ещё раз ([R] или ПКМ): отдых и перемещение между кострами"
+  "message.bs2mc.bonfire_how": "Костёр зажжён. Подойди к нему ещё раз ([R] или ПКМ): отдых и перемещение между кострами",
+  "message.bs2mc.downed": "ПРИ СМЕРТИ",
+  "message.bs2mc.downed_sub": "Союзник может поднять тебя: пусть зажмёт ПКМ на тебе",
+  "message.bs2mc.downed_other": "%s при смерти — зажми ПКМ на нём, чтобы поднять",
+  "message.bs2mc.downed_left": "При смерти: %s с",
+  "message.bs2mc.raising": "Поднимаешь %s... %s%%",
+  "message.bs2mc.raised": "ПОДНЯТ",
+  "message.bs2mc.raised_by": "союзником %s",
+  "message.bs2mc.raised_other": "Ты поднял %s"
 }

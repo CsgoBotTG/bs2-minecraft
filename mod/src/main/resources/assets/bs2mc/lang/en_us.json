@@ -79,5 +79,13 @@
   "help.bs2mc.death": "Death: your souls stay as a stain where you fell; you are back at the last bonfire (or the area's start).",
   "help.bs2mc.story": "The story runs by itself: the window at the bottom - read on with the same keys. This help again: /bs2 help.",
   "message.bs2mc.help_hint": "Controls and tips: /bs2 help",
-  "message.bs2mc.bonfire_how": "Bonfire lit. Use it again ([R] or right-click) to rest and travel between bonfires"
+  "message.bs2mc.bonfire_how": "Bonfire lit. Use it again ([R] or right-click) to rest and travel between bonfires",
+  "message.bs2mc.downed": "DYING",
+  "message.bs2mc.downed_sub": "An ally can raise you: hold use on you",
+  "message.bs2mc.downed_other": "%s is dying - hold use on them to raise them",
+  "message.bs2mc.downed_left": "Dying: %s s",
+  "message.bs2mc.raising": "Raising %s... %s%%",
+  "message.bs2mc.raised": "RAISED",
+  "message.bs2mc.raised_by": "by %s",
+  "message.bs2mc.raised_other": "You raised %s"
 }

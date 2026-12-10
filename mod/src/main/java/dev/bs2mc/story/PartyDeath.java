@@ -35,7 +35,10 @@ import net.neoforged.neoforge.network.PacketDistributor;
  *   whole party stands at the <b>party's bonfire</b> (the last one anyone rested at), healed; the enemies come back
  *   (as resting does), a boss heals (its arena is empty), a story battle counts as lost.</li>
  * </ul>
- * Not yet: "при смерти" and raising by an ally, souls dropped as a stain. Outside Wonderland deaths stay vanilla.
+ * <b>При смерти</b> (co-op only): a player who falls while another of the party lives in Wonderland lies down for
+ * {@link #DOWN_TICKS} instead (crawling, enemies leave them; a hit shortens the time). An ally holding use on them for
+ * {@link #RAISE_TICKS} (twice as long without a flask; one flask is spent) raises them with 30% HP; the time runs out -
+ * a ghost. One raise per player in {@link #RAISE_COOLDOWN}. Outside Wonderland deaths stay vanilla.
  */
 public final class PartyDeath {
     private PartyDeath() {}
@@ -46,10 +49,29 @@ public final class PartyDeath {
     static final double TETHER = 32.0;
     private static final String GHOST = "bs2mc_ghost";
 
+    /** Ticks a fallen player lies "при смерти" before becoming a ghost. */
+    static final int DOWN_TICKS = 200;
+    /** Ticks of holding use to raise one (with a flask; without - twice as long). */
+    static final int RAISE_TICKS = 60;
+    /** A hit on one lying takes this many ticks off. */
+    static final int DOWN_HIT = 50;
+    /** The same player is raised at most once in this many ticks. */
+    static final long RAISE_COOLDOWN = 1200;
+    private static final String DOWNED = "bs2mc_downed";
+    private static final String RAISED_AT = "bs2mc_raised_at";
+
     private static int wipeIn = -1;
+    /** Who is raising whom: the one lying -> [raiser's entity id, progress ticks, last game tick of use]. */
+    private static final Map<java.util.UUID, long[]> RAISING = new java.util.HashMap<>();
 
     public static void reset() {
         wipeIn = -1;
+        RAISING.clear();
+    }
+
+    /** Lying "при смерти" (server side). */
+    public static boolean downed(net.minecraft.world.entity.player.Player p) {
+        return p.getPersistentData().contains(DOWNED);
     }
 
     public static boolean ghost(ServerPlayer p) {
@@ -58,13 +80,29 @@ public final class PartyDeath {
 
     /** A player died (LivingDeathEvent). True when the death is taken over here (the event is to be cancelled). */
     public static boolean died(ServerPlayer player) {
+        return died(player, true);
+    }
+
+    private static boolean died(ServerPlayer player, boolean mayLie) {
         if (player.level().dimension() != MapWorld.WONDERLAND || player.isSpectator() || player.isCreative()) return false;
         MinecraftServer server = player.level().getServer();
+        if (downed(player)) {                       // hit again while lying: less time left
+            player.setHealth(1.0F);
+            int left = player.getPersistentData().getIntOr(DOWNED, 0) - DOWN_HIT;
+            if (left > 0) {
+                player.getPersistentData().putInt(DOWNED, left);
+                return true;
+            }
+            standUp(player);
+        } else if (mayLie && canLie(player)) {
+            lieDown(player);
+            return true;
+        }
         player.setHealth(player.getMaxHealth());
         player.clearFire();
         player.removeAllEffects();
         dev.bs2mc.combat.PlayerStates.clear(player);
-        int lost = Stains.drop(player);
+        int lost = "none".equals(dev.bs2mc.Bs2Config.deathPenalty()) ? 0 : Stains.drop(player);
         player.getPersistentData().putInt(GHOST, player.gameMode().getId());
         player.setGameMode(GameType.SPECTATOR);
         title(player, Component.translatable("message.bs2mc.you_died"), lost > 0
@@ -90,6 +128,7 @@ public final class PartyDeath {
     /** Every server tick: the wipe's countdown, ghosts kept by the party. */
     public static void tick(MinecraftServer server) {
         if (wipeIn >= 0 && --wipeIn < 0) wipe(server);
+        tickDowned(server);
         if (server.getTickCount() % 10 != 0) return;
         Stains.tick(server);
         List<ServerPlayer> alive = alive(server);
@@ -181,10 +220,102 @@ public final class PartyDeath {
             if (!p.isSpectator()) p.teleportTo(level, r.pos.getX() + 0.5, r.pos.getY(), r.pos.getZ() + 0.5, Set.of(), r.yaw, 0.0F, true);
     }
 
+    // ---- при смерти ------------------------------------------------------------------------------------------------
+
+    private static boolean canLie(ServerPlayer p) {
+        if (alive(p.level().getServer()).stream().noneMatch(a -> a != p && !downed(a))) return false;   // nobody to raise
+        if ("hardcore".equals(dev.bs2mc.Bs2Config.deathPenalty())) return false;
+        long at = p.getPersistentData().getLongOr(RAISED_AT, Long.MIN_VALUE / 2);
+        return p.level().getGameTime() - at >= RAISE_COOLDOWN;
+    }
+
+    /** Lies down "при смерти" (from a death; public for the GameTest). */
+    public static void lieDown(ServerPlayer p) {
+        p.setHealth(1.0F);
+        p.clearFire();
+        dev.bs2mc.combat.PlayerStates.clear(p);
+        p.getPersistentData().putInt(DOWNED, DOWN_TICKS);
+        p.setForcedPose(net.minecraft.world.entity.Pose.SWIMMING);
+        p.addEffect(new net.minecraft.world.effect.MobEffectInstance(net.minecraft.world.effect.MobEffects.SLOWNESS, DOWN_TICKS + 20, 3, false, false));
+        crawl(p, true);
+        title(p, Component.translatable("message.bs2mc.downed"), Component.translatable("message.bs2mc.downed_sub"));
+        p.level().playSound(null, p.blockPosition(), SoundEvents.PLAYER_HURT, SoundSource.PLAYERS, 1.0F, 0.6F);
+        for (ServerPlayer o : p.level().getServer().getPlayerList().getPlayers())
+            if (o != p) o.sendSystemMessage(Component.translatable("message.bs2mc.downed_other", p.getDisplayName()), true);
+        // enemies on them look for someone else
+        for (var e : p.level().getEntitiesOfClass(net.minecraft.world.entity.Mob.class, p.getBoundingBox().inflate(48)))
+            if (e.getTarget() == p) e.setTarget(null);
+    }
+
+    private static void crawl(ServerPlayer p, boolean on) {
+        if (p.connection != null && p.connection.hasChannel(dev.bs2mc.net.ScreenPayload.TYPE))   // (test players have none)
+            PacketDistributor.sendToPlayer(p, new dev.bs2mc.net.ScreenPayload("downed", List.of(on ? 1 : 0), "", false));
+    }
+
+    /** No longer lying (raised, or about to become a ghost). */
+    private static void standUp(ServerPlayer p) {
+        p.getPersistentData().remove(DOWNED);
+        RAISING.remove(p.getUUID());
+        p.setForcedPose(null);
+        p.removeEffect(net.minecraft.world.effect.MobEffects.SLOWNESS);
+        crawl(p, false);
+    }
+
+    /** {@code raiser} uses (right-click, held) on {@code target}: one step of raising. True when it was taken. */
+    public static boolean use(ServerPlayer raiser, net.minecraft.world.entity.Entity target) {
+        if (!(target instanceof ServerPlayer p) || !downed(p) || downed(raiser) || raiser.isSpectator()) return false;
+        long now = raiser.level().getGameTime();
+        long[] r = RAISING.get(p.getUUID());
+        if (r == null || r[0] != raiser.getId() || now - r[2] > 10) r = new long[]{raiser.getId(), 0, now};
+        r[1] += Math.max(1, now - r[2]);
+        r[2] = now;
+        RAISING.put(p.getUUID(), r);
+        int need = dev.bs2mc.rpg.Hero.flasks(raiser) > 0 ? RAISE_TICKS : RAISE_TICKS * 2;
+        int pct = (int) Math.min(100, r[1] * 100 / need);
+        raiser.sendSystemMessage(Component.translatable("message.bs2mc.raising", p.getDisplayName(), pct), true);
+        if (r[1] >= need) raise(p, raiser);
+        return true;
+    }
+
+    private static void raise(ServerPlayer p, ServerPlayer raiser) {
+        if (dev.bs2mc.rpg.Hero.flasks(raiser) > 0) dev.bs2mc.rpg.Hero.spendFlask(raiser);
+        standUp(p);
+        p.getPersistentData().putLong(RAISED_AT, p.level().getGameTime());
+        p.setHealth(Math.max(1.0F, p.getMaxHealth() * 0.3F));
+        title(p, Component.translatable("message.bs2mc.raised"), Component.translatable("message.bs2mc.raised_by", raiser.getDisplayName()));
+        raiser.sendSystemMessage(Component.translatable("message.bs2mc.raised_other", p.getDisplayName()), true);
+        p.level().playSound(null, p.blockPosition(), SoundEvents.PLAYER_LEVELUP, SoundSource.PLAYERS, 0.7F, 1.4F);
+        if (p.level() instanceof ServerLevel l)
+            l.sendParticles(net.minecraft.core.particles.ParticleTypes.HAPPY_VILLAGER, p.getX(), p.getY() + 0.5, p.getZ(), 12, 0.4, 0.4, 0.4, 0);
+    }
+
+    private static void tickDowned(MinecraftServer server) {
+        for (ServerPlayer p : server.getPlayerList().getPlayers()) {
+            if (!downed(p)) continue;
+            // out of Wonderland, or nobody left standing to raise them: no point lying
+            boolean helpless = p.level().dimension() != MapWorld.WONDERLAND
+                    || alive(server).stream().noneMatch(a -> a != p && !downed(a));
+            int left = p.getPersistentData().getIntOr(DOWNED, 0) - 1;
+            if (p.isSpectator() || p.isCreative()) { standUp(p); continue; }
+            if (left <= 0 || helpless) {
+                standUp(p);
+                died(p, false);                     // a ghost (or the wipe), as any death here
+            }
+            p.getPersistentData().putInt(DOWNED, left);
+            p.setForcedPose(net.minecraft.world.entity.Pose.SWIMMING);
+            if (left % 20 == 0) {
+                p.sendSystemMessage(Component.translatable("message.bs2mc.downed_left", left / 20), true);
+                if (p.level() instanceof ServerLevel l)
+                    l.sendParticles(net.minecraft.core.particles.ParticleTypes.DAMAGE_INDICATOR, p.getX(), p.getY() + 0.4, p.getZ(), 2, 0.2, 0.1, 0.2, 0);
+            }
+        }
+    }
+
     /** The game's common event for a party wipe. */
     static final int DEATH_EVENT = 11;
 
     private static void revive(ServerPlayer p) {
+        if (downed(p)) standUp(p);
         int was = p.getPersistentData().getIntOr(GHOST, GameType.ADVENTURE.getId());
         p.getPersistentData().remove(GHOST);
         p.setGameMode(GameType.byId(was) == GameType.SPECTATOR ? GameType.ADVENTURE : GameType.byId(was));

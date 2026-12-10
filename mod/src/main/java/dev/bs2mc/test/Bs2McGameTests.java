@@ -93,6 +93,9 @@ public final class Bs2McGameTests {
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> REST_RESPAWNS =
             FUNCTIONS.register("bonfire_brings_enemies_back", () -> Bs2McGameTests::bonfireBringsEnemiesBack);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> RAISE =
+            FUNCTIONS.register("ally_raises_the_dying", () -> Bs2McGameTests::allyRaisesTheDying);
+
     private Bs2McGameTests() {}
 
     public static void register(IEventBus modEventBus) {
@@ -133,6 +136,8 @@ public final class Bs2McGameTests {
                 new TestData<>(aloneRoster, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
         event.registerTest(id("enemy_strikes_in_zone"), new FunctionGameTestInstance(STRIKE.getKey(),
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 120, 0, true)));
+        event.registerTest(id("ally_raises_the_dying"), new FunctionGameTestInstance(RAISE.getKey(),
+                new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 20, 0, true)));
         event.registerTest(id("story_branches_and_choices"), new FunctionGameTestInstance(STORY.getKey(),
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 20, 0, true)));
         // Needs the game's files: only where they are (dev runs read ../gamedata; GitHub Actions has none).
@@ -612,6 +617,35 @@ public final class Bs2McGameTests {
         helper.assertTrue(roster.entries().stream().anyMatch(e -> e.boss() && e.dead()), "the boss stays beaten");
         helper.assertTrue(level.getEntitiesOfClass(Bs2Enemy.class, boss.getBoundingBox().inflate(1), Bs2Enemy::isAlive).isEmpty(),
                 "no boss came back");
+        helper.succeed();
+    }
+
+    /**
+     * Co-op "при смерти": one lies down, enemies would not take them, an ally holding use on them raises them with
+     * 30% HP (in steps, as the held key sends them); someone else's use does nothing.
+     */
+    private static void allyRaisesTheDying(GameTestHelper helper) {
+        for (int x = -1; x <= 2; x++) for (int z = -1; z <= 1; z++) helper.setBlock(new BlockPos(x, 0, z), Blocks.STONE);
+        ServerPlayer down = survivalPlayerInLevel(helper, new Vec3(0.5, 1, 0.5));
+        ServerPlayer ally = survivalPlayerInLevel(helper, new Vec3(1.5, 1, 0.5));
+        try {
+            dev.bs2mc.story.PartyDeath.lieDown(down);
+            helper.assertTrue(dev.bs2mc.story.PartyDeath.downed(down), "lies down");
+            helper.assertTrue(down.getHealth() == 1.0F, "at 1 health, " + down.getHealth());
+            helper.assertTrue(!dev.bs2mc.story.PartyDeath.use(down, ally), "one lying raises nobody");
+            int steps = 0;
+            while (dev.bs2mc.story.PartyDeath.downed(down) && steps < 300) {
+                helper.assertTrue(dev.bs2mc.story.PartyDeath.use(ally, down), "the ally's use is taken");
+                steps++;
+            }
+            helper.assertTrue(!dev.bs2mc.story.PartyDeath.downed(down), "raised after " + steps + " steps");
+            helper.assertTrue(steps >= 60, "not at once: " + steps);
+            helper.assertTrue(Math.abs(down.getHealth() - down.getMaxHealth() * 0.3F) < 0.01F, "30% HP, " + down.getHealth());
+            helper.assertTrue(!dev.bs2mc.story.PartyDeath.use(ally, down), "once up, nothing to raise");
+        } finally {
+            helper.getLevel().getServer().getPlayerList().remove(down);
+            helper.getLevel().getServer().getPlayerList().remove(ally);
+        }
         helper.succeed();
     }
 

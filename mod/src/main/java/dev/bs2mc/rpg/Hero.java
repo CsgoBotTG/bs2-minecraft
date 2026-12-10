@@ -391,6 +391,14 @@ public final class Hero extends SavedData {
         sync(p);
     }
 
+    /** One flask spent on something else (raising an ally). */
+    public static void spendFlask(ServerPlayer p) {
+        if (flasks(p) <= 0) return;
+        of(p).flasks--;
+        get(p.level().getServer()).setDirty();
+        sync(p);
+    }
+
     private static void sip(ServerPlayer p) {
         Long done = SIPPING.get(p.getUUID());
         if (done == null || p.level().getGameTime() < done) return;

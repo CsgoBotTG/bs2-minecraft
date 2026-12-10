@@ -154,6 +154,14 @@ public class Bs2Mc {
                 dev.bs2mc.story.StoryRunner.effectsTo(sp);
             }
         });
+        // co-op: holding use on an ally lying "при смерти" raises them (dev.bs2mc.story.PartyDeath)
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.player.PlayerInteractEvent.EntityInteract event) -> {
+            if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer sp && event.getHand() == net.minecraft.world.InteractionHand.MAIN_HAND
+                    && dev.bs2mc.story.PartyDeath.use(sp, event.getTarget())) {
+                event.setCanceled(true);
+                event.setCancellationResult(net.minecraft.world.InteractionResult.SUCCESS);
+            }
+        });
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.living.LivingDeathEvent event) -> {
             if (event.getEntity() instanceof net.minecraft.world.entity.player.Player p && !p.level().isClientSide())
                 dev.bs2mc.combat.PlayerStates.clear(p);

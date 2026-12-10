@@ -28,6 +28,11 @@ public final class Bs2Config {
                     "else <game folder>/bs2mc-maps, else bs2mc/maps in the Minecraft folder.")
             .define("mapsDir", "");
 
+    public static final ModConfigSpec.ConfigValue<String> DEATH_PENALTY = BUILDER
+            .comment("Death in Wonderland: souls (the souls stay where you fell, as in the game), none (nothing lost),",
+                    "hardcore (souls lost and no raising by an ally).")
+            .define("deathPenalty", "souls");
+
     public static final ModConfigSpec SPEC = BUILDER.build();
 
     private Bs2Config() {}
@@ -43,6 +48,12 @@ public final class Bs2Config {
         String dir = SPEC.isLoaded() ? RTP_DIR.get() : "";
         if (dir.isBlank()) dir = System.getenv().getOrDefault("BS2_RTP_DIR", "");
         return dir.isBlank() ? null : Path.of(dir.trim().replace("\"", ""));
+    }
+
+    /** souls | none | hardcore. */
+    public static String deathPenalty() {
+        String v = SPEC.isLoaded() ? DEATH_PENALTY.get().trim().toLowerCase(java.util.Locale.ROOT) : "souls";
+        return v.equals("none") || v.equals("hardcore") ? v : "souls";
     }
 
     /** The map files' folder as set in the config, or null. */

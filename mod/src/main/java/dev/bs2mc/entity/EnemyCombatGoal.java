@@ -56,7 +56,7 @@ public class EnemyCombatGoal extends Goal {
 
     private boolean targetOk() {
         LivingEntity t = enemy.getTarget();
-        return t != null && t.isAlive() && !(t instanceof Player p && (p.isSpectator() || p.isCreative()));
+        return t != null && t.isAlive() && !(t instanceof Player p && (p.isSpectator() || p.isCreative() || dev.bs2mc.story.PartyDeath.downed(p)));
     }
 
     @Override

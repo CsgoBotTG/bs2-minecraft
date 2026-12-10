@@ -115,6 +115,10 @@ public final class ScreenFx {
             case "brain" -> brainLeft = Math.max(1, p.arg(0) / 3);
             case "erase" -> pictures.remove(p.arg(0));
             case "clear" -> clear();
+            case "downed" -> {      // lying "при смерти" (dev.bs2mc.story.PartyDeath): the own player crawls
+                var me = net.minecraft.client.Minecraft.getInstance().player;
+                if (me != null) me.setForcedPose(p.arg(0) != 0 ? net.minecraft.world.entity.Pose.SWIMMING : null);
+            }
             default -> {}
         }
     }
