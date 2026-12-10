@@ -71,20 +71,25 @@ public final class Ruby {
 
     /** The value of an expression (Control Variables by script: a number; Conditional Branch: true or not). */
     public static Object eval(String code, World w) {
-        Ruby r = new Ruby(w, s -> {});
         try {
-            r.toks = lex(code);
-            r.src = code;
-            r.pos = 0;
-            Object v = null;
-            while (r.peek().k != K.END) {
-                if (r.peek().k == K.NL) { r.pos++; continue; }
-                v = r.statement(true);
-            }
-            return v;
+            return evalStrict(code, w);
         } catch (RuntimeException e) {
             return null;
         }
+    }
+
+    /** As {@link #eval}, but what it cannot work out throws (for /bs2 rubycheck). */
+    static Object evalStrict(String code, World w) {
+        Ruby r = new Ruby(w, s -> {});
+        r.toks = lex(code);
+        r.src = code;
+        r.pos = 0;
+        Object v = null;
+        while (r.peek().k != K.END) {
+            if (r.peek().k == K.NL) { r.pos++; continue; }
+            v = r.statement(true);
+        }
+        return v;
     }
 
     /** A number or a list of numbers, as a list. */

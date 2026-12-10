@@ -20,7 +20,14 @@ public final class RubyCheck {
         };
         java.util.function.Consumer<List<StoryData.Cmd>> scan = list -> {
             for (int i = 0; i < list.size(); i++) {
-                if (list.get(i).code() != 355) continue;
+                StoryData.Cmd c = list.get(i);
+                String expr = c.code() == 111 && c.i(0) == 12 ? c.s(1) : c.code() == 122 && c.i(3) == 4 ? c.s(4) : null;
+                if (expr != null) {                          // a condition's or a variable's script: must give a value
+                    try { Ruby.evalStrict(expr, stub); }
+                    catch (RuntimeException ex) { out.merge("?? " + expr.trim().replaceAll("\\d+", "N"), 1, Integer::sum); }
+                    continue;
+                }
+                if (c.code() != 355) continue;
                 StringBuilder code = new StringBuilder(list.get(i).s(0));
                 for (int k = i + 1; k < list.size() && list.get(k).code() == 655; k++) code.append('\n').append(list.get(k).s(0));
                 try {
