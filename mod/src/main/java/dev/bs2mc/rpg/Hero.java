@@ -272,7 +272,16 @@ public final class Hero extends SavedData {
     /** Every 40 ticks per player: the HUD kept right (equipment and the like change it without a call). */
     public static void tick(ServerPlayer p) {
         if (!SIPPING.isEmpty()) sip(p);
-        if (p.tickCount % 40 == 0) sync(p);
+        if (p.tickCount % 40 == 0) {
+            sync(p);
+            // in Wonderland the hero has their weapon in hand: the sword item (guard, blows); adventure mode has no other way
+            if (p.level().dimension() == dev.bs2mc.map.MapWorld.WONDERLAND && !p.isSpectator() && !p.isCreative()
+                    && !p.getInventory().contains(st -> st.getItem() instanceof dev.bs2mc.item.KnightSwordItem)) {
+                var sword = new net.minecraft.world.item.ItemStack(Bs2Mc.KNIGHT_SWORD.get());
+                if (p.getInventory().getItem(0).isEmpty()) p.getInventory().setItem(0, sword);
+                else p.getInventory().add(sword);
+            }
+        }
     }
 
     /** The game's database for heroes: actors, classes, weapons, armours (read once). */

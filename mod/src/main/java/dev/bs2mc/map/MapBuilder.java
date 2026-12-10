@@ -51,6 +51,32 @@ public final class MapBuilder {
         return Files.isDirectory(inGame) ? inGame : FMLPaths.GAMEDIR.get().resolve("bs2mc").resolve("maps");
     }
 
+    /**
+     * At the server's start: every map whose .vox is there and is not built yet is built now (once per world - then it
+     * is kept), so that walking into a big one later does not stop the game for a second.
+     */
+    public static void prebuild(net.minecraft.server.MinecraftServer server) {
+        ServerLevel level = server.getLevel(MapWorld.WONDERLAND);
+        if (level == null || !Files.isDirectory(mapsDir())) return;
+        java.util.Set<Integer> built = new java.util.HashSet<>();
+        for (MapLayout m : MapPlacements.get(level).maps()) built.add(m.mapId());
+        try (var files = Files.list(mapsDir())) {
+            for (Path f : files.toList()) {
+                var name = f.getFileName().toString();
+                if (!name.matches("Map\\d{3}\\.vox")) continue;
+                int id = Integer.parseInt(name.substring(3, 6));
+                if (built.contains(id)) continue;
+                try {
+                    MapWorld.ensure(level, id);
+                } catch (IOException | RuntimeException e) {
+                    com.mojang.logging.LogUtils.getLogger().warn("BS2: could not build map {}: {}", id, e.toString());
+                }
+            }
+        } catch (IOException e) {
+            com.mojang.logging.LogUtils.getLogger().warn("BS2: maps folder {}: {}", mapsDir(), e.toString());
+        }
+    }
+
     public static Path jsonOf(int mapId) {
         return mapsDir().resolve(String.format("Map%03d.json", mapId));
     }
