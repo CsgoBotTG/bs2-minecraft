@@ -82,7 +82,8 @@ public final class Menus {
 
     // ---- the hero's menu -----------------------------------------------------------------------------------------
 
-    private static final String[] SLOTS = {"slot.bs2mc.weapon", "slot.bs2mc.shield", "slot.bs2mc.head", "slot.bs2mc.body", "slot.bs2mc.accessory"};
+    private static final String[] SLOTS = {"slot.bs2mc.weapon", "slot.bs2mc.shield", "slot.bs2mc.head", "slot.bs2mc.body",
+            "slot.bs2mc.accessory", "slot.bs2mc.accessory", "slot.bs2mc.accessory", "slot.bs2mc.accessory"};
 
     static void openHero(ServerPlayer p) {
         if (p.isSpectator() || dev.bs2mc.story.StoryRunner.busy()) return;
@@ -91,9 +92,9 @@ public final class Menus {
         List<MenuPayload.Entry> e = new ArrayList<>();
         List<Act> acts = new ArrayList<>();
         e.add(header("screen.bs2mc.equipment")); acts.add(null);
-        for (int k = 0; k < 5; k++) {
+        for (int k = 0; k < Hero.SLOTS; k++) {
             RObject o = Hero.dbItem(k == 0 ? 'w' : 'a', d.equip(k));
-            String slot = Component.translatable(SLOTS[k]).getString();
+            String slot = Component.translatable(SLOTS[k]).getString() + (k >= 4 ? " " + (k - 3) : "");
             e.add(new MenuPayload.Entry(slot + ": " + (o == null ? "—" : o.s("name")), o == null ? "" : about(k == 0 ? 'w' : 'a', o),
                     "", o != null, false));
             acts.add(new Act("off", k == 0 ? 'w' : 'a', d.equip(k), k));
@@ -103,6 +104,7 @@ public final class Menus {
             RObject o = Hero.dbItem(kind, id);
             if (o == null) continue;
             int slot = kind == 'w' ? 0 : Math.clamp(o.i("etype_id"), 1, 4);
+            if (slot == 4) for (int k = 4; k < Hero.SLOTS; k++) if (d.equip(k) == 0) { slot = k; break; }   // a ring: the first free finger
             e.add(new MenuPayload.Entry(o.s("name"), about(kind, o), "×" + s.count(kind, id), true, false));
             acts.add(new Act("on", kind, id, slot));
         }

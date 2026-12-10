@@ -32,9 +32,16 @@ import net.neoforged.neoforge.network.PacketDistributor;
  */
 public final class Hero extends SavedData {
     /** What one player's hero is. */
+    /** Equipment slots, and the equipment type (etype) each takes: weapon, shield/gun, head, body, ring x4. */
+    public static final int SLOTS = 8;
+    public static final int[] SLOT_ETYPE = {0, 1, 2, 3, 4, 4, 4, 4};
+
     public static final class Data {
         int actor, level, exp, gold;
-        final int[] equips = new int[5];
+        /** By slot: weapon, shield/gun, head, body, four rings (the game's script 装備拡張: [0, 1, 2, 3, 4, 4, 4, 4]). */
+        final int[] equips = new int[SLOTS];
+        /** What the story added to the eight parameters for good (Ruby add_param: the coloured souls...). */
+        final int[] plus = new int[8];
         /** Herbal flasks left (item 1 of the game: 50% HP); -1 until the first refill. */
         int flasks = -1;
 
@@ -44,11 +51,13 @@ public final class Hero extends SavedData {
                 Codec.INT.optionalFieldOf("exp", 0).forGetter(d -> d.exp),
                 Codec.INT.optionalFieldOf("gold", 0).forGetter(d -> d.gold),
                 Codec.INT.listOf().optionalFieldOf("equips", List.of()).forGetter(d -> java.util.Arrays.stream(d.equips).boxed().toList()),
-                Codec.INT.optionalFieldOf("flasks", -1).forGetter(d -> d.flasks)
-        ).apply(i, (a, l, e, g, eq, fl) -> {
+                Codec.INT.optionalFieldOf("flasks", -1).forGetter(d -> d.flasks),
+                Codec.INT.listOf().optionalFieldOf("plus", List.of()).forGetter(d -> java.util.Arrays.stream(d.plus).boxed().toList())
+        ).apply(i, (a, l, e, g, eq, fl, pl) -> {
             Data d = new Data();
             d.actor = a; d.level = l; d.exp = e; d.gold = g; d.flasks = fl;
-            for (int k = 0; k < Math.min(5, eq.size()); k++) d.equips[k] = eq.get(k);
+            for (int k = 0; k < Math.min(SLOTS, eq.size()); k++) d.equips[k] = eq.get(k);
+            for (int k = 0; k < Math.min(8, pl.size()); k++) d.plus[k] = pl.get(k);
             return d;
         }));
 
@@ -103,7 +112,7 @@ public final class Hero extends SavedData {
         d.level = a == null ? 1 : Math.max(1, a.i("initial_level"));
         d.exp = expFor(actor, d.level);
         List<Object> eq = a == null ? List.of() : a.list("equips");
-        for (int k = 0; k < 5; k++) d.equips[k] = k < eq.size() && eq.get(k) instanceof Number n ? n.intValue() : 0;
+        for (int k = 0; k < SLOTS; k++) d.equips[k] = k < eq.size() && eq.get(k) instanceof Number n ? n.intValue() : 0;
     }
 
     // ---- what it is ----------------------------------------------------------------------------------------------
@@ -122,10 +131,11 @@ public final class Hero extends SavedData {
             out[2] += dev.bs2mc.combat.Groggy.REFERENCE_WEAPON_ATK;
             return out;
         }
-        for (int k = 0; k < 5; k++) {
+        for (int k = 0; k < SLOTS; k++) {
             int[] e = Db.equipParams(k == 0, d.equips[k]);
             if (e != null) for (int q = 0; q < 8; q++) out[q] += e[q];
         }
+        for (int q = 0; q < 8; q++) out[q] += d.plus[q];
         for (int q = 0; q < 8; q++) out[q] = Math.max(q < 2 ? 1 : 0, out[q]);
         return out;
     }
@@ -189,9 +199,18 @@ public final class Hero extends SavedData {
         sync(p);
     }
 
+    /** Ruby add_param (k: mhp mmp atk def mat mdf agi luk): the story raises (or lowers) a parameter for good. */
+    public static void addParam(ServerPlayer p, int k, int v) {
+        if (k < 0 || k >= 8) return;
+        Data d = of(p);
+        d.plus[k] += v;
+        get(p.level().getServer()).setDirty();
+        sync(p);
+    }
+
     /** Change Equipment (319): slot 0 weapon, 1-4 armour; 0 takes it off. */
     public static void equip(ServerPlayer p, int slot, int id) {
-        if (slot < 0 || slot > 4) return;
+        if (slot < 0 || slot >= SLOTS) return;
         of(p).equips[slot] = id;
         get(p.level().getServer()).setDirty();
         sync(p);
@@ -373,7 +392,7 @@ public final class Hero extends SavedData {
     public static List<String> equipNames(ServerPlayer p) {
         Data d = of(p);
         List<String> out = new ArrayList<>();
-        for (int k = 0; k < 5; k++) out.add(Db.itemName(k == 0, d.equips[k]));
+        for (int k = 0; k < SLOTS; k++) out.add(Db.itemName(k == 0, d.equips[k]));
         return out;
     }
 }
