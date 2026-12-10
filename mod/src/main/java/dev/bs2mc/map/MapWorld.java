@@ -105,8 +105,12 @@ public final class MapWorld {
             long here = key(m.mapId(), cx, cy);
             if (was != null && was == here) return;
             ARRIVED.remove(player.getUUID());
+            if (!player.onGround() || dev.bs2mc.story.StoryRunner.busy()) return;
+            // the game's events: a touch event here starts (an exit is one: Transfer Player in its page)
+            if (dev.bs2mc.story.StoryRunner.touch(player, m, cx, cy) || dev.bs2mc.story.StoryRunner.knows(m.mapId())) return;
+            // (without the game's events: the exits as the extractor found them)
             MapExits.Exit e = MapExits.at(m.mapId(), cx, cy);
-            if (e == null || !player.onGround()) return;
+            if (e == null) return;
             try {
                 transfer(level.getServer(), e.toMap(), e.toX(), e.toY(), e.dir());
             } catch (IOException ex) {

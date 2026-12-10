@@ -75,6 +75,10 @@ public final class DevShotClient {
             mc.player.setXRot(8.0F);
             mc.options.hideGui = false;                  // the side shot shows the HUD (the states in the corner)
         }
+        if (ticks == 170 && Boolean.getBoolean("bs2mc.devShotTalk")) {     // the examine key, the message window in the shot
+            mc.options.hideGui = false;
+            net.neoforged.neoforge.client.network.ClientPacketDistributor.sendToServer(new dev.bs2mc.net.StoryInputPayload(true, 0));
+        }
         if (ticks == 200) shot(mc, "side");
         if (ticks == 230) {
             LOGGER.info("devShot: done, closing");

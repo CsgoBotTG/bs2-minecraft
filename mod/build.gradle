@@ -64,6 +64,7 @@ neoForge {
             if (project.findProperty('shotYaw')) systemProperty 'bs2mc.devShotYaw', project.findProperty('shotYaw').toString()
             if (project.findProperty('shotAt')) systemProperty 'bs2mc.devShotAt', project.findProperty('shotAt').toString()
             if (project.findProperty('shotPitch')) systemProperty 'bs2mc.devShotPitch', project.findProperty('shotPitch').toString()
+            if (project.findProperty('shotTalk')) systemProperty 'bs2mc.devShotTalk', 'true'   // -PshotTalk=1: press the examine key
             programArguments.addAll '--quickPlaySingleplayer', 'bs2shot'
         }
 

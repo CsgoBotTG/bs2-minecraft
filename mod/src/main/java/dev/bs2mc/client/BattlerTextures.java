@@ -26,17 +26,29 @@ import org.slf4j.Logger;
 public final class BattlerTextures {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final Map<String, Identifier> LOADED = new HashMap<>();
+    private static final Map<Identifier, int[]> SIZES = new HashMap<>();
+
+    /** Width and height of a loaded picture (pixels); 1 x 1 when unknown. */
+    public static int[] size(Identifier id) {
+        return SIZES.getOrDefault(id, new int[] {1, 1});
+    }
 
     private BattlerTextures() {}
 
     public static Identifier get(String battler, int hue) {
         if (battler.isEmpty()) return MissingTextureAtlasSprite.getLocation();
-        return LOADED.computeIfAbsent(battler + "#" + hue, key -> load(battler, hue));
+        return LOADED.computeIfAbsent(battler + "#" + hue, key -> load("Graphics/Battlers", "battler/", battler, hue));
     }
 
-    private static Identifier load(String battler, int hue) {
+    /** A sheet of faces (Graphics/Faces: 4 x 2 faces of 96 x 96) for the story's messages. */
+    public static Identifier face(String name) {
+        if (name.isEmpty()) return MissingTextureAtlasSprite.getLocation();
+        return LOADED.computeIfAbsent("face:" + name, key -> load("Graphics/Faces", "face/", name, 0));
+    }
+
+    private static Identifier load(String folder, String prefix, String battler, int hue) {
         GameFiles files = Bs2Game.files();
-        String path = files == null ? null : files.find("Graphics/Battlers", battler, ".png");
+        String path = files == null ? null : files.find(folder, battler, ".png");
         if (path == null) {
             LOGGER.warn("Enemy picture {} not found ({})", battler, files == null ? Bs2Game.problem() : files.dir);
             return MissingTextureAtlasSprite.getLocation();
@@ -48,7 +60,8 @@ public final class BattlerTextures {
                     for (int x = 0; x < image.getWidth(); x++)
                         image.setPixel(x, y, Pictures.rotateHue(image.getPixel(x, y), hue));
             }
-            Identifier id = Identifier.fromNamespaceAndPath(Bs2Mc.MODID, "battler/" + safe(battler) + "_" + hue);
+            Identifier id = Identifier.fromNamespaceAndPath(Bs2Mc.MODID, prefix + safe(battler) + "_" + hue);
+            SIZES.put(id, new int[] {image.getWidth(), image.getHeight()});
             Minecraft.getInstance().getTextureManager().register(id, new SmoothTexture("bs2mc battler " + battler, image));
             return id;
         } catch (IOException | RuntimeException e) {

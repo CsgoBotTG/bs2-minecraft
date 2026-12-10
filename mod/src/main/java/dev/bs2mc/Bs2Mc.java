@@ -118,6 +118,7 @@ public class Bs2Mc {
                 dev.bs2mc.combat.PlayerStates.tick(sp);
                 PlayerCombat.tick(sp);
                 dev.bs2mc.map.MapWorld.tick(sp);
+                if (sp.tickCount % 5 == 0) dev.bs2mc.story.StoryRunner.hint(sp);
             }
         });
         // the maps built in the level: to a player arriving in it
@@ -131,6 +132,11 @@ public class Bs2Mc {
             if (event.getEntity() instanceof net.minecraft.world.entity.player.Player p && !p.level().isClientSide())
                 dev.bs2mc.combat.PlayerStates.clear(p);
         });
+        // the game's events: the one running goes on, autoruns start (dev.bs2mc.story)
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.tick.ServerTickEvent.Post event) ->
+                dev.bs2mc.story.StoryRunner.tick(event.getServer()));
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.server.ServerStoppedEvent event) ->
+                dev.bs2mc.story.StoryRunner.reset());
         modEventBus.addListener(EvadePayload::register);
         Bs2McGameTests.register(modEventBus);
         DevShot.register();                              // development only (-Dbs2mc.devShot=true)

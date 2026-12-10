@@ -1,0 +1,311 @@
+package dev.bs2mc.story;
+
+import dev.bs2mc.story.StoryData.Cmd;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Runs one event's list of commands - a port of the game engine's Game_Interpreter (RPG Maker VX Ace; the VR mod's
+ * interpreter.js), first part: messages and choices, branches and loops, labels, switches, variables, self
+ * switches, the party's items and gold, waits, transfers, common events. A battle is not fought from an event yet:
+ * the event stops there. Commands it does not know yet (movement, pictures, sounds, screen effects, scripts) are passed over.
+ *
+ * <p>Nesting works as in the game: a command's {@code indent} says how deep it is; a branch that does not run is
+ * skipped by going on to the next command at its own depth ("command_skip").
+ */
+public final class Interpreter {
+    /** What the interpreter acts on: the story's flags, the players' screens, the world. */
+    public interface Host {
+        StoryState state();
+
+        /**
+         * Shows a message (face sheet, its index, position 0 top 1 middle 2 bottom, the text with \V[n] and \N[n] put
+         * in) and the choices after it (none: just a message), and calls {@link #answer} when the player has read it.
+         */
+        void message(String face, int faceIndex, int position, String text, List<String> choices, int cancelType);
+
+        /** The party to cell (x, y) of map {@code mapId}, facing {@code dir}. */
+        void transfer(int mapId, int x, int y, int dir);
+
+        default void note(String s) {}
+    }
+
+    /** Commands at most in one tick (a loop that never waits must not hang the server). */
+    static final int PER_TICK = 2000;
+
+    private static final class Frame {
+        final List<Cmd> list;
+        final int mapId, eventId;
+        int index;
+        final Map<Integer, Integer> branch = new HashMap<>();
+
+        Frame(List<Cmd> list, int mapId, int eventId) {
+            this.list = list;
+            this.mapId = mapId;
+            this.eventId = eventId;
+        }
+    }
+
+    private final Host host;
+    private final Deque<Frame> stack = new ArrayDeque<>();
+    private final Random random = new Random();
+    public final int mapId, eventId;
+    private int waitTicks;
+    private boolean awaiting;          // a message or choice on the players' screens
+    private int choiceIndent = -1;     // the 102 that the awaited answer is for
+    private int answer;
+    private int skipped;
+
+    public Interpreter(Host host, int mapId, int eventId, List<Cmd> list) {
+        this.host = host;
+        this.mapId = mapId;
+        this.eventId = eventId;
+        stack.push(new Frame(list, mapId, eventId));
+    }
+
+    public boolean running() {
+        return !stack.isEmpty();
+    }
+
+    public boolean awaiting() {
+        return awaiting;
+    }
+
+    /** The player's answer to the message on screen: the choice (0-based), or -1 for cancel. */
+    public void answer(int choice) {
+        if (!awaiting) return;
+        awaiting = false;
+        answer = choice;
+        if (choiceIndent >= 0 && !stack.isEmpty()) {
+            Frame f = stack.peek();
+            Cmd c = f.list.get(f.index);                 // the 102
+            int n = c.list(0).size(), cancel = c.i(1);
+            int b = choice;
+            if (choice < 0 || choice >= n) b = cancel > 0 ? cancel - 1 : 0;   // cancel: the choice it stands for, or 4 = its branch
+            f.branch.put(c.indent(), b);
+            f.index++;
+            choiceIndent = -1;
+        }
+    }
+
+    /** Runs until it waits (a message, a wait command) or ends. */
+    public void tick() {
+        if (waitTicks > 0) {
+            waitTicks--;
+            return;
+        }
+        for (int n = 0; n < PER_TICK && !awaiting && waitTicks == 0 && !stack.isEmpty(); n++) step();
+    }
+
+    /** Commands passed over because they are not ported yet. */
+    public int skipped() {
+        return skipped;
+    }
+
+    private void step() {
+        Frame f = stack.peek();
+        if (f.index >= f.list.size()) {
+            stack.pop();
+            return;
+        }
+        Cmd c = f.list.get(f.index);
+        StoryState s = host.state();
+        int indent = c.indent();
+        switch (c.code()) {
+            case 0, 108, 408, 401, 405, 505, 655, 118, 404, 412, 605 -> {}         // ends, comments, labels, lines of others
+            case 101 -> { message(f, c); return; }
+            case 102 -> {
+                choiceIndent = indent;
+                awaiting = true;
+                host.message("", 0, 2, "", choiceTexts(c), c.i(1));
+                return;
+            }
+            case 402 -> { if (f.branch.getOrDefault(indent, -1) != c.i(0)) skip(f); }
+            case 403 -> { if (f.branch.getOrDefault(indent, -1) != 4) skip(f); }
+            case 111 -> {
+                boolean r = condition(f, c, s);
+                f.branch.put(indent, r ? 1 : 0);
+                if (!r) skip(f);
+            }
+            case 411 -> { if (f.branch.getOrDefault(indent, 0) == 1) skip(f); }
+            case 112 -> {}
+            case 413 -> {                                   // repeat: back to its loop
+                do f.index--; while (f.index > 0 && f.list.get(f.index).indent() != indent);
+                return;
+            }
+            case 113 -> {                                   // break loop: past the 413 of the loop it is in
+                while (true) {
+                    f.index++;
+                    if (f.index >= f.list.size() - 1) break;
+                    Cmd k = f.list.get(f.index);
+                    if (k.code() == 413 && k.indent() < indent) break;
+                }
+            }
+            case 115 -> { f.index = f.list.size(); return; }
+            case 117 -> {
+                StoryData.Common ce = StoryData.common(c.i(0));
+                f.index++;
+                if (ce != null && stack.size() < 100) stack.push(new Frame(ce.list(), f.mapId, f.eventId));
+                return;
+            }
+            case 119 -> {
+                String label = c.s(0);
+                for (int k = 0; k < f.list.size(); k++)
+                    if (f.list.get(k).code() == 118 && f.list.get(k).s(0).equals(label)) { f.index = k; break; }
+            }
+            case 121 -> { for (int id = c.i(0); id <= c.i(1); id++) s.setSw(id, c.i(2) == 0); }
+            case 122 -> variables(c, s);
+            case 123 -> s.setSelf(f.mapId, f.eventId, c.s(0), c.i(1) == 0);
+            case 125 -> s.add('g', 0, (c.i(0) == 0 ? 1 : -1) * operand(c.i(1), c.i(2), s));
+            case 126, 127, 128 -> {
+                char kind = c.code() == 126 ? 'i' : c.code() == 127 ? 'w' : 'a';
+                s.add(kind, c.i(0), (c.i(1) == 0 ? 1 : -1) * operand(c.i(2), c.i(3), s));
+            }
+            case 201 -> {
+                boolean direct = c.i(0) == 0;
+                int map = direct ? c.i(1) : s.var(c.i(1)), x = direct ? c.i(2) : s.var(c.i(2)), y = direct ? c.i(3) : s.var(c.i(3));
+                f.index++;
+                host.transfer(map, x, y, c.i(4));
+                return;
+            }
+            case 230 -> waitTicks = Math.max(1, (c.i(0) + 2) / 3);            // frames at 60 a second, ticks at 20
+            case 301 -> {
+                // a battle: not fought from an event yet. Counting it as won would carry the story past a boss
+                // unfought, so the event stops here (nothing after the battle happens; it can be started again).
+                host.note("battle (troop " + c.i(1) + ") on map " + f.mapId + ": not ported yet, the event stops");
+                stack.clear();
+                return;
+            }
+            case 601 -> { if (f.branch.getOrDefault(indent, -1) != 0) skip(f); }
+            case 602 -> { if (f.branch.getOrDefault(indent, -1) != 1) skip(f); }
+            case 603 -> { if (f.branch.getOrDefault(indent, -1) != 2) skip(f); }
+            default -> skipped++;
+        }
+        f.index++;
+    }
+
+    /** Past the commands nested deeper than the current one (a branch that does not run). */
+    private static void skip(Frame f) {
+        int indent = f.list.get(f.index).indent();
+        while (f.index + 1 < f.list.size() && f.list.get(f.index + 1).indent() > indent) f.index++;
+    }
+
+    /** 101 and its 401 lines; with the choices of a 102 right after it, as the game shows them together. */
+    private void message(Frame f, Cmd c) {
+        StringBuilder text = new StringBuilder();
+        int k = f.index + 1;
+        while (k < f.list.size() && f.list.get(k).code() == 401) {
+            if (!text.isEmpty()) text.append('\n');
+            text.append(f.list.get(k).s(0));
+            k++;
+        }
+        String t = expand(text.toString(), host.state());
+        awaiting = true;
+        if (k < f.list.size() && f.list.get(k).code() == 102) {
+            Cmd ch = f.list.get(k);
+            f.index = k;                                  // the answer is for this 102
+            choiceIndent = ch.indent();
+            host.message(c.s(0), c.i(1), c.i(3), t, choiceTexts(ch), ch.i(1));
+        } else {
+            f.index = k;
+            host.message(c.s(0), c.i(1), c.i(3), t, List.of(), 0);
+        }
+    }
+
+    private List<String> choiceTexts(Cmd c) {
+        List<String> out = new ArrayList<>();
+        for (Object o : c.list(0)) out.add(expand(o instanceof String str ? str : "", host.state()));
+        return out;
+    }
+
+    private static final Pattern VAR = Pattern.compile("\\\\[Vv]\\[(\\d+)]"), NAME = Pattern.compile("\\\\[NnPp]\\[(\\d+)]");
+
+    /** The game's \V[n] (a variable) and \N[n] / \P[n] (an actor's name) put in; the client draws or drops the rest. */
+    static String expand(String t, StoryState s) {
+        for (int pass = 0; pass < 2; pass++) {                  // (a variable can hold... no: names can hold \V)
+            Matcher m = VAR.matcher(t);
+            StringBuilder b = new StringBuilder();
+            while (m.find()) m.appendReplacement(b, Matcher.quoteReplacement(String.valueOf(s.var(Integer.parseInt(m.group(1))))));
+            m.appendTail(b);
+            t = b.toString();
+            m = NAME.matcher(t);
+            b = new StringBuilder();
+            while (m.find()) {
+                int id = Integer.parseInt(m.group(1));
+                m.appendReplacement(b, Matcher.quoteReplacement(m.group().charAt(1) == 'P' || m.group().charAt(1) == 'p'
+                        ? StoryData.actorName(1) : StoryData.actorName(id)));
+            }
+            m.appendTail(b);
+            t = b.toString();
+        }
+        return t;
+    }
+
+    private boolean condition(Frame f, Cmd c, StoryState s) {
+        return switch (c.i(0)) {
+            case 0 -> s.sw(c.i(1)) == (c.i(2) == 0);
+            case 1 -> {
+                int a = s.var(c.i(1)), b = c.i(2) == 0 ? c.i(3) : s.var(c.i(3));
+                yield switch (c.i(4)) {
+                    case 0 -> a == b;
+                    case 1 -> a >= b;
+                    case 2 -> a <= b;
+                    case 3 -> a > b;
+                    case 4 -> a < b;
+                    default -> a != b;
+                };
+            }
+            case 2 -> s.self(f.mapId, f.eventId, c.s(1)) == (c.i(2) == 0);
+            case 4 -> c.i(1) == 1 && c.i(2) == 0;          // actor in the party: the hero
+            case 7 -> {
+                int g = s.count('g', 0), v = c.i(1);
+                yield switch (c.i(2)) {
+                    case 0 -> g >= v;
+                    case 1 -> g <= v;
+                    default -> g < v;
+                };
+            }
+            case 8 -> s.count('i', c.i(1)) > 0;
+            case 9 -> s.count('w', c.i(1)) > 0;
+            case 10 -> s.count('a', c.i(1)) > 0;
+            default -> {
+                skipped++;
+                yield false;                              // timer, enemies, facing, buttons, scripts, vehicles: not yet
+            }
+        };
+    }
+
+    private void variables(Cmd c, StoryState s) {
+        int value = switch (c.i(3)) {
+            case 0 -> c.i(4);
+            case 1 -> s.var(c.i(4));
+            case 2 -> c.i(4) + random.nextInt(Math.max(1, c.i(5) - c.i(4) + 1));
+            default -> { skipped++; yield 0; }          // game data, scripts: not yet
+        };
+        for (int id = c.i(0); id <= c.i(1); id++) {
+            int a = s.var(id);
+            int r = switch (c.i(2)) {
+                case 0 -> value;
+                case 1 -> a + value;
+                case 2 -> a - value;
+                case 3 -> a * value;
+                case 4 -> value == 0 ? a : a / value;
+                default -> value == 0 ? a : a % value;
+            };
+            s.setVar(id, Math.clamp(r, -99_999_999, 99_999_999));
+        }
+    }
+
+    /** A constant, or the value of variable {@code value} (operand type 1). */
+    private static int operand(int type, int value, StoryState s) {
+        return type == 0 ? value : s.var(value);
+    }
+}

@@ -56,6 +56,9 @@ public final class Bs2McGameTests {
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> BONFIRE_REST =
             FUNCTIONS.register("bonfire_rest", () -> Bs2McGameTests::bonfireRest);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> STORY =
+            FUNCTIONS.register("story_branches_and_choices", () -> Bs2McGameTests::storyBranchesAndChoices);
+
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> ENEMY_FROM_GAME =
             FUNCTIONS.register("enemy_from_game", () -> Bs2McGameTests::enemyFromGame);
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> EXECUTION =
@@ -127,6 +130,8 @@ public final class Bs2McGameTests {
                 new TestData<>(aloneRoster, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
         event.registerTest(id("enemy_strikes_in_zone"), new FunctionGameTestInstance(STRIKE.getKey(),
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 120, 0, true)));
+        event.registerTest(id("story_branches_and_choices"), new FunctionGameTestInstance(STORY.getKey(),
+                new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 20, 0, true)));
         // Needs the game's files: only where they are (dev runs read ../gamedata; GitHub Actions has none).
         event.registerTest(id("execution_spares_the_healthy"), new FunctionGameTestInstance(EXECUTION.getKey(),
                 new TestData<>(aloneExecution, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
@@ -594,6 +599,63 @@ public final class Bs2McGameTests {
         Vec3 at = helper.absoluteVec(relative);
         player.teleportTo(at.x, at.y, at.z);
         return player;
+    }
+
+    /**
+     * The event interpreter on a list of its own (no game files): a switch, an if/else on it, a message with \\V[3]
+     * put in and two choices (the second picked), a loop left with "break" when a variable reaches 3.
+     */
+    private static void storyBranchesAndChoices(GameTestHelper helper) {
+        var state = new dev.bs2mc.story.StoryState();
+        java.util.List<String> shown = new java.util.ArrayList<>();
+        java.util.List<dev.bs2mc.story.StoryData.Cmd> list = java.util.List.of(
+                cmd(121, 0, 5, 5, 0),
+                cmd(111, 0, 0, 5, 0),
+                cmd(122, 1, 3, 3, 0, 0, 7),
+                cmd(411, 0),
+                cmd(122, 1, 3, 3, 0, 0, 9),
+                cmd(412, 0),
+                cmd(101, 0, "Actor1", 1, 0, 2),
+                cmd(401, 0, "Hello \\V[3]"),
+                cmd(102, 0, java.util.List.of("A", "B"), 2),
+                cmd(402, 0, 0, "A"),
+                cmd(123, 1, "A", 0),
+                cmd(0, 1),
+                cmd(402, 0, 1, "B"),
+                cmd(122, 1, 4, 4, 0, 0, 1),
+                cmd(0, 1),
+                cmd(404, 0),
+                cmd(112, 0),
+                cmd(122, 1, 6, 6, 1, 0, 1),
+                cmd(111, 1, 1, 6, 0, 3, 1),
+                cmd(113, 2),
+                cmd(0, 2),
+                cmd(412, 1),
+                cmd(0, 1),
+                cmd(413, 0),
+                cmd(0, 0));
+        var in = new dev.bs2mc.story.Interpreter(new dev.bs2mc.story.Interpreter.Host() {
+            public dev.bs2mc.story.StoryState state() { return state; }
+            public void message(String face, int faceIndex, int position, String text, java.util.List<String> choices, int cancel) {
+                shown.add(face + "|" + text + "|" + choices);
+            }
+            public void transfer(int mapId, int x, int y, int dir) {}
+        }, 1, 1, list);
+        in.tick();
+        helper.assertTrue(in.awaiting(), "waits on the message");
+        helper.assertValueEqual(shown, java.util.List.of("Actor1|Hello 7|[A, B]"), "the message and its choices");
+        in.answer(1);
+        in.tick();
+        helper.assertFalse(in.running(), "ran to the end");
+        helper.assertValueEqual(state.var(3), 7, "if switch 5: var 3 = 7");
+        helper.assertValueEqual(state.var(4), 1, "choice B: var 4 = 1");
+        helper.assertFalse(state.self(1, 1, "A"), "choice A did not run");
+        helper.assertValueEqual(state.var(6), 3, "the loop broke at 3");
+        helper.succeed();
+    }
+
+    private static dev.bs2mc.story.StoryData.Cmd cmd(int code, int indent, Object... params) {
+        return new dev.bs2mc.story.StoryData.Cmd(code, indent, java.util.Arrays.asList(params));
     }
 
     private static Identifier id(String path) {

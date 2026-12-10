@@ -1,0 +1,264 @@
+package dev.bs2mc.story;
+
+import com.mojang.logging.LogUtils;
+import dev.bs2mc.map.MapLayout;
+import dev.bs2mc.map.MapPlacements;
+import dev.bs2mc.map.MapWorld;
+import dev.bs2mc.net.StoryHintPayload;
+import dev.bs2mc.net.StoryPayload;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.neoforge.network.PacketDistributor;
+import org.slf4j.Logger;
+
+import java.io.IOException;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * Starts the game's events on the maps and runs them, one at a time for the whole server (design §9.4: the party
+ * shares one story; while an event runs, the others wait). An event starts as in the game:
+ * <ul>
+ *   <li>the examine key (R, the game's action button) - an event in front of the player, or under them;</li>
+ *   <li>stepping on its cell (player touch / event touch) - the exits of the maps are such events;</li>
+ *   <li>by itself (autorun) - on the party's map, while its page is on; a common event while its switch is on.</li>
+ * </ul>
+ * Its messages show on every player's screen in Wonderland; the player who started it answers (an autorun: any of
+ * them). Parallel events do not run yet.
+ */
+public final class StoryRunner {
+    private static final Logger LOGGER = LogUtils.getLogger();
+
+    private static Interpreter current;
+    private static UUID owner;
+    private static StoryPayload shown;               // the message on the screens now (sent again to a new owner)
+    private static int versionAtStart;
+    private static String autorunKey;
+    /** Autoruns that ran and changed nothing, with the story's version then: not again until something changes. */
+    private static final Set<String> spent = new HashSet<>();
+    private static final Map<UUID, Long> lastCell = new HashMap<>();
+    private static final Map<UUID, Boolean> hint = new HashMap<>();
+    private static final Set<String> noted = new HashSet<>();
+
+    private StoryRunner() {}
+
+    public static boolean busy() {
+        return current != null;
+    }
+
+    /** Back to nothing running (the server stopped). */
+    public static void reset() {
+        current = null;
+        owner = null;
+        shown = null;
+        spent.clear();
+        lastCell.clear();
+        hint.clear();
+    }
+
+    // ---- starting ------------------------------------------------------------------------------------------------
+
+    /** The examine key: the event in front of the player (any start but autorun/parallel), or under them (action). */
+    public static void talk(ServerPlayer player) {
+        if (current != null) return;
+        Found f = facing(player);
+        if (f != null) start(player.level().getServer(), player, f.map, f.event, f.page, null);
+    }
+
+    /** Player {@code player} on cell (x, y) of a map: a touch event there starts. True when one did. */
+    public static boolean touch(ServerPlayer player, MapLayout m, int x, int y) {
+        long cell = ((long) m.mapId() << 40) | ((long) x << 20) | y;
+        Long was = lastCell.put(player.getUUID(), cell);
+        if (current != null || (was != null && was == cell)) return current != null;
+        StoryState s = StoryState.get(player.level().getServer());
+        for (StoryData.Event e : StoryData.events(m.mapId())) {
+            if (e.x() != x || e.y() != y) continue;
+            StoryData.Page p = s.page(m.mapId(), e);
+            if (p == null || (p.trigger() != 1 && p.trigger() != 2) || empty(p)) continue;
+            start(player.level().getServer(), player, m.mapId(), e, p, null);
+            return true;
+        }
+        return false;
+    }
+
+    /** Whether the map has the game's events at all (without the game: none, and the exits work by themselves). */
+    public static boolean knows(int mapId) {
+        return !StoryData.events(mapId).isEmpty();
+    }
+
+    private record Found(int map, StoryData.Event event, StoryData.Page page) {}
+
+    /** What the examine key would start for {@code player}: in front first (the cell ahead), then their own cell. */
+    private static Found facing(ServerPlayer player) {
+        MapLayout m = mapOf(player);
+        if (m == null) return null;
+        StoryState s = StoryState.get(player.level().getServer());
+        int bx = player.getBlockX(), bz = player.getBlockZ(), cx = m.cellX(bx), cy = m.cellY(bz);
+        // the way they look, as the game's 4 directions; the cell 1.6 blocks ahead (the next one if that is their own)
+        float yaw = net.minecraft.util.Mth.wrapDegrees(player.getYRot());
+        int dx = 0, dy = 0;
+        if (yaw >= -45 && yaw < 45) dy = 1; else if (yaw >= 45 && yaw < 135) dx = -1; else if (yaw >= -135 && yaw < -45) dx = 1; else dy = -1;
+        int fx = m.cellX((int) Math.floor(player.getX() + dx * 1.6)), fy = m.cellY((int) Math.floor(player.getZ() + dy * 1.6));
+        if (fx == cx && fy == cy) { fx += dx; fy += dy; }
+        Found f = find(m.mapId(), s, fx, fy, true);
+        return f != null ? f : find(m.mapId(), s, cx, cy, false);
+    }
+
+    private static Found find(int mapId, StoryState s, int x, int y, boolean ahead) {
+        for (StoryData.Event e : StoryData.events(mapId)) {
+            if (e.x() != x || e.y() != y) continue;
+            StoryData.Page p = s.page(mapId, e);
+            if (p == null || empty(p)) continue;
+            if (p.trigger() == 0 || (ahead && (p.trigger() == 1 || p.trigger() == 2))) return new Found(mapId, e, p);
+        }
+        return null;
+    }
+
+    private static boolean empty(StoryData.Page p) {
+        for (StoryData.Cmd c : p.list()) if (c.code() != 0 && c.code() != 108 && c.code() != 408) return false;
+        return true;
+    }
+
+    private static void start(MinecraftServer server, ServerPlayer who, int mapId, StoryData.Event e, StoryData.Page p, String key) {
+        List<StoryData.Cmd> list = p == null ? List.of() : p.list();
+        current = new Interpreter(new ServerHost(server), mapId, e == null ? 0 : e.id(), list);
+        owner = who == null ? null : who.getUUID();
+        versionAtStart = StoryState.get(server).version();
+        autorunKey = key;
+        shown = null;
+        LOGGER.debug("BS2 story: map {} event {} ({}) starts", mapId, e == null ? "-" : e.id(), e == null ? "" : e.name());
+    }
+
+    private static void startCommon(MinecraftServer server, ServerPlayer who, StoryData.Common ce, String key) {
+        int mapId = who == null ? 0 : partyMap(server);
+        current = new Interpreter(new ServerHost(server), mapId, 0, ce.list());
+        owner = who == null ? null : who.getUUID();
+        versionAtStart = StoryState.get(server).version();
+        autorunKey = key;
+        shown = null;
+    }
+
+    // ---- running -------------------------------------------------------------------------------------------------
+
+    /** Every server tick. */
+    public static void tick(MinecraftServer server) {
+        if (current == null) {
+            autorun(server);
+            return;
+        }
+        // the one who answers left: another of the party takes over (the window comes to them)
+        if (current.awaiting() && (owner == null || server.getPlayerList().getPlayer(owner) == null)) {
+            List<ServerPlayer> party = party(server);
+            if (party.isEmpty()) return;                       // nobody to read it: it waits
+            owner = party.getFirst().getUUID();
+            if (shown != null) sendAll(server, shown);
+        }
+        current.tick();
+        if (!current.running()) {
+            StoryState s = StoryState.get(server);
+            if (autorunKey != null && s.version() == versionAtStart) spent.add(autorunKey + "@" + s.version());
+            if (current.skipped() > 0) LOGGER.debug("BS2 story: {} commands passed over (not ported yet)", current.skipped());
+            current = null;
+            shown = null;
+            sendAll(server, StoryPayload.closed());
+        }
+    }
+
+    /** An autorun page on the party's map, or a common event whose switch is on, starts by itself. */
+    private static void autorun(MinecraftServer server) {
+        List<ServerPlayer> party = party(server);
+        if (party.isEmpty()) return;
+        int mapId = partyMap(server);
+        StoryState s = StoryState.get(server);
+        if (mapId > 0) for (StoryData.Event e : StoryData.events(mapId)) {
+            StoryData.Page p = s.page(mapId, e);
+            if (p == null || p.trigger() != 3 || empty(p)) continue;
+            String key = "e" + mapId + ":" + e.id() + ":" + e.pages().indexOf(p);
+            if (spent.contains(key + "@" + s.version())) continue;
+            start(server, party.getFirst(), mapId, e, p, key);
+            return;
+        }
+        for (StoryData.Common ce : StoryData.commons()) {
+            if (ce == null || ce.trigger() != 1 || !s.sw(ce.switchId()) || ce.list().size() <= 1) continue;
+            String key = "c" + ce.id();
+            if (spent.contains(key + "@" + s.version())) continue;
+            startCommon(server, party.getFirst(), ce, key);
+            return;
+        }
+    }
+
+    /** A player's answer to the message on their screen. Only the one who answers is heard. */
+    public static void answer(ServerPlayer player, int choice) {
+        if (current == null || !current.awaiting() || !player.getUUID().equals(owner)) return;
+        shown = null;
+        current.answer(choice);
+    }
+
+    /** Every few ticks per player: the "[R] examine" hint, when what is in front of them changes. */
+    public static void hint(ServerPlayer player) {
+        boolean show = current == null && player.level().dimension() == MapWorld.WONDERLAND && facing(player) != null;
+        Boolean was = hint.put(player.getUUID(), show);
+        if (was == null || was != show) PacketDistributor.sendToPlayer(player, new StoryHintPayload(show));
+    }
+
+    // ---- the party -----------------------------------------------------------------------------------------------
+
+    private static List<ServerPlayer> party(MinecraftServer server) {
+        ServerLevel w = server.getLevel(MapWorld.WONDERLAND);
+        return w == null ? List.of() : w.players().stream().filter(p -> !p.isSpectator()).toList();
+    }
+
+    /** The map the party is on (that of the first player on one), or 0. */
+    private static int partyMap(MinecraftServer server) {
+        for (ServerPlayer p : party(server)) {
+            MapLayout m = mapOf(p);
+            if (m != null) return m.mapId();
+        }
+        return 0;
+    }
+
+    private static MapLayout mapOf(ServerPlayer p) {
+        if (p.level().dimension() != MapWorld.WONDERLAND) return null;
+        for (MapLayout m : MapPlacements.get((ServerLevel) p.level()).maps())
+            if (m.covers(p.getBlockX(), p.getBlockZ())) return m;
+        return null;
+    }
+
+    private static void sendAll(MinecraftServer server, StoryPayload base) {
+        for (ServerPlayer p : party(server))
+            PacketDistributor.sendToPlayer(p, new StoryPayload(base.face(), base.faceIndex(), base.position(), base.text(),
+                    base.choices(), base.cancelType(), !base.close() && p.getUUID().equals(owner), base.close()));
+    }
+
+    private record ServerHost(MinecraftServer server) implements Interpreter.Host {
+        @Override
+        public StoryState state() {
+            return StoryState.get(server);
+        }
+
+        @Override
+        public void message(String face, int faceIndex, int position, String text, List<String> choices, int cancelType) {
+            shown = new StoryPayload(face, faceIndex, position, text, choices, cancelType, false, false);
+            sendAll(server, shown);
+        }
+
+        @Override
+        public void transfer(int mapId, int x, int y, int dir) {
+            try {
+                MapWorld.transfer(server, mapId, x, y, dir);
+            } catch (IOException e) {
+                LOGGER.warn("BS2 story: no map {} to go to: {}", mapId, e.getMessage());
+            }
+        }
+
+        @Override
+        public void note(String s) {
+            if (noted.add(s)) LOGGER.info("BS2 story: {}", s);
+        }
+    }
+}

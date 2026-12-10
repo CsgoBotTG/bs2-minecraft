@@ -1,0 +1,158 @@
+package dev.bs2mc.story;
+
+import dev.bs2mc.data.Bs2Game;
+import dev.bs2mc.data.GameFiles;
+import dev.bs2mc.data.RObject;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * The game's events as the interpreter reads them: each map's events ({@code Data/MapNNN.rvdata2}: where they stand,
+ * their pages - when a page is on, how it starts, its list of commands) and the common events
+ * ({@code CommonEvents.rvdata2}). Read once from the game's files and kept.
+ */
+public final class StoryData {
+    /** One event command: its code (101 text, 111 if, 121 switches...), how deep it is nested, its parameters. */
+    public record Cmd(int code, int indent, List<Object> params) {
+        public int i(int k) {
+            return k < params.size() && params.get(k) instanceof Number n ? n.intValue() : 0;
+        }
+
+        public String s(int k) {
+            return k < params.size() && params.get(k) instanceof String s ? s : "";
+        }
+
+        public boolean b(int k) {
+            return k < params.size() && Boolean.TRUE.equals(params.get(k));
+        }
+
+        @SuppressWarnings("unchecked")
+        public List<Object> list(int k) {
+            return k < params.size() && params.get(k) instanceof List<?> l ? (List<Object>) l : List.of();
+        }
+    }
+
+    /** When a page is on (RPG::Event::Page::Condition): every part that is valid must hold. */
+    public record Cond(boolean switch1, int switch1Id, boolean switch2, int switch2Id, boolean variable, int variableId,
+                       int variableValue, boolean selfSwitch, String selfSwitchCh, boolean item, int itemId,
+                       boolean actor, int actorId) {}
+
+    /**
+     * A page: its condition, its picture (a character sheet, its index, direction 2/4/6/8, pattern; or a tile), how it
+     * starts (trigger 0 action button, 1 player touch, 2 event touch, 3 autorun, 4 parallel), its priority (0 below
+     * the player, 1 same as the player, 2 above), whether one walks through it, its commands.
+     */
+    public record Page(Cond cond, String characterName, int characterIndex, int direction, int pattern, int tileId,
+                       int trigger, int priority, boolean through, List<Cmd> list) {}
+
+    public record Event(int id, String name, int x, int y, List<Page> pages) {}
+
+    /** A common event: trigger 0 none (called), 1 autorun while switch {@code switchId} is on, 2 parallel. */
+    public record Common(int id, String name, int trigger, int switchId, List<Cmd> list) {}
+
+    private static final Map<Integer, List<Event>> MAPS = new ConcurrentHashMap<>();
+    private static volatile List<Common> commons;
+    private static volatile List<String> actorNames;
+
+    private StoryData() {}
+
+    public static void clear() {
+        MAPS.clear();
+        commons = null;
+        actorNames = null;
+    }
+
+    /** The events of map {@code mapId} (empty without the game or the map). */
+    public static List<Event> events(int mapId) {
+        return MAPS.computeIfAbsent(mapId, id -> {
+            GameFiles files = Bs2Game.files();
+            if (files == null) return List.of();
+            try {
+                if (!(files.loadData(String.format(Locale.ROOT, "Map%03d", id)) instanceof RObject map)) return List.of();
+                List<Event> out = new ArrayList<>();
+                for (Object o : map.map("events").values()) if (o instanceof RObject e) out.add(event(e));
+                out.sort((a, b) -> Integer.compare(a.id(), b.id()));
+                return List.copyOf(out);
+            } catch (Exception ex) {
+                com.mojang.logging.LogUtils.getLogger().warn("BS2: no events for map {}: {}", id, ex.toString());
+                return List.of();
+            }
+        });
+    }
+
+    public static Event event(int mapId, int eventId) {
+        for (Event e : events(mapId)) if (e.id() == eventId) return e;
+        return null;
+    }
+
+    /** All common events, index = id (index 0 and gaps null). */
+    public static List<Common> commons() {
+        List<Common> c = commons;
+        if (c != null) return c;
+        List<Common> out = new ArrayList<>();
+        GameFiles files = Bs2Game.files();
+        if (files != null) {
+            try {
+                if (files.loadData("CommonEvents") instanceof List<?> raw)
+                    for (Object o : raw) out.add(o instanceof RObject ce
+                            ? new Common(ce.i("id"), ce.s("name"), ce.i("trigger"), ce.i("switch_id"), cmds(ce.list("list"))) : null);
+            } catch (Exception ex) {
+                com.mojang.logging.LogUtils.getLogger().warn("BS2: no common events: {}", ex.toString());
+            }
+        }
+        commons = c = java.util.Collections.unmodifiableList(out);
+        return c;
+    }
+
+    public static Common common(int id) {
+        List<Common> all = commons();
+        return id > 0 && id < all.size() ? all.get(id) : null;
+    }
+
+    /** The name of actor {@code id} (for \N[n] in messages); "" when unknown. */
+    public static String actorName(int id) {
+        List<String> names = actorNames;
+        if (names == null) {
+            List<String> out = new ArrayList<>();
+            GameFiles files = Bs2Game.files();
+            if (files != null) {
+                try {
+                    if (files.loadData("Actors") instanceof List<?> raw)
+                        for (Object o : raw) out.add(o instanceof RObject a ? a.s("name") : "");
+                } catch (Exception ignored) {
+                    // no names: \N[n] shows nothing
+                }
+            }
+            actorNames = names = out;
+        }
+        return id > 0 && id < names.size() ? names.get(id) : "";
+    }
+
+    private static Event event(RObject e) {
+        List<Page> pages = new ArrayList<>();
+        for (Object po : e.list("pages")) {
+            if (!(po instanceof RObject p)) continue;
+            RObject c = p.o("condition"), g = p.o("graphic");
+            Cond cond = c == null ? new Cond(false, 0, false, 0, false, 0, 0, false, "A", false, 0, false, 0)
+                    : new Cond(c.b("switch1_valid"), c.i("switch1_id"), c.b("switch2_valid"), c.i("switch2_id"),
+                    c.b("variable_valid"), c.i("variable_id"), c.i("variable_value"),
+                    c.b("self_switch_valid"), c.s("self_switch_ch"), c.b("item_valid"), c.i("item_id"),
+                    c.b("actor_valid"), c.i("actor_id"));
+            pages.add(new Page(cond, g == null ? "" : g.s("character_name"), g == null ? 0 : g.i("character_index"),
+                    g == null ? 2 : g.i("direction"), g == null ? 0 : g.i("pattern"), g == null ? 0 : g.i("tile_id"),
+                    p.i("trigger"), p.i("priority_type"), p.b("through"), cmds(p.list("list"))));
+        }
+        return new Event(e.i("id"), e.s("name"), e.i("x"), e.i("y"), List.copyOf(pages));
+    }
+
+    static List<Cmd> cmds(List<Object> raw) {
+        List<Cmd> out = new ArrayList<>(raw.size());
+        for (Object o : raw)
+            if (o instanceof RObject c) out.add(new Cmd(c.i("code"), c.i("indent"), c.list("parameters")));
+        return List.copyOf(out);
+    }
+}

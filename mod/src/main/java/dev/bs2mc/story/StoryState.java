@@ -1,0 +1,131 @@
+package dev.bs2mc.story;
+
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
+import dev.bs2mc.Bs2Mc;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.world.level.saveddata.SavedDataType;
+
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * The story's flags, one set for the whole server (design §9.4: the party shares them): the game's switches (on/off),
+ * variables (numbers), self switches (A-D of one event of one map), and - until players have the game's own
+ * inventory - the party's items, weapons, armour and gold as the events count them. Kept with the world (SavedData).
+ */
+public class StoryState extends SavedData {
+    private static final Codec<StoryState> CODEC = RecordCodecBuilder.create(i -> i.group(
+            Codec.INT.listOf().optionalFieldOf("switches", List.of()).forGetter(s -> List.copyOf(s.switches)),
+            Codec.unboundedMap(Codec.STRING, Codec.INT).optionalFieldOf("variables", Map.of()).forGetter(s -> strKeys(s.variables)),
+            Codec.STRING.listOf().optionalFieldOf("self", List.of()).forGetter(s -> List.copyOf(s.self)),
+            Codec.unboundedMap(Codec.STRING, Codec.INT).optionalFieldOf("items", Map.of()).forGetter(s -> Map.copyOf(s.items))
+    ).apply(i, StoryState::new));
+    public static final SavedDataType<StoryState> TYPE = new SavedDataType<>(
+            Identifier.fromNamespaceAndPath(Bs2Mc.MODID, "story"), StoryState::new, CODEC);
+
+    private final Set<Integer> switches = new HashSet<>();
+    private final Map<Integer, Integer> variables = new HashMap<>();
+    private final Set<String> self = new HashSet<>();
+    private final Map<String, Integer> items = new HashMap<>();
+    /** Grows with every change: an autorun that ran and changed nothing does not run again until something does. */
+    private int version;
+
+    public StoryState() {}
+
+    private StoryState(List<Integer> sw, Map<String, Integer> vars, List<String> self, Map<String, Integer> items) {
+        switches.addAll(sw);
+        vars.forEach((k, v) -> variables.put(Integer.parseInt(k), v));
+        this.self.addAll(self);
+        this.items.putAll(items);
+    }
+
+    private static Map<String, Integer> strKeys(Map<Integer, Integer> m) {
+        Map<String, Integer> out = new HashMap<>();
+        m.forEach((k, v) -> out.put(String.valueOf(k), v));
+        return out;
+    }
+
+    public static StoryState get(MinecraftServer server) {
+        return server.overworld().getDataStorage().computeIfAbsent(TYPE);
+    }
+
+    public int version() {
+        return version;
+    }
+
+    private void changed() {
+        version++;
+        setDirty();
+    }
+
+    public boolean sw(int id) {
+        return switches.contains(id);
+    }
+
+    public void setSw(int id, boolean on) {
+        if (on ? switches.add(id) : switches.remove(id)) changed();
+    }
+
+    public int var(int id) {
+        return variables.getOrDefault(id, 0);
+    }
+
+    public void setVar(int id, int value) {
+        Integer was = value == 0 ? variables.remove(id) : variables.put(id, value);
+        if (was == null ? value != 0 : was != value) changed();
+    }
+
+    public boolean self(int mapId, int eventId, String ch) {
+        return self.contains(mapId + ":" + eventId + ":" + ch);
+    }
+
+    public void setSelf(int mapId, int eventId, String ch, boolean on) {
+        String k = mapId + ":" + eventId + ":" + ch;
+        if (on ? self.add(k) : self.remove(k)) changed();
+    }
+
+    /** How many of item {@code id} of a kind ('i' item, 'w' weapon, 'a' armour, 'g' gold with id 0) the party has. */
+    public int count(char kind, int id) {
+        return items.getOrDefault(kind + String.valueOf(id), 0);
+    }
+
+    public void add(char kind, int id, int n) {
+        int now = Math.max(0, count(kind, id) + n);
+        if (kind != 'g') now = Math.min(now, 99);
+        if (now == 0) items.remove(kind + String.valueOf(id)); else items.put(kind + String.valueOf(id), now);
+        changed();
+    }
+
+    /** Everything back to a new game. */
+    public void reset() {
+        switches.clear();
+        variables.clear();
+        self.clear();
+        items.clear();
+        changed();
+    }
+
+    /** Whether page condition {@code c} of event {@code eventId} on map {@code mapId} holds. */
+    public boolean holds(StoryData.Cond c, int mapId, int eventId) {
+        if (c.switch1() && !sw(c.switch1Id())) return false;
+        if (c.switch2() && !sw(c.switch2Id())) return false;
+        if (c.variable() && var(c.variableId()) < c.variableValue()) return false;
+        if (c.selfSwitch() && !self(mapId, eventId, c.selfSwitchCh())) return false;
+        if (c.item() && count('i', c.itemId()) <= 0) return false;
+        if (c.actor() && c.actorId() != 1) return false;        // (the party is the hero alone)
+        return true;
+    }
+
+    /** The page of event {@code e} that is on: the last whose condition holds (as the game picks), or null. */
+    public StoryData.Page page(int mapId, StoryData.Event e) {
+        for (int k = e.pages().size() - 1; k >= 0; k--)
+            if (holds(e.pages().get(k).cond(), mapId, e.id())) return e.pages().get(k);
+        return null;
+    }
+}

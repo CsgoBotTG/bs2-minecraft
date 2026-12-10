@@ -20,5 +20,8 @@
   "command.bs2mc.no_map": "Нет файла карты %s — выгрузи её через tools/export-map.mjs",
   "command.bs2mc.built": "Карта %s построена: %s×%s блоков за %s мс",
   "block.bs2mc.tile": "Тайл",
-  "block.bs2mc.standee": "Стоячая картинка (BS2)"
+  "block.bs2mc.standee": "Стоячая картинка (BS2)",
+  "key.bs2mc.talk": "Осмотреть / говорить",
+  "hud.bs2mc.examine": "[%s] Осмотреть",
+  "hud.bs2mc.story_other": "отвечает другой игрок"
 }

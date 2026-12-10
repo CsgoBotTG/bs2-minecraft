@@ -1,0 +1,66 @@
+package dev.bs2mc.client;
+
+import com.mojang.blaze3d.platform.InputConstants;
+import dev.bs2mc.Bs2Mc;
+import dev.bs2mc.net.StoryHintPayload;
+import dev.bs2mc.net.StoryInputPayload;
+import dev.bs2mc.net.StoryPayload;
+import net.minecraft.client.DeltaTracker;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
+import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
+import net.neoforged.neoforge.common.NeoForge;
+import org.lwjgl.glfw.GLFW;
+
+/**
+ * The examine key (R - the game's action button: talk to someone, read a sign, open a door, look at a thing), the
+ * "[R] examine" hint when the server says something is in front of the player, and the message window opened and
+ * closed as the server's messages come.
+ */
+public final class TalkKey {
+    public static final KeyMapping KEY = new KeyMapping("key.bs2mc.talk", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_R, EvadeKey.CATEGORY);
+    private static int seen;
+
+    private TalkKey() {}
+
+    public static void register(IEventBus modEventBus) {
+        modEventBus.addListener((RegisterKeyMappingsEvent event) -> event.register(KEY));
+        modEventBus.addListener((RegisterGuiLayersEvent event) ->
+                event.registerAboveAll(Identifier.fromNamespaceAndPath(Bs2Mc.MODID, "examine"), TalkKey::hud));
+        NeoForge.EVENT_BUS.addListener(TalkKey::tick);
+    }
+
+    private static void tick(ClientTickEvent.Post event) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null) return;
+        // a message (or the end of the event) from the server
+        if (StoryPayload.received != seen) {
+            seen = StoryPayload.received;
+            StoryPayload p = StoryPayload.latest;
+            if (p != null && p.close()) {
+                if (mc.screen instanceof StoryScreen) mc.setScreen(null);
+            } else if (p != null) {
+                if (mc.screen instanceof StoryScreen s) s.show(p);
+                else if (mc.screen == null || p.canAnswer()) mc.setScreen(new StoryScreen(p));
+            }
+        }
+        while (KEY.consumeClick())
+            if (mc.screen == null) ClientPacketDistributor.sendToServer(new StoryInputPayload(true, 0));
+    }
+
+    private static void hud(GuiGraphicsExtractor g, DeltaTracker delta) {
+        Minecraft mc = Minecraft.getInstance();
+        if (!StoryHintPayload.shown || mc.screen != null || mc.options.hideGui || mc.player == null) return;
+        Component line = Component.translatable("hud.bs2mc.examine", KEY.getTranslatedKeyMessage());
+        int w = mc.font.width(line), x = (g.guiWidth() - w) / 2, y = g.guiHeight() / 2 + 18;
+        g.fill(x - 4, y - 3, x + w + 4, y + mc.font.lineHeight + 2, 0x90000000);
+        g.text(mc.font, line, x, y, 0xFFF0E8D8, true);
+    }
+}

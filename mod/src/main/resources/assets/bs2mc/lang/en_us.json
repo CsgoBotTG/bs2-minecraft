@@ -20,5 +20,8 @@
   "command.bs2mc.no_map": "No map file %s - export it with tools/export-map.mjs",
   "command.bs2mc.built": "Map %s built: %s×%s blocks in %s ms",
   "block.bs2mc.tile": "Tile",
-  "block.bs2mc.standee": "Standing picture (BS2)"
+  "block.bs2mc.standee": "Standing picture (BS2)",
+  "key.bs2mc.talk": "Examine / talk",
+  "hud.bs2mc.examine": "[%s] Examine",
+  "hud.bs2mc.story_other": "another player answers"
 }
