@@ -44,6 +44,15 @@ public final class Interpreter {
         default Battle battle(int troopId, boolean canEscape, boolean canLose, boolean boss, int mapId, int eventId) {
             return null;
         }
+
+        /**
+         * Sets a move route (RPG::MoveRoute) going on event {@code target} of map {@code mapId} (0: the event running it;
+         * -1, the player, is not moved: in the world they walk and fall themselves). Returns whether it is done, to
+         * wait on; null when nothing moves.
+         */
+        default java.util.function.BooleanSupplier route(int target, dev.bs2mc.data.RObject route, int mapId, int eventId) {
+            return null;
+        }
     }
 
     /** A battle an event started: -1 while it goes on, then 0 won, 1 escaped, 2 lost; 3: lost and not allowed to (game over). */
@@ -52,6 +61,7 @@ public final class Interpreter {
     }
 
     private Battle battle;
+    private java.util.function.BooleanSupplier routeDone;
 
     /** Commands at most in one tick (a loop that never waits must not hang the server). */
     static final int PER_TICK = 2000;
@@ -122,7 +132,8 @@ public final class Interpreter {
 
     /** A battle it started goes on (the event waits for it). */
     public boolean fighting() {
-        return battle != null && battle.result() < 0;
+        if (routeDone != null && routeDone.getAsBoolean()) routeDone = null;
+        return (battle != null && battle.result() < 0) || routeDone != null;
     }
 
     /** The music chosen just before the battle (132) is not the usual battle music: a boss fight, as the VR mod tells. */
@@ -208,6 +219,11 @@ public final class Interpreter {
                 return;
             }
             case 230 -> waitTicks = Math.max(1, (c.i(0) + 2) / 3);            // frames at 60 a second, ticks at 20
+            case 205 -> {
+                var r = c.params().size() > 1 && c.params().get(1) instanceof dev.bs2mc.data.RObject o ? o : null;
+                var done = r == null ? null : host.route(c.i(0), r, f.mapId, f.eventId);
+                if (done != null && r.b("wait")) routeDone = done;
+            }
             case 301 -> {
                 if (battle != null) {                       // its result: the branch to take (601 / 602 / 603)
                     int r = battle.result();

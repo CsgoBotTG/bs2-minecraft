@@ -39,15 +39,19 @@ public final class MapEvents {
 
     private MapEvents() {}
 
+    private static Set<Integer> partyMaps = Set.of();
+
     public static void reset() {
         PLACES.clear();
         LIVE.clear();
+        partyMaps = Set.of();
+        EventMotion.reset();
     }
 
     public static void tick(MinecraftServer server) {
-        if (server.getTickCount() % 10 != 0) return;
         ServerLevel level = server.getLevel(MapWorld.WONDERLAND);
         if (level == null || level.players().isEmpty()) return;
+        boolean refresh = server.getTickCount() % 10 == 0;
         Set<Integer> maps = new HashSet<>();
         List<MapLayout> built = MapPlacements.get(level).maps();
         Map<Integer, MapLayout> byId = new HashMap<>();
@@ -55,13 +59,25 @@ public final class MapEvents {
         for (ServerPlayer p : level.players())
             for (MapLayout m : built) if (m.covers(p.getBlockX(), p.getBlockZ())) maps.add(m.mapId());
         StoryState state = StoryState.get(server);
+        // maps the party left: their events go back to their places (as the game sets a map up again)
+        for (int old : partyMaps) if (!maps.contains(old)) EventMotion.forget(old);
+        partyMaps = maps;
         for (int mapId : maps) {
             MapLayout m = byId.get(mapId);
+            ServerPlayer near = level.players().stream().filter(p -> m.covers(p.getBlockX(), p.getBlockZ())).findFirst().orElse(null);
+            EventMotion.tick(mapId, state, near == null ? null : new int[] {m.cellX(near.getBlockX()), m.cellY(near.getBlockZ())});
             for (Place pl : places(mapId)) {
                 StoryData.Event e = StoryData.event(mapId, pl.id());
                 if (e == null) continue;
                 long key = ((long) mapId << 32) | pl.id();
                 MapEventEntity ent = LIVE.get(key);
+                if (!refresh && ent != null && !ent.isRemoved()) {   // between the checks: only the ones moving
+                    StoryData.Page page = state.page(mapId, e);
+                    EventMotion.State st = EventMotion.of(mapId, e, page);
+                    if (st.x != st.cellX() || st.y != st.cellY() || st.cellX() != e.x() || st.cellY() != e.y()) moveTo(ent, m, pl, e, st);
+                    continue;
+                }
+                if (!refresh) continue;
                 if (ent == null || ent.isRemoved()) {
                     ent = Bs2Mc.MAP_EVENT.get().create(level, EntitySpawnReason.EVENT);
                     if (ent == null) continue;
@@ -73,11 +89,25 @@ public final class MapEvents {
                     LIVE.put(key, ent);
                 }
                 StoryData.Page page = state.page(mapId, e);
-                if (page == null || page.tileId() > 0 || page.characterName().isEmpty()) ent.show("", 0, 2, 1, false);
-                else ent.show(page.characterName(), page.characterIndex(), page.direction(), page.pattern(),
-                        page.priority() == 1 && !page.through() && page.trigger() == 0);
+                EventMotion.State st = EventMotion.of(mapId, e, page);
+                moveTo(ent, m, pl, e, st);
+                String sheet = st.graphic != null ? st.graphic : page == null ? "" : page.characterName();
+                int index = st.graphic != null ? st.graphicIndex : page == null ? 0 : page.characterIndex();
+                if (page == null || st.transparent || (st.graphic == null && page.tileId() > 0) || sheet.isEmpty()) ent.show("", 0, 2, 1, false);
+                else ent.show(sheet, index, st.dir, page.pattern(), page.priority() == 1 && !st.through && page.trigger() == 0);
             }
         }
+    }
+
+    /** The entity where the event is now: its place, moved by as many cells as the event went (on that cell's floor). */
+    private static void moveTo(MapEventEntity ent, MapLayout m, Place pl, StoryData.Event e, EventMotion.State st) {
+        double x = m.ox() + pl.x() + (st.x - e.x()) * MapLayout.BLOCKS, z = m.oz() + pl.z() + (st.y - e.y()) * MapLayout.BLOCKS;
+        double y = m.oy() + pl.y();
+        if (st.cellX() != e.x() || st.cellY() != e.y()) {
+            int top = m.top(Math.clamp(st.cellX(), 0, m.width() - 1), Math.clamp(st.cellY(), 0, m.height() - 1));
+            if (top != MapLayout.NO_TOP) y = top + 1.0;
+        }
+        if (Math.abs(ent.getX() - x) > 1e-3 || Math.abs(ent.getY() - y) > 1e-3 || Math.abs(ent.getZ() - z) > 1e-3) ent.setPos(x, y, z);
     }
 
     /** Where map {@code mapId}'s living events stand (empty when it was voxelized before they were written). */

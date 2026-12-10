@@ -71,7 +71,7 @@ public class Bs2Mc {
 
     /** One of the game's events on a map (dev.bs2mc.story.MapEvents): its picture, a cell wide, in the way or not. */
     public static final DeferredHolder<EntityType<?>, EntityType<dev.bs2mc.entity.MapEventEntity>> MAP_EVENT = ENTITIES.registerEntityType("map_event",
-            dev.bs2mc.entity.MapEventEntity::new, MobCategory.MISC, b -> b.sized(1.8F, 2.8F).clientTrackingRange(10).updateInterval(20).noSummon());
+            dev.bs2mc.entity.MapEventEntity::new, MobCategory.MISC, b -> b.sized(1.8F, 2.8F).clientTrackingRange(10).updateInterval(2).noSummon());   // (often: its steps read smoothly)
 
     /** Bonfire (костёр): rest to heal and set the respawn point - BLACK SOULS II's checkpoint. */
     public static final DeferredBlock<BonfireBlock> BONFIRE = BLOCKS.registerBlock("bonfire", BonfireBlock::new,

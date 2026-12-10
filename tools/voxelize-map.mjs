@@ -412,10 +412,12 @@ async function eventPictures(map, view, quads, living) {
     const looks = new Set(ev.pages.map(p => { const g = p.graphic; return [g.character_name, g.character_index, g.direction, g.pattern, g.tile_id].join('|'); }));
     const shown = page || ev.pages.find(p => p.graphic.character_name && !p.graphic.tile_id);
     const sg = shown?.graphic;
+    // it moves or animates (a door opening by its own move route, a walking guard): it lives too
+    const moves = ev.pages.some(p => p.move_type > 0 || p.list.some(c => c.code === 205 && (c.parameters[0] === 0 || c.parameters[0] === ev.id)));
     if (sg?.character_name && !sg.tile_id && !/篝火/.test(sg.character_name)) {
       const door0 = /door|ドア|扉|門|gate/i.test(sg.character_name);
       const someone = !/^!/.test(sg.character_name) && !door0;
-      if (looks.size > 1 || !page || conditional(page.condition) || someone) {
+      if (looks.size > 1 || !page || conditional(page.condition) || someone || moves) {
         living.push(placeEvent(ev, shown, view, door0, someone));
         continue;
       }

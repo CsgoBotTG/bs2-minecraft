@@ -78,7 +78,7 @@ public final class StoryRunner {
         if (current != null || (was != null && was == cell)) return current != null;
         StoryState s = StoryState.get(player.level().getServer());
         for (StoryData.Event e : StoryData.events(m.mapId())) {
-            if (e.x() != x || e.y() != y) continue;
+            if (!at(m.mapId(), e, x, y)) continue;
             StoryData.Page p = s.page(m.mapId(), e);
             if (p == null || (p.trigger() != 1 && p.trigger() != 2) || empty(p)) continue;
             start(player.level().getServer(), player, m.mapId(), e, p, null);
@@ -112,12 +112,18 @@ public final class StoryRunner {
 
     private static Found find(int mapId, StoryState s, int x, int y, boolean ahead) {
         for (StoryData.Event e : StoryData.events(mapId)) {
-            if (e.x() != x || e.y() != y) continue;
+            if (!at(mapId, e, x, y)) continue;
             StoryData.Page p = s.page(mapId, e);
             if (p == null || empty(p)) continue;
             if (p.trigger() == 0 || (ahead && (p.trigger() == 1 || p.trigger() == 2))) return new Found(mapId, e, p);
         }
         return null;
+    }
+
+    /** Whether event {@code e} is on cell (x, y) now (where its moves took it, or where the map puts it). */
+    private static boolean at(int mapId, StoryData.Event e, int x, int y) {
+        int[] c = EventMotion.cell(mapId, e.id());
+        return c == null ? e.x() == x && e.y() == y : c[0] == x && c[1] == y;
     }
 
     private static boolean empty(StoryData.Page p) {
@@ -274,6 +280,15 @@ public final class StoryRunner {
             if (troop == null) return () -> 0;                      // (no such troop: as the game, nothing to fight)
             LOGGER.info("BS2 story: battle with troop {} ({}){}", troopId, troop.name(), boss ? ", a boss" : "");
             return StoryBattle.start(who, m, troop, StoryData.event(m.mapId(), eventId), canEscape, canLose, boss);
+        }
+
+        @Override
+        public java.util.function.BooleanSupplier route(int target, dev.bs2mc.data.RObject route, int mapId, int eventId) {
+            int id = target == 0 ? eventId : target;
+            if (target < 0 || mapId <= 0) return null;               // the player: walks and falls by themselves in the world
+            StoryData.Event e = StoryData.event(mapId, id);
+            if (e == null) return null;
+            return EventMotion.start(mapId, e, StoryState.get(server).page(mapId, e), route);
         }
 
         @Override

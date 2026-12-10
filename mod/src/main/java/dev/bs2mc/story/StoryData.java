@@ -47,7 +47,7 @@ public final class StoryData {
      * the player, 1 same as the player, 2 above), whether one walks through it, its commands.
      */
     public record Page(Cond cond, String characterName, int characterIndex, int direction, int pattern, int tileId,
-                       int trigger, int priority, boolean through, List<Cmd> list) {}
+                       int trigger, int priority, boolean through, int moveSpeed, List<Cmd> list) {}
 
     public record Event(int id, String name, int x, int y, List<Page> pages) {}
 
@@ -199,7 +199,7 @@ public final class StoryData {
                     c.b("actor_valid"), c.i("actor_id"));
             pages.add(new Page(cond, g == null ? "" : g.s("character_name"), g == null ? 0 : g.i("character_index"),
                     g == null ? 2 : g.i("direction"), g == null ? 0 : g.i("pattern"), g == null ? 0 : g.i("tile_id"),
-                    p.i("trigger"), p.i("priority_type"), p.b("through"), cmds(p.list("list"))));
+                    p.i("trigger"), p.i("priority_type"), p.b("through"), p.get("move_speed") == null ? 3 : p.i("move_speed"), cmds(p.list("list"))));
         }
         return new Event(e.i("id"), e.s("name"), e.i("x"), e.i("y"), List.copyOf(pages));
     }

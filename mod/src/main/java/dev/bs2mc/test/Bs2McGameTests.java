@@ -672,6 +672,23 @@ public final class Bs2McGameTests {
         fi.tick();
         helper.assertFalse(fi.running(), "went on after it");
         helper.assertValueEqual(state.var(7), 2, "lost: the lose branch");
+        // a move route: two steps right, a wait, a turn down; the event ends up two cells on, looking down
+        var ev = new dev.bs2mc.story.StoryData.Event(9, "mover", 5, 5, java.util.List.of());
+        var route = new dev.bs2mc.data.RObject("RPG::MoveRoute");
+        java.util.List<Object> moves = new java.util.ArrayList<>();
+        for (int[] m : new int[][] {{3}, {3}, {15, 6}, {16}, {0}}) {
+            var mc = new dev.bs2mc.data.RObject("RPG::MoveCommand");
+            mc.fields.put("code", m[0]);
+            mc.fields.put("parameters", m.length > 1 ? java.util.List.<Object>of(m[1]) : java.util.List.of());
+            moves.add(mc);
+        }
+        route.fields.put("list", moves);
+        var done = dev.bs2mc.story.EventMotion.start(-77, ev, null, route);
+        for (int t = 0; t < 200 && !done.getAsBoolean(); t++) dev.bs2mc.story.EventMotion.tick(-77, state, null);
+        helper.assertTrue(done.getAsBoolean(), "the route ran out");
+        helper.assertValueEqual(java.util.Arrays.toString(dev.bs2mc.story.EventMotion.cell(-77, 9)), "[7, 5]", "two cells right");
+        helper.assertValueEqual(dev.bs2mc.story.EventMotion.of(-77, ev, null).dir, 2, "looking down");
+        dev.bs2mc.story.EventMotion.forget(-77);
         helper.succeed();
     }
 
