@@ -229,15 +229,18 @@ public final class StoryRunner {
             // event bumped into) - not one lying on the floor ahead (a pit, a fall: its touch is meant for the feet)
             boolean ok = p.trigger() == 0 || (!own && (p.trigger() == 1 || p.trigger() == 2) && p.priority() == 1);
             if (!ok) continue;
-            if (own && p.priority() != 1) { if (under == null) under = new Found(m.mapId(), e, p); continue; }
+            // underfoot: only while looking down at one's feet (not when looking up, or ahead at the floor far off)
+            if (own && p.priority() != 1) { if (under == null && look.y < -0.75) under = new Found(m.mapId(), e, p); continue; }
             // the box: where its picture stands (or the cell), from its floor to its top
             var ent = MapEvents.live(m.mapId(), e.id());
             double bx, bz, y0, y1, r;
             if (ent != null && !ent.sheet().isEmpty()) {
                 bx = ent.getX(); bz = ent.getZ();
-                y0 = ent.getY() - 0.2;
-                y1 = ent.getY() + Math.max(1.0, ent.getBbHeight());
-                r = Math.max(0.6, Math.min(1.1, ent.getBbWidth() / 2 + 0.2));
+                // the drawing, not the entity's box: a picture stands up to its frame's height (a cat on a ledge, a tall
+                // knight), and is a box about one tile across
+                y0 = ent.getY() - 0.3;
+                y1 = ent.getY() + Math.max(1.2, Math.max(ent.getBbHeight(), 2.0 * ent.scale()));
+                r = 0.8;
             } else {
                 bx = m.ox() + ex * MapLayout.BLOCKS + 1.0; bz = m.oz() + ey * MapLayout.BLOCKS + 1.0;
                 int top = m.top(ex, ey);
@@ -248,15 +251,15 @@ public final class StoryRunner {
             }
             // nearest approach of the view ray to the box (sampled along the ray: short, a few dozen steps)
             double bestD = Double.MAX_VALUE, enter = -1;
-            for (double t = 0.3; t <= 4.6; t += 0.1) {
+            for (double t = 0.3; t <= 3.6; t += 0.1) {
                 double px = eye.x + look.x * t, py = eye.y + look.y * t, pz = eye.z + look.z * t;
                 double hx = Math.max(0, Math.hypot(px - bx, pz - bz) - r);
                 double hy = py < y0 ? y0 - py : py > y1 ? py - y1 : 0;
                 double d = Math.hypot(hx, hy);
                 if (d < bestD) bestD = d;
-                if (enter < 0 && d <= 0.45) enter = t;
+                if (enter < 0 && d <= 0.3) enter = t;
             }
-            if (bestD > 0.45) continue;
+            if (bestD > 0.3) continue;
             // nothing solid between the eye and where the ray reaches it (a wall; a door set in a wall is reached at
             // the wall's face, so up to a little before that)
             net.minecraft.world.phys.Vec3 to = eye.add(look.scale(Math.max(0.0, enter - 0.35)));
