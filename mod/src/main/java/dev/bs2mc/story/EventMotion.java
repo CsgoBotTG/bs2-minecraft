@@ -294,7 +294,8 @@ public final class EventMotion {
                 s.graphic = p.size() > 0 && p.get(0) instanceof String name ? name : "";
                 s.graphicIndex = num(p, 1);
             }
-            default -> {}                                           // frequency, animations, opacity, sounds, scripts
+            case 44 -> StoryAudio.routeSe(p);                       // play SE (wings flapping, steps...)
+            default -> {}                                           // frequency, animations, opacity, scripts
         }
         if (forced && s.blocked >= BLOCKED_TICKS && code != 37 && code != 38) s.through = wasThrough;
         if (ok || skippable) {

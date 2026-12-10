@@ -36,6 +36,12 @@ public final class StoryAudio {
         return new AudioPayload(kind, f == null ? "" : f.s("name"), f == null ? 100 : f.i("volume"), f == null ? 100 : f.i("pitch"), 0);
     }
 
+    /** A move route's "Play SE" (command 44): to everyone, as the interpreter's 250. */
+    static void routeSe(java.util.List<Object> params) {
+        var server = net.neoforged.neoforge.server.ServerLifecycleHooks.getCurrentServer();
+        if (server != null && !params.isEmpty() && params.get(0) instanceof RObject f) play(server, "se", f, 0);
+    }
+
     /** What an event plays (Interpreter.Host#audio). */
     static void play(MinecraftServer server, String kind, RObject file, int fade) {
         switch (kind) {

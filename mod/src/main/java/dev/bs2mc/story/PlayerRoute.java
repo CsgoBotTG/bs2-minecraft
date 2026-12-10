@@ -117,7 +117,8 @@ public final class PlayerRoute {
             case 29 -> speed = Math.clamp(num(p, 0), 1, 6);
             case 37 -> through = true;
             case 38 -> through = false;
-            default -> { }                                  // animations, opacity, sounds, graphics: not of a player here
+            case 44 -> StoryAudio.routeSe(p);               // play SE
+            default -> { }                                  // animations, opacity, graphics: not of a player here
         }
         if (ok || skippable) { ip++; blocked = 0; }
         else { waitTicks = 1; blocked++; }
