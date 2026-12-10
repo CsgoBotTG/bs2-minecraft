@@ -1,0 +1,467 @@
+// Phase 1b: BLACK SOULS II map -> Minecraft blocks, by voxelizing the VR mod's own 3D scene.
+//
+//   cd tools && npm install
+//   node --import ./lib/register.mjs voxelize-map.mjs 1 44 161 ...   (map ids)
+//
+// The VR mod builds each map as textured quads (vendor/bs2vr .../mapgen/geometry.js) with every hand-made hint of
+// maphints.js applied (side views, stairs, lips, boxes...). Here the same build runs in Node (as export-map.mjs does,
+// past its analysis this time) and its scene is cut into blocks of half a tile (1 tile = 1.5 m = 2 blocks):
+//  - solid blocks: every column of blocks is filled from each surface facing up down to the next surface under it;
+//  - each face of a solid block open to the air shows the VR mod's quad the face lies on (or the nearest one in front
+//    of / behind it along the face's normal): its piece of the VR mod's texture atlas;
+//  - every quad no face took (pictures standing free, grilles, billboards, bits of wall art off the block grid) is kept
+//    as it is, a free quad drawn by the block it stands in (a see-through block without collision if that one is air).
+// Output (out/maps/, git-ignored, made from the player's own copy of the game, never shipped):
+//  MapNNN.vox (gzip, big-endian; read by the Minecraft mod, dev.bs2mc.map.VoxMap) and MapNNN_vox0.png / _vox1.png
+//  (the VR mod's atlases: static tiles, and frame 0 of the animated ones), which the mod puts in its generated pack;
+//  and MapNNN.json as export-map.mjs writes it (the mod reads entrances and bonfires from it).
+import fs from 'node:fs';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import { fileURLToPath } from 'node:url';
+import { createCanvas } from '@napi-rs/canvas';
+
+const SRC = '../vendor/bs2vr/BLACKSOULS_VR/app/src/';
+const { initAssets } = await import(SRC + 'assets.js');
+const { $data, loadDatabase, loadMap, mapName } = await import(SRC + 'data.js');
+const { MapGrid } = await import(SRC + 'mapmesh.js');
+const { T } = await import(SRC + 'mapgen/common.js');
+const { buildGeometry } = await import(SRC + 'mapgen/geometry.js');
+const { buildMeshes } = await import(SRC + 'mapgen/meshes.js');
+const { loadImage } = await import(SRC + 'assets.js');
+const { sheetInfo } = await import(SRC + 'sprites.js');
+await import('./lib/atlas-fix.mjs');            // (the atlas built right in Node - see there)
+const { analyzeMapState } = await import('./lib/mapstate.mjs');
+const { scanArrivals, exportMap } = await import('./export-map.mjs');
+const { loadScriptData } = await import(SRC + 'scriptdata.js');
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const OUT = path.resolve(process.env.BS2_OUT_DIR || path.join(here, '../out/maps'));
+export const VOX_VERSION = 1;
+const BLOCK = T / 2;                // metres per block: 1 tile = 2 blocks
+const NO_TOP = -2147483648;
+
+// Minecraft's directions (Direction ordinal): their normals and a face's corners (unit block), in the order of the mod's
+// quads (FaceInfo: top left, bottom left, bottom right, top right as seen from outside) - dev.bs2mc.client.VoxModel
+const DIRS = [[0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0]];
+const CORNERS = [
+  [[0, 0, 1], [0, 0, 0], [1, 0, 0], [1, 0, 1]],   // down
+  [[0, 1, 0], [0, 1, 1], [1, 1, 1], [1, 1, 0]],   // up
+  [[1, 1, 0], [1, 0, 0], [0, 0, 0], [0, 1, 0]],   // north
+  [[0, 1, 1], [0, 0, 1], [1, 0, 1], [1, 1, 1]],   // south
+  [[0, 1, 0], [0, 0, 0], [0, 0, 1], [0, 1, 1]],   // west
+  [[1, 1, 1], [1, 0, 1], [1, 0, 0], [1, 1, 0]],   // east
+];
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+
+// ---------------------------------------------------------------------------
+// The VR mod's scene as quads, in blocks: {p: 4 corners (TL, BL, BR, TR from the front), uv: 4 atlas pixel coords,
+// n: unit normal, atlas: 0 static / 1 animated, solid: from the static/animated buffers (faces of the world, not pictures)}
+function sceneQuads(M) {
+  const atlases = [M.staticAtlas, M.animAtlas];
+  const quads = [];
+  const take = (buf, atlas, solid, billboard) => {
+    const A = atlases[atlas];
+    for (let q = 0; q < buf.n / 4; q++) {
+      const p = [], uv = [];
+      for (let k = 0; k < 4; k++) {
+        const i = q * 4 + k;
+        p.push([buf.pos[3 * i], buf.pos[3 * i + 1], buf.pos[3 * i + 2]]);
+        uv.push([buf.uv[2 * i] * A.W, (1 - buf.uv[2 * i + 1]) * A.H]);
+      }
+      const n = [buf.nrm[12 * q], buf.nrm[12 * q + 1], buf.nrm[12 * q + 2]];
+      if (billboard) {
+        // a picture turning to the viewer: stood as a cross of two fixed planes through its centre (x along the
+        // first, the second north-south), both seen from either side
+        const c = [buf.center[12 * q], buf.center[12 * q + 1], buf.center[12 * q + 2]];
+        const ew = p.map(v => [c[0] + v[0], v[1], c[2]]);
+        const ns = p.map(v => [c[0], v[1], c[2] - v[0]]);
+        quads.push({ p: ew.map(scale), uv, n: [0, 0, 1], atlas, solid: false, both: true });
+        quads.push({ p: ns.map(scale), uv, n: [1, 0, 0], atlas, solid: false, both: true });
+        continue;
+      }
+      quads.push({ p: p.map(scale), uv, n, atlas, solid, both: true });
+    }
+  };
+  const scale = v => [v[0] / BLOCK, v[1] / BLOCK, v[2] / BLOCK];
+  take(M.bufs.static, 0, true, false);
+  take(M.bufs.anim, 1, true, false);
+  take(M.bufs.obj, 0, false, false);
+  take(M.bufs.objAnim, 1, false, false);
+  take(M.bufs.bbStatic, 0, false, true);
+  take(M.bufs.bbAnim, 1, false, true);
+  for (const q of quads) prepare(q);
+  return quads;
+}
+
+// a quad's own frame: origin TL, s along TL->TR, t along TL->BL (a parallelogram); its centre; unit normal
+function prepare(q) {
+  q.o = q.p[0]; q.es = sub(q.p[3], q.p[0]); q.et = sub(q.p[1], q.p[0]);
+  q.ss = dot(q.es, q.es); q.tt = dot(q.et, q.et); q.st = dot(q.es, q.et);
+  q.c = [0, 1, 2].map(a => (q.p[0][a] + q.p[1][a] + q.p[2][a] + q.p[3][a]) / 4);
+  const nl = Math.hypot(...q.n) || 1;
+  q.n = q.n.map(v => v / nl);
+  // the plane's own normal, from its corners: the mod gives a ramp (a stair drawn as a slope) the normal straight up,
+  // for its light - the plane must still slope (which way it points does not matter to hitAlong)
+  const g = cross(q.es, q.et), gl = Math.hypot(...g);
+  q.gn = gl > 1e-9 ? g.map(v => v / gl) : q.n;
+  q.used = false;
+  return q;
+}
+
+// (s, t) of point x (on or near the quad's plane) in the quad's frame
+function paramOf(q, x) {
+  const d = sub(x, q.o);
+  const a = dot(d, q.es), b = dot(d, q.et);
+  const det = q.ss * q.tt - q.st * q.st;
+  if (Math.abs(det) < 1e-12) return null;
+  return [(a * q.tt - b * q.st) / det, (b * q.ss - a * q.st) / det];
+}
+function uvAt(q, s, t) {
+  s = Math.min(1, Math.max(0, s)); t = Math.min(1, Math.max(0, t));
+  const [tl, bl, , tr] = q.uv;
+  return [tl[0] + s * (tr[0] - tl[0]) + t * (bl[0] - tl[0]), tl[1] + s * (tr[1] - tl[1]) + t * (bl[1] - tl[1])];
+}
+// where the ray x + d·k meets the quad's plane: k, or NaN when it runs along it
+function hitAlong(q, x, d) {
+  const dn = dot(d, q.gn);
+  if (Math.abs(dn) < 1e-6) return NaN;
+  return dot(sub(q.o, x), q.gn) / dn;
+}
+
+// ---------------------------------------------------------------------------
+export async function voxelizeMap(mapId, arrivals) {
+  const map = await loadMap(mapId);
+  map.__id = mapId;
+  const tileset = $data.tilesets[map.tileset_id];
+  const grid = new MapGrid(map, tileset);
+  const events = [...map.events.values()];
+  const seeds = arrivals.get(mapId)?.length ? arrivals.get(mapId) : [];
+  const { M, report: rep } = await analyzeMapState({ map, grid, mapId, events, seeds });
+  buildGeometry(M);
+  const view = await buildMeshes(M);              // (builds the atlases; and says where the VR mod sets its sprites)
+  const quads = sceneQuads(M);
+  // more atlases: [2] the events' pictures (never a face's layer: always free quads), [3] the parallax floor
+  const nScene = quads.length;
+  const evAtlas = await eventPictures(map, view, quads);
+  for (let k = nScene; k < quads.length; k++) prepare(quads[k]).decal = true;
+  const nEv = quads.length;
+  const parAtlas = await parallaxFloor(map, grid, quads);
+  for (let k = nEv; k < quads.length; k++) prepare(quads[k]);
+
+  // ---- the block grid: x 0..sx (east), z 0..sz (south), y from y0 up
+  const sx = grid.w * 2, sz = grid.h * 2;
+  let ylo = Infinity, yhi = -Infinity;
+  for (const q of quads) for (const v of q.p) { ylo = Math.min(ylo, v[1]); yhi = Math.max(yhi, v[1]); }
+  if (!quads.length) { ylo = 0; yhi = 1; }
+  const y0 = Math.floor(ylo) - 2;                 // (two blocks of ground under the lowest surface)
+  const sy = Math.ceil(yhi) - y0 + 1;
+  const solid = new Uint8Array(sx * sy * sz);
+  const vi = (x, y, z) => x + sx * (z + sz * (y - y0));
+  const isSolid = (x, y, z) => x >= 0 && z >= 0 && x < sx && z < sz && y >= y0 && y < y0 + sy && solid[vi(x, y, z)] === 1;
+
+  // ---- solids: the surfaces each column crosses (facing up or down), filled down from each top
+  const surf = Array.from({ length: sx * sz }, () => []);
+  for (const q of quads) {
+    if (Math.abs(q.n[1]) < 0.3) continue;            // walls: they bound solids, they do not fill them
+    if (!q.solid && q.n[1] < 0) continue;             // (a picture's underside)
+    const xs = q.p.map(v => v[0]), zs = q.p.map(v => v[2]);
+    const xa = Math.max(0, Math.floor(Math.min(...xs))), xb = Math.min(sx - 1, Math.ceil(Math.max(...xs)));
+    const za = Math.max(0, Math.floor(Math.min(...zs))), zb = Math.min(sz - 1, Math.ceil(Math.max(...zs)));
+    for (let z = za; z <= zb; z++) for (let x = xa; x <= xb; x++) {
+      const c = [x + 0.5, 0, z + 0.5];
+      const k = hitAlong(q, c, [0, 1, 0]);
+      if (!Number.isFinite(k)) continue;
+      const st = paramOf(q, [c[0], k, c[2]]);
+      if (!st || st[0] < -1e-4 || st[0] > 1 + 1e-4 || st[1] < -1e-4 || st[1] > 1 + 1e-4) continue;
+      surf[x + z * sx].push({ y: k, up: q.n[1] > 0 });
+    }
+  }
+  for (let z = 0; z < sz; z++) for (let x = 0; x < sx; x++) {
+    const list = surf[x + z * sx].sort((a, b) => b.y - a.y);
+    let i = 0;
+    while (i < list.length) {
+      const s = list[i];
+      if (!s.up) { i++; continue; }
+      const top = Math.round(s.y);
+      let j = i + 1;
+      while (j < list.length && list[j].y > s.y - 0.5) j++;           // (the same surface drawn twice, layers)
+      let bottom = y0, next = list.length;
+      if (j < list.length) {
+        bottom = Math.round(list[j].y);
+        // a floor high over another one with room under it (a bridge, a gallery): a slab, not a pillar to the ground
+        if (list[j].up && top - bottom >= 4) bottom = top - 1;
+        next = list[j].up ? j : j + 1;
+      }
+      for (let y = Math.max(bottom, y0); y < top; y++) solid[vi(x, y, z)] = 1;
+      i = next;
+    }
+  }
+
+  // ---- faces: each solid face open to the air takes its texture from the quads along its normal
+  // index the quads by direction (axis and sign of their normal) and by the cells of the plane across it they cover
+  const AX = [[1, 0, 2], [1, 0, 2], [2, 0, 1], [2, 0, 1], [0, 2, 1], [0, 2, 1]];   // [normal axis, in-plane a, b] per dir
+  const index = DIRS.map(() => new Map());
+  for (let qi = 0; qi < quads.length; qi++) {
+    const q = quads[qi];
+    if (q.decal) continue;
+    for (let d = 0; d < 6; d++) {
+      if (dot(q.n, DIRS[d]) < 0.5 && !(q.both && !q.solid && dot(q.n, DIRS[d]) < -0.5)) continue;
+      const [, a, b] = AX[d];
+      const as = q.p.map(v => v[a]), bs = q.p.map(v => v[b]);
+      for (let u = Math.floor(Math.min(...as)); u <= Math.ceil(Math.max(...as)) - 1 || u === Math.floor(Math.min(...as)); u++) {
+        for (let w = Math.floor(Math.min(...bs)); w <= Math.ceil(Math.max(...bs)) - 1 || w === Math.floor(Math.min(...bs)); w++) {
+          const key = u * 65536 + w;
+          let l = index[d].get(key);
+          if (!l) index[d].set(key, l = []);
+          l.push(qi);
+        }
+      }
+    }
+  }
+  const REACH = 1.6;                                 // how far along the normal a face looks for its quad (blocks)
+  const faces = [];
+  let bare = 0;
+  for (let y = y0; y < y0 + sy; y++) for (let z = 0; z < sz; z++) for (let x = 0; x < sx; x++) {
+    if (!solid[vi(x, y, z)]) continue;
+    for (let d = 0; d < 6; d++) {
+      const D = DIRS[d];
+      if (isSolid(x + D[0], y + D[1], z + D[2])) continue;
+      const cen = [x + 0.5 + D[0] * 0.5, y + 0.5 + D[1] * 0.5, z + 0.5 + D[2] * 0.5];
+      const [, a, b] = AX[d];
+      const cand = index[d].get(Math.floor(cen[a]) * 65536 + Math.floor(cen[b])) || [];
+      const hits = [];
+      for (const qi of cand) {
+        const q = quads[qi];
+        const k = hitAlong(q, cen, D);
+        if (!Number.isFinite(k) || Math.abs(k) > REACH) continue;
+        const st = paramOf(q, [cen[0] + D[0] * k, cen[1] + D[1] * k, cen[2] + D[2] * k]);
+        if (!st || st[0] < -0.01 || st[0] > 1.01 || st[1] < -0.01 || st[1] > 1.01) continue;
+        hits.push({ qi, k });
+      }
+      if (!hits.length) { bare++; faces.push({ x, y, z, d, layers: [] }); continue; }
+      hits.sort((h1, h2) => Math.abs(h1.k) - Math.abs(h2.k));
+      const best = hits[0].k;
+      const layers = hits.filter(h => Math.abs(h.k - best) < 0.06).sort((h1, h2) => h1.k - h2.k).slice(0, 3).map(h => {
+        const q = quads[h.qi];
+        q.used = true;
+        const uv = CORNERS[d].map(c => {
+          const pt = [x + c[0] + D[0] * h.k, y + c[1] + D[1] * h.k, z + c[2] + D[2] * h.k];
+          const st = paramOf(q, pt);
+          return uvAt(q, st[0], st[1]);
+        });
+        return { atlas: q.atlas, uv };
+      });
+      faces.push({ x, y, z, d, layers });
+    }
+  }
+
+  // ---- free quads: what no face showed, unless it lies hidden inside the solids
+  const free = [];
+  for (const q of quads) {
+    if (q.used) continue;
+    const front = [q.c[0] + q.n[0] * 0.3, q.c[1] + q.n[1] * 0.3, q.c[2] + q.n[2] * 0.3];
+    const back = [q.c[0] - q.n[0] * 0.3, q.c[1] - q.n[1] * 0.3, q.c[2] - q.n[2] * 0.3];
+    const inSolid = v => isSolid(Math.floor(v[0]), Math.floor(v[1]), Math.floor(v[2]));
+    if (inSolid(front) && (q.solid || inSolid(back))) continue;
+    // its block: the one its centre is in, nudged to the front (a picture on a wall belongs to the air before it)
+    const o = [Math.floor(q.c[0] + q.n[0] * 0.01), Math.floor(q.c[1] + q.n[1] * 0.01), Math.floor(q.c[2] + q.n[2] * 0.01)];
+    free.push({ o, p: q.p.map(v => [v[0] - o[0], v[1] - o[1], v[2] - o[2]]), uv: q.uv, n: q.n, atlas: q.atlas, both: q.both });
+  }
+
+  // ---- where one stands on each cell (the top of the solid under the VR mod's floor there), for arrivals and exits
+  const tops = new Int32Array(grid.w * grid.h).fill(NO_TOP);
+  for (let cy = 0; cy < grid.h; cy++) for (let cx = 0; cx < grid.w; cx++) {
+    const f = rep.floorAt(cx, cy);
+    if (!Number.isFinite(f) || rep.isPit(cx, cy)) continue;
+    const want = Math.round(f * 2);
+    let best = NO_TOP;
+    for (let y = Math.min(want + 1, y0 + sy - 1); y >= y0; y--) if (isSolid(cx * 2, y, cy * 2) && !isSolid(cx * 2, y + 1, cy * 2)) { best = y; break; }
+    tops[cx + cy * grid.w] = best;
+  }
+
+  // ---- write
+  const base = path.join(OUT, `Map${String(mapId).padStart(3, '0')}`);
+  fs.mkdirSync(OUT, { recursive: true });
+  const sheets = [
+    [M.staticAtlas.canvas, M.staticAtlas.W, M.staticAtlas.H],
+    [M.animAtlas.canvas, M.animAtlas.regionW, M.animAtlas.H],        // (frame 0 of the animated tiles)
+    [evAtlas, evAtlas.width, evAtlas.height],
+    [parAtlas, parAtlas.width, parAtlas.height],
+  ];
+  const atl = sheets.map(([canvas, w, h], k) => {
+    const c = createCanvas(w, h);
+    c.getContext('2d').putImageData(canvas.getContext('2d').getImageData(0, 0, w, h), 0, 0);
+    fs.writeFileSync(`${base}_vox${k}.png`, c.toBuffer('image/png'));
+    return [w, h];
+  });
+  const w = new Writer();
+  w.bytes(Buffer.from('BS2V')); w.i32(VOX_VERSION);
+  w.i32(mapId); w.i32(grid.w); w.i32(grid.h); w.i32(sx); w.i32(sy); w.i32(sz); w.i32(y0);
+  w.i32(atl.length); for (const [aw, ah] of atl) { w.i32(aw); w.i32(ah); }
+  for (const t of tops) w.i32(t);
+  // solids as runs per column: n, then (from, to) pairs of block y
+  for (let z = 0; z < sz; z++) for (let x = 0; x < sx; x++) {
+    const runs = [];
+    for (let y = y0; y < y0 + sy; y++) {
+      if (!solid[vi(x, y, z)]) continue;
+      if (runs.length && runs[runs.length - 1][1] === y) runs[runs.length - 1][1] = y + 1;
+      else runs.push([y, y + 1]);
+    }
+    w.i16(runs.length);
+    for (const [a, b] of runs) { w.i16(a); w.i16(b); }
+  }
+  w.i32(faces.length);
+  for (const f of faces) {
+    w.i16(f.x); w.i16(f.y); w.i16(f.z); w.u8(f.d); w.u8(f.layers.length);
+    for (const l of f.layers) { w.u8(l.atlas); for (const [u, v] of l.uv) { w.f32(u); w.f32(v); } }
+  }
+  w.i32(free.length);
+  for (const f of free) {
+    w.i16(f.o[0]); w.i16(f.o[1]); w.i16(f.o[2]); w.u8(f.atlas); w.u8(f.both ? 1 : 0);
+    for (let k = 0; k < 4; k++) { w.f32(f.p[k][0]); w.f32(f.p[k][1]); w.f32(f.p[k][2]); w.f32(f.uv[k][0]); w.f32(f.uv[k][1]); }
+    w.f32(f.n[0]); w.f32(f.n[1]); w.f32(f.n[2]);
+  }
+  const bin = zlib.gzipSync(w.done());
+  fs.writeFileSync(base + '.vox', bin);
+  const nSolid = solid.reduce((n, v) => n + v, 0);
+  return { mapId, name: mapName(mapId), size: [sx, sy, sz], y0, solid: nSolid, faces: faces.length, bare, free: free.length,
+    quads: quads.length, unused: quads.filter(q => !q.used).length, bytes: bin.length, atlas: atl };
+}
+
+// ---------------------------------------------------------------------------
+// A picture as a quad (blocks): foot centre b, right r, up u, normal n, w x h blocks, pixels [u0, v0, u1, v1] of atlas a
+function picture(b, r, u, n, w, h, px, atlas) {
+  const at = (sr, su) => [b[0] + r[0] * sr * w + u[0] * su * h, b[1] + r[1] * sr * w + u[1] * su * h, b[2] + r[2] * sr * w + u[2] * su * h];
+  const [u0, v0, u1, v1] = px;
+  return { p: [at(-0.5, 1), at(-0.5, 0), at(0.5, 0), at(0.5, 1)], uv: [[u0, v0], [u0, v1], [u1, v1], [u1, v0]], n, atlas, solid: false, both: true };
+}
+const FACING = {           // a side of a block: normal, and right as one looks at it
+  S: [[0, 0, 1], [1, 0, 0]], N: [[0, 0, -1], [-1, 0, 0]], E: [[1, 0, 0], [0, 0, -1]], W: [[-1, 0, 0], [0, 0, 1]],
+};
+
+// The map's events as the game starts (every switch off: each one's last page with no condition), their pictures from
+// Graphics/Characters standing where the VR mod sets them (sprites.js layMode, its view's spotOnSolid): on a wall's face
+// (eyes on the side-view tower, a door in its doorway), lying on the floor (corpses, blood, things below the player),
+// else upright as a cross. Still pictures: they do not move or change yet (that is the event interpreter's work).
+// Adds them to quads as atlas 2; returns that atlas (a canvas).
+async function eventPictures(map, view, quads) {
+  const frames = [];
+  for (const ev of map.events.values()) {
+    let page = null;
+    for (let i = ev.pages.length - 1; i >= 0 && !page; i--) {
+      const c = ev.pages[i].condition;
+      if (!(c.switch1_valid || c.switch2_valid || c.self_switch_valid || c.item_valid || c.actor_valid
+          || (c.variable_valid && c.variable_value > 0))) page = ev.pages[i];
+    }
+    const g = page?.graphic;
+    if (!g || !g.character_name || g.tile_id > 0 || /篝火/.test(g.character_name)) continue;   // (bonfires: the mod's block)
+    const img = await loadImage('Graphics/Characters', g.character_name).catch(() => null);
+    if (!img) continue;
+    const info = sheetInfo(g.character_name, img);
+    const col = (info.single ? 0 : (g.character_index % 4) * 3) + (g.pattern ?? 1);
+    const row = (info.single ? 0 : Math.floor(g.character_index / 4) * 4) + Math.max(0, ((g.direction || 2) - 2) / 2);
+    frames.push({ ev, page, g, img, info, sx: col * info.fw, sy: row * info.fh });
+  }
+  // the atlas: each frame in a slot of whole 16-pixel blocks (mipmaps), in rows up to 1024 wide
+  let x = 0, y = 0, rowH = 0;
+  const up16 = v => Math.ceil(v / 16) * 16;
+  for (const f of frames) {
+    const w = up16(f.info.fw), h = up16(f.info.fh);
+    if (x + w > 1024) { x = 0; y += rowH; rowH = 0; }
+    f.ax = x; f.ay = y; x += w; rowH = Math.max(rowH, h);
+  }
+  const c = createCanvas(Math.max(16, frames.length ? 1024 : 16), Math.max(16, up16(y + rowH)));
+  const g2 = c.getContext('2d');
+  g2.imageSmoothingEnabled = false;
+  for (const f of frames) {
+    g2.drawImage(f.img, f.sx, f.sy, f.info.fw, f.info.fh, f.ax, f.ay, f.info.fw, f.info.fh);
+    const { ev, page, info } = f;
+    const scale = info.object ? 1.0 : 1.25;
+    const w = info.fw / 16 * scale, h = info.fh / 16 * scale;          // blocks: 32 px = 1 tile = 2 blocks
+    const px = [f.ax, f.ay, f.ax + info.fw, f.ay + info.fh];
+    const door = /door|ドア|扉|門|gate/i.test(f.g.character_name);
+    const add = q => quads.push(q);
+    const X = ev.x, Y = ev.y;
+    if ((view.onSideWall(X, Y) || view.isSolid(X, Y)) && !(door && !view.isSolid(X, Y))) {
+      const s = view.spotOnSolid(X, Y, page.priority_type === 0 && !view.onSideWall(X, Y));
+      if (s && FACING[s.side]) {
+        const [n, r] = FACING[s.side];
+        add(picture([s.x * 2 + n[0] * 0.03, s.y * 2, s.z * 2 + n[2] * 0.03], r, [0, 1, 0], n, w, h, px, 2));
+        continue;
+      }
+      if (s) {                                          // on top of the block
+        add(picture([s.x * 2, s.y * 2 + 0.02, s.z * 2], [1, 0, 0], [0, 1, 0], [0, 0, 1], w, h, px, 2));
+        add(picture([s.x * 2, s.y * 2 + 0.02, s.z * 2], [0, 0, -1], [0, 1, 0], [1, 0, 0], w, h, px, 2));
+        continue;
+      }
+    }
+    const f0 = view.floorAt(X, Y);
+    const base = (Number.isFinite(f0) ? f0 : 0) * 2;
+    if (door) {                                         // in its doorway, flush with the wall to its north
+      add(picture([X * 2 + 1, base, Y * 2 + 0.06], [1, 0, 0], [0, 1, 0], [0, 0, 1], w, h, px, 2));
+    } else if (page.priority_type === 0) {              // below the player: lying on the floor, its top to the north
+      add(picture([X * 2 + 1, base + 0.03, Y * 2 + 1 + h / 2], [1, 0, 0], [0, 0, -1], [0, 1, 0], w, h, px, 2));
+    } else {                                            // in the way, or above: upright, a cross
+      const lift = page.priority_type === 2 ? 2 : 0;
+      add(picture([X * 2 + 1, base + lift, Y * 2 + 1], [1, 0, 0], [0, 1, 0], [0, 0, 1], w, h, px, 2));
+      add(picture([X * 2 + 1, base + lift, Y * 2 + 1], [0, 0, -1], [0, 1, 0], [1, 0, 0], w, h, px, 2));
+    }
+  }
+  return c;
+}
+
+// A floor drawn as the map's parallax ("yuka*" pictures: the 遠景床 script, mapgen/meshes.js): one quad per tile at the
+// height of the floor (0), the picture repeated from the map's corner as the VR mod lays it. Atlas 3 (the picture).
+async function parallaxFloor(map, grid, quads) {
+  const name = map.parallax_name || '';
+  const img = /^yuka/i.test(name) ? await loadImage('Graphics/Parallaxes', name).catch(() => null) : null;
+  if (!img) return createCanvas(16, 16);
+  const W = img.width, H = img.height;
+  const c = createCanvas(Math.ceil(W / 16) * 16, Math.ceil(H / 16) * 16);
+  c.getContext('2d').drawImage(img, 0, 0);
+  // (the mod: offset so the picture's top-left corner is at the map's - whole tiles of 32 px across the picture)
+  const ry = (grid.h * 32) / H, oy = (Math.ceil(ry) - ry) * H;
+  for (let ty = 0; ty < grid.h; ty++) for (let tx = 0; tx < grid.w; tx++) {
+    const u0 = (tx * 32) % W, v0 = ((ty * 32) + oy) % H;
+    if (u0 + 32 > W || v0 + 32 > H) continue;           // (a tile across the picture's edge: none, rare)
+    const q = { p: [[tx * 2, -0.03, ty * 2], [tx * 2, -0.03, ty * 2 + 2], [tx * 2 + 2, -0.03, ty * 2 + 2], [tx * 2 + 2, -0.03, ty * 2]],
+      uv: [[u0, v0], [u0, v0 + 32], [u0 + 32, v0 + 32], [u0 + 32, v0]], n: [0, 1, 0], atlas: 3, solid: true, both: true };
+    quads.push(q);
+  }
+  return c;
+}
+
+class Writer {
+  constructor() { this.buf = Buffer.alloc(1 << 20); this.n = 0; }
+  room(k) { if (this.n + k > this.buf.length) { const b = Buffer.alloc(Math.max(this.buf.length * 2, this.n + k)); this.buf.copy(b, 0, 0, this.n); this.buf = b; } }
+  bytes(b) { this.room(b.length); b.copy(this.buf, this.n); this.n += b.length; }
+  i32(v) { this.room(4); this.buf.writeInt32BE(v, this.n); this.n += 4; }
+  i16(v) { this.room(2); this.buf.writeInt16BE(v, this.n); this.n += 2; }
+  u8(v) { this.room(1); this.buf.writeUInt8(v, this.n); this.n += 1; }
+  f32(v) { this.room(4); this.buf.writeFloatBE(v, this.n); this.n += 4; }
+  done() { return this.buf.subarray(0, this.n); }
+}
+
+async function main() {
+  const ids = process.argv.slice(2).map(Number).filter(n => n > 0);
+  if (!ids.length) { console.log('usage: voxelize-map.mjs <mapId>...'); process.exit(1); }
+  await initAssets();
+  await loadDatabase();
+  const arrivals = await scanArrivals();
+  const { bonfires } = await loadScriptData();
+  for (const id of ids) {
+    const t0 = Date.now();
+    try {
+      await exportMap(id, arrivals, { png2d: false, bonfires });     // (MapNNN.json too: entrances, exits, bonfires)
+      const r = await voxelizeMap(id, arrivals);
+      console.log(`Map${String(id).padStart(3, '0')} ${r.size.join('x')} y0=${r.y0} solid=${r.solid} faces=${r.faces} (bare ${r.bare}) free=${r.free} quads=${r.quads} unused=${r.unused} atlas=${JSON.stringify(r.atlas)} ${(r.bytes / 1024).toFixed(0)} KB (${Date.now() - t0} ms) ${r.name}`);
+    } catch (e) {
+      console.error(`Map${String(id).padStart(3, '0')} FAILED: ${e.stack || e}`);
+    }
+  }
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();

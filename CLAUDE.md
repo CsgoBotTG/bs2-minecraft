@@ -130,6 +130,27 @@ node --import ./lib/register.mjs export-map.mjs --all --no-2d     # все 410 �
 `kind` (`wall|mass|void|rail|low`), `base`/`top` (низ/верх твёрдой клетки), `slope`, `reach` (дойти от точек входа), `stack`, `raisedTop`.
 Все высоты — в тайлах. Плюс на уровне карты: `events` (с `kinds`: exit/door/pit/fall/battle/talk/shop), `exits`, `falls`, `jumps`, `lifts`, `stacks`, `boxes`, `missingSheets`.
 
+### 4.2 Вокселизатор (с 10.12.2026 — основной путь карт в мод): `tools/voxelize-map.mjs`
+```
+cd tools && node --import ./lib/register.mjs voxelize-map.mjs 1 44 161 45    # карты по id, ~1 с на карту
+```
+Решение пользователя (10.12.2026): карты в мир идут **из готовой 3D-сцены VR-мода**, а не из наших эвристик по клеткам.
+Скрипт доводит сборку VR-мода до конца (`buildGeometry` + атласы, все хинты `maphints.js`: sideView, лестницы, lips, коробки…)
+и режет сцену на блоки (1 тайл = 2 блока, блок = 0.75 м):
+- твёрдые блоки — колонны от каждой поверхности «вверх» вниз до следующей поверхности (мост/галерея над полом ≥4 блоков — плита в 1 блок);
+- каждая открытая грань — кусок атласа VR-мода с квада, на котором она лежит (луч по нормали ±1.6 блока, до 3 слоёв);
+- квады, не легшие на грани (картинки, решётки, билборды — крестом), — «свободные» квады внутри блока
+  (в воздухе — блок `bs2mc:standee` без коллизии).
+Выход в `out/maps/`: `MapNNN.vox` (gzip, big-endian, формат — в `dev.bs2mc.map.VoxMap`), `MapNNN_vox0.png` (атлас VR-мода),
+`MapNNN_vox1.png` (кадр 0 анимированных тайлов), `MapNNN_vox2.png` (спрайты событий: двери, статуи), `MapNNN_vox3.png`
+(параллакс-пол), плюс `MapNNN.json` как у `export-map.mjs` (вход, выходы, костры).
+В моде: `MapBuilder` строит карту из `.vox`, если он есть (иначе — старый путь по клеткам), `TilePack` кладёт атласы карт
+в ресурспак, `TileModel` рисует блок по его «виду» из файла (`client/ClientVox`, готовые квады кешируются).
+Файлы генерируются на компьютере игрока из его копии игры — в jar ничего из игры нет.
+- Атласы VR-мода под Node строить только с `tools/lib/atlas-fix.mjs` (баг `@napi-rs/canvas`: ленивый `drawImage`).
+- Сверка с VR-модом: `node --import ./lib/register.mjs vr-shot.mjs <map> <x> <y> <z> <yaw> <pitch> [out.png]` (блоки от угла
+  карты) и `./gradlew runClientShot -PshotMap=<map> -PshotAt=x,y,z -PshotYaw=… -PshotPitch=…` (`mod/run/screenshots/`).
+
 ## 5. Minecraft: целевой стек (актуально на декабрь 2026)
 
 ### 5.1 Версия и загрузчик

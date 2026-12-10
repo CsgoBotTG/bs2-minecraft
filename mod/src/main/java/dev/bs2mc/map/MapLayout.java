@@ -12,8 +12,11 @@ import net.minecraft.network.codec.StreamCodec;
  * y, block z), its size in tiles and the three tile layers of every cell ({@code tiles[(x + y·w)·3 + z]}). The server
  * keeps these ({@link MapPlacements}) and tells clients, whose tile model ({@code client.TileModel}) finds by a
  * block's position which quarter of which tiles it shows. 1 tile = {@link #BLOCKS} × {@link #BLOCKS} blocks.
+ * With {@code vox}: the map was built from {@link VoxMap} (the VR mod's scene cut into blocks); then {@code tiles} are
+ * unused and the client draws each block from the map's .vox file instead.
  */
-public record MapLayout(int mapId, int tilesetId, int ox, int oy, int oz, int width, int height, int[] tiles, int[] tops, int[] standees) {
+public record MapLayout(int mapId, int tilesetId, int ox, int oy, int oz, int width, int height, int[] tiles, int[] tops, int[] standees,
+                        boolean vox) {
     public static final int BLOCKS = 2;
     /** In {@link #tops}: the cell has no column (a pit, nothing drawn). */
     public static final int NO_TOP = Integer.MIN_VALUE;
@@ -28,7 +31,8 @@ public record MapLayout(int mapId, int tilesetId, int ox, int oy, int oz, int wi
             Codec.INT.fieldOf("height").forGetter(MapLayout::height),
             Codec.INT_STREAM.xmap(IntStream::toArray, IntStream::of).fieldOf("tiles").forGetter(MapLayout::tiles),
             Codec.INT_STREAM.xmap(IntStream::toArray, IntStream::of).optionalFieldOf("tops", new int[0]).forGetter(MapLayout::tops),
-            Codec.INT_STREAM.xmap(IntStream::toArray, IntStream::of).optionalFieldOf("standees", new int[0]).forGetter(MapLayout::standees)
+            Codec.INT_STREAM.xmap(IntStream::toArray, IntStream::of).optionalFieldOf("standees", new int[0]).forGetter(MapLayout::standees),
+            Codec.BOOL.optionalFieldOf("vox", false).forGetter(MapLayout::vox)
     ).apply(i, MapLayout::new));
 
     public static final StreamCodec<RegistryFriendlyByteBuf, MapLayout> STREAM_CODEC = StreamCodec.of(
@@ -41,6 +45,7 @@ public record MapLayout(int mapId, int tilesetId, int ox, int oy, int oz, int wi
                 for (int t : m.tops) buf.writeInt(t);
                 buf.writeVarInt(m.standees.length);
                 for (int t : m.standees) buf.writeInt(t);
+                buf.writeBoolean(m.vox);
             },
             buf -> {
                 int map = buf.readVarInt(), ts = buf.readVarInt();
@@ -57,7 +62,7 @@ public record MapLayout(int mapId, int tilesetId, int ox, int oy, int oz, int wi
                 if (ns < 0 || ns > 1 << 20) throw new IllegalArgumentException("bad map standees " + ns);
                 int[] st = new int[ns];
                 for (int k = 0; k < ns; k++) st[k] = buf.readInt();
-                return new MapLayout(map, ts, x, y, z, w, h, t, tops, st);
+                return new MapLayout(map, ts, x, y, z, w, h, t, tops, st, buf.readBoolean());
             });
 
     /** Does block column (x, z) lie on this map? */

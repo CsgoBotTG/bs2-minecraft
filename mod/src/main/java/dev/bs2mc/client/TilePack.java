@@ -40,6 +40,7 @@ public final class TilePack {
 
     /** The pack finder: called each time Minecraft looks for packs (start-up, F3+T). */
     public static void load(Consumer<Pack> out) {
+        ClientVox.clear();                              // (F3+T: maps voxelized again are read again)
         Path root = write();
         if (root == null) return;
         Pack pack = Pack.readMetaAndCreate(
@@ -47,6 +48,40 @@ public final class TilePack {
                 new PathPackResources.PathResourcesSupplier(root), PackType.CLIENT_RESOURCES,
                 new PackSelectionConfig(true, Pack.Position.TOP, false));
         if (pack != null) out.accept(pack);
+    }
+
+    /**
+     * The texture atlases of the maps voxelized on this computer (tools/voxelize-map.mjs writes MapNNN_vox0.png, the
+     * VR mod's tiles, _vox1.png the first frame of its animated ones, _vox2.png the events' pictures, _vox3.png a parallax
+     * floor, beside MapNNN.vox): as
+     * {@code bs2mc:block/vox/mapNNN_k}, which {@link TileModel} draws the blocks of those maps with.
+     */
+    private static int voxAtlases(Path root) throws IOException {
+        Path dir = root.resolve("assets").resolve(Bs2Mc.MODID).resolve("textures").resolve("block").resolve("vox");
+        Files.createDirectories(dir);
+        Path maps = dev.bs2mc.map.MapBuilder.mapsDir();
+        if (!Files.isDirectory(maps)) return 0;
+        int n = 0;
+        try (var list = Files.list(maps)) {
+            for (Path vox : (Iterable<Path>) list::iterator) {
+                String name = vox.getFileName().toString();
+                if (!name.matches("Map\\d{3}\\.vox")) continue;
+                int id = Integer.parseInt(name.substring(3, 6));
+                for (int k = 0; k < 4; k++) {          // tiles, animated tiles' frame 0, events' pictures, parallax floor
+                    Path png = dev.bs2mc.map.VoxMap.atlasOf(maps, id, k);
+                    if (!Files.exists(png)) continue;
+                    Path to = dir.resolve(voxSpriteName(id, k) + ".png");
+                    if (!Files.exists(to) || Files.size(to) != Files.size(png) || Files.getLastModifiedTime(to).compareTo(Files.getLastModifiedTime(png)) < 0)
+                        Files.copy(png, to, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                    n++;
+                }
+            }
+        }
+        return n;
+    }
+
+    static String voxSpriteName(int mapId, int atlas) {
+        return String.format("map%03d_%d", mapId, atlas);
     }
 
     /** Writes (or brings up to date) the pack; null without the game. */
@@ -73,6 +108,7 @@ public final class TilePack {
                     n++;
                 }
             }
+            n += voxAtlases(root);
             LOGGER.info("BS2 tiles pack: {} sheets in {}", n, root);
             return root;
         } catch (IOException | RuntimeException e) {

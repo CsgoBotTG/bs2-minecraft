@@ -5,10 +5,12 @@ import dev.bs2mc.data.Bs2Game;
 import dev.bs2mc.data.TilesetData;
 import dev.bs2mc.map.MapLayout;
 import dev.bs2mc.map.TilePieces;
+import dev.bs2mc.map.VoxMap;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.geom.builders.UVPair;
@@ -45,8 +47,12 @@ public final class TileModel implements DynamicBlockStateModel {
     /** bs2mc:standee rather than bs2mc:tile. */
     private final boolean standee;
 
-    private TileModel(Material.Baked fallback, boolean standee) {
+    /** Plain dark (blackstone): faces of a voxel map no quad of the VR mod's scene lies on. */
+    private final Material.Baked dark;
+
+    private TileModel(Material.Baked fallback, Material.Baked dark, boolean standee) {
         this.fallback = fallback;
+        this.dark = dark;
         this.standee = standee;
         Map<Direction, List<BakedQuad>> q = new EnumMap<>(Direction.class);
         for (Direction d : Direction.values()) q.put(d, List.of(quad(d, fallback.sprite(), 0, 0, 1, 1, 0)));
@@ -56,6 +62,12 @@ public final class TileModel implements DynamicBlockStateModel {
     @Override
     public void collectParts(BlockAndTintGetter level, BlockPos pos, BlockState state, RandomSource random, List<BlockStateModelPart> parts) {
         MapLayout m = ClientMaps.at(pos.getX(), pos.getZ());
+        if (m != null && m.vox()) {
+            Part p = voxPart(m, pos);
+            if (p != null) parts.add(p);
+            else if (!standee && ClientVox.get(m.mapId()) == null) parts.add(stone);
+            return;
+        }
         TilesetData ts = m == null ? null : Bs2Game.tileset(m.tilesetId());
         if (standee) {
             if (ts != null) standee(m, ts, pos, parts);
@@ -178,6 +190,97 @@ public final class TileModel implements DynamicBlockStateModel {
         return s == atlas.missingSprite() ? null : s;
     }
 
+    // ---- maps cut from the VR mod's scene (VoxMap) ---------------------------------------------------------------
+
+    private static final Map<Long, Optional<Part>> VOX_PARTS = new ConcurrentHashMap<>();
+    private static volatile TextureAtlas voxAtlasSeen;
+
+    /**
+     * Block {@code pos} of a map built from its .vox: its open faces (each up to three layers of the VR mod's atlas, a
+     * hair apart) and the free quads it keeps (pictures, grilles: drawn whichever way one looks, both sides). Made once
+     * per block and kept; null when it shows nothing.
+     */
+    private Part voxPart(MapLayout m, BlockPos pos) {
+        VoxMap v = ClientVox.get(m.mapId());
+        if (v == null) return null;
+        TextureAtlas atlas = Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS);
+        if (atlas != voxAtlasSeen) {
+            VOX_PARTS.clear();
+            voxAtlasSeen = atlas;
+        }
+        int x = pos.getX() - m.ox(), y = pos.getY() - m.oy(), z = pos.getZ() - m.oz();
+        long key = ((long) m.mapId() << 48) ^ VoxMap.key(x, y, z);
+        return VOX_PARTS.computeIfAbsent(key, k -> Optional.ofNullable(buildVoxPart(v, atlas, x, y, z))).orElse(null);
+    }
+
+    private Part buildVoxPart(VoxMap v, TextureAtlas atlas, int x, int y, int z) {
+        VoxMap.Look look = v.looks().get(VoxMap.key(x, y, z));
+        if (look == null) return null;
+        TextureAtlasSprite[] sprites = new TextureAtlasSprite[v.atlasSize.length];
+        for (int k = 0; k < sprites.length; k++) {
+            TextureAtlasSprite s = atlas.getSprite(Identifier.fromNamespaceAndPath(dev.bs2mc.Bs2Mc.MODID, "block/vox/" + TilePack.voxSpriteName(v.mapId, k)));
+            sprites[k] = s == atlas.missingSprite() ? null : s;
+        }
+        Map<Direction, List<BakedQuad>> quads = new EnumMap<>(Direction.class);
+        for (Direction d : Direction.values()) {
+            VoxMap.Face f = look.faces()[d.ordinal()];
+            if (f == null) continue;
+            List<BakedQuad> list = new ArrayList<>(f.layers().length);
+            for (int l = 0; l < f.layers().length; l++) {
+                VoxMap.Layer layer = f.layers()[l];
+                TextureAtlasSprite s = layer.atlas() < sprites.length ? sprites[layer.atlas()] : null;
+                if (s == null) continue;
+                float lift = l * 0.002F;
+                float[][] c = CUBE[d.ordinal()];
+                Vector3f[] vs = new Vector3f[4];
+                for (int i = 0; i < 4; i++)
+                    vs[i] = new Vector3f(c[i][0] + d.getStepX() * lift, c[i][1] + d.getStepY() * lift, c[i][2] + d.getStepZ() * lift);
+                list.add(pixelQuad(vs, layer.uv(), s, v.atlasSize[layer.atlas()], d, false));
+            }
+            // a face no quad of the VR mod's scene lies on (the ground under the map, its outer edge): plain dark, as the
+            // VR mod backs its walls
+            if (list.isEmpty() && dark != null) list.add(quad(d, dark.sprite(), 0, 0, 1, 1, 0));
+            quads.put(d, list);
+        }
+        List<BakedQuad> inside = new ArrayList<>();
+        for (VoxMap.Free q : look.free()) {
+            TextureAtlasSprite s = q.atlas() < sprites.length ? sprites[q.atlas()] : null;
+            if (s == null) continue;
+            Vector3f[] vs = new Vector3f[4];
+            for (int i = 0; i < 4; i++) vs[i] = new Vector3f(q.pos()[i * 3], q.pos()[i * 3 + 1], q.pos()[i * 3 + 2]);
+            float[] n = q.normal();
+            Direction d = Direction.getApproximateNearest(n[0], n[1], n[2]);
+            inside.add(pixelQuad(vs, q.uv(), s, v.atlasSize[q.atlas()], d, false));
+            if (q.bothSides()) inside.add(pixelQuad(vs, q.uv(), s, v.atlasSize[q.atlas()], d.getOpposite(), true));
+        }
+        if (quads.isEmpty() && inside.isEmpty()) return null;
+        return new Part(quads, inside, fallback);
+    }
+
+    /** The corners of a unit block's face per direction, in Minecraft's order (as {@link #quad}). */
+    private static final float[][][] CUBE = {
+            {{0, 0, 1}, {0, 0, 0}, {1, 0, 0}, {1, 0, 1}},
+            {{0, 1, 0}, {0, 1, 1}, {1, 1, 1}, {1, 1, 0}},
+            {{1, 1, 0}, {1, 0, 0}, {0, 0, 0}, {0, 1, 0}},
+            {{0, 1, 1}, {0, 0, 1}, {1, 0, 1}, {1, 1, 1}},
+            {{0, 1, 0}, {0, 0, 0}, {0, 0, 1}, {0, 1, 1}},
+            {{1, 1, 1}, {1, 0, 1}, {1, 0, 0}, {1, 1, 0}},
+    };
+
+    /** A quad with corners {@code v} showing pixels {@code uv} (u, v per corner) of a VR atlas of size {@code size}; back: the same, seen from behind. */
+    private static BakedQuad pixelQuad(Vector3f[] v, float[] uv, TextureAtlasSprite sprite, int[] size, Direction d, boolean back) {
+        int[] order = back ? new int[] {3, 2, 1, 0} : new int[] {0, 1, 2, 3};
+        long[] packed = new long[4];
+        Vector3f[] p = new Vector3f[4];
+        for (int i = 0; i < 4; i++) {
+            int k = order[i];
+            packed[i] = UVPair.pack(sprite.getU(uv[k * 2] / size[0]), sprite.getV(uv[k * 2 + 1] / size[1]));
+            p[i] = v[k];
+        }
+        BakedQuad.MaterialInfo info = new BakedQuad.MaterialInfo(sprite, ChunkSectionLayer.CUTOUT, Sheets.cutoutBlockItemSheet(), -1, true, 0);
+        return new BakedQuad(p[0], p[1], p[2], p[3], packed[0], packed[1], packed[2], packed[3], d, info);
+    }
+
     // ---- quads ----------------------------------------------------------------------------------------------------
 
     /** One face of the unit cube showing (u0, v0)-(u1, v1) of {@code sprite} (0-1 of it): up is north, as on the map. */
@@ -234,7 +337,7 @@ public final class TileModel implements DynamicBlockStateModel {
         @Override
         public BlockStateModel bake(ModelBaker baker) {
             return new TileModel(baker.materials().get(new Material(Identifier.withDefaultNamespace(standee ? "block/oak_leaves" : "block/stone")),
-                    () -> "bs2mc:tile"), standee);
+                    () -> "bs2mc:tile"), baker.materials().get(new Material(Identifier.withDefaultNamespace("block/blackstone")), () -> "bs2mc:tile"), standee);
         }
 
         @Override

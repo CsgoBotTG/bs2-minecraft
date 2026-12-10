@@ -62,6 +62,8 @@ public final class MapBuilder {
      * @return the layout built
      */
     public static MapLayout build(ServerLevel level, int mapId, BlockPos corner) throws IOException {
+        Path vox = VoxMap.fileOf(mapsDir(), mapId);
+        if (Files.exists(vox)) return buildVox(level, mapId, corner, VoxMap.load(vox));
         JsonObject json = JsonParser.parseString(Files.readString(jsonOf(mapId), StandardCharsets.UTF_8)).getAsJsonObject();
         int w = json.get("width").getAsInt(), h = json.get("height").getAsInt();
         int tilesetId = json.has("tileset") && json.get("tileset").isJsonObject()
@@ -108,7 +110,57 @@ public final class MapBuilder {
             level.setBlock(p.set(ox + bx * MapLayout.BLOCKS, tops[bx + by * w] + 1, oz + by * MapLayout.BLOCKS),
                     Bs2Mc.BONFIRE.get().defaultBlockState(), Block.UPDATE_CLIENTS);
         }
-        MapLayout layout = new MapLayout(mapId, tilesetId, ox, oy, oz, w, h, tiles, tops, standees);
+        MapLayout layout = new MapLayout(mapId, tilesetId, ox, oy, oz, w, h, tiles, tops, standees, false);
+        MapPlacements.get(level).add(layout);
+        for (ServerPlayer pl : level.players()) send(pl);
+        return layout;
+    }
+
+    /**
+     * Builds map {@code mapId} from its {@link VoxMap} (tools/voxelize-map.mjs: the VR mod's scene cut into blocks):
+     * {@code bs2mc:tile} where it is solid - only the shell: a block with solids on all six sides is left out, nobody
+     * sees or reaches it -, {@code bs2mc:standee} (no collision) where a free picture stands in the air, the rest of
+     * the map's box cleared. The client draws every block from the same file.
+     */
+    private static MapLayout buildVox(ServerLevel level, int mapId, BlockPos corner, VoxMap v) throws IOException {
+        int ox = corner.getX(), oy = corner.getY(), oz = corner.getZ();
+        BlockState tile = Bs2Mc.TILE.get().defaultBlockState(), standee = Bs2Mc.STANDEE.get().defaultBlockState();
+        BlockState air = Blocks.AIR.defaultBlockState();
+        java.util.Set<Long> decor = new java.util.HashSet<>();
+        for (VoxMap.Free q : v.free) if (!v.isSolid(q.x(), q.y(), q.z())) decor.add(VoxMap.key(q.x(), q.y(), q.z()));
+        BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
+        int placed = 0;
+        for (int z = 0; z < v.sz; z++) for (int x = 0; x < v.sx; x++) {
+            for (int y = v.y0; y < v.y0 + v.sy + CLEAR; y++) {
+                p.set(ox + x, oy + y, oz + z);
+                BlockState want;
+                if (v.isSolid(x, y, z)) {
+                    boolean shut = v.isSolid(x + 1, y, z) && v.isSolid(x - 1, y, z) && v.isSolid(x, y + 1, z)
+                            && v.isSolid(x, y - 1, z) && v.isSolid(x, y, z + 1) && v.isSolid(x, y, z - 1);
+                    want = shut ? air : tile;
+                } else want = decor.contains(VoxMap.key(x, y, z)) ? standee : air;
+                BlockState has = level.getBlockState(p);
+                if (has == want) continue;
+                level.setBlock(p, want, Block.UPDATE_CLIENTS);
+                if (want != air) placed++;
+            }
+        }
+        int[] tops = new int[v.width * v.height];
+        for (int i = 0; i < tops.length; i++) tops[i] = v.tops[i] == VoxMap.NO_TOP ? MapLayout.NO_TOP : oy + v.tops[i];
+        // the game's bonfires (from the extractor's JSON, if it is there): a bonfire block on the cell
+        Path json = jsonOf(mapId);
+        if (Files.exists(json)) {
+            JsonObject o = JsonParser.parseString(Files.readString(json, StandardCharsets.UTF_8)).getAsJsonObject();
+            if (o.has("bonfires")) for (JsonElement e : o.getAsJsonArray("bonfires")) {
+                int bx = e.getAsJsonObject().get("x").getAsInt(), by = e.getAsJsonObject().get("y").getAsInt();
+                int t = v.top(bx, by);
+                if (t == VoxMap.NO_TOP) continue;
+                level.setBlock(p.set(ox + bx * MapLayout.BLOCKS, oy + t + 1, oz + by * MapLayout.BLOCKS),
+                        Bs2Mc.BONFIRE.get().defaultBlockState(), Block.UPDATE_CLIENTS);
+            }
+        }
+        com.mojang.logging.LogUtils.getLogger().info("BS2: map {} built from its .vox: {} blocks", mapId, placed);
+        MapLayout layout = new MapLayout(mapId, 0, ox, oy, oz, v.width, v.height, new int[v.width * v.height * 3], tops, new int[0], true);
         MapPlacements.get(level).add(layout);
         for (ServerPlayer pl : level.players()) send(pl);
         return layout;

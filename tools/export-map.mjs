@@ -32,7 +32,7 @@ export const FORMAT_VERSION = 1;
 // Where the player arrives on each map: every Transfer Player (command 201, direct) in every event and common event,
 // plus the game's start - the same scan the mod's map editor does (editor/mapedit.js scanArrivals). The cells walkable
 // from there decide which wall tops count as solid.
-async function scanArrivals() {
+export async function scanArrivals() {
   const out = new Map();
   const put = (id, x, y) => { if (!out.has(id)) out.set(id, []); const l = out.get(id); if (!l.some(([a, b]) => a === x && b === y)) l.push([x, y]); };
   const scan = list => { for (const c of list || []) if (c.code === 201 && c.parameters[0] === 0) put(c.parameters[1], c.parameters[2], c.parameters[3]); };

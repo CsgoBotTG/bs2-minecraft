@@ -47,6 +47,7 @@ public final class DevShotClient {
         ticks++;
         if (ticks == 1) mc.options.hideGui = true;
         dev.bs2mc.map.MapLayout m = DevShot.MAP > 0 ? dev.bs2mc.client.ClientMaps.find(DevShot.MAP) : null;
+        if (m != null && ticks == 99) arrival = new double[] {mc.player.getX(), mc.player.getY(), mc.player.getZ(), mc.player.getYRot()};
         if (m != null && ticks == 100) {                 // the map from above its south edge, looking north and down
             mc.player.getAbilities().flying = true;
             mc.player.setPos(m.ox() + m.width(), m.oy() + 40, m.oz() + m.height() * 2 + 20);
@@ -58,8 +59,16 @@ public final class DevShotClient {
             // map 44: onto its exit at the south end (cell 12, 24) - the server takes the party to map 161; else the middle
             mc.player.getAbilities().flying = false;
             if (m != null && DevShot.MAP == 44) mc.player.setPos(m.ox() + 25.0, m.top(12, 24) + 1.0, m.oz() + 49.0);
-            else if (m != null) mc.player.setPos(m.ox() + m.width() * 1.2, m.oy() + 3.0, m.oz() + m.height() * 0.9);
-            mc.player.setXRot(15.0F);
+            else if (m != null && System.getProperty("bs2mc.devShotAt") != null) {   // feet at x,y,z blocks from the map's corner
+                String[] at = System.getProperty("bs2mc.devShotAt").split(",");
+                mc.player.getAbilities().flying = true;
+                mc.player.setPos(m.ox() + Double.parseDouble(at[0]), m.oy() + Double.parseDouble(at[1]), m.oz() + Double.parseDouble(at[2]));
+                mc.player.setYRot(Float.parseFloat(System.getProperty("bs2mc.devShotYaw", "180")));
+            } else if (m != null && arrival != null) {         // where the party arrived, looking ahead (yaw -Dbs2mc.devShotYaw)
+                mc.player.setPos(arrival[0], arrival[1], arrival[2]);
+                mc.player.setYRot(Float.parseFloat(System.getProperty("bs2mc.devShotYaw", String.valueOf(arrival[3]))));
+            }
+            mc.player.setXRot(Float.parseFloat(System.getProperty("bs2mc.devShotPitch", "15")));
         } else if (ticks == 150) {                       // to the right of the row, looking along it (west)
             mc.player.setPos(10.5, 100.0, 5.0);
             mc.player.setYRot(65.0F);
@@ -72,6 +81,8 @@ public final class DevShotClient {
             mc.stop();
         }
     }
+
+    private static double[] arrival;
 
     private static void shot(Minecraft mc, String name) {
         Screenshot.grab(mc.gameDirectory, "bs2mc_" + name + ".png", mc.getMainRenderTarget(), 1,
