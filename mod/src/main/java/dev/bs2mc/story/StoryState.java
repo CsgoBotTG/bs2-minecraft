@@ -24,7 +24,8 @@ public class StoryState extends SavedData {
             Codec.INT.listOf().optionalFieldOf("switches", List.of()).forGetter(s -> List.copyOf(s.switches)),
             Codec.unboundedMap(Codec.STRING, Codec.INT).optionalFieldOf("variables", Map.of()).forGetter(s -> strKeys(s.variables)),
             Codec.STRING.listOf().optionalFieldOf("self", List.of()).forGetter(s -> List.copyOf(s.self)),
-            Codec.unboundedMap(Codec.STRING, Codec.INT).optionalFieldOf("items", Map.of()).forGetter(s -> Map.copyOf(s.items))
+            Codec.unboundedMap(Codec.STRING, Codec.INT).optionalFieldOf("items", Map.of()).forGetter(s -> Map.copyOf(s.items)),
+            Codec.unboundedMap(Codec.STRING, Codec.STRING).optionalFieldOf("names", Map.of()).forGetter(s -> Map.copyOf(s.names))
     ).apply(i, StoryState::new));
     public static final SavedDataType<StoryState> TYPE = new SavedDataType<>(
             Identifier.fromNamespaceAndPath(Bs2Mc.MODID, "story"), StoryState::new, CODEC);
@@ -33,12 +34,15 @@ public class StoryState extends SavedData {
     private final Map<Integer, Integer> variables = new HashMap<>();
     private final Set<String> self = new HashSet<>();
     private final Map<String, Integer> items = new HashMap<>();
+    /** Actors' names the story gave (Name Input, Change Name), by actor id. */
+    private final Map<String, String> names = new HashMap<>();
     /** Grows with every change: an autorun that ran and changed nothing does not run again until something does. */
     private int version;
 
     public StoryState() {}
 
-    private StoryState(List<Integer> sw, Map<String, Integer> vars, List<String> self, Map<String, Integer> items) {
+    private StoryState(List<Integer> sw, Map<String, Integer> vars, List<String> self, Map<String, Integer> items, Map<String, String> names) {
+        this.names.putAll(names);
         switches.addAll(sw);
         vars.forEach((k, v) -> variables.put(Integer.parseInt(k), v));
         this.self.addAll(self);
@@ -107,8 +111,19 @@ public class StoryState extends SavedData {
         changed();
     }
 
+    /** Actor {@code id}'s name as the story set it, or null: the game's own. */
+    public String name(int id) {
+        return names.get(String.valueOf(id));
+    }
+
+    public void setName(int id, String name) {
+        names.put(String.valueOf(id), name);
+        changed();
+    }
+
     /** Everything back to a new game. */
     public void reset() {
+        names.clear();
         switches.clear();
         variables.clear();
         self.clear();

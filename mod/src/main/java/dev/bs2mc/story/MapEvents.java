@@ -43,6 +43,7 @@ public final class MapEvents {
 
     public static void reset() {
         PLACES.clear();
+        for (MapEventEntity e : LIVE.values()) if (!e.isRemoved()) e.discard();     // (a new game: set up again)
         LIVE.clear();
         NOTICED.clear();
         partyMaps = Set.of();

@@ -63,6 +63,9 @@ public final class Interpreter {
         /** A fight of the event's is over (0 won, 1 escaped, 2 lost): the music before it comes back. */
         default void battleOver(int result) {}
 
+        /** Name Input for actor {@code actorId} (the mod: the name of the player who runs the event). */
+        default void nameInput(int actorId) {}
+
         /** The screen: fade, tone, flash, pictures (net.ScreenPayload's ops and numbers). */
         default void screen(String op, int[] args, String name) {}
 
@@ -312,6 +315,8 @@ public final class Interpreter {
                 if (move && c.b(11)) waitTicks = Math.max(1, ticks);
             }
             case 235 -> host.screen("erase", new int[] {c.i(0)}, "");
+            case 303 -> host.nameInput(c.i(0));            // the hero's name: the player's own
+            case 320 -> s.setName(c.i(0), c.s(1));          // change actor name
             case 213 -> {                                   // balloon icon
                 host.balloon(c.i(0), c.i(1), f.mapId, f.eventId);
                 if (c.b(2)) waitTicks = 26;                 // (8 frames of 8, and a little after: 76 frames)
@@ -369,8 +374,9 @@ public final class Interpreter {
             b = new StringBuilder();
             while (m.find()) {
                 int id = Integer.parseInt(m.group(1));
-                m.appendReplacement(b, Matcher.quoteReplacement(m.group().charAt(1) == 'P' || m.group().charAt(1) == 'p'
-                        ? StoryData.actorName(1) : StoryData.actorName(id)));
+                int actor = m.group().charAt(1) == 'P' || m.group().charAt(1) == 'p' ? 1 : id;
+                String given = s.name(actor);
+                m.appendReplacement(b, Matcher.quoteReplacement(given != null ? given : StoryData.actorName(actor)));
             }
             m.appendTail(b);
             t = b.toString();

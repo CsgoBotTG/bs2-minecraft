@@ -222,6 +222,18 @@ public final class StoryData {
     private static final Map<String, java.util.Optional<RObject>> SYSTEM_AUDIO = new ConcurrentHashMap<>();
     private static final Map<Integer, RObject[]> MAP_AUDIO = new ConcurrentHashMap<>();
 
+    /** Where a new game begins (System.rvdata2): {map, x, y}, or null without the game. */
+    public static int[] start() {
+        GameFiles files = Bs2Game.files();
+        try {
+            if (files != null && files.loadData("System") instanceof RObject sys)
+                return new int[] {sys.i("start_map_id"), sys.i("start_x"), sys.i("start_y")};
+        } catch (Exception ignored) {
+            // no system data
+        }
+        return null;
+    }
+
     /** A sound of System.rvdata2 ("battle_bgm", "battle_end_me"...): an RPG::AudioFile, or null. */
     public static RObject systemAudio(String key) {
         return SYSTEM_AUDIO.computeIfAbsent(key, k -> {

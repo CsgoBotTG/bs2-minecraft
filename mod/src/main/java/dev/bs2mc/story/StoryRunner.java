@@ -420,6 +420,12 @@ public final class StoryRunner {
         }
 
         @Override
+        public void nameInput(int actorId) {
+            ServerPlayer who = owner == null ? null : server.getPlayerList().getPlayer(owner);
+            if (who != null) StoryState.get(server).setName(actorId, who.getGameProfile().name());
+        }
+
+        @Override
         public void balloon(int target, int id, int mapId, int eventId) {
             MapEvents.balloon(mapId, target == 0 ? eventId : target, id);
         }

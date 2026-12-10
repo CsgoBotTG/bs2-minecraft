@@ -58,6 +58,10 @@ public final class Bs2Commands {
                 .then(Commands.literal("reload")
                         .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                         .executes(ctx -> reload(ctx.getSource())))
+                // a new game: the story from its start (the game's start map: its prologue runs by itself)
+                .then(Commands.literal("newgame")
+                        .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                        .executes(ctx -> newGame(ctx.getSource())))
                 // the story's flags by hand (testing a scene, getting past one that does not run yet)
                 .then(Commands.literal("switch")
                         .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
@@ -72,6 +76,26 @@ public final class Bs2Commands {
                                 .then(Commands.argument("value", IntegerArgumentType.integer())
                                         .executes(ctx -> flag(ctx.getSource(), 'v', IntegerArgumentType.getInteger(ctx, "id"),
                                                 IntegerArgumentType.getInteger(ctx, "value")))))));
+    }
+
+    /** Every flag back to a new game's, the events where their maps put them, and the party to the game's start. */
+    private static int newGame(CommandSourceStack source) {
+        int[] start = dev.bs2mc.story.StoryData.start();
+        if (start == null) {
+            source.sendFailure(Component.literal("BS2: the game's System.rvdata2 is not found"));
+            return 0;
+        }
+        dev.bs2mc.story.StoryRunner.reset();
+        dev.bs2mc.story.MapEvents.reset();
+        dev.bs2mc.story.StoryState.get(source.getServer()).reset();
+        try {
+            dev.bs2mc.map.MapWorld.transfer(source.getServer(), start[0], start[1], start[2], 2);
+        } catch (java.io.IOException e) {
+            source.sendFailure(Component.translatable("command.bs2mc.no_map", e.getMessage()));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal("BS2: new game - map " + start[0]), true);
+        return 1;
     }
 
     /** Shows (value null) or sets switch / variable {@code id} of the story. */
