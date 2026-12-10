@@ -111,6 +111,9 @@ function prepare(q) {
   const g = cross(q.es, q.et), gl = Math.hypot(...g);
   q.gn = gl > 1e-9 ? g.map(v => v / gl) : q.n;
   q.used = false;
+  // a ramp (a stair the VR mod draws as one slope): drawn whole as a free quad over steps of blocks that show nothing
+  // (they only carry the player) - laid on the steps' faces it was a saw of stretched pieces
+  q.ramp = !!q.solid && q.n[1] > 0.3 && Math.abs(q.gn[1]) > 0.2 && Math.abs(q.gn[1]) < 0.97;
   return q;
 }
 
@@ -168,6 +171,7 @@ export async function voxelizeMap(mapId, arrivals) {
 
   // ---- solids: the surfaces each column crosses (facing up or down), filled down from each top
   const surf = Array.from({ length: sx * sz }, () => []);
+  const rampY = new Float32Array(sx * sz).fill(-Infinity);
   for (const q of quads) {
     if (Math.abs(q.n[1]) < 0.3) continue;            // walls: they bound solids, they do not fill them
     if (!q.solid && q.n[1] < 0) continue;             // (a picture's underside)
@@ -181,6 +185,7 @@ export async function voxelizeMap(mapId, arrivals) {
       const st = paramOf(q, [c[0], k, c[2]]);
       if (!st || st[0] < -1e-4 || st[0] > 1 + 1e-4 || st[1] < -1e-4 || st[1] > 1 + 1e-4) continue;
       surf[x + z * sx].push({ y: k, up: q.n[1] > 0 });
+      if (q.ramp) rampY[x + z * sx] = Math.max(rampY[x + z * sx], k);
     }
   }
   for (let z = 0; z < sz; z++) for (let x = 0; x < sx; x++) {
@@ -210,7 +215,7 @@ export async function voxelizeMap(mapId, arrivals) {
   const index = DIRS.map(() => new Map());
   for (let qi = 0; qi < quads.length; qi++) {
     const q = quads[qi];
-    if (q.decal) continue;
+    if (q.decal || q.ramp) continue;
     for (let d = 0; d < 6; d++) {
       if (dot(q.n, DIRS[d]) < 0.5 && !(q.both && !q.solid && dot(q.n, DIRS[d]) < -0.5)) continue;
       const [, a, b] = AX[d];
@@ -226,10 +231,15 @@ export async function voxelizeMap(mapId, arrivals) {
     }
   }
   const REACH = 1.6;                                 // how far along the normal a face looks for its quad (blocks)
+  if (process.env.BS2_DEBUG_RAMPS) {
+    const cols = []; for (let i = 0; i < sx * sz; i++) if (rampY[i] > -Infinity) cols.push([i % sx, (i / sx) | 0, +rampY[i].toFixed(1)]);
+    console.log('ramps', JSON.stringify(cols.slice(0, 40)));
+  }
   const faces = [];
-  let bare = 0;
+  let bare = 0, ramped = 0;
   for (let y = y0; y < y0 + sy; y++) for (let z = 0; z < sz; z++) for (let x = 0; x < sx; x++) {
     if (!solid[vi(x, y, z)]) continue;
+    if (rampY[x + z * sx] > -Infinity && y + 1 > rampY[x + z * sx] - 1.01) { ramped++; continue; }   // (a step under a ramp: nothing of it shows)
     for (let d = 0; d < 6; d++) {
       const D = DIRS[d];
       if (isSolid(x + D[0], y + D[1], z + D[2])) continue;
@@ -269,7 +279,7 @@ export async function voxelizeMap(mapId, arrivals) {
     const front = [q.c[0] + q.n[0] * 0.3, q.c[1] + q.n[1] * 0.3, q.c[2] + q.n[2] * 0.3];
     const back = [q.c[0] - q.n[0] * 0.3, q.c[1] - q.n[1] * 0.3, q.c[2] - q.n[2] * 0.3];
     const inSolid = v => isSolid(Math.floor(v[0]), Math.floor(v[1]), Math.floor(v[2]));
-    if (inSolid(front) && (q.solid || inSolid(back))) continue;
+    if (!q.ramp && inSolid(front) && (q.solid || inSolid(back))) continue;
     // its block: the one its centre is in, nudged to the front (a picture on a wall belongs to the air before it)
     const o = [Math.floor(q.c[0] + q.n[0] * 0.01), Math.floor(q.c[1] + q.n[1] * 0.01), Math.floor(q.c[2] + q.n[2] * 0.01)];
     free.push({ o, p: q.p.map(v => [v[0] - o[0], v[1] - o[1], v[2] - o[2]]), uv: q.uv, n: q.n, atlas: q.atlas, both: q.both });
@@ -379,7 +389,7 @@ export async function voxelizeMap(mapId, arrivals) {
   fs.writeFileSync(base + '_events.json', JSON.stringify({ format: 1, mapId, events: living }));
   fs.writeFileSync(base + '.vox', bin);
   const nSolid = solid.reduce((n, v) => n + v, 0);
-  return { mapId, name: mapName(mapId), size: [sx, sy, sz], y0, solid: nSolid, faces: faces.length, bare, free: free.length,
+  return { mapId, name: mapName(mapId), size: [sx, sy, sz], y0, solid: nSolid, faces: faces.length, bare, ramped, free: free.length,
     quads: quads.length, unused: quads.filter(q => !q.used).length, bytes: bin.length, sprites: sprites.length, offSlot, living: living.length };
 }
 
@@ -579,7 +589,7 @@ async function main() {
     try {
       await exportMap(id, arrivals, { png2d: false, bonfires });     // (MapNNN.json too: entrances, exits, bonfires)
       const r = await voxelizeMap(id, arrivals);
-      console.log(`Map${String(id).padStart(3, '0')} ${r.size.join('x')} y0=${r.y0} solid=${r.solid} faces=${r.faces} (bare ${r.bare}) free=${r.free} quads=${r.quads} unused=${r.unused} sprites=${r.sprites} living=${r.living}${r.offSlot ? ' OFF-SLOT=' + r.offSlot : ''} ${(r.bytes / 1024).toFixed(0)} KB (${Date.now() - t0} ms) ${r.name}`);
+      console.log(`Map${String(id).padStart(3, '0')} ${r.size.join('x')} y0=${r.y0} solid=${r.solid} faces=${r.faces} (bare ${r.bare}) ramped=${r.ramped} free=${r.free} quads=${r.quads} unused=${r.unused} sprites=${r.sprites} living=${r.living}${r.offSlot ? ' OFF-SLOT=' + r.offSlot : ''} ${(r.bytes / 1024).toFixed(0)} KB (${Date.now() - t0} ms) ${r.name}`);
     } catch (e) {
       console.error(`Map${String(id).padStart(3, '0')} FAILED: ${e.stack || e}`);
     }
