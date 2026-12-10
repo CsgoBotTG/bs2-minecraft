@@ -54,6 +54,10 @@
   - `node tools/inspect/rv.mjs switch N [var]` — где переключатель/переменная N ставится и проверяется.
   Проверено: сборка, GameTest'ы; скриншот — см. «На чём остановился».
 
+- **Свет (10.12, вечер)** — как в VR-моде (`main.js`: HemisphereLight 1.25 + тёплый PointLight у головы, 13 м):
+  общий свет Wonderland поднят (`ambient_light_color` #3a3a3a → #5e5a66, `ambient_light` 0.5), у головы игрока в Wonderland
+  ходит невидимый блок `minecraft:light` уровня 13 (`map/PlayerTorch`, только в воздух, убирается при уходе/выходе),
+  затемнение тоном экрана (223) мягче (не темнее 3/4, `ScreenFx`).
 - **Второй плейтест, часть 2 (10.12, вечер)** — анимации игры (Show Animation 212) теперь видны:
   сущность `bs2mc:anim` (`entity/AnimEntity`) ставится на событие (на высоте человека, голова/ноги по `position`) или перед глазами героя;
   клиент (`client/AnimRenderer`) рисует ячейки кадров из `Graphics/Animations` как VR `screen.js AnimVisual` (192 px, 5 в ряд,

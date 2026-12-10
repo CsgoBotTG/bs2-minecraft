@@ -134,6 +134,7 @@ public class Bs2Mc {
                 dev.bs2mc.map.MapWorld.tick(sp);
                 dev.bs2mc.rpg.Hero.tick(sp);
                 if (sp.tickCount % 3 == 0) dev.bs2mc.story.StoryRunner.hint(sp);
+                dev.bs2mc.map.PlayerTorch.tick(sp);
             }
         });
         // the maps built in the level: to a player arriving in it
@@ -143,6 +144,9 @@ public class Bs2Mc {
                 dev.bs2mc.story.PartyDeath.loggedIn(sp);
                 dev.bs2mc.story.StoryRunner.effectsTo(sp);
             }
+        });
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedOutEvent event) -> {
+            if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer sp) dev.bs2mc.map.PlayerTorch.leave(sp);
         });
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerChangedDimensionEvent event) -> {
             if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer sp) {

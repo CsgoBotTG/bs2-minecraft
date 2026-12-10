@@ -203,7 +203,9 @@ public final class ScreenFx {
         float r = tone[0].now, gr = tone[1].now, b = tone[2].now, avg = (r + gr + b) / 3.0F;
         if (Math.abs(avg) > 1 || Math.abs(r - gr) > 1 || Math.abs(gr - b) > 1) {
             if (avg < 0) {
-                int a = (int) Math.min(220, -avg * 0.85F);
+                // (the VR mod multiplies by 1 + tone/255 over a world lit all over; Minecraft's is darker already - a
+                // lighter veil, never more than 3/4 dark)
+                int a = (int) Math.min(190, -avg * 0.7F);
                 int cr = (int) Math.clamp(r - avg, 0, 255), cg = (int) Math.clamp(gr - avg, 0, 255), cb = (int) Math.clamp(b - avg, 0, 255);
                 g.fill(0, 0, gw, gh, a << 24 | cr << 16 | cg << 8 | cb);
             } else {
