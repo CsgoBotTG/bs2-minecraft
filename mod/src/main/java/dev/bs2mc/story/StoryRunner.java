@@ -390,6 +390,7 @@ public final class StoryRunner {
 
     /** A player comes into the world: the lasting screen effects as they stand. */
     public static void effectsTo(ServerPlayer p) {
+        if (p.connection == null || !p.connection.hasChannel(dev.bs2mc.net.ScreenPayload.TYPE)) return;   // (test players)
         StoryState s = StoryState.get(p.level().getServer());
         for (String k : new String[] {"fog", "noise"})
             PacketDistributor.sendToPlayer(p, new dev.bs2mc.net.ScreenPayload(k, List.of(s.flag(k) != null ? 1 : 0), "", false));
@@ -611,7 +612,8 @@ public final class StoryRunner {
         List<Integer> list = new java.util.ArrayList<>();
         for (int a : args) list.add(a);
         dev.bs2mc.net.ScreenPayload p = new dev.bs2mc.net.ScreenPayload(op, List.copyOf(list), name == null ? "" : name, adult);
-        for (ServerPlayer pl : w.players()) PacketDistributor.sendToPlayer(pl, p);
+        for (ServerPlayer pl : w.players())
+            if (pl.connection != null && pl.connection.hasChannel(dev.bs2mc.net.ScreenPayload.TYPE)) PacketDistributor.sendToPlayer(pl, p);
     }
 
     /**

@@ -426,7 +426,7 @@ public class Bs2Enemy extends Monster {
     /** Health as the fight sets it - never down to nothing while it cannot die (a boss's phase waits on it at 0%). */
     @Override
     public void setHealth(float health) {
-        super.setHealth(health <= 0 && immortal() ? minHealth() : health);
+        super.setHealth(health <= 0 && eventStates != null && immortal() ? minHealth() : health);
     }
 
     /** A bonfire's rest (EnemyRoster): healed, the fight forgotten, back where it was placed. */
