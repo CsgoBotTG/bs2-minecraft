@@ -63,6 +63,7 @@ public class BonfireBlock extends Block {
     @Override
     protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
         if (level instanceof ServerLevel serverLevel && player instanceof ServerPlayer sp) {
+            if (dev.bs2mc.combat.PlayerCombat.hunted(sp)) return InteractionResult.SUCCESS;   // not in a fight
             // the game's own bonfire event there (lights it for the travel list; "travel / leave"); it says its own words
             boolean game = dev.bs2mc.story.StoryRunner.bonfire(sp, pos);
             rest(serverLevel, pos, sp, !game);

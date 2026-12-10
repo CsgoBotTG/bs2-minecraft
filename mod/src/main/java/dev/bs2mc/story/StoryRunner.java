@@ -100,6 +100,7 @@ public final class StoryRunner {
         if (f == null) return;
         // the game's bonfire: the rest of the mod as well (heal, respawn point, enemies back, the party's bonfire) -
         // one key for the bonfire, as in the game
+        if (Bonfires.is(f.event) && dev.bs2mc.combat.PlayerCombat.hunted(player)) return;      // no rest in a fight
         if (Bonfires.is(f.event) && player.level() instanceof ServerLevel lvl)
             dev.bs2mc.block.BonfireBlock.rest(lvl, player.blockPosition(), player, false);
         start(player.level().getServer(), player, f.map, f.event, f.page, null);

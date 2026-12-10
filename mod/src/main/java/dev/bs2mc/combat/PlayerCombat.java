@@ -142,6 +142,18 @@ public final class PlayerCombat {
      * Each server tick: running in a fight wears it down (run out: winded, no running until {@link #RUN_AGAIN});
      * after the wait it comes back, not while guarding. The client is told when it shows a change.
      */
+    /**
+     * An enemy is after {@code p} (within the fight's range, targeting them): no resting at a bonfire then - it would
+     * heal in the middle of a fight. Says so on the action bar when true.
+     */
+    public static boolean hunted(net.minecraft.server.level.ServerPlayer p) {
+        if (p.isCreative() || p.isSpectator()) return false;
+        boolean h = !p.level().getEntitiesOfClass(dev.bs2mc.entity.Bs2Enemy.class, p.getBoundingBox().inflate(FIGHT_RANGE),
+                e -> e.isAlive() && e.getTarget() == p).isEmpty();
+        if (h) p.sendSystemMessage(net.minecraft.network.chat.Component.translatable("message.bs2mc.no_rest_fight"), true);
+        return h;
+    }
+
     public static void tick(net.minecraft.server.level.ServerPlayer p) {
         long now = p.level().getGameTime();
         State s = state(p);
