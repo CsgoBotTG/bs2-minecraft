@@ -67,6 +67,9 @@ public final class Bs2McGameTests {
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> NEW_GAME =
             FUNCTIONS.register("new_game_safe_restart", () -> Bs2McGameTests::newGameSafeRestart);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> GHOST_RETURN =
+            FUNCTIONS.register("ghost_return", () -> Bs2McGameTests::ghostReturn);
+
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> PROMPT =
             FUNCTIONS.register("story_prompt", () -> Bs2McGameTests::storyPrompt);
 
@@ -164,6 +167,8 @@ public final class Bs2McGameTests {
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 20, 0, true)));
         event.registerTest(id("new_game_safe_restart"), new FunctionGameTestInstance(NEW_GAME.getKey(),
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 20, 0, true)));
+        event.registerTest(id("ghost_return"), new FunctionGameTestInstance(GHOST_RETURN.getKey(),
+                new TestData<>(event.registerEnvironment(id("alone_ghost")), Identifier.withDefaultNamespace("empty"), 60, 0, true)));
         event.registerTest(id("story_prompt"), new FunctionGameTestInstance(PROMPT.getKey(),
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 20, 0, true)));
         event.registerTest(id("party_return"), new FunctionGameTestInstance(PARTY_RETURN.getKey(),
@@ -185,6 +190,22 @@ public final class Bs2McGameTests {
             event.registerTest(id("settings_from_scripts"), new FunctionGameTestInstance(SCRIPT_SETTINGS.getKey(),
                     new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 20, 0, true)));
         }
+    }
+
+    /** Login must not revive a ghost, even when vanilla restored its old game mode before the login event. */
+    private static void ghostReturn(GameTestHelper helper) {
+        var player = survivalPlayerInLevel(helper, new Vec3(1, 1, 1));
+        try {
+            var data = player.getPersistentData();
+            data.putInt("bs2mc_ghost", net.minecraft.world.level.GameType.ADVENTURE.getId());
+            data.putLong("bs2mc_fallen_at", Long.MAX_VALUE); // no newer rest, even in an existing test world
+            dev.bs2mc.story.PartyDeath.loggedIn(player);
+            helper.assertTrue(player.isSpectator() && dev.bs2mc.story.PartyDeath.ghost(player), "free revival on login");
+            helper.assertTrue(!dev.bs2mc.story.PartyDeath.downed(player), "ghost is still downed");
+        } finally {
+            helper.getLevel().getServer().getPlayerList().remove(player);
+        }
+        helper.succeed();
     }
 
     private static void storyPrompt(GameTestHelper helper) {
@@ -304,6 +325,20 @@ public final class Bs2McGameTests {
             helper.assertTrue(state.sw(56) == (result == 0) && state.sw(57) == (result == 1)
                     && state.self(52, 23, "A") == (result == 2), "wrong outcome branch " + result);
         }
+        Host defeated = new Host();
+        defeated.story = codec.parse(NbtOps.INSTANCE, saved).getOrThrow();
+        var loss = Interpreter.resumeBattle(defeated, defeated.story.battle(), commands);
+        helper.assertTrue(loss.resumeDefeat() && !loss.resumeDefeat(), "wipe must resolve once");
+        loss.tick();
+        helper.assertTrue(!loss.running() && defeated.story.battle() == null && defeated.story.self(52, 23, "A")
+                && !defeated.story.sw(56) && defeated.story.var(11) == 1, "wipe replayed the encounter");
+        var required = new java.util.ArrayList<>(commands);
+        required.set(2, cmd(301, 1, 1, 9, true, false));
+        var mandatory = new Interpreter(host, 52, 23, required);
+        host.story.setVar(9, 174);
+        mandatory.tick();
+        var retry = Interpreter.resumeBattle(host, mandatory.checkpoint(52, 0, 174), required);
+        helper.assertTrue(retry != null && !retry.resumeDefeat(), "loss allowed for a mandatory win");
         // A bad cursor must not make the rest of the story unreadable.
         var damaged = ((net.minecraft.nbt.CompoundTag) saved).copy();
         damaged.getCompoundOrEmpty("battle").getListOrEmpty("frames").getCompoundOrEmpty(0)

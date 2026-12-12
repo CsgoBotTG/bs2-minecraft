@@ -264,6 +264,17 @@ public final class Interpreter {
         return null;
     }
 
+    /** A saved wipe was already decided. Continue the permitted loss branch without creating enemies again. */
+    public boolean resumeDefeat() {
+        if (resumedTroop <= 0 || battle != null || stack.isEmpty()) return false;
+        Frame f = stack.peek();
+        Cmd c = f.list.get(f.index);
+        if (c.code() != 301 || !c.b(3)) return false;
+        resumedTroop = 0;
+        battle = () -> 2;
+        return true;
+    }
+
     // A variable selecting the troop may have changed in the battle itself.
     private int resumedTroop;
 

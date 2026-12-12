@@ -49,6 +49,7 @@ public final class PartyDeath {
     /** How far a ghost may stray from the nearest player alive (blocks). */
     static final double TETHER = 32.0;
     private static final String GHOST = "bs2mc_ghost";
+    private static final String FALLEN_AT = "bs2mc_fallen_at";
 
     /** Ticks a fallen player lies "при смерти" before becoming a ghost. */
     static final int DOWN_TICKS = 200;
@@ -105,6 +106,7 @@ public final class PartyDeath {
         dev.bs2mc.combat.PlayerStates.clear(player);
         int lost = "none".equals(dev.bs2mc.Bs2Config.deathPenalty()) ? 0 : Stains.drop(player);
         player.getPersistentData().putInt(GHOST, player.gameMode().getId());
+        player.getPersistentData().putLong(FALLEN_AT, Rest.get(server).revival);
         player.setGameMode(GameType.SPECTATOR);
         title(player, Component.translatable("message.bs2mc.you_died"), lost > 0
                 ? Component.translatable("message.bs2mc.souls_dropped", lost)
@@ -114,6 +116,7 @@ public final class PartyDeath {
             if (p != player) p.sendSystemMessage(Component.translatable("message.bs2mc.fell", player.getDisplayName()), true);
         if (alive(server).isEmpty() && wipeIn < 0) {
             wipeIn = WIPE_TICKS;
+            Rest.get(server).beginWipe();
             StoryBattle.wiped();
             StoryAudio.play(server, "me", StoryData.systemAudio("gameover_me"), 0);
             screen(server, "fade", List.of(0, 40));
@@ -133,14 +136,20 @@ public final class PartyDeath {
 
     /** Every server tick: the wipe's countdown, ghosts kept by the party. */
     public static void tick(MinecraftServer server) {
-        if (wipeIn >= 0 && --wipeIn < 0) wipe(server);
+        // Do not consume the death event while there is nobody in the world to carry it.
+        if (wipeIn >= 0 && server.getPlayerList().getPlayers().stream().anyMatch(p -> ghost(p) || !p.isSpectator())
+                && --wipeIn < 0) wipe(server);
         tickDowned(server);
         if (server.getTickCount() % 10 != 0) return;
         Stains.tick(server);
         List<ServerPlayer> alive = alive(server);
         for (ServerPlayer g : server.getPlayerList().getPlayers()) {
             if (!ghost(g)) continue;
-            if (!g.isSpectator()) { g.getPersistentData().remove(GHOST); continue; }   // (made alive some other way)
+            if (!g.isSpectator()) { // revived by an operator
+                g.getPersistentData().remove(GHOST);
+                g.getPersistentData().remove(FALLEN_AT);
+                continue;
+            }
             if (alive.isEmpty() || wipeIn >= 0) continue;
             ServerPlayer near = null;
             double best = Double.MAX_VALUE;
@@ -165,13 +174,20 @@ public final class PartyDeath {
         }
     }
 
-    /** A player logging in still a ghost: alone, nobody to wait for - alive again where they are. */
+    /** A disconnect is not a revival. A rest or wipe that happened while offline still counts. */
     public static void loggedIn(ServerPlayer player) {
-        if (ghost(player) && (wipeIn < 0 || alive(player.level().getServer()).size() > 1)) revive(player);
+        Rest rest = Rest.get(player.level().getServer());
+        if (rest.pendingWipe && wipeIn < 0) wipeIn = WIPE_TICKS;
+        if (ghost(player)) {
+            if (downed(player)) standUp(player);
+            if (rest.revival > player.getPersistentData().getLongOr(FALLEN_AT, 0)) revive(player);
+            else if (!player.isSpectator()) player.setGameMode(GameType.SPECTATOR);
+        } else if (downed(player)) crawl(player, true);
     }
 
     private static void wipe(MinecraftServer server) {
-        if (StoryBattle.takeLostOnPurpose()) {          // a battle the story lets one lose: up again where they fell
+        Rest.get(server).revived();
+        if (StoryBattle.takeLostOnPurpose() || StoryRunner.resumeDefeat(server)) {          // a battle the story lets one lose: up again where they fell
             for (ServerPlayer p : server.getPlayerList().getPlayers()) if (ghost(p)) revive(p);
             screen(server, "fade", List.of(255, 30));
             return;
@@ -313,6 +329,7 @@ public final class PartyDeath {
             if (left <= 0 || helpless) {
                 standUp(p);
                 died(p, false);                     // a ghost (or the wipe), as any death here
+                continue;                           // do not write DOWNED back on the new ghost
             }
             p.getPersistentData().putInt(DOWNED, left);
             p.setForcedPose(net.minecraft.world.entity.Pose.SWIMMING);
@@ -331,6 +348,7 @@ public final class PartyDeath {
         if (downed(p)) standUp(p);
         int was = p.getPersistentData().getIntOr(GHOST, GameType.ADVENTURE.getId());
         p.getPersistentData().remove(GHOST);
+        p.getPersistentData().remove(FALLEN_AT);
         p.setGameMode(GameType.byId(was) == GameType.SPECTATOR ? GameType.ADVENTURE : GameType.byId(was));
         p.setHealth(p.getMaxHealth());
         dev.bs2mc.combat.PlayerStates.clear(p);
@@ -360,21 +378,38 @@ public final class PartyDeath {
         private static final Codec<Rest> CODEC = RecordCodecBuilder.create(i -> i.group(
                 Identifier.CODEC.optionalFieldOf("dimension").forGetter(r -> java.util.Optional.ofNullable(r.dimension)),
                 BlockPos.CODEC.optionalFieldOf("pos", BlockPos.ZERO).forGetter(r -> r.pos),
-                Codec.FLOAT.optionalFieldOf("yaw", 0.0F).forGetter(r -> r.yaw)
-        ).apply(i, (d, p, y) -> new Rest(d.orElse(null), p, y)));
+                Codec.FLOAT.optionalFieldOf("yaw", 0.0F).forGetter(r -> r.yaw),
+                Codec.LONG.optionalFieldOf("revival", 0L).forGetter(r -> r.revival),
+                Codec.BOOL.optionalFieldOf("pendingWipe", false).forGetter(r -> r.pendingWipe)
+        ).apply(i, (d, p, y, r, w) -> new Rest(d.orElse(null), p, y, r, w)));
         static final SavedDataType<Rest> TYPE = new SavedDataType<>(
                 Identifier.fromNamespaceAndPath(Bs2Mc.MODID, "party_rest"), Rest::new, CODEC);
 
         private Identifier dimension;
         private BlockPos pos = BlockPos.ZERO;
         private float yaw;
+        private long revival;
+        private boolean pendingWipe;
 
         public Rest() {}
 
-        private Rest(Identifier dimension, BlockPos pos, float yaw) {
+        private Rest(Identifier dimension, BlockPos pos, float yaw, long revival, boolean pendingWipe) {
             this.dimension = dimension;
             this.pos = pos;
             this.yaw = yaw;
+            this.revival = revival;
+            this.pendingWipe = pendingWipe;
+        }
+
+        private void beginWipe() {
+            pendingWipe = true;
+            setDirty();
+        }
+
+        private void revived() {
+            revival++;
+            pendingWipe = false;
+            setDirty();
         }
 
         public static Rest get(MinecraftServer server) {
@@ -385,7 +420,7 @@ public final class PartyDeath {
             this.dimension = dim.identifier();
             this.pos = pos.immutable();
             this.yaw = yaw;
-            setDirty();
+            revived();
         }
 
         public BlockPos pos() {
