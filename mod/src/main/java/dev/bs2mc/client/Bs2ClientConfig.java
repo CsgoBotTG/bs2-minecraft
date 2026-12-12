@@ -15,9 +15,9 @@ public final class Bs2ClientConfig {
             .define("hideAdultScenes", false);
 
     public static final ModConfigSpec.ConfigValue<String> TILE_DETAIL = BUILDER
-            .comment("How sharp the maps' tiles are in the block atlas: full (16 px a block, as the game), half (8 px a block: a",
-                    "quarter of the video memory and a much faster start), auto (full unless the voxelized maps' pictures pass 40 Mpx -",
-                    "the whole game is ~63 Mpx: then half). Takes effect at the next start (or F3+T).")
+            .comment("Map tiles in the block atlas: full (16 px a block), half (8 px a block), or auto.",
+                    "Auto switches to half above 40 million source pixels across all installed .vox maps.",
+                    "Atlas size also depends on other textures and packing. Restart or reload resources with F3+T.")
             .define("tileDetail", "auto");
 
     public static final ModConfigSpec SPEC = BUILDER.build();

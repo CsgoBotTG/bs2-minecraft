@@ -1,6 +1,6 @@
 @echo off
 rem BS2 -> Minecraft: makes every map of the game (410, ~7 minutes) from a copy of BLACK SOULS II. Needs Node.js 20+.
-rem The block atlas of the whole game is 16384x16384 (~1.3 GB of video memory). For a weaker video card make only
+rem The client includes ALL .vox files in the output directory. For a smaller atlas, back up old maps and build
 rem the first part of the game (the prologue, the Crash room, the Rabbit hole, the Library, Lutwidge, the forest):
 rem
 rem   .\setup-maps.bat                       the repository's gamedata -> out\maps (the mod finds them there when

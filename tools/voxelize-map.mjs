@@ -608,6 +608,11 @@ async function main() {
     }
   }
   if (!all && !ids.length) return;
+  if (args.includes('start') && fs.existsSync(OUT)) {
+    const extra = fs.readdirSync(OUT).filter(name =>
+      /^Map[0-9]{3}\.vox$/.test(name) && !ids.includes(Number(name.slice(3, 6))));
+    if (extra.length) console.warn(`Keeping ${extra.length} extra .vox files in ${OUT}. The client includes these maps in its atlas. For just the selected maps, back up the folder and use a clean output directory.`);
+  }
 
   await initAssets();
   await loadDatabase();

@@ -61,20 +61,22 @@ public final class TilePack {
         Path dir = root.resolve("assets").resolve(Bs2Mc.MODID).resolve("textures").resolve("block").resolve("vox");
         Files.createDirectories(dir.resolve("t"));
         Path maps = dev.bs2mc.map.MapBuilder.mapsDir();
-        // only what the maps there draw with: the block atlas holds every picture at once (all 410 maps: ~95 Mpx)
+        // All installed .vox files contribute, including maps left over from earlier exports.
+        int found = 0, readable = 0;
         java.util.Set<String> want = new java.util.HashSet<>();
         if (Files.isDirectory(maps)) try (var list = Files.list(maps)) {
             for (Path vox : (Iterable<Path>) list::iterator) {
                 if (!vox.getFileName().toString().matches("Map\\d{3}\\.vox")) continue;
+                found++;
                 try {
                     java.util.Collections.addAll(want, dev.bs2mc.map.VoxMap.spriteNames(vox));
+                    readable++;
                 } catch (IOException e) {
-                    LOGGER.warn("BS2: {}", e.getMessage());
+                    LOGGER.warn("BS2: could not read {}: {}", vox.getFileName(), e.getMessage());
                 }
             }
         }
-        // how sharp: the whole game at full detail is a 16384 x 8192 block atlas (5 GB while it is made, ~1 GB of video
-        // memory) - over 64 Mpx the tiles go in at half their size (the models read a sprite by its fractions, not pixels)
+        // Auto uses source pixels, before atlas padding and packing. The final atlas can be much larger.
         long source = 0;
         for (String name : want) {
             Path from = source(maps, name);
@@ -82,6 +84,8 @@ public final class TilePack {
         }
         String detail = Bs2ClientConfig.SPEC.isLoaded() ? Bs2ClientConfig.TILE_DETAIL.get() : "auto";
         boolean half = detail.equalsIgnoreCase("half") || (!detail.equalsIgnoreCase("full") && source > 40_000_000L);
+        LOGGER.info("BS2: voxel maps {}/{} headers read, {} source pixels, tileDetail={} -> {}",
+                readable, found, source, detail, half ? "half" : "full");
         Path mark = dir.resolve("detail.txt");
         String was = Files.exists(mark) ? Files.readString(mark).trim() : "full";
         if (!was.equals(half ? "half" : "full")) {                // (another detail: every picture again)
@@ -112,6 +116,8 @@ public final class TilePack {
             }
         }
         LOGGER.info("BS2: {} pictures of voxelized maps in the pack ({} Mpx{})", n, pixels / 1_000_000, half ? ", half detail: tileDetail in bs2mc-client.toml" : "");
+        if (n < want.size())
+            LOGGER.warn("BS2: {} missing map pictures. Check the maps directory and export those maps again.", want.size() - n);
         if (pixels > 64_000_000L)
             LOGGER.warn("BS2: the maps' pictures are {} Mpx: the block atlas may not fit the graphics card - voxelize only the maps you play", pixels / 1_000_000);
         return n;
