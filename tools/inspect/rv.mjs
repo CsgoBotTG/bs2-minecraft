@@ -11,8 +11,8 @@
 //   node tools/inspect/rv.mjs maps [id]          the map tree (MapInfos): id, name in the editor | name on screen
 //   node tools/inspect/rv.mjs switch 28 [var]    where switch 28 (or with "var": variable 28) is set (121/122) or checked
 //                                                (page conditions, 111) over every map and common event
-//   node tools/inspect/rv.mjs coverage [ids|all] event commands the mod's interpreter does not run yet, counted over
-//                                                maps (default: the playable slice) and all common events
+//   node tools/inspect/rv.mjs coverage [ids|start|all] static command inventory, not proof of support.
+//                                                Default: the same maps as voxelize-map.mjs start, plus common events.
 //
 // The game folder: BS2_GAME_DIR, else gamedata/ at the repository root. Reads the VR mod's marshal.js (vendor/bs2vr).
 import fs from 'fs';
@@ -20,12 +20,14 @@ import path from 'path';
 import zlib from 'zlib';
 import { fileURLToPath, pathToFileURL } from 'url';
 
+import { START_MAPS } from '../lib/start-maps.mjs';
+import { counts, handlers } from './coverage.mjs';
+
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '../..');
 // pathToFileURL: on Windows a bare absolute path is not a valid ESM specifier ('c:' scheme error).
 const { loadMarshal, bytesToString } = await import(pathToFileURL(path.join(root, 'vendor/bs2vr/BLACKSOULS_VR/app/src/marshal.js')).href);
 const GAME = path.resolve(process.env.BS2_GAME_DIR || path.join(root, 'gamedata'));
-const SLICE = [1, 7, 44, 45, 110, 161, 163, 164, 185];
 
 const at = (o, k) => (o == null ? undefined : o[k] ?? o['@' + k]);
 const str = v => (typeof v === 'string' ? v : v instanceof Uint8Array ? bytesToString(v) : v);
@@ -42,14 +44,6 @@ function scripts() {
     try { src = zlib.inflateSync(Buffer.from(data instanceof Uint8Array ? data : data.bytes ?? data)).toString('utf8'); } catch { /* empty */ }
     return [str(name), src];
   });
-}
-
-/** The codes the mod's interpreter handles: its `case` labels (mod/src/main/java/dev/bs2mc/story/Interpreter.java). */
-function supported() {
-  const src = fs.readFileSync(path.join(root, 'mod/src/main/java/dev/bs2mc/story/Interpreter.java'), 'utf8');
-  const out = new Set();
-  for (const m of src.matchAll(/case ((?:\d+\s*,\s*)*\d+)\s*->/g)) m[1].split(',').forEach(x => out.add(+x));
-  return out;
 }
 
 const [cmd, ...args] = process.argv.slice(2);
@@ -149,25 +143,40 @@ switch (cmd) {
     break;
   }
   case 'coverage': {
-    const ok = supported();
-    const skip = new Set([0, 108, 408, 401, 402, 403, 404, 405, 411, 412, 413, 505, 509, 601, 602, 603, 604, 605, 655]);
-    const ids = args[0] === 'all'
-      ? fs.readdirSync(path.join(GAME, 'Data')).filter(f => /^Map\d{3}\.rvdata2$/.test(f)).map(f => +f.slice(3, 6))
-      : args.length ? args.map(Number) : SLICE;
-    const count = lists => {
-      const c = {};
-      for (const l of lists) for (const x of l) { const k = at(x, 'code'); if (!ok.has(k) && !skip.has(k)) c[k] = (c[k] || 0) + 1; }
-      return Object.entries(c).sort((a, b) => b[1] - a[1]);
-    };
-    const lists = [];
-    for (const id of ids) {
-      try { for (const ev of events(load(mapFile(id)))) for (const p of at(ev, 'pages')) lists.push(at(p, 'list')); } catch { /* missing map */ }
+    const kinds = handlers(fs.readFileSync(path.join(root, 'mod/src/main/java/dev/bs2mc/story/Interpreter.java'), 'utf8'));
+    let ids;
+    if (!args.length || (args.length === 1 && args[0] === 'start')) ids = START_MAPS;
+    else if (args.length === 1 && args[0] === 'all') {
+      ids = fs.readdirSync(path.join(GAME, 'Data')).filter(f => /^Map[0-9]{3}\.rvdata2$/.test(f)).map(f => +f.slice(3, 6));
+    } else if (args.every(a => /^[0-9]{1,3}$/.test(a) && +a >= 1 && +a <= 999)) ids = [...new Set(args.map(Number))];
+    if (!ids?.length) {
+      console.error('coverage: expected start, all, or map IDs (1..999)');
+      process.exitCode = 1;
+      break;
     }
-    console.log(`maps (${ids.length}): code x uses`, json(count(lists)));
-    console.log('common events: code x uses', json(count(load('CommonEvents').filter(Boolean).map(e => at(e, 'list')))));
-    console.log('the interpreter runs:', [...ok].sort((a, b) => a - b).join(','));
+    const report = (title, codes) => {
+      console.log(title, codes.length, 'commands. Code -> uses');
+      for (const [kind, freq] of Object.entries(counts(codes, kinds))) console.log(kind, json(freq));
+    };
+    const codes = [];
+    let loaded = 0;
+    for (const id of ids) {
+      try {
+        const local = [];
+        for (const ev of events(load(mapFile(id)))) for (const p of at(ev, 'pages'))
+          for (const c of at(p, 'list')) local.push(at(c, 'code'));
+        for (const code of local) codes.push(code);
+        loaded++;
+      } catch (error) {
+        console.error(mapFile(id), error.message);
+        process.exitCode = 1;
+      }
+    }
+    console.log('Static inventory. A branch is not proof of behavior. Partial lists known limitations only.');
+    report(`maps (${loaded}/${ids.length})`, codes);
+    report('common events', load('CommonEvents').filter(Boolean).flatMap(e => at(e, 'list').map(c => at(c, 'code'))));
     break;
   }
   default:
-    console.log(fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(0, 14).join('\n'));
+    console.log(fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(0, 15).join('\n'));
 }

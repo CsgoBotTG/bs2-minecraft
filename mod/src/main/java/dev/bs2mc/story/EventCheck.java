@@ -14,9 +14,14 @@ import java.util.TreeMap;
 public final class EventCheck {
     private EventCheck() {}
 
-    /** Lines of the report: problems first, then the counts. */
-    public static List<String> run(List<Integer> maps, boolean commons) {
-        List<String> problems = new ArrayList<>();
+    public record Report(int pages, int exceptions, int unfinished, int skipped, List<String> details) {
+        public String summary() {
+            return pages + " pages run, " + exceptions + " exceptions, " + unfinished + " still running, " + skipped + " commands passed over";
+        }
+    }
+
+    public static Report run(List<Integer> maps, boolean commons) {
+        List<String> exceptions = new ArrayList<>(), unfinished = new ArrayList<>();
         Map<String, Integer> skippedBy = new TreeMap<>();
         int[] pages = {0}, skippedTotal = {0};
         for (int mapId : maps)
@@ -24,20 +29,21 @@ public final class EventCheck {
                 for (int pi = 0; pi < e.pages().size(); pi++) {
                     List<StoryData.Cmd> list = e.pages().get(pi).list();
                     if (list.size() <= 1) continue;
-                    check("map " + mapId + " ev" + e.id() + " " + e.name() + " p" + (pi + 1), mapId, e.id(), list, problems, skippedBy, pages, skippedTotal);
+                    check("map " + mapId + " ev" + e.id() + " " + e.name() + " p" + (pi + 1), mapId, e.id(), list, exceptions, unfinished, skippedBy, pages, skippedTotal);
                 }
         if (commons)
             for (StoryData.Common c : StoryData.commons())
                 if (c != null && c.list().size() > 1)
-                    check("CE " + c.id() + " " + c.name(), 0, 0, c.list(), problems, skippedBy, pages, skippedTotal);
-        List<String> out = new ArrayList<>(problems);
-        out.add(pages[0] + " pages run, " + problems.size() + " problems, " + skippedTotal[0] + " commands passed over");
+                    check("CE " + c.id() + " " + c.name(), 0, 0, c.list(), exceptions, unfinished, skippedBy, pages, skippedTotal);
+        List<String> out = new ArrayList<>(exceptions);
+        out.addAll(unfinished);
         skippedBy.entrySet().stream().sorted(Map.Entry.<String, Integer>comparingByValue().reversed())
                 .forEach(en -> out.add("passed over: " + en.getKey() + " x " + en.getValue()));
-        return out;
+        return new Report(pages[0], exceptions.size(), unfinished.size(), skippedTotal[0], List.copyOf(out));
     }
 
-    private static void check(String where, int mapId, int eventId, List<StoryData.Cmd> list, List<String> problems,
+    private static void check(String where, int mapId, int eventId, List<StoryData.Cmd> list,
+                              List<String> exceptions, List<String> unfinished,
                               Map<String, Integer> skippedBy, int[] pages, int[] skippedTotal) {
         pages[0]++;
         StoryState scratch = new StoryState();
@@ -53,10 +59,10 @@ public final class EventCheck {
                 if (in.awaiting()) in.answer(0);
                 in.tick();
             }
-            if (in.running()) problems.add(where + ": still running after 20000 ticks (a loop waiting on the world?)");
+            if (in.running()) unfinished.add(where + ": still running after 20000 ticks at " + in.where());
         } catch (RuntimeException ex) {
             StackTraceElement at = ex.getStackTrace().length > 0 ? ex.getStackTrace()[0] : null;
-            problems.add(where + ": " + ex + (at == null ? "" : " at " + at.getFileName() + ":" + at.getLineNumber()));
+            exceptions.add(where + ": " + ex + (at == null ? "" : " at " + at.getFileName() + ":" + at.getLineNumber()));
         }
         if (in.skipped() > 0) {
             skippedTotal[0] += in.skipped();

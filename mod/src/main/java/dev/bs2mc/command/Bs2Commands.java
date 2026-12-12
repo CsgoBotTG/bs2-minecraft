@@ -143,17 +143,8 @@ public final class Bs2Commands {
                 .then(Commands.literal("eventcheck")
                         .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                         .then(Commands.argument("maps", com.mojang.brigadier.arguments.StringArgumentType.greedyString())
-                                .executes(ctx -> {
-                                    String arg = com.mojang.brigadier.arguments.StringArgumentType.getString(ctx, "maps").trim();
-                                    java.util.List<Integer> maps = new java.util.ArrayList<>();
-                                    if (arg.equals("all")) for (int m = 1; m <= 410; m++) maps.add(m);
-                                    else for (String t : arg.split("[ ,]+")) maps.add(Integer.parseInt(t));
-                                    var out = dev.bs2mc.story.EventCheck.run(maps, true);
-                                    var log = com.mojang.logging.LogUtils.getLogger();
-                                    for (String l : out) log.info("BS2 eventcheck: {}", l);
-                                    ctx.getSource().sendSuccess(() -> Component.literal("BS2: " + out.get(out.size() - 1 - 0).toString()), false);
-                                    return 1;
-                                })))
+                                .executes(ctx -> eventCheck(ctx.getSource(),
+                                        com.mojang.brigadier.arguments.StringArgumentType.getString(ctx, "maps").trim()))))
                 // developers: which of the game's Ruby lines the mod does not run yet (to the log)
                 .then(Commands.literal("rubycheck")
                         .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
@@ -288,6 +279,42 @@ public final class Bs2Commands {
             source.sendFailure(Component.literal(e.toString()));
             return 0;
         }
+    }
+
+    private static int eventCheck(CommandSourceStack source, String arg) {
+        GameFiles files = Bs2Game.files();
+        if (files == null) return game(source);
+        java.util.Set<Integer> maps = new java.util.LinkedHashSet<>();
+        boolean all = arg.equals("all");
+        if (!all) {
+            for (String token : arg.split(" *, *| +", -1)) {
+                if (!token.matches("[0-9]{1,3}") || Integer.parseInt(token) == 0) {
+                    source.sendFailure(Component.translatable("command.bs2mc.eventcheck_maps"));
+                    return 0;
+                }
+                maps.add(Integer.parseInt(token));
+            }
+        }
+        for (int id = 1; id <= 999; id++) {
+            if (!all && !maps.contains(id)) continue;
+            boolean exists = files.exists(String.format(Locale.ROOT, "Data/Map%03d.rvdata2", id));
+            if (all && exists) maps.add(id);
+            if (!all && !exists) {
+                source.sendFailure(Component.translatable("command.bs2mc.eventcheck_missing", id));
+                return 0;
+            }
+        }
+        if (maps.isEmpty()) {
+            source.sendFailure(Component.translatable("command.bs2mc.eventcheck_maps"));
+            return 0;
+        }
+        var report = dev.bs2mc.story.EventCheck.run(List.copyOf(maps), true);
+        var log = com.mojang.logging.LogUtils.getLogger();
+        for (String detail : report.details()) log.info("BS2 eventcheck: {}", detail);
+        log.info("BS2 eventcheck: {}", report.summary());
+        source.sendSuccess(() -> Component.translatable("command.bs2mc.eventcheck", maps.size(), report.pages(),
+                report.exceptions(), report.unfinished(), report.skipped()), false);
+        return 1;
     }
 
     private static int game(CommandSourceStack source) {
