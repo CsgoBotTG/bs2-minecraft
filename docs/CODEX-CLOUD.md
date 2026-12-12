@@ -1,0 +1,128 @@
+# Разработка и диагностика в Codex Cloud
+
+Проверено 12.12.2026 на коде `13a2e81`. При новом запуске сначала проверь окружение. Локальные пути и прогретый кэш относятся к этой машине.
+
+## 1. Найти правильный Git-каталог
+
+В этой сессии `/workspace/bs2-minecraft` открылся на `work` с `e9452a5`. В нём не было мода. Каталог `/workspace/.bs2/current` был распакованным снимком без Git, с путями к данным из другой копии. Коммиты выполнялись в отдельном Git worktree. Не принимай ни один из этих путей за гарантию текущей версии.
+
+```bash
+cd /workspace/bs2-minecraft
+git remote get-url origin
+git status -sb
+git worktree list
+git branch -avv
+base=codex/cloud-migration-audit
+git fetch origin "refs/heads/$base:refs/remotes/origin/$base"
+git ls-remote origin "refs/heads/$base"
+git rev-parse "origin/$base"
+git log -5 --oneline "origin/$base"
+```
+
+На этой машине обычный `git fetch origin` забирает только main. Явно указывай нужную ветку, как в примере с веткой миграции. Сверь её с задачей и удалённым SHA. Если нужная ветка уже открыта, работай в её каталоге. Для **новой** задачи со своей веткой выбери свободные имя и каталог, например:
+
+```bash
+git worktree add -b codex/next-task /workspace/bs2-next "origin/$base"
+cd /workspace/bs2-next
+git status -sb
+git rev-parse HEAD
+test -f AGENTS.md && test -x mod/gradlew && test -d gamedata/Data
+```
+
+Если владелец выбрал уже существующую ветку для записи, используй её. Не переноси локальные изменения между ветками автоматически. Не редактируй служебный снимок. После отправки проверяй `git ls-remote origin "refs/heads/$(git branch --show-current)"`. Изменения документации на этом ответвлении станут доступны другой ветке только после отдельного решения владельца.
+
+## 2. Проверить инструменты
+
+Дальше команды из корня **выбранной Git-копии**. На проверенной машине уже есть Temurin 25.0.5, Node 24.22.3, npm 11.19.1, Python 3.12.14 и Xvfb с программным OpenGL 4.5 Mesa llvmpipe. Системный GPU и звук этим не проверяются.
+
+```bash
+# В подготовленном окружении профиль обычно уже подключён.
+if [ -z "$JAVA_HOME" ] && [ -r /workspace/.bs2/env ]; then . /workspace/.bs2/env; fi
+export LC_ALL=C.UTF-8
+export BS2_RTP_DIR="$PWD/gamedata/RTP"
+java -version
+javac -version
+node -v
+npm -v
+python3 -V
+(cd mod && ./gradlew --version)
+xvfb-run -a glxinfo -B
+```
+
+На этой машине JDK расположен в `/workspace/.bs2/jdk`, а кэш Gradle в `/workspace/.bs2/gradle`. В другой среде нужен JDK 25 в JAVA_HOME и первым в PATH. Корневой `setup.sh` — старый установщик для Claude в /opt, он не нужен в подготовленном Cloud. Не подменяй системную Java. Сохраняй настройки прокси и доверенных сертификатов среды. Не записывай их значения или токены в репозиторий. При проблемах загрузки фиксируй конкретную задачу, домен и HTTP-код.
+
+Проверь, что переменные `BS2_GAME_DIR` и `BS2_OUT_DIR` не указывают на другую копию. По умолчанию инструменты читают `gamedata/` и пишут в `out/maps/`. В полном Git-каталоге есть Data, часть Graphics, часть RTP и JS-исходники донора. Основной Audio, Graphics/Pictures и листов RTP Graphics/Animations здесь нет.
+
+## 3. Компиляция, тесты, сборка
+
+```bash
+(cd mod && ./gradlew compileJava --max-workers=4 --console=plain)
+(cd mod && ./gradlew build --max-workers=4 --console=plain)
+(cd mod && ./gradlew runGameTestServer --max-workers=4 --console=plain)
+```
+
+- Первая компиляция скачивает и подготавливает Minecraft и NeoForge. Здесь она заняла около 12 минут. Повторный запуск использует кэш. Gradle берётся из Wrapper. Для изолированного JUnit — `(cd mod && ./gradlew test)`. При проверке свежего исполнения отличай `UP-TO-DATE` и `FROM-CACHE` от выполненной задачи.
+- JUnit 5.11.4 входит в build. XML — `mod/build/test-results/test/`, отчёт — `mod/build/reports/tests/test/index.html`. JAR — `mod/build/libs/`. Проверить содержимое можно через `jar tf mod/build/libs/bs2mc-0.1.0.jar` для этой версии.
+- GameTests запускаются отдельно на сервере. Нужны успешный код Gradle и строка `All … required tests passed`. При сбое сохрани имя, `failed at`, фазу и тик до повтора. В истории встречались `lob_lands_where_player_stood` и `boss_arena_fog`. Один повтор не устанавливает причину.
+- CI в `.github/workflows/build.yml` на push, PR и вручную берёт `mod/` и `.github/` через sparse checkout. После build и GameTests загружает `bs2mc-jar`. Без игровых данных пропускается GameDataTest и четыре проверки мода не регистрируются. Не добавлять приватные данные в CI. Проверяй SHA запуска.
+- Для запуска из IDE или диагностики доступны задачи `runClient`, `runServer`, `runData`. Генерация данных может менять файлы. Не запускай её для проверки документации.
+
+## 4. Карты и инструменты
+
+```bash
+(cd tools && npm ci --no-audit --no-fund)
+(cd tools && node --import ./lib/register.mjs voxelize-map.mjs start)
+find out/maps -maxdepth 1 -name 'Map???.vox' | wc -l
+node tools/inspect/rv.mjs map 52 301 603
+node tools/inspect/rv.mjs ce 11
+node tools/inspect/rv.mjs switch 28
+node tools/inspect/rv.mjs coverage all
+```
+
+- Вокселизатор принимает `start` (51 карта), `--all` (410) или номера через пробел. Сохраняй вывод и проверяй `FAILED`, комплектность JSON, `.vox`, `_events.json` и текстур. Для проверки полного набора без изменения текущего каталога карт можно задать отдельный абсолютный `BS2_OUT_DIR` для одного вызова Node. Gradle по умолчанию смотрит в `out/maps`.
+- `tools/lib/register.mjs` подключает браузерные объекты и перехват импорта, `assets-node.mjs` читает файлы, `mapstate.mjs` повторяет стадии сборки донора, `atlas-fix.mjs` обеспечивает немедленное копирование пикселей. Подробности — CLAUDE.md §4. Для диагностики склонов добавь `BS2_DEBUG_RAMPS=1` перед командой Node.
+- `(cd tools && node --import ./lib/register.mjs export-map.mjs --list)` перечисляет карты. Выгрузка одним export-map годится для диагностики и превью. Для схем нужен Python venv с `python -m pip install -r tools/requirements.txt`, затем `python tools/to_schem.py out/maps/Map045.json --preview`. `gen_block_colors.py` обновляет палитру, `tools/dev/gen_hotbar.py` перезаписывает отслеживаемую графику. Запускай генераторы только по задаче.
+- `tools/vr-shot.mjs` — сравнение с VR-сценой. Требует Playwright и совместимый Chromium дополнительно к npm ci. В этом Cloud модуль Playwright уже доступен через Node. Для его браузера с пустым кэшем из tools можно выполнить `node "$(node -p "require.resolve('playwright/package.json').replace('package.json','cli.js')")" install chromium --only-shell`. При отдельном `PLAYWRIGHT_BROWSERS_PATH` устанавливай и запускай с одним и тем же значением. Пример из tools — `node --import ./lib/register.mjs vr-shot.mjs 45 31 1.2 57 180 0`. Этот снимок не проверяет клиент Minecraft.
+- `rv.mjs` без аргументов выводит справку по `maps`, `map`, `ce`, `db`, `scripts`, `script`, `switch`, `parallax`, `coverage`. Указывай коды команд после ID карты. Для заголовков страниц запускай `map 51` без списка кодов. `coverage` — поиск меток case. Для выполнения на черновом состоянии нужны `/bs2 eventcheck all` и `/bs2 rubycheck`. Первый выбирает первый ответ и выигрывает бой сразу. Лимит ожидания может означать необходимость ввода.
+
+### Быстрые проверки в одноразовом мире
+
+- `/bs2 story` — текущая команда события. `/bs2 switch 28` и `/bs2 var 31` читают значения. `/bs2 build all` ставит загруженные карты в очередь на постройку.
+- `/bs2 skill` — список, `/bs2 skill learn <id>` — выучить, `/bs2 skill <id>` — применить. `/bs2 anim <id> [событие]` — визуальная проверка.
+- `/bs2 tune` показывает множители мира. Ключи настройки — `enemyHp`, `enemyDamage`, `enemySpeed`, `windup`, `playerDamage`. До замеров сохраняй исходные значения. В `bs2mc-common.toml` режимы `deathPenalty` — `souls`, `none`, `hardcore`. В `bs2mc-client.toml` уровни `tileDetail` — `auto`, `full`, `half`.
+
+## 5. Автоматический клиент Minecraft
+
+Сначала получи мир через runGameTestServer и подготовь карты. **Скрипт заменяет `mod/run/saves/bs2shot`**. Перед запуском проверь, что это одноразовая тестовая копия. Никогда не используй это имя для своего мира. При первом старте в новом worktree:
+
+```bash
+test -f mod/run/gametestserver/gametestworld/level.dat || exit 1
+if [ ! -e mod/run/options.txt ]; then
+  printf 'onboardAccessibility:false\n' > mod/run/options.txt
+fi
+export SHOT_LOG="$(mktemp)"
+stamp="$(mktemp)"
+tools/dev/shot.sh 45 -PshotAt=31,1.2,57 -PshotYaw=180 -PshotHud=1 -PshotSideTick=550 --max-workers=4
+grep -E 'devShot:|BUILD SUCCESSFUL|BUILD FAILED' "$SHOT_LOG"
+for view in front side; do
+  png="mod/run/screenshots/bs2mc_${view}.png"
+  test -s "$png" && test "$png" -nt "$stamp" && file "$png" || exit 1
+done
+```
+
+При существующем options проверь строку `onboardAccessibility:false`, сохрани остальные настройки. Нужны Xvfb, xauth, Mesa, timeout, JDK 25 и доступ к загрузке ресурсов Minecraft. Проверяй `rc=0`, итог Gradle, строки `devShot:` и оба кадра. Смотри их локально. В первом прогоне на 200-м тике часть сцены ещё не отрисовалась. На 550-м во втором прогоне боковой кадр показал всю сцену. При необходимости увеличь задержку и повтори. Не включай PNG в Git или артефакты.
+
+Карта 0 показывает тестовый бой. `-PshotAt=cell:X,Y` вызывает шаг в клетку, `-PshotTalk=1` — осмотр, `-PshotAnswers=0,1,t` — ответы, `-PshotSideTick=220` меняет время кадра. Для команд оператора добавь `-PshotCmdTick=45 '-PshotCmd=bs2 eventcheck all;bs2 rubycheck'`. В логах ищи `BS2 eventcheck:` и `BS2 rubycheck:`. Для смерти используй режим adventure. Скриншоты не подтверждают баланс, качество звука и сетевое поведение.
+
+## 6. Исходники точной версии
+
+После compileJava доступны преобразованный Minecraft и отдельный архив исходников NeoForge. Пример из корня:
+
+```bash
+mc=mod/build/moddev/artifacts/minecraft-patched-26.1.2.130-sources.jar
+nf=$(find "${GRADLE_USER_HOME:-$HOME/.gradle}/caches/modules-2/files-2.1/net.neoforged/neoforge/26.1.2.130" -name '*-sources.jar' -print -quit)
+unzip -p "$mc" net/minecraft/server/level/ServerPlayer.java | grep 'boolean teleportTo'
+unzip -p "$nf" net/neoforged/neoforge/event/entity/player/PlayerEvent.java | grep 'class PlayerLoggedInEvent'
+```
+
+Для другой версии сверяй имена архивов с Gradle. Сначала ищи нужный файл через `jar tf`. Подключения из `.mcp.json` необязательны, их наличие в файле не подтверждает доступность MCP в сессии. Раньше для поиска применялись `minecraft-dev` и `mcdev` с инициализацией `npx -y mcdev-mcp init -v 26.1.2`. По прежнему журналу граф вызовов mcdev не строился из-за java-callgraph2 4.2.0, поэтому `mc_find_refs` был недоступен. В этой сессии использовались напрямую архивы исходников, состояние этих дополнительных сервисов не проверяли. Исходники, зависимости и декомпилированные файлы оставлять локально.
