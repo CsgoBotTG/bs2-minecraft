@@ -52,7 +52,7 @@
 |---|---|
 | `VoxMap` | Формат `.vox` (gzip, big-endian, версия 2): колонны блоков, вид каждой грани, свободные квады. Описание формата — в шапке класса. |
 | `MapBuilder` | `BUILD` — версия постройки (у vox-карт в `MapLayout.tilesetId`; старая — карта перестраивается), `shutCells` — непроходимые клетки по `pass` экстрактора. Ставит карту в мир: из `.vox` (основной путь) или по клеткам JSON (старый). Ставит костры на клетки событий 篝火. `prebuild`/`tick`/`near` — карты строятся фоном по одной (чанки карты сначала грузятся асинхронно тикетами `PLAYER_LOADING`, потом постройка): сначала пролог 7 и его соседи, потом соседи (выходы) карты, где пати; карту, в которую идут раньше, строит `MapWorld.ensure` сразу. |
-| `MapWorld` | Измерение Wonderland, переход пати на карту (`transfer`), пропорции игрока. |
+| `MapWorld` | Измерение Wonderland, переход пати на карту (`transfer`), пропорции игрока. `transferToStart` проверяет координаты и готовит также карту из непосредственного автоперехода (185 → 7). Команда 201 остаётся в интерпретаторе. |
 | `MapLayout`, `MapPlacements` | Где стоит карта; SavedData `bs2mc:maps` со списком построенных. |
 | `MapExits` | Выходы карты (Transfer Player). |
 | `TilePieces` | Где на листе тайлсета четверть тайла (автотайлы VX Ace). |
@@ -116,10 +116,11 @@
 | `BonfireBlock` | Костёр: отдых (лечение, состояния, точка возрождения, враги назад, костёр пати) + событие костра игры. |
 | `KnightSwordItem` | Меч: удар ЛКМ, блок ПКМ. |
 | `Bs2Commands` | `/bs2` и `/bs2 help` (управление для всех), `/bs2 story` (где стоит идущее событие), `/bs2 build all` (все карты в очередь), `/bs2 game, enemies, enemy <id> [boss], build, enter, reload, newgame, hero, menu, souls, item, use, skill, tune, anim, effect, rubycheck, eventcheck, switch, var`. |
+| `/bs2 newgame [confirm]` | Операторская команда. При занятом StoryRunner отказ. `StoryState.beginNewGame` проверяет старые данные, включая сумку. Только после успешного переноса очищается общее состояние, добавляется `flag("started")` в существующем поле names, сбрасываются StoryRunner и MapEvents. Герои сохраняются. |
 | `story/EventCheck` | Для `/bs2 eventcheck`: страницы карт вхолостую (черновой `StoryState`), исключения/зависания/пропуски по видам (`Interpreter.skippedKinds`). |
 | `story/RubyCheck` | Для `/bs2 rubycheck`: все Ruby-строки игры вхолостую через `Ruby`, список того, что не исполняется. |
 | `DevShot`, `DevShotClient` | Только при `-Dbs2mc.devShot=true` (`runClientShot`, `tools/dev/shot.sh`): скриншоты без игрока. |
-| `Bs2McGameTests` | GameTest'ы (`runGameTestServer`), регистрация через `RegisterGameTestsEvent`. |
+| `Bs2McGameTests` | GameTest'ы (`runGameTestServer`), регистрация через `RegisterGameTestsEvent`. `new_game_safe_restart` проверяет отказ, подтверждение, повтор и сохранение признака старта через NBT на отдельном StoryState без игровых ресурсов. |
 
 ### `net/` — сеть (payload = пакет сервер↔клиент)
 | Payload | Направление | Зачем |

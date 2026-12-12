@@ -8,6 +8,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.level.saveddata.SavedDataType;
 
+import java.io.IOException;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -149,14 +150,23 @@ public class StoryState extends SavedData {
         changed();
     }
 
-    /** Everything back to a new game. */
-    public void reset() {
+    @FunctionalInterface
+    public interface Transfer {
+        void move() throws IOException;
+    }
+
+    /** A failed move must leave even a confirmed restart untouched. Old saves have no start marker. */
+    public boolean beginNewGame(boolean confirmed, Transfer transfer) throws IOException {
+        if (!confirmed && !(names.isEmpty() && switches.isEmpty() && variables.isEmpty() && self.isEmpty() && items.isEmpty()))
+            return false;
+        transfer.move();
         names.clear();
         switches.clear();
         variables.clear();
         self.clear();
         items.clear();
-        changed();
+        setFlag("started", "1"); // guard a second command before the first autorun, including after a reload
+        return true;
     }
 
     /** Whether page condition {@code c} of event {@code eventId} on map {@code mapId} holds. */

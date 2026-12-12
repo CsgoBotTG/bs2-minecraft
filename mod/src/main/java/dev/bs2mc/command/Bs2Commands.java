@@ -9,6 +9,12 @@ import dev.bs2mc.data.EnemyData;
 import dev.bs2mc.data.GameFiles;
 import dev.bs2mc.entity.Bs2Enemy;
 import dev.bs2mc.entity.EnemyRoster;
+import dev.bs2mc.map.MapWorld;
+import dev.bs2mc.story.MapEvents;
+import dev.bs2mc.story.StoryData;
+import dev.bs2mc.story.StoryRunner;
+import dev.bs2mc.story.StoryState;
+import java.io.IOException;
 import java.util.List;
 import java.util.Locale;
 import net.minecraft.commands.CommandSourceStack;
@@ -109,7 +115,8 @@ public final class Bs2Commands {
                 // a new game: the story from its start (the game's start map: its prologue runs by itself)
                 .then(Commands.literal("newgame")
                         .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
-                        .executes(ctx -> newGame(ctx.getSource())))
+                        .executes(ctx -> newGame(ctx.getSource(), false))
+                        .then(Commands.literal("confirm").executes(ctx -> newGame(ctx.getSource(), true))))
                 // the player's hero: what it is; souls by hand (testing)
                 .then(Commands.literal("hero").executes(ctx -> hero(ctx.getSource())))
                 .then(Commands.literal("menu").executes(ctx -> {
@@ -201,23 +208,34 @@ public final class Bs2Commands {
                                                 IntegerArgumentType.getInteger(ctx, "value")))))));
     }
 
-    /** Every flag back to a new game's, the events where their maps put them, and the party to the game's start. */
-    private static int newGame(CommandSourceStack source) {
-        int[] start = dev.bs2mc.story.StoryData.start();
-        if (start == null) {
-            source.sendFailure(Component.literal("BS2: the game's System.rvdata2 is not found"));
+    /** Restart the shared story only. Heroes and other world data belong to the save. */
+    private static int newGame(CommandSourceStack source, boolean confirmed) {
+        var server = source.getServer();
+        if (StoryRunner.busy()) {
+            source.sendFailure(Component.translatable("command.bs2mc.newgame_busy"));
             return 0;
         }
-        dev.bs2mc.story.StoryRunner.reset();
-        dev.bs2mc.story.MapEvents.reset();
-        dev.bs2mc.story.StoryState.get(source.getServer()).reset();
+        int[] start = StoryData.start();
+        if (start == null || start[0] <= 0) {
+            source.sendFailure(Component.translatable("command.bs2mc.newgame_system"));
+            return 0;
+        }
         try {
-            dev.bs2mc.map.MapWorld.transfer(source.getServer(), start[0], start[1], start[2], 2);
-        } catch (java.io.IOException e) {
-            source.sendFailure(Component.translatable("command.bs2mc.no_map", e.getMessage()));
+            if (!StoryState.get(server).beginNewGame(confirmed,
+                    () -> MapWorld.transferToStart(server, start[0], start[1], start[2]))) {
+                source.sendFailure(Component.translatable("command.bs2mc.newgame_confirm"));
+                return 0;
+            }
+        } catch (IOException | RuntimeException e) {
+            com.mojang.logging.LogUtils.getLogger().warn("BS2: cannot start on map {}", start[0], e);
+            source.sendFailure(Component.translatable("command.bs2mc.newgame_failed", e.toString()));
             return 0;
         }
-        source.sendSuccess(() -> Component.literal("BS2: new game - map " + start[0]), true);
+        StoryRunner.reset();
+        MapEvents.reset();
+        // Dimension changes sent the previous story's effects during the move.
+        for (var player : server.getPlayerList().getPlayers()) StoryRunner.effectsTo(player);
+        source.sendSuccess(() -> Component.translatable("command.bs2mc.newgame_started", start[0]), true);
         return 1;
     }
 

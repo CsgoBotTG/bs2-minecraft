@@ -1,6 +1,8 @@
 package dev.bs2mc.map;
 
 import dev.bs2mc.Bs2Mc;
+import dev.bs2mc.story.StoryData;
+import dev.bs2mc.story.StoryState;
 import java.io.IOException;
 import java.util.Map;
 import java.util.Set;
@@ -42,11 +44,48 @@ public final class MapWorld {
         return MapBuilder.build(level, mapId, corner(mapId));
     }
 
+    /** The opening map can be empty space: its autorun fades out and transfers to the real prologue. */
+    public static void transferToStart(MinecraftServer server, int mapId, int x, int y) throws IOException {
+        ServerLevel level = server.getLevel(WONDERLAND);
+        if (level == null) throw new IOException("no Wonderland dimension");
+        if (server.getPlayerList().getPlayers().stream().noneMatch(p -> !p.isSpectator()))
+            throw new IOException("no active players");
+        MapLayout start = ensure(level, mapId);
+        if (!start.inside(x, y)) throw new IOException("invalid start cell on map " + mapId);
+        StoryData.Cmd next = openingTransfer(mapId);
+        if (next != null) {
+            MapLayout prologue = ensure(level, next.i(1));
+            if (!prologue.inside(next.i(2), next.i(3)) || prologue.top(next.i(2), next.i(3)) == MapLayout.NO_TOP)
+                throw new IOException("invalid arrival cell on map " + next.i(1));
+        } else if (start.top(x, y) == MapLayout.NO_TOP) {
+            throw new IOException("no opening transfer on map " + mapId);
+        }
+        if (!moveParty(level, start, x, y, 2)) throw new IOException("player transfer refused");
+    }
+
+    // Check only a direct, unconditional opening move. The interpreter still plays the original event.
+    private static StoryData.Cmd openingTransfer(int mapId) {
+        StoryState fresh = new StoryState();
+        for (StoryData.Event event : StoryData.events(mapId)) {
+            StoryData.Page page = fresh.page(mapId, event);
+            if (page == null || page.trigger() != 3 || page.list().size() <= 1) continue;
+            for (StoryData.Cmd cmd : page.list()) {
+                if (cmd.code() == 221) continue; // fade out
+                return cmd.code() == 201 && cmd.i(0) == 0 ? cmd : null;
+            }
+        }
+        return null;
+    }
+
     /** Takes every player of the server (the party) to cell (x, y) of map {@code mapId}, facing {@code dir}. */
     public static void transfer(MinecraftServer server, int mapId, int x, int y, int dir) throws IOException {
         ServerLevel level = server.getLevel(WONDERLAND);
         if (level == null) throw new IOException("no Wonderland dimension");
-        MapLayout m = ensure(level, mapId);
+        moveParty(level, ensure(level, mapId), x, y, dir);
+    }
+
+    private static boolean moveParty(ServerLevel level, MapLayout m, int x, int y, int dir) {
+        int mapId = m.mapId();
         int cx = Math.clamp(x, 0, m.width() - 1), cy = Math.clamp(y, 0, m.height() - 1);
         int top = m.top(cx, cy);
         if (top == MapLayout.NO_TOP) top = m.oy() - 1;
@@ -58,11 +97,16 @@ public final class MapWorld {
             default -> 0.0F;
         };
         com.mojang.logging.LogUtils.getLogger().info("BS2: party to map {} cell {},{}", mapId, cx, cy);
-        for (ServerPlayer p : server.getPlayerList().getPlayers()) {
-            p.teleportTo(level, px, top + 1.0, pz, Set.of(), yaw, 0.0F, true);
+        boolean arrived = true;
+        for (ServerPlayer p : level.getServer().getPlayerList().getPlayers()) {
+            if (!p.teleportTo(level, px, top + 1.0, pz, Set.of(), yaw, 0.0F, true)) {
+                arrived = false;
+                continue;
+            }
             SAFE.put(p.getUUID(), new net.minecraft.world.phys.Vec3(px, top + 1.0, pz));
             ARRIVED.put(p.getUUID(), key(mapId, cx, cy));
         }
+        return arrived;
     }
 
     /** A player's tick (every 4th): on an exit cell they did not just arrive on, the party goes where it leads. */

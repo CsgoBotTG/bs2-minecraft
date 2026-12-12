@@ -1,6 +1,7 @@
 package dev.bs2mc.test;
 
 import com.mojang.authlib.GameProfile;
+import net.minecraft.nbt.NbtOps;
 import dev.bs2mc.Bs2Mc;
 import dev.bs2mc.combat.Moves;
 import dev.bs2mc.combat.PlayerCombat;
@@ -10,6 +11,8 @@ import java.util.List;
 import dev.bs2mc.data.Bs2Game;
 import dev.bs2mc.entity.Bs2Enemy;
 import dev.bs2mc.entity.EnemyRoster;
+import dev.bs2mc.story.StoryState;
+import java.io.IOException;
 import io.netty.channel.ChannelHandler;
 import io.netty.channel.embedded.EmbeddedChannel;
 import java.util.UUID;
@@ -55,6 +58,9 @@ public final class Bs2McGameTests {
 
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> BONFIRE_REST =
             FUNCTIONS.register("bonfire_rest", () -> Bs2McGameTests::bonfireRest);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> NEW_GAME =
+            FUNCTIONS.register("new_game_safe_restart", () -> Bs2McGameTests::newGameSafeRestart);
 
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> STORY =
             FUNCTIONS.register("story_branches_and_choices", () -> Bs2McGameTests::storyBranchesAndChoices);
@@ -141,6 +147,8 @@ public final class Bs2McGameTests {
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 120, 0, true)));
         event.registerTest(id("ally_raises_the_dying"), new FunctionGameTestInstance(RAISE.getKey(),
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 20, 0, true)));
+        event.registerTest(id("new_game_safe_restart"), new FunctionGameTestInstance(NEW_GAME.getKey(),
+                new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 20, 0, true)));
         event.registerTest(id("story_branches_and_choices"), new FunctionGameTestInstance(STORY.getKey(),
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 20, 0, true)));
         // Needs the game's files: only where they are (dev runs read ../gamedata; GitHub Actions has none).
@@ -156,6 +164,49 @@ public final class Bs2McGameTests {
             event.registerTest(id("settings_from_scripts"), new FunctionGameTestInstance(SCRIPT_SETTINGS.getKey(),
                     new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 20, 0, true)));
         }
+    }
+
+    /** Use private story data even when /test runall is invoked in a player's world. */
+    private static void newGameSafeRestart(GameTestHelper helper) {
+        StoryState state = new StoryState();
+        state.setSw(28, true);
+        state.setVar(31, 52);
+        state.add('i', 9, 2);
+        state.setSelf(52, 23, "A", true);
+        state.setName(2, "Grimm");
+        state.setFlag("fog", "1");
+        int version = state.version();
+        try {
+            state.beginNewGame(true, () -> { throw new IOException("missing start map"); });
+            helper.fail("failed transfer reported success");
+        } catch (IOException expected) {
+            helper.assertTrue(state.sw(28) && state.var(31) == 52 && state.count('i', 9) == 2,
+                    "failed transfer lost the switches, variables or bag");
+            helper.assertTrue(state.self(52, 23, "A") && "Grimm".equals(state.name(2)) && "1".equals(state.flag("fog"))
+                    && state.version() == version, "failed transfer changed event state");
+        }
+        try {
+            helper.assertTrue(!state.beginNewGame(false, () -> helper.fail("unconfirmed transfer")), "old save reset");
+            helper.assertTrue(state.beginNewGame(true, () ->
+                    helper.assertTrue(state.version() == version, "reset before arrival")), "confirmed restart refused");
+            helper.assertTrue(!state.sw(28) && state.var(31) == 0 && state.count('i', 9) == 0
+                    && !state.self(52, 23, "A") && state.name(2) == null && state.flag("fog") == null, "incomplete restart");
+            StoryState fresh = new StoryState();
+            try {
+                fresh.beginNewGame(false, () -> { throw new IOException("missing prologue"); });
+                helper.fail("missing prologue reported success");
+            } catch (IOException expected) {
+                helper.assertTrue(fresh.version() == 0, "failed start changed fresh story");
+            }
+            helper.assertTrue(fresh.beginNewGame(false, () -> {}), "retry refused");
+            var codec = StoryState.TYPE.codecFactory().create(helper.getLevel());
+            var saved = codec.encodeStart(NbtOps.INSTANCE, fresh).getOrThrow();
+            StoryState loaded = codec.parse(NbtOps.INSTANCE, saved).getOrThrow();
+            helper.assertTrue(!loaded.beginNewGame(false, () -> helper.fail("repeated transfer")), "double start after reload");
+        } catch (IOException ex) {
+            helper.fail(ex.toString());
+        }
+        helper.succeed();
     }
 
     /**
