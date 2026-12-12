@@ -23,7 +23,7 @@ import org.slf4j.Logger;
  */
 public final class DevShot {
     public static final boolean ON = Boolean.getBoolean("bs2mc.devShot");
-    /** With {@code -Dbs2mc.devShotMap=N}: instead of the enemies, map N built from the game (tiles as blocks). */
+    /** -1 keeps the world as saved. With {@code -Dbs2mc.devShotMap=N}: instead of the enemies, map N built from the game (tiles as blocks). */
     public static final int MAP = Integer.getInteger("bs2mc.devShotMap", 0);
     private static final Logger LOGGER = LogUtils.getLogger();
     /** Enemy ids: Headless Knight (picture "4"), Frederick the Fearsome (boss, "13-1"), Puppy ("47-1", hue 150). */
@@ -37,7 +37,7 @@ public final class DevShot {
     private DevShot() {}
 
     public static void register() {
-        if (ON) NeoForge.EVENT_BUS.addListener((ServerTickEvent.Post e) -> serverTick(e.getServer()));
+        if (ON && MAP >= 0) NeoForge.EVENT_BUS.addListener((ServerTickEvent.Post e) -> serverTick(e.getServer()));
     }
 
     private static void serverTick(MinecraftServer server) {

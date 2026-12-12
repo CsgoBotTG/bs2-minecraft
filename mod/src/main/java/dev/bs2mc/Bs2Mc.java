@@ -142,6 +142,7 @@ public class Bs2Mc {
             if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer sp) {
                 dev.bs2mc.map.MapBuilder.send(sp);
                 dev.bs2mc.story.PartyDeath.loggedIn(sp);
+                dev.bs2mc.story.StoryRunner.recoverBattle(sp);
                 dev.bs2mc.story.StoryRunner.effectsTo(sp);
             }
         });

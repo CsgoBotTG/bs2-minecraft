@@ -226,6 +226,47 @@ public final class Interpreter {
         stack.push(new Frame(list, mapId, eventId));
     }
 
+    /** Across a server stop only plain data survives, never the host, entities or command lists. */
+    public BattleCheckpoint checkpoint(int arena, int source, int troopId) {
+        var frames = new ArrayList<BattleCheckpoint.Cursor>();
+        for (Frame f : stack.reversed())
+            frames.add(new BattleCheckpoint.Cursor(f.index, BattleCheckpoint.Cursor.layout(f.list),
+                    Map.copyOf(f.branch), Map.copyOf(f.jumps)));
+        return new BattleCheckpoint(arena, mapId, eventId, source, troopId, List.copyOf(frames),
+                adultDepth, adultIndent, List.of(), List.of());
+    }
+
+    /** Rebuild the call stack without replaying any command before the battle. Reject outdated positions. */
+    public static Interpreter resumeBattle(Host host, BattleCheckpoint saved, List<Cmd> root) {
+        if (saved.frames().isEmpty() || saved.frames().size() > 100) return null;
+        Interpreter in = new Interpreter(host, saved.map(), saved.event(), root);
+        in.adultDepth = saved.adultDepth();
+        in.adultIndent = saved.adultIndent();
+        for (BattleCheckpoint.Cursor cursor : saved.frames()) {
+            Frame f = in.stack.peek();
+            if (cursor.index() < 0 || cursor.index() >= f.list.size()
+                    || cursor.layout() != BattleCheckpoint.Cursor.layout(f.list)) return null;
+            for (int to : cursor.jumps().values()) if (to < 0 || to > f.list.size()) return null;
+            f.index = cursor.index();
+            f.branch.putAll(cursor.branches());
+            f.jumps.putAll(cursor.jumps());
+            if (in.stack.size() == saved.frames().size()) {
+                Cmd c = f.list.get(f.index);
+                if (c.code() != 301 || (c.i(0) == 0 && c.i(1) != saved.troop())) return null;
+                in.resumedTroop = saved.troop();
+                return in;
+            }
+            if (f.index == 0 || f.list.get(f.index - 1).code() != 117) return null;
+            StoryData.Common ce = StoryData.common(f.list.get(f.index - 1).i(0));
+            if (ce == null) return null;
+            in.stack.push(new Frame(ce.list(), f.mapId, f.eventId));
+        }
+        return null;
+    }
+
+    // A variable selecting the troop may have changed in the battle itself.
+    private int resumedTroop;
+
     public boolean running() {
         return !stack.isEmpty();
     }
@@ -465,6 +506,10 @@ public final class Interpreter {
                     break;
                 }
                 int troop = c.i(0) == 0 ? c.i(1) : c.i(0) == 1 ? s.var(c.i(1)) : 0;
+                if (resumedTroop > 0) {
+                    troop = resumedTroop;
+                    resumedTroop = 0;
+                }
                 battle = host.battle(troop, c.b(2), c.b(3), bossMusic(f), f.mapId, f.eventId);
                 if (battle == null) {
                     // nowhere to fight it: counting it as won would carry the story past a boss unfought - the event

@@ -10,10 +10,10 @@ git fetch origin
 git branch -avv
 ```
 
-В примере выбрана ветка `codex/safe-newgame` с защитой от случайного сброса. Для следующего плейтеста бери ветку из отчёта Codex. Переключайся с чистой рабочей копией. При своих изменениях сначала сохрани их отдельно.
+В примере выбрана ветка `codex/story-battle-recovery` с защитой старта и восстановлением сюжетного боя. Для следующего плейтеста бери ветку из отчёта Codex. Переключайся с чистой рабочей копией. При своих изменениях сначала сохрани их отдельно.
 
 ```powershell
-git switch codex/safe-newgame
+git switch codex/story-battle-recovery
 git pull --ff-only
 git log -1 --oneline
 ```

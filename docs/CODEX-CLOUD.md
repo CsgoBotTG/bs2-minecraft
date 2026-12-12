@@ -114,6 +114,20 @@ done
 
 Карта 0 показывает тестовый бой. `-PshotAt=cell:X,Y` вызывает шаг в клетку, `-PshotTalk=1` — осмотр, `-PshotAnswers=0,1,t` — ответы, `-PshotSideTick=220` меняет время кадра. Для команд оператора добавь `-PshotCmdTick=45 '-PshotCmd=bs2 eventcheck all;bs2 rubycheck'`. В логах ищи `BS2 eventcheck:` и `BS2 rubycheck:`. Для смерти используй режим adventure. Скриншоты не подтверждают баланс, качество звука и сетевое поведение.
 
+### Повторная загрузка боя в том же тестовом мире
+
+Сначала подготовь одноразовый `bs2shot` описанным выше способом, подставив для карты 52 параметры `52 -PshotAt=cell:18,27 -PshotYaw=180 -PshotHud=1 -PshotSideTick=440 -PshotCmdTick=410 '-PshotCmd=bs2 story'`. Дождись записи `in a battle` и остановки сервера. Для повторного входа **не вызывай shot.sh**, он заменит сохранение. Запускай Gradle напрямую из `mod/`. Клиент снова сохранит изменения и заменит тестовые кадры.
+
+```bash
+(cd mod && test -f run/saves/bs2shot/level.dat &&
+  LIBGL_ALWAYS_SOFTWARE=1 timeout 360 xvfb-run -a -s "-screen 0 1280x720x24" \
+  ./gradlew runClientShot -PshotMap=-1 -PshotCmdTick=64 \
+  '-PshotCmd=bs2 story;execute as @e[type=bs2mc:enemy] run data get entity @s EnemyId;bs2 switch 56' \
+  --max-workers=4 --console=plain)
+```
+
+Режим `-1` пропускает подготовку сцены и перестановку камеры. Для первой встречи ожидаются `resuming troop 174`, событие 23 на команде 34, один враг 185 и выключенный 56. Сверь [сценарий](playtest.md) и сохранение `dimensions/minecraft/overworld/data/bs2mc/story.dat` внутри тестового мира.
+
 ## 6. Исходники точной версии
 
 После compileJava доступны преобразованный Minecraft и отдельный архив исходников NeoForge. Пример из корня:

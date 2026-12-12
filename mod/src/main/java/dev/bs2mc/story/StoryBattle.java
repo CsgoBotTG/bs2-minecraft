@@ -67,6 +67,20 @@ final class StoryBattle implements Interpreter.Battle {
         bossFight = null;
     }
 
+    /** An unloaded live entity is not a kill. Restart from the checkpoint once a player is back. */
+    static boolean unloaded() {
+        return ACTIVE.stream().anyMatch(b -> b.result < 0 && b.enemies.stream().anyMatch(e ->
+                e.getRemovalReason() == net.minecraft.world.entity.Entity.RemovalReason.UNLOADED_TO_CHUNK && !e.isDeadOrDying()));
+    }
+
+    static void reset() {
+        ACTIVE.clear();
+        bossFight = null;
+        bossMap = 0;
+        lostOnPurpose = false;
+        wipes = 0;
+    }
+
     static void wiped() {
         lostOnPurpose = false;
         wipes++;
@@ -131,21 +145,34 @@ final class StoryBattle implements Interpreter.Battle {
         b.yaw = who.getYRot() + 180.0F;
         b.boss = boss || troop.ownMusic();
         if (b.boss) { bossFight = b; bossMap = m.mapId(); }
-        List<StoryData.Member> members = troop.members().stream().filter(x -> !x.hidden())
-                .sorted(Comparator.comparingInt(StoryData.Member::x)).toList();
-        for (StoryData.Member ignored : troop.members()) b.byMember.add(null);
+        // Equal members can occupy different slots. Only their original indices are stable across reloads.
+        BattleCheckpoint saved = host == null ? null : host.state().battle();
+        List<Integer> members = new ArrayList<>();
+        for (int index = 0; index < troop.members().size(); index++) {
+            b.byMember.add(null);
+            if (!troop.members().get(index).hidden() || (saved != null && saved.revealed().contains(index)))
+                members.add(index);
+        }
+        members.sort(Comparator.comparingInt(index -> troop.members().get(index).x()));
         for (int k = 0; k < members.size(); k++) {
-            double lateral = (k - (members.size() - 1) / 2.0) * 2.2;
-            Bs2Enemy e = b.spawn(members.get(k), lateral);
-            if (e != null) b.byMember.set(troop.members().indexOf(members.get(k)), e);
+            int index = members.get(k);
+            Bs2Enemy enemy = b.spawn(index, (k - (members.size() - 1) / 2.0) * 2.2);
+            if (enemy == null && (saved == null || !saved.defeated().contains(index))) {
+                b.end();
+                if (bossFight == b) bossFight = null;
+                return null; // a failed spawn cannot count as a kill
+            }
+            b.byMember.set(index, enemy);
         }
         ACTIVE.removeIf(o -> o.result >= 0);
         ACTIVE.add(b);
         return b;
     }
 
-    /** Member {@code m} comes out {@code lateral} blocks to the side of the anchor (to the player's left: minus). */
-    private Bs2Enemy spawn(StoryData.Member m, double lateral) {
+    /** Member {@code index} comes out {@code lateral} blocks to the side of the anchor (to the player's left: minus). */
+    private Bs2Enemy spawn(int index, double lateral) {
+        if (host != null && host.state().battle() != null && host.state().battle().defeated().contains(index)) return null;
+        StoryData.Member m = troop.members().get(index);
         Bs2Enemy e = Bs2Mc.ENEMY.get().create(level, EntitySpawnReason.EVENT);
         if (e == null) return null;
         Vec3 side = new Vec3(-ahead.z, 0, ahead.x);       // to the player's right... as seen by them: left to right
@@ -157,7 +184,17 @@ final class StoryBattle implements Interpreter.Battle {
         e.setEnemy(m.enemyId(), true);
         e.setBoss(boss);
         e.setPersistenceRequired();
-        level.addFreshEntity(e);
+        e.onStoryDeath(() -> {
+            if (host == null || result >= 0 || !ACTIVE.contains(this)) return;
+            StoryState state = host.state();
+            BattleCheckpoint saved = state.battle();
+            if (saved != null && !saved.defeated().contains(index)) state.setBattle(saved.defeated(index));
+        });
+        if (!level.addFreshEntity(e)) return null;
+        if (host != null && m.hidden()) {
+            BattleCheckpoint saved = host.state().battle();
+            if (saved != null && !saved.revealed().contains(index)) host.state().setBattle(saved.revealed(index));
+        }
         enemies.add(e);
         return e;
     }
@@ -223,7 +260,7 @@ final class StoryBattle implements Interpreter.Battle {
             Bs2Enemy e = byMember.get(k);
             if (code == 335) {                                        // a hidden one appears
                 if (e == null && troop != null && k < troop.members().size())
-                    byMember.set(k, spawn(troop.members().get(k), (k - (byMember.size() - 1) / 2.0) * 2.2));
+                    byMember.set(k, spawn(k, (k - (byMember.size() - 1) / 2.0) * 2.2));
                 continue;
             }
             if (e == null || e.isRemoved()) continue;
@@ -265,7 +302,12 @@ final class StoryBattle implements Interpreter.Battle {
         updateEvents();
         if (result >= 0) return result;
         if (troopEvent != null && troopEvent.running()) return -1;     // (its event first: a boss's phase as it falls)
-        if (enemies.stream().allMatch(e -> e.isRemoved() || !e.isAlive())) return result = 0;
+        if (unloaded()) return -1;
+        if (enemies.stream().allMatch(e -> e.isRemoved() || !e.isAlive())) {
+            ACTIVE.remove(this);
+            if (bossFight == this) bossFight = null;
+            return result = 0;
+        }
         List<ServerPlayer> party = level.players().stream().filter(p -> !p.isSpectator()).toList();
         if (wipes != wipesAtStart || (!party.isEmpty() && party.stream().allMatch(p -> p.isDeadOrDying()))) {
             // (lost where losing is allowed: its lose branch waits until the party is up again - its messages and the

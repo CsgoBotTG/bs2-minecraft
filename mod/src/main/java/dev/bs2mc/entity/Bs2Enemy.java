@@ -537,6 +537,18 @@ public class Bs2Enemy extends Monster {
         this.setYHeadRot(yaw);
     }
 
+    // The interpreter owns these enemies. Keep normal chunk unloading, but never write them as field enemies.
+    private Runnable storyDeath;
+
+    public void onStoryDeath(Runnable onDeath) {
+        storyDeath = onDeath;
+    }
+
+    @Override
+    public boolean saveAsPassenger(ValueOutput output) {
+        return storyDeath == null && super.saveAsPassenger(output);
+    }
+
     /** A placed field enemy falls: its roster remembers, so a bonfire's rest can bring it back. */
     @Override
     public void die(DamageSource source) {
@@ -553,6 +565,7 @@ public class Bs2Enemy extends Monster {
         if (this.level() instanceof ServerLevel level) {
             EnemyRoster roster = EnemyRoster.get(level);
             if (roster.has(this.getUUID())) roster.died(this.getUUID());
+            if (storyDeath != null) storyDeath.run();
             reward(level);
         }
     }

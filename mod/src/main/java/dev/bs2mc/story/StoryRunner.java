@@ -75,7 +75,11 @@ public final class StoryRunner {
 
     /** Back to nothing running (the server stopped). */
     public static void reset() {
+        StoryBattle.reset();
         PlayerRoute.reset();
+        currentEvent = 0;
+        windowOpen = false;
+        pendingFor = null;
         current = null;
         PARALLEL.clear();
         PARALLEL_PAGE.clear();
@@ -306,8 +310,10 @@ public final class StoryRunner {
     }
 
     private static void start(MinecraftServer server, ServerPlayer who, int mapId, StoryData.Event e, StoryData.Page p, String key) {
+        // Another player may log in away from the arena before the owner of a saved fight.
+        if (StoryState.get(server).battle() != null) return;
         List<StoryData.Cmd> list = p == null ? List.of() : p.list();
-        current = new Interpreter(new ServerHost(server), mapId, e == null ? 0 : e.id(), list);
+        current = new Interpreter(new ServerHost(server, e == null ? -1 : e.pages().indexOf(p)), mapId, e == null ? 0 : e.id(), list);
         currentEvent = e == null ? 0 : ((long) mapId << 32) | e.id();
         owner = who == null ? null : who.getUUID();
         versionAtStart = StoryState.get(server).version();
@@ -325,7 +331,7 @@ public final class StoryRunner {
 
     private static void startCommon(MinecraftServer server, ServerPlayer who, StoryData.Common ce, String key) {
         int mapId = who == null ? 0 : partyMap(server);
-        current = new Interpreter(new ServerHost(server), mapId, 0, ce.list());
+        current = new Interpreter(new ServerHost(server, ce.id()), mapId, 0, ce.list());
         currentEvent = 0;
         owner = who == null ? null : who.getUUID();
         versionAtStart = StoryState.get(server).version();
@@ -368,8 +374,51 @@ public final class StoryRunner {
         PARALLEL_PAGE.keySet().retainAll(on);
     }
 
+    /** Install the waiting event before touch/autorun can replay its introduction. Spawn on the next tick. */
+    public static void recoverBattle(ServerPlayer player) {
+        if (current != null || player.isSpectator()) return;
+        MinecraftServer server = player.level().getServer();
+        StoryState state = StoryState.get(server);
+        BattleCheckpoint saved = state.battle();
+        if (saved == null) return;
+        MapLayout layout = mapOf(player);
+        if (layout == null || layout.mapId() != saved.arena()) return;
+        if (dev.bs2mc.data.Bs2Game.files() == null) return;
+        if (StoryData.troop(saved.troop()) == null) {
+            LOGGER.warn("BS2 story: missing troop {}. No outcome awarded.", saved.troop());
+            state.setBattle(null);
+            return;
+        }
+        current = Interpreter.resumeBattle(new ServerHost(server, saved.source()), saved, saved.root());
+        if (current == null) {
+            LOGGER.warn("BS2 story: incompatible battle checkpoint on map {}, event {}. No outcome awarded.", saved.map(), saved.event());
+            state.setBattle(null);
+            return;
+        }
+        owner = player.getUUID();
+        currentEvent = saved.event() == 0 ? 0 : ((long) saved.map() << 32) | saved.event();
+        versionAtStart = state.version();
+        autorunKey = null;
+        shown = null;
+        LOGGER.info("BS2 story: resuming troop {} at {}", saved.troop(), current.where());
+    }
+
     /** Every server tick. */
     public static void tick(MinecraftServer server) {
+        if (StoryBattle.unloaded()) {
+            StoryBattle.abandonAll();
+            current = null;
+            currentEvent = 0;
+            owner = null;
+            shown = null;
+            windowOpen = false;
+            sendAll(server, StoryPayload.closed());
+            EventMotion.unlockAll();
+        }
+        if (current == null && StoryState.get(server).battle() != null) {
+            for (ServerPlayer player : party(server)) recoverBattle(player);
+            if (current == null) return;
+        }
         StoryAudio.tick(server, partyMap(server));
         PlayerRoute.tick(server);
         if (server.getTickCount() % 20 == 7) bonfiresLit(server);
@@ -749,6 +798,8 @@ public final class StoryRunner {
         StoryData.Common ce = StoryData.common(id);
         if (ce == null || ce.list().isEmpty()) return false;
         if (current != null) {
+            StoryBattle.abandonAll();
+            StoryState.get(server).setBattle(null);
             current = null;
             currentEvent = 0;
             owner = null;
@@ -974,7 +1025,11 @@ public final class StoryRunner {
         }
     }
 
-    private record ServerHost(MinecraftServer server) implements Interpreter.Host {
+    private record ServerHost(MinecraftServer server, int source) implements Interpreter.Host {
+        ServerHost(MinecraftServer server) {
+            this(server, -1);
+        }
+
         @Override
         public boolean wears(char kind, int id) {
             return party(server).stream().anyMatch(p -> dev.bs2mc.rpg.Hero.wears(p, kind, id));
@@ -1057,13 +1112,16 @@ public final class StoryRunner {
             StoryData.Troop troop = StoryData.troop(troopId);
             if (troop == null) return () -> 0;                      // (no such troop: as the game, nothing to fight)
             LOGGER.info("BS2 story: battle with troop {} ({}){}", troopId, troop.name(), boss ? ", a boss" : "");
+            if (state().battle() == null) state().setBattle(current.checkpoint(m.mapId(), source, troopId));
             StoryBattle b = StoryBattle.start(who, m, troop, StoryData.event(m.mapId(), eventId), canEscape, canLose, boss, this);
             if (b != null) StoryAudio.battleStarts(server, troop);
+            else state().setBattle(null);
             return b;
         }
 
         @Override
         public void battleOver(int result) {
+            state().setBattle(null);
             StoryAudio.battleOver(server, result);
         }
 

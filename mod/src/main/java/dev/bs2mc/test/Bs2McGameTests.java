@@ -11,6 +11,7 @@ import java.util.List;
 import dev.bs2mc.data.Bs2Game;
 import dev.bs2mc.entity.Bs2Enemy;
 import dev.bs2mc.entity.EnemyRoster;
+import dev.bs2mc.story.Interpreter;
 import dev.bs2mc.story.StoryState;
 import java.io.IOException;
 import io.netty.channel.ChannelHandler;
@@ -61,6 +62,9 @@ public final class Bs2McGameTests {
 
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> NEW_GAME =
             FUNCTIONS.register("new_game_safe_restart", () -> Bs2McGameTests::newGameSafeRestart);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> RESUME =
+            FUNCTIONS.register("story_battle_reload", () -> Bs2McGameTests::storyBattleReload);
 
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> STORY =
             FUNCTIONS.register("story_branches_and_choices", () -> Bs2McGameTests::storyBranchesAndChoices);
@@ -149,6 +153,8 @@ public final class Bs2McGameTests {
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 20, 0, true)));
         event.registerTest(id("new_game_safe_restart"), new FunctionGameTestInstance(NEW_GAME.getKey(),
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 20, 0, true)));
+        event.registerTest(id("story_battle_reload"), new FunctionGameTestInstance(RESUME.getKey(),
+                new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 20, 0, true)));
         event.registerTest(id("story_branches_and_choices"), new FunctionGameTestInstance(STORY.getKey(),
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 20, 0, true)));
         // Needs the game's files: only where they are (dev runs read ../gamedata; GitHub Actions has none).
@@ -167,6 +173,81 @@ public final class Bs2McGameTests {
     }
 
     /** Use private story data even when /test runall is invoked in a player's world. */
+    private static void storyBattleReload(GameTestHelper helper) {
+        class Host implements Interpreter.Host {
+            StoryState story = new StoryState();
+            int outcome = -1;
+            public StoryState state() { return story; }
+            public void message(String face, int index, int position, String text, List<String> choices, int cancel) {}
+            public void transfer(int map, int x, int y, int dir) {}
+            public Interpreter.Battle battle(int troop, boolean escape, boolean lose, boolean boss, int map, int event) {
+                helper.assertTrue(troop == 174 && map == 52 && event == 23, "wrong encounter restored");
+                return () -> outcome;
+            }
+            public void battleOver(int result) { story.setBattle(null); }
+        }
+        var commands = List.of(cmd(122, 0, 11, 11, 1, 0, 1), cmd(111, 0, 0, 7, 0),
+                cmd(301, 1, 1, 9, true, true), cmd(601, 1), cmd(121, 2, 56, 56, 0),
+                cmd(602, 1), cmd(121, 2, 57, 57, 0), cmd(603, 1), cmd(123, 2, "A", 0),
+                cmd(604, 1), cmd(411, 0), cmd(121, 1, 99, 99, 0), cmd(412, 0), cmd(0, 0));
+        Host host = new Host();
+        host.story.setSw(7, true);
+        host.story.setVar(9, 174);
+        var original = new Interpreter(host, 52, 23, commands);
+        original.tick();
+        helper.assertTrue(original.fighting(), "no battle before save");
+        host.story.setBattle(original.checkpoint(52, 0, 174));
+        host.story.setVar(9, 42); // changing the variable must not change the troop on reload
+        var codec = StoryState.TYPE.codecFactory().create(helper.getLevel());
+        var saved = codec.encodeStart(NbtOps.INSTANCE, host.story).getOrThrow();
+        for (int result = 0; result <= 3; result++) {
+            Host loaded = new Host();
+            loaded.story = codec.parse(NbtOps.INSTANCE, saved).getOrThrow();
+            var checkpoint = loaded.story.battle();
+            helper.assertValueEqual(checkpoint, host.story.battle(), "checkpoint after NBT round trip");
+            helper.assertTrue(Interpreter.resumeBattle(loaded, checkpoint, commands.subList(1, commands.size())) == null,
+                    "shifted command accepted");
+            var resumed = Interpreter.resumeBattle(loaded, checkpoint, commands);
+            resumed.tick();
+            helper.assertTrue(resumed.fighting(), "battle skipped on reload");
+            loaded.outcome = result;
+            resumed.tick();
+            StoryState state = loaded.story;
+            helper.assertTrue(!resumed.running() && state.battle() == null, "battle did not finish");
+            helper.assertTrue(state.var(11) == 1 && !state.sw(99), "intro repeated or outer branch lost");
+            helper.assertTrue(state.sw(56) == (result == 0) && state.sw(57) == (result == 1)
+                    && state.self(52, 23, "A") == (result == 2), "wrong outcome branch " + result);
+        }
+        // A bad cursor must not make the rest of the story unreadable.
+        var damaged = ((net.minecraft.nbt.CompoundTag) saved).copy();
+        damaged.getCompoundOrEmpty("battle").getListOrEmpty("frames").getCompoundOrEmpty(0)
+                .getCompoundOrEmpty("branches").putInt("invalid", 1);
+        var recovered = codec.parse(NbtOps.INSTANCE, damaged).getOrThrow();
+        helper.assertTrue(recovered.battle() == null && recovered.var(11) == 1 && recovered.sw(7),
+                "invalid checkpoint lost story data");
+        StoryState pending = new StoryState();
+        pending.setBattle(host.story.battle());
+        try {
+            helper.assertFalse(pending.beginNewGame(false, () -> helper.fail("unconfirmed start")), "lost pending battle");
+            pending.beginNewGame(true, () -> { throw new IOException("missing map"); });
+            helper.fail("failed transfer reported success");
+        } catch (IOException expected) {
+            helper.assertTrue(pending.battle() != null, "failed start cleared pending battle");
+        }
+        try {
+            helper.assertTrue(pending.beginNewGame(true, () -> {}) && pending.battle() == null,
+                    "confirmed restart kept old battle");
+        } catch (IOException e) {
+            helper.fail(e.toString());
+        }
+        var enemy = Bs2Mc.ENEMY.get().create(helper.getLevel(), EntitySpawnReason.EVENT);
+        var out = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, helper.getLevel().registryAccess());
+        helper.assertTrue(enemy.save(out), "field enemy no longer persistent");
+        enemy.onStoryDeath(() -> {});
+        helper.assertFalse(enemy.save(out), "story enemy leaked into chunk data");
+        helper.succeed();
+    }
+
     private static void newGameSafeRestart(GameTestHelper helper) {
         StoryState state = new StoryState();
         state.setSw(28, true);

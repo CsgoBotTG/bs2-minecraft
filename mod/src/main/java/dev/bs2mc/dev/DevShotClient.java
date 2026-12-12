@@ -46,7 +46,7 @@ public final class DevShotClient {
         if (blocking && waited % 200 == 0) LOGGER.info("devShot: waiting on screen {}", mc.screen.getClass().getName());
         if (blocking && ++waited < 2400) return;
         ticks++;
-        if (ticks == 1) mc.options.hideGui = true;
+        if (ticks == 1) mc.options.hideGui = DevShot.MAP >= 0;
         // -Dbs2mc.devShotCmd="bs2 switch 14 on;...": commands before the shots (flags a scene needs)
         if (ticks == 3) {                                // the game's sounds: the pack hands them over (no sound device here)
             var id = dev.bs2mc.client.GameAudio.idForCheck("se", "Move");
@@ -90,7 +90,7 @@ public final class DevShotClient {
             mc.player.setXRot(Float.parseFloat(System.getProperty("bs2mc.devShotPitch", "15")));
             LOGGER.info("devShot: tick 150 at {} {} {}", mc.player.getX(), mc.player.getY(), mc.player.getZ());
             if (Boolean.getBoolean("bs2mc.devShotHud")) mc.options.hideGui = false;   // -PshotHud=1: the HUD in the side shot
-        } else if (ticks == 150) {                       // to the right of the row, looking along it (west)
+        } else if (DevShot.MAP == 0 && ticks == 150) {                       // to the right of the row, looking along it (west)
             mc.player.setPos(10.5, 100.0, 5.0);
             mc.player.setYRot(65.0F);
             mc.player.setXRot(8.0F);

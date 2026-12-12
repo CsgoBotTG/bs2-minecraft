@@ -14,6 +14,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.Optional;
 
 /**
  * The story's flags, one set for the whole server (design §9.4: the party shares them): the game's switches (on/off),
@@ -26,7 +27,8 @@ public class StoryState extends SavedData {
             Codec.unboundedMap(Codec.STRING, Codec.INT).optionalFieldOf("variables", Map.of()).forGetter(s -> strKeys(s.variables)),
             Codec.STRING.listOf().optionalFieldOf("self", List.of()).forGetter(s -> List.copyOf(s.self)),
             Codec.unboundedMap(Codec.STRING, Codec.INT).optionalFieldOf("items", Map.of()).forGetter(s -> Map.copyOf(s.items)),
-            Codec.unboundedMap(Codec.STRING, Codec.STRING).optionalFieldOf("names", Map.of()).forGetter(s -> Map.copyOf(s.names))
+            Codec.unboundedMap(Codec.STRING, Codec.STRING).optionalFieldOf("names", Map.of()).forGetter(s -> Map.copyOf(s.names)),
+            BattleCheckpoint.CODEC.lenientOptionalFieldOf("battle").forGetter(s -> Optional.ofNullable(s.battle))
     ).apply(i, StoryState::new));
     public static final SavedDataType<StoryState> TYPE = new SavedDataType<>(
             Identifier.fromNamespaceAndPath(Bs2Mc.MODID, "story"), StoryState::new, CODEC);
@@ -39,10 +41,23 @@ public class StoryState extends SavedData {
     private final Map<String, String> names = new HashMap<>();
     /** Grows with every change: an autorun that ran and changed nothing does not run again until something does. */
     private int version;
+    private BattleCheckpoint battle;
+
+    public BattleCheckpoint battle() {
+        return battle;
+    }
+
+    // Saving the interpreter position must not retrigger autoruns that watch the story version.
+    public void setBattle(BattleCheckpoint battle) {
+        this.battle = battle;
+        setDirty();
+    }
 
     public StoryState() {}
 
-    private StoryState(List<Integer> sw, Map<String, Integer> vars, List<String> self, Map<String, Integer> items, Map<String, String> names) {
+    private StoryState(List<Integer> sw, Map<String, Integer> vars, List<String> self, Map<String, Integer> items,
+                       Map<String, String> names, Optional<BattleCheckpoint> battle) {
+        this.battle = battle.orElse(null);
         this.names.putAll(names);
         switches.addAll(sw);
         vars.forEach((k, v) -> variables.put(Integer.parseInt(k), v));
@@ -157,9 +172,10 @@ public class StoryState extends SavedData {
 
     /** A failed move must leave even a confirmed restart untouched. Old saves have no start marker. */
     public boolean beginNewGame(boolean confirmed, Transfer transfer) throws IOException {
-        if (!confirmed && !(names.isEmpty() && switches.isEmpty() && variables.isEmpty() && self.isEmpty() && items.isEmpty()))
+        if (!confirmed && !(battle == null && names.isEmpty() && switches.isEmpty() && variables.isEmpty() && self.isEmpty() && items.isEmpty()))
             return false;
         transfer.move();
+        battle = null;
         names.clear();
         switches.clear();
         variables.clear();
