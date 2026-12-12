@@ -29,6 +29,9 @@ java -version && javac -version
 (cd mod && ./gradlew compileJava && ./gradlew build && ./gradlew runGameTestServer)
 (cd tools && npm ci && node --import ./lib/register.mjs voxelize-map.mjs start)
 node tools/inspect/rv.mjs coverage all
+node --test tools/inspect/coverage.test.mjs
+tools/dev/check-shot.sh
+python3 tools/dev/check-jar.py
 ```
 
 Для кода проверь компиляцию, JUnit в составе build и GameTests. Для видимых изменений проверь свежие кадры клиента. Для документации проверь команды, ссылки и diff. Проверки с данными игры и CI различаются. Записывай пропуски, ошибки и результаты повторов. По завершении части работы — проверка `git diff --check`, явный список файлов в `git add`, контроль `git diff --cached`, коммит и обычный push в согласованную рабочую ветку. Сверь удалённый SHA. Если отправка не разрешена задачей, оставь изменения локально.
