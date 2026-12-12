@@ -4,6 +4,8 @@
 #
 #   tools/dev/shot.sh MAP [gradle -P options]   ->  mod/run/screenshots/bs2mc_front.png (the map from above)
 #                                                   mod/run/screenshots/bs2mc_side.png  (from where the party stands)
+#   tools/dev/shot.sh -1 [gradle -P options]    reopens the existing bs2shot save without copying the template
+# A fresh run moves any existing bs2shot to a backup under mod/run/saves/ before installing the template.
 # Options (mod/build.gradle, runClientShot; read by dev/DevShotClient):
 #   -PshotAt=x,y,z -PshotYaw=180 -PshotPitch=30   where the side shot looks from (blocks from the map's corner)
 #   -PshotAt=cell:X,Y                             or onto the map's cell X,Y at tick 150 (a step: touch events fire)
@@ -14,12 +16,74 @@
 #   -PshotSideTick=N                              when the side shot is taken (default 200)
 # The log: $SHOT_LOG (default /tmp/bs2mc-shot.log). No sound there (no OpenAL device): normal.
 # Do not commit the screenshots: they show the game's art.
-set -u
+set -eu
+
+fail() {
+  echo "shot: $*" >&2
+  exit 1
+}
+
+map="${1:-}"
+[[ "$map" == -1 || "$map" =~ ^[0-9]+$ ]] || fail "usage: $0 MAP [gradle options] (use -1 to resume bs2shot)"
+shift
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 LOG="${SHOT_LOG:-/tmp/bs2mc-shot.log}"
 JAVA_HOME="${JAVA_HOME:-/opt/jdk-25}"
-cd "$ROOT/mod/run" && rm -rf saves/bs2shot && mkdir -p saves && cp -r gametestserver/gametestworld saves/bs2shot
-cd "$ROOT/mod" && JAVA_HOME="$JAVA_HOME" LC_ALL=C.UTF-8 LIBGL_ALWAYS_SOFTWARE=1 timeout 900 \
-  xvfb-run -a -s "-screen 0 1280x720x24" ./gradlew runClientShot -PshotMap="$1" "${@:2}" --console=plain > "$LOG" 2>&1
-echo "rc=$?  log: $LOG"
-grep -E "devShot:|BS2:|ERROR|Exception" "$LOG" | grep -v OpenAL | head -15
+cd "$ROOT/mod"
+saves=run/saves
+world="$saves/bs2shot"
+template=run/gametestserver/gametestworld
+shots=run/screenshots
+[[ -d run ]] || fail "missing run directory: $ROOT/mod/run"
+
+# Keep concurrent runs of this script from replacing each other's save or screenshots.
+exec 9>run/.bs2shot.lock
+flock -n 9 || fail "another shot is running in $ROOT/mod/run"
+
+world_source="$template"
+if [[ "$map" == -1 ]]; then world_source="$world"; fi
+[[ ! -L "$world_source" && -d "$world_source" && -s "$world_source/level.dat" ]] ||
+  fail "missing or invalid world: $world_source"
+
+if [[ "$map" != -1 ]]; then
+  [[ ! -L "$world" && ( ! -e "$world" || -d "$world" ) ]] || fail "unexpected path: $world"
+  mkdir -p -- "$saves"
+  stage=$(mktemp -d "$saves/.bs2shot.XXXXXX")
+  trap 'rm -rf -- "$stage"' EXIT
+  cp -a -- "$template" "$stage/bs2shot" || fail "could not copy world: $template"
+  [[ -s "$stage/bs2shot/level.dat" ]] || fail "copied world has no level.dat"
+
+  backup=
+  if [[ -d "$world" ]]; then
+    backup=$(mktemp -d "$saves/bs2shot-backup.XXXXXX")
+    mv -T -- "$world" "$backup" || fail "could not back up $world"
+    echo "Previous world saved to $ROOT/mod/$backup"
+  fi
+  if ! mv -T -- "$stage/bs2shot" "$world"; then
+    if [[ -n "$backup" && ! -e "$world" && ! -L "$world" ]]; then
+      mv -T -- "$backup" "$world" || echo "shot: restore the previous world from $backup" >&2
+    fi
+    fail "could not install the copied world at $world"
+  fi
+  rmdir -- "$stage"
+  trap - EXIT
+fi
+
+front="$shots/bs2mc_front.png"
+side="$shots/bs2mc_side.png"
+rm -f -- "$front" "$side" || fail "could not clear previous screenshots in $shots"
+
+rc=0
+JAVA_HOME="$JAVA_HOME" LC_ALL=C.UTF-8 LIBGL_ALWAYS_SOFTWARE=1 timeout 900 \
+  xvfb-run -a -s "-screen 0 1280x720x24" ./gradlew runClientShot "$@" -PshotMap="$map" --console=plain > "$LOG" 2>&1 || rc=$?
+grep -E "devShot:|BS2:|ERROR|Exception" "$LOG" | grep -v OpenAL | head -15 || true
+if (( rc == 0 )); then
+  for png in "$front" "$side"; do
+    if [[ -L "$png" || ! -f "$png" || ! -s "$png" || $(file -b --mime-type -- "$png") != image/png ]]; then
+      echo "shot: missing or invalid screenshot: $png" >&2
+      rc=1
+    fi
+  done
+fi
+echo "rc=$rc  log: $LOG"
+exit "$rc"

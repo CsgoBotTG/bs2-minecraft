@@ -79,7 +79,7 @@ node tools/inspect/rv.mjs switch 28
 node tools/inspect/rv.mjs coverage all
 ```
 
-- Вокселизатор принимает `start` (51 карта), `--all` (410) или номера через пробел. Сохраняй вывод и проверяй `FAILED`, комплектность JSON, `.vox`, `_events.json` и текстур. Для проверки полного набора без изменения текущего каталога карт можно задать отдельный абсолютный `BS2_OUT_DIR` для одного вызова Node. Gradle по умолчанию смотрит в `out/maps`.
+- Вокселизатор принимает `start` (51 карта), `--all` (410) или номера через пробел. Любой сбой карты или неверный аргумент дают ненулевой код. Остальные корректные номера обрабатываются. Для проверки на отдельном каталоге используй `BS2_OUT_DIR="$(mktemp -d)" node --import ./lib/register.mjs voxelize-map.mjs 52 99999` из tools. Ожидаются карта 52, `Failed map IDs: 99999` и код 1. Сохраняй вывод и проверяй комплектность JSON, `.vox`, `_events.json` и текстур. Для проверки полного набора без изменения текущего каталога карт можно задать отдельный абсолютный `BS2_OUT_DIR` для одного вызова Node. Gradle по умолчанию смотрит в `out/maps`.
 - `tools/lib/register.mjs` подключает браузерные объекты и перехват импорта, `assets-node.mjs` читает файлы, `mapstate.mjs` повторяет стадии сборки донора, `atlas-fix.mjs` обеспечивает немедленное копирование пикселей. Подробности — CLAUDE.md §4. Для диагностики склонов добавь `BS2_DEBUG_RAMPS=1` перед командой Node.
 - `(cd tools && node --import ./lib/register.mjs export-map.mjs --list)` перечисляет карты. Выгрузка одним export-map годится для диагностики и превью. Для схем нужен Python venv с `python -m pip install -r tools/requirements.txt`, затем `python tools/to_schem.py out/maps/Map045.json --preview`. `gen_block_colors.py` обновляет палитру, `tools/dev/gen_hotbar.py` перезаписывает отслеживаемую графику. Запускай генераторы только по задаче.
 - `tools/vr-shot.mjs` — сравнение с VR-сценой. Требует Playwright и совместимый Chromium дополнительно к npm ci. В этом Cloud модуль Playwright уже доступен через Node. Для его браузера с пустым кэшем из tools можно выполнить `node "$(node -p "require.resolve('playwright/package.json').replace('package.json','cli.js')")" install chromium --only-shell`. При отдельном `PLAYWRIGHT_BROWSERS_PATH` устанавливай и запускай с одним и тем же значением. Пример из tools — `node --import ./lib/register.mjs vr-shot.mjs 45 31 1.2 57 180 0`. Этот снимок не проверяет клиент Minecraft.
@@ -93,7 +93,7 @@ node tools/inspect/rv.mjs coverage all
 
 ## 5. Автоматический клиент Minecraft
 
-Сначала получи мир через runGameTestServer и подготовь карты. **Скрипт заменяет `mod/run/saves/bs2shot`**. Перед запуском проверь, что это одноразовая тестовая копия. Никогда не используй это имя для своего мира. При первом старте в новом worktree:
+Сначала получи мир через runGameTestServer и подготовь карты. Для карты 0 или положительного номера скрипт ставит новую копию шаблона в `mod/run/saves/bs2shot`. Если такой каталог уже есть, он переносится в `mod/run/saves/bs2shot-backup.*`, путь виден в выводе. Эти копии занимают место. При ошибке подготовки шаблона клиент не запускается. Перед запуском проверь, что это одноразовая тестовая копия. Никогда не используй это имя для своего мира. При первом старте в новом worktree:
 
 ```bash
 test -f mod/run/gametestserver/gametestworld/level.dat || exit 1
@@ -110,20 +110,18 @@ for view in front side; do
 done
 ```
 
-При существующем options проверь строку `onboardAccessibility:false`, сохрани остальные настройки. Нужны Xvfb, xauth, Mesa, timeout, JDK 25 и доступ к загрузке ресурсов Minecraft. Проверяй `rc=0`, итог Gradle, строки `devShot:` и оба кадра. Смотри их локально. В первом прогоне на 200-м тике часть сцены ещё не отрисовалась. На 550-м во втором прогоне боковой кадр показал всю сцену. При необходимости увеличь задержку и повтори. Не включай PNG в Git или артефакты.
+При существующем options проверь строку `onboardAccessibility:false`, сохрани остальные настройки. Нужны Bash, GNU coreutils, flock, file, Xvfb, xauth, Mesa, JDK 25 и доступ к загрузке ресурсов Minecraft. Быстрая проверка без клиента и файлов игры — `tools/dev/check-shot.sh`. Не запускай параллельные клиенты с одним рабочим каталогом. Скрипт убирает два прежних кадра, сохраняет код ошибки запуска и при успехе проверяет оба новых PNG. Проверяй `rc=0`, итог Gradle, строки `devShot:` и оба кадра. Смотри их локально. В первом прогоне на 200-м тике часть сцены ещё не отрисовалась. На 550-м во втором прогоне боковой кадр показал всю сцену. При необходимости увеличь задержку и повтори. Не включай PNG в Git или артефакты.
 
 Карта 0 показывает тестовый бой. `-PshotAt=cell:X,Y` вызывает шаг в клетку, `-PshotTalk=1` — осмотр, `-PshotAnswers=0,1,t` — ответы, `-PshotSideTick=220` меняет время кадра. Для команд оператора добавь `-PshotCmdTick=45 '-PshotCmd=bs2 eventcheck all;bs2 rubycheck'`. В логах ищи `BS2 eventcheck:` и `BS2 rubycheck:`. Для смерти используй режим adventure. Скриншоты не подтверждают баланс, качество звука и сетевое поведение.
 
 ### Повторная загрузка боя в том же тестовом мире
 
-Сначала подготовь одноразовый `bs2shot` описанным выше способом, подставив для карты 52 параметры `52 -PshotAt=cell:18,27 -PshotYaw=180 -PshotHud=1 -PshotSideTick=440 -PshotCmdTick=410 '-PshotCmd=bs2 story'`. Дождись записи `in a battle` и остановки сервера. Для повторного входа **не вызывай shot.sh**, он заменит сохранение. Запускай Gradle напрямую из `mod/`. Клиент снова сохранит изменения и заменит тестовые кадры.
+Сначала подготовь одноразовый `bs2shot` описанным выше способом, подставив для карты 52 параметры `52 -PshotAt=cell:18,27 -PshotYaw=180 -PshotHud=1 -PshotSideTick=440 -PshotCmdTick=410 '-PshotCmd=bs2 story'`. Дождись записи `in a battle` и остановки сервера. Для повторного входа укажи `-1` первым аргументом. Клиент снова сохранит изменения и заменит тестовые кадры.
 
 ```bash
-(cd mod && test -f run/saves/bs2shot/level.dat &&
-  LIBGL_ALWAYS_SOFTWARE=1 timeout 360 xvfb-run -a -s "-screen 0 1280x720x24" \
-  ./gradlew runClientShot -PshotMap=-1 -PshotCmdTick=64 \
+tools/dev/shot.sh -1 -PshotCmdTick=64 \
   '-PshotCmd=bs2 story;execute as @e[type=bs2mc:enemy] run data get entity @s EnemyId;bs2 switch 56' \
-  --max-workers=4 --console=plain)
+  --max-workers=4
 ```
 
 Режим `-1` пропускает подготовку сцены и перестановку камеры. Для первой встречи ожидаются `resuming troop 174`, событие 23 на команде 34, один враг 185 и выключенный 56. Сверь [сценарий](playtest.md) и сохранение `dimensions/minecraft/overworld/data/bs2mc/story.dat` внутри тестового мира.

@@ -9,7 +9,7 @@ rem   .\setup-maps.bat start                 only the first part
 rem   .\setup-maps.bat "D:\Games\BS2"        a game folder with a Data\ folder -> <game folder>\bs2mc-maps
 rem   .\setup-maps.bat "D:\Games\BS2" 2 3    ... only maps 2 and 3 ("start": the first part)
 setlocal
-cd /d "%~dp0"
+cd /d "%~dp0" || exit /b 1
 if exist "%~dp0..\gamedata\RTP" set "BS2_RTP_DIR=%~dp0..\gamedata\RTP"
 set "WHICH="
 if exist "%~1\Data\" (
@@ -28,8 +28,10 @@ if not "%~1"=="" (
   goto more
 )
 if "%WHICH%"=="" set "WHICH=--all"
-call npm install || exit /b 1
-node --import ./lib/register.mjs voxelize-map.mjs %WHICH% || exit /b 1
+call npm install
+if not "%errorlevel%"=="0" exit /b %errorlevel%
+node --import ./lib/register.mjs voxelize-map.mjs %WHICH%
+if not "%errorlevel%"=="0" exit /b %errorlevel%
 echo.
 echo Done. Start Minecraft with the mod; in the game: /bs2 newgame
-endlocal
+endlocal & exit /b 0

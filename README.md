@@ -21,6 +21,7 @@
 
 ```powershell
 .\tools\setup-maps.bat start
+if ($LASTEXITCODE -ne 0) { throw "Ошибка подготовки карт. Откройте журнал выгрузки." }
 cd mod
 .\gradlew.bat runClient
 ```

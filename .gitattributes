@@ -1,0 +1,2 @@
+# Keep the native line endings of the Windows launchers.
+*.bat whitespace=cr-at-eol

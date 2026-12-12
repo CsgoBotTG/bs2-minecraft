@@ -587,13 +587,39 @@ const START_MAPS = [7, 110, 97, 98, 99, 185, 121, 190, 191, 192, 188, 189, 195, 
 
 async function main() {
   const args = process.argv.slice(2);
-  if (!args.length) { console.log('usage: voxelize-map.mjs --all | start | <mapId>...'); process.exit(1); }
+  const all = args.length === 1 && args[0] === '--all';
+  if (!args.length || (!all && args.includes('--all'))) {
+    console.error('usage: voxelize-map.mjs --all | start | <mapId>...');
+    process.exitCode = 1;
+    return;
+  }
+  const ids = [];
+  for (const arg of all ? [] : args) {
+    if (arg === 'start') {
+      ids.push(...START_MAPS);
+    } else {
+      const id = Number(arg);
+      if (Number.isSafeInteger(id) && id > 0) {
+        ids.push(id);
+      } else {
+        console.error(`Invalid map ID: ${JSON.stringify(arg)}`);
+        process.exitCode = 1;
+      }
+    }
+  }
+  if (!all && !ids.length) return;
+
   await initAssets();
   await loadDatabase();
-  const ids = args[0] === '--all' ? [...$data.mapInfos.keys()].sort((a, b) => a - b)
-    : args.flatMap(a => a === 'start' ? START_MAPS : [Number(a)]).filter(n => n > 0);
+  if (all) ids.push(...[...$data.mapInfos.keys()].sort((a, b) => a - b));
+  if (!ids.length) {
+    console.error('No maps found in the game database');
+    process.exitCode = 1;
+    return;
+  }
   const arrivals = await scanArrivals();
   const { bonfires } = await loadScriptData();
+  const failed = [];
   for (const id of ids) {
     const t0 = Date.now();
     try {
@@ -602,7 +628,12 @@ async function main() {
       console.log(`Map${String(id).padStart(3, '0')} ${r.size.join('x')} y0=${r.y0} solid=${r.solid} faces=${r.faces} (bare ${r.bare}) ramped=${r.ramped} free=${r.free} quads=${r.quads} unused=${r.unused} sprites=${r.sprites} living=${r.living}${r.offSlot ? ' OFF-SLOT=' + r.offSlot : ''} ${(r.bytes / 1024).toFixed(0)} KB (${Date.now() - t0} ms) ${r.name}`);
     } catch (e) {
       console.error(`Map${String(id).padStart(3, '0')} FAILED: ${e.stack || e}`);
+      failed.push(id);
     }
+  }
+  if (failed.length) {
+    console.error(`Failed map IDs: ${failed.join(', ')}`);
+    process.exitCode = 1;
   }
 }
 
