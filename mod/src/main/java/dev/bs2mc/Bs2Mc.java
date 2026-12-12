@@ -155,6 +155,7 @@ public class Bs2Mc {
                 dev.bs2mc.map.PlayerTorch.leave(sp);
                 dev.bs2mc.map.MapWorld.leave(sp);
                 dev.bs2mc.story.StoryRunner.leave(sp);
+                dev.bs2mc.rpg.Menus.leave(sp);
             }
         });
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerChangedDimensionEvent event) -> {

@@ -319,6 +319,7 @@ public final class Skills {
             return true;
         }
         // on the hero
+        if (!Menus.reserveEvents(p, s)) return false;
         boolean did = false;
         RObject dmg = s.o("damage");
         if (dmg != null && (dmg.i("type") == 3 || dmg.i("type") == 4)) {
@@ -331,7 +332,7 @@ public final class Skills {
                 did = true;
             }
         }
-        did |= Menus.use(p, s);
+        did |= Menus.applyEffects(p, s);
         if (!did && !hasEffects(s)) return fail(p, s, "message.bs2mc.skill_nothing");
         pay(p, s);
         level.sendParticles(ParticleTypes.HAPPY_VILLAGER, p.getX(), p.getY() + 1, p.getZ(), 12, 0.4, 0.6, 0.4, 0);

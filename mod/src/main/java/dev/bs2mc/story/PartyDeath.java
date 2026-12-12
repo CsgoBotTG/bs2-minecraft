@@ -185,7 +185,7 @@ public final class PartyDeath {
             if (w != null) dev.bs2mc.entity.EnemyRoster.get(w).rest(w);
             Symbols.comeBack(StoryState.get(server));
             StoryBattle.abandonAll();                   // (a fight the story does not let one lose is over: no boss left standing)
-            if (StoryRunner.runCommon(server, DEATH_EVENT)) return;
+            if (StoryRunner.interruptForWipe(server, DEATH_EVENT)) return;
         }
         Rest r = Rest.get(server);
         ServerLevel level = r.dimension == null ? null : server.getLevel(ResourceKey.create(Registries.DIMENSION, r.dimension));

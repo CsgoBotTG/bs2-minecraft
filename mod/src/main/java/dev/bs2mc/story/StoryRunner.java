@@ -7,6 +7,7 @@ import dev.bs2mc.map.MapWorld;
 import dev.bs2mc.net.StoryHintPayload;
 import dev.bs2mc.net.StoryPayload;
 import dev.bs2mc.net.StoryInputPayload;
+import dev.bs2mc.rpg.Menus;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -52,7 +53,7 @@ public final class StoryRunner {
     private StoryRunner() {}
 
     public static boolean busy() {
-        return current != null;
+        return current != null || !pendingCommons.isEmpty();
     }
 
     /** What story runs now and where it stands (/bs2 story). */
@@ -70,7 +71,7 @@ public final class StoryRunner {
 
     /** A roaming monster noticed {@code player}: its event runs as if they had touched it (its fight begins). */
     public static boolean engage(ServerPlayer player, int mapId, StoryData.Event e, StoryData.Page p) {
-        if (current != null) return false;
+        if (busy()) return false;
         start(player.level().getServer(), player, mapId, e, p, null);
         return true;
     }
@@ -81,7 +82,6 @@ public final class StoryRunner {
         PlayerRoute.reset();
         currentEvent = 0;
         windowOpen = false;
-        pendingFor = null;
         current = null;
         PARALLEL.clear();
         PARALLEL_PAGE.clear();
@@ -112,7 +112,7 @@ public final class StoryRunner {
 
     /** The examine key: the event in front of the player (any start but autorun/parallel), or under them (action). */
     public static void talk(ServerPlayer player) {
-        if (current != null || player.isSpectator()) return;      // (a ghost: PartyDeath)
+        if (busy() || player.isSpectator()) return;      // (a ghost: PartyDeath)
         Found f = facing(player);
         if (f == null) return;
         // the game's bonfire: the rest of the mod as well (heal, respawn point, enemies back, the party's bonfire) -
@@ -153,7 +153,7 @@ public final class StoryRunner {
 
     /** Event {@code eventId} of map {@code m} walked into the player on cell (x, y): it starts (trigger "event touch"). */
     static void touchedBy(ServerLevel level, MapLayout m, int eventId, int x, int y) {
-        if (current != null) return;
+        if (busy()) return;
         StoryData.Event e = StoryData.event(m.mapId(), eventId);
         if (e == null) return;
         StoryData.Page p = StoryState.get(level.getServer()).page(m.mapId(), e);
@@ -172,11 +172,10 @@ public final class StoryRunner {
         int region = StoryData.region(mapId, x, y);
         Integer was = lastRegion.put(player.getUUID(), mapId << 8 | region);
         int[] call = StoryData.regionCalls(mapId).get(region);
-        if (call == null || pendingCommons.contains(call[0])) return;
+        if (call == null) return;
         if (call[1] == 0 && was != null && was == (mapId << 8 | region)) return;      // type 0: only on coming in
         if (call[1] != 0 && !moved && was != null) return;                              // (type 1: each step here)
-        pendingCommons.add(call[0]);
-        pendingFor = player.getUUID();
+        if (!pendingCommons.region(call[0], player.getUUID())) return;
         LOGGER.info("BS2 story: map {} region {} runs common event {}", mapId, region, call[0]);
     }
 
@@ -189,7 +188,7 @@ public final class StoryRunner {
      * move them, a little ahead of where they stand; at most once a second.
      */
     public static boolean bump(ServerPlayer player, MapLayout m) {
-        if (current != null) return false;
+        if (busy()) return false;
         var in = player.getLastClientInput();
         double fw = (in.forward() ? 1 : 0) - (in.backward() ? 1 : 0), side = (in.left() ? 1 : 0) - (in.right() ? 1 : 0);
         if (fw == 0 && side == 0) return false;
@@ -329,6 +328,7 @@ public final class StoryRunner {
         current = new Interpreter(new ServerHost(server, e == null ? -1 : e.pages().indexOf(p)), mapId, e == null ? 0 : e.id(), list);
         currentEvent = e == null ? 0 : ((long) mapId << 32) | e.id();
         owner = who == null ? null : who.getUUID();
+        Menus.closeHeroes(server);
         versionAtStart = StoryState.get(server).version();
         autorunKey = key;
         shown = null;
@@ -347,6 +347,7 @@ public final class StoryRunner {
         current = new Interpreter(new ServerHost(server, ce.id()), mapId, 0, ce.list());
         currentEvent = 0;
         owner = who == null ? null : who.getUUID();
+        Menus.closeHeroes(server);
         versionAtStart = StoryState.get(server).version();
         autorunKey = key;
         shown = null;
@@ -410,6 +411,7 @@ public final class StoryRunner {
         }
         owner = player.getUUID();
         currentEvent = saved.event() == 0 ? 0 : ((long) saved.map() << 32) | saved.event();
+        Menus.closeHeroes(server);
         versionAtStart = state.version();
         autorunKey = null;
         shown = null;
@@ -440,11 +442,10 @@ public final class StoryRunner {
         parallel(server);
         if (current == null) {
             List<ServerPlayer> party = party(server);
-            Integer ce = party.isEmpty() ? null : pendingCommons.poll();      // (it waits for someone to run it with)
-            StoryData.Common common = ce == null ? null : StoryData.common(ce);
+            PendingCommons.Request next = party.isEmpty() ? null : pendingCommons.poll();
+            StoryData.Common common = next == null ? null : StoryData.common(next.id());
             if (common != null) {
-                ServerPlayer who = pendingFor == null ? null : server.getPlayerList().getPlayer(pendingFor);
-                pendingFor = null;
+                ServerPlayer who = next.who() == null ? null : server.getPlayerList().getPlayer(next.who());
                 startCommon(server, who != null && party.contains(who) ? who : party.getFirst(), common, null);
                 return;
             }
@@ -549,7 +550,7 @@ public final class StoryRunner {
 
     /** Every few ticks per player: the "[R] examine" hint, when what is in front of them changes. */
     public static void hint(ServerPlayer player) {
-        boolean show = current == null && !player.isSpectator() && player.level().dimension() == MapWorld.WONDERLAND && facing(player) != null;
+        boolean show = !busy() && !player.isSpectator() && player.level().dimension() == MapWorld.WONDERLAND && facing(player) != null;
         Boolean was = hint.put(player.getUUID(), show);
         if (was == null || was != show) PacketDistributor.sendToPlayer(player, new StoryHintPayload(show));
     }
@@ -812,33 +813,36 @@ public final class StoryRunner {
 
     /** The travel list open (for the player who runs the event), null: none. */
     private static UUID travelFor;
-    /** Common events to run once the one running ends (a bonfire's CALL_COMMON on arriving). */
-    private static final java.util.ArrayDeque<Integer> pendingCommons = new java.util.ArrayDeque<>();
-    /** Who the next of them runs for (an item's common event: the one who used it), null: the party's first. */
-    private static UUID pendingFor;
+    private static final PendingCommons pendingCommons = new PendingCommons();
 
-    /**
-     * Runs one of the game's common events as soon as nothing else runs (it ends the event running now, if any: used
-     * for a party wipe, after which the game's own event would not go on). False: the game has no such event.
-     */
-    public static boolean runCommon(MinecraftServer server, int id) {
-        return runCommon(server, id, null);
+    /** Reserve all event effects together, before the item is spent or any other effect is applied. */
+    public static boolean queueItem(ServerPlayer player, List<Integer> ids) {
+        if (!canAnswer(player)) return false;
+        MinecraftServer server = player.level().getServer();
+        if (server.getPlayerList().getPlayer(player.getUUID()) != player) return false;
+        boolean running = current != null || StoryState.get(server).battle() != null;
+        return pendingCommons.item(ids, player.getUUID(), running, id -> {
+            StoryData.Common ce = StoryData.common(id);
+            return ce != null && !ce.list().isEmpty();
+        });
     }
 
-    /** The same, run for {@code who} (they answer its messages, their hero is "the actor"); null: the party's first. */
-    public static boolean runCommon(MinecraftServer server, int id, ServerPlayer who) {
+    /** Only the game's party wipe can interrupt the current event. */
+    static boolean interruptForWipe(MinecraftServer server, int id) {
         StoryData.Common ce = StoryData.common(id);
         if (ce == null || ce.list().isEmpty()) return false;
-        if (current != null) {
-            StoryBattle.abandonAll();
-            StoryState.get(server).setBattle(null);
-            current = null;
-            currentEvent = 0;
-            owner = null;
-            sendAll(server, StoryPayload.closed());
-        }
-        pendingCommons.addFirst(id);
-        pendingFor = who == null ? null : who.getUUID();
+        StoryBattle.abandonAll();
+        StoryState.get(server).setBattle(null);
+        current = null;
+        currentEvent = 0;
+        owner = null;
+        shown = null;
+        windowOpen = false;
+        travelFor = null;
+        PlayerRoute.reset();
+        EventMotion.unlockAll();
+        sendAll(server, StoryPayload.closed());
+        pendingCommons.wipe(id);
         LOGGER.info("BS2 story: common event {} ({}) to run", id, ce.name());
         return true;
     }
@@ -874,7 +878,7 @@ public final class StoryRunner {
             if (b.index() != index || !b.shown(s) || !b.pickable(s)) continue;
             try {
                 MapWorld.transfer(server, b.mapId(), b.x(), b.y(), b.dir());
-                pendingCommons.addAll(b.commons());
+                pendingCommons.travel(b.commons(), player.getUUID());
             } catch (IOException e) {
                 player.sendSystemMessage(net.minecraft.network.chat.Component.translatable("command.bs2mc.no_map", e.getMessage()));
             }
@@ -888,7 +892,7 @@ public final class StoryRunner {
      * True when there was one.
      */
     public static boolean bonfire(ServerPlayer player, net.minecraft.core.BlockPos pos) {
-        if (current != null || !(player.level() instanceof ServerLevel lvl) || lvl.dimension() != MapWorld.WONDERLAND) return false;
+        if (busy() || !(player.level() instanceof ServerLevel lvl) || lvl.dimension() != MapWorld.WONDERLAND) return false;
         StoryState s = StoryState.get(lvl.getServer());
         for (MapLayout m : MapPlacements.get(lvl).maps()) {
             if (!m.covers(pos.getX(), pos.getZ())) continue;

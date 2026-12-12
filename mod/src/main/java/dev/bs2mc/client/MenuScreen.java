@@ -48,7 +48,8 @@ public class MenuScreen extends Screen {
         MenuPayload.receiver = p -> Minecraft.getInstance().execute(() -> {
             Minecraft mc = Minecraft.getInstance();
             if (p.entries().isEmpty()) {
-                if (mc.screen instanceof MenuScreen) mc.setScreen(null);
+                if (mc.screen instanceof MenuScreen s && (p.kind().equals("close") || s.menu.kind().equals(p.kind())))
+                    mc.setScreen(null);
             } else if (mc.screen instanceof MenuScreen s && s.menu.kind().equals(p.kind())) s.show(p);
             else mc.setScreen(new MenuScreen(p));
         });

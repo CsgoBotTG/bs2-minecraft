@@ -2,6 +2,8 @@ package dev.bs2mc.rpg;
 
 import dev.bs2mc.data.RObject;
 import dev.bs2mc.net.MenuPayload;
+import dev.bs2mc.story.PartyDeath;
+import dev.bs2mc.story.StoryRunner;
 import dev.bs2mc.story.StoryState;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -85,10 +87,31 @@ public final class Menus {
     private static final String[] SLOTS = {"slot.bs2mc.weapon", "slot.bs2mc.shield", "slot.bs2mc.head", "slot.bs2mc.body",
             "slot.bs2mc.accessory", "slot.bs2mc.accessory", "slot.bs2mc.accessory", "slot.bs2mc.accessory"};
 
+    private static boolean heroAllowed(ServerPlayer p) {
+        return p.isAlive() && !p.isSpectator() && !PartyDeath.downed(p) && !StoryRunner.busy()
+                && StoryState.get(p.level().getServer()).flag("noMenu") == null;
+    }
+
+    /** A selection made before the party started an event must not outlive that event. */
+    public static void closeHeroes(net.minecraft.server.MinecraftServer server) {
+        if (HERO.isEmpty()) return;
+        for (ServerPlayer p : server.getPlayerList().getPlayers()) {
+            if (HERO.containsKey(p.getUUID()) && p.connection != null && p.connection.hasChannel(MenuPayload.TYPE))
+                PacketDistributor.sendToPlayer(p, new MenuPayload("hero", "", "", List.of()));
+        }
+        HERO.clear();
+    }
+
+    public static void leave(ServerPlayer p) {
+        HERO.remove(p.getUUID());
+        SHOPS.remove(p.getUUID());
+        Synthesis.pick(p, -1);
+        Skills.pick(p, -1);
+    }
+
     static void openHero(ServerPlayer p) {
-        if (p.isSpectator() || dev.bs2mc.story.StoryRunner.busy()) return;
+        if (!heroAllowed(p)) return;
         StoryState s = StoryState.get(p.level().getServer());
-        if (s.flag("noMenu") != null) return;               // the story closed the menu (135)
         Hero.Data d = Hero.of(p);
         List<MenuPayload.Entry> e = new ArrayList<>();
         List<Act> acts = new ArrayList<>();
@@ -140,6 +163,10 @@ public final class Menus {
     }
 
     private static void heroPick(ServerPlayer p, int index) {
+        if (!heroAllowed(p)) {
+            HERO.remove(p.getUUID());
+            return;
+        }
         List<Act> acts = HERO.get(p.getUUID());
         if (acts == null || index < 0 || index >= acts.size() || acts.get(index) == null) return;
         Act a = acts.get(index);
@@ -165,9 +192,7 @@ public final class Menus {
                 p.level().playSound(null, p.blockPosition(), SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS, 1.0F, 0.8F);
             }
             case "use" -> {
-                if (s.count('i', a.id) <= 0 || !use(p, Hero.dbItem('i', a.id))) return;
-                if (Hero.dbItem('i', a.id).b("consumable")) s.add('i', a.id, -1);
-                if (callsEvent(Hero.dbItem('i', a.id))) return;   // (its common event opens the message window instead)
+                if (!useItem(p, a.id) || StoryRunner.busy()) return;
             }
             default -> {}
         }
@@ -176,16 +201,20 @@ public final class Menus {
 
     /** The hero of {@code p} uses item {@code id} from the party's bag, as from the menu. */
     public static boolean useItem(ServerPlayer p, int id) {
+        if (!heroAllowed(p)) return false;
         StoryState s = StoryState.get(p.level().getServer());
         RObject o = Hero.dbItem('i', id);
-        if (o == null || s.count('i', id) <= 0 || !use(p, o)) return false;
+        if (o == null || s.count('i', id) <= 0 || !reserveEvents(p, o) || !applyEffects(p, o)) return false;
         if (o.b("consumable")) s.add('i', id, -1);
         return true;
     }
 
-    private static boolean callsEvent(RObject item) {
-        if (item != null) for (Object eo : item.list("effects")) if (eo instanceof RObject ef && ef.i("code") == 44) return true;
-        return false;
+    /** No healing, MP cost or item consumption if an accompanying common event cannot be started. */
+    static boolean reserveEvents(ServerPlayer p, RObject item) {
+        List<Integer> events = new ArrayList<>();
+        for (Object eo : item.list("effects"))
+            if (eo instanceof RObject ef && ef.i("code") == 44) events.add(ef.i("data_id"));
+        return events.isEmpty() || StoryRunner.queueItem(p, events);
     }
 
     /**
@@ -193,7 +222,7 @@ public final class Menus {
      * state (chance), 22 removes a state, 44 runs a
      * common event of the game (the coloured souls: how many to use, then the parameter up; the dead men's souls).
      */
-    static boolean use(ServerPlayer p, RObject item) {
+    static boolean applyEffects(ServerPlayer p, RObject item) {
         if (item == null) return false;
         boolean did = false;
         int mhp = Hero.params(p)[0];
@@ -236,7 +265,7 @@ public final class Menus {
                     did = true;
                 }
                 case 43 -> { Hero.learn(p, ef.i("data_id"), true); did = true; }   // learn a skill
-                case 44 -> did |= dev.bs2mc.story.StoryRunner.runCommon(p.level().getServer(), ef.i("data_id"), p);
+                case 44 -> did = true; // already queued by reserveEvents
                 default -> {}
             }
         }
