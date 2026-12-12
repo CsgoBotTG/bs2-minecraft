@@ -94,6 +94,7 @@ public final class Bs2McGameTests {
             FUNCTIONS.register("party_hits_all_land", () -> Bs2McGameTests::partyHitsAllLand);
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> STAMINA =
             FUNCTIONS.register("stamina_runs_out", () -> Bs2McGameTests::staminaRunsOut);
+    private static final int LOB_TIMEOUT = 120;
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> LOB =
             FUNCTIONS.register("lob_lands_where_player_stood", () -> Bs2McGameTests::lobLandsWherePlayerStood);
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> STATES =
@@ -140,7 +141,7 @@ public final class Bs2McGameTests {
         event.registerTest(id("groggy_gauge_stuns"), new FunctionGameTestInstance(GROGGY.getKey(),
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
         event.registerTest(id("lob_lands_where_player_stood"), new FunctionGameTestInstance(LOB.getKey(),
-                new TestData<>(aloneLob, Identifier.withDefaultNamespace("empty"), 120, 0, true)));
+                new TestData<>(aloneLob, Identifier.withDefaultNamespace("empty"), LOB_TIMEOUT, 0, true)));
         event.registerTest(id("states_on_player"), new FunctionGameTestInstance(STATES.getKey(),
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 300, 0, true)));
         event.registerTest(id("boss_arena_fog"), new FunctionGameTestInstance(ARENA.getKey(),
@@ -652,25 +653,34 @@ public final class Bs2McGameTests {
         // both are pinned where they stand (two players on one spot push each other apart)
         Vec3 spot = helper.absoluteVec(new Vec3(3.5, 1, 0.5)), away = helper.absoluteVec(new Vec3(3.5, 1, 6.5));
         long t0 = helper.getLevel().getGameTime();
-        helper.onEachTick(() -> {
-            Vec3 at = helper.getLevel().getGameTime() - t0 >= 2 ? away : spot;
-            player.teleportTo(at.x, at.y, at.z);
-            stayed.teleportTo(spot.x, spot.y, spot.z);
-            player.setDeltaMovement(Vec3.ZERO);
-            stayed.setDeltaMovement(Vec3.ZERO);
-        });
         var bottle = new dev.bs2mc.data.SkillData(78, "lob", 1, "a.atk * 4 - b.def * 2", 20, 1, 1, 0, 1, "");
         enemy.forceAction(player, bottle);
-        helper.assertTrue(enemy.phase() == Bs2Enemy.Phase.WINDUP, "winds up at once");
-        helper.assertTrue(enemy.telegraph().radius() < 3.0, "a small circle where the player stands, r " + enemy.telegraph().radius());
-        helper.succeedWhen(() -> {
-            helper.assertTrue(enemy.phase() == Bs2Enemy.Phase.RECOVER, "the bottle has not landed yet, phase " + enemy.phase()
-                    + " (moved " + player.getHealth() + ", stayed " + stayed.getHealth() + ", target " + enemy.getTarget() + ")");
-            helper.assertTrue(player.getHealth() >= player.getMaxHealth(), "the bottle should miss the player who stepped away");
-            helper.assertTrue(stayed.getHealth() < stayed.getMaxHealth(), "the bottle should hit the one who stayed");
-            helper.getLevel().getServer().getPlayerList().remove(player);
-            helper.getLevel().getServer().getPlayerList().remove(stayed);
-            enemy.discard();
+        var first = enemy.telegraph();
+        boolean started = enemy.phase() == Bs2Enemy.Phase.WINDUP && !first.none();
+        helper.onEachTick(() -> {
+            // A combo starts its next windup on the very tick the bottle lands, skipping RECOVER.
+            boolean winding = enemy.phase() == Bs2Enemy.Phase.WINDUP && enemy.telegraph().start() == first.start();
+            if (started && winding && helper.getTick() < LOB_TIMEOUT - 1) {
+                Vec3 at = helper.getLevel().getGameTime() - t0 >= 2 ? away : spot;
+                player.teleportTo(at.x, at.y, at.z);
+                stayed.teleportTo(spot.x, spot.y, spot.z);
+                player.setDeltaMovement(Vec3.ZERO);
+                stayed.setDeltaMovement(Vec3.ZERO);
+                return;
+            }
+            try {
+                helper.assertTrue(started, "winds up at once");
+                helper.assertTrue(first.radius() < 3.0, "a small circle where the player stands, r " + first.radius());
+                helper.assertFalse(winding, "the first bottle did not land in time");
+                helper.assertTrue(player.getHealth() >= player.getMaxHealth(), "the bottle should miss the player who stepped away");
+                helper.assertTrue(stayed.getHealth() < stayed.getMaxHealth(), "the bottle should hit the one who stayed");
+            } finally {
+                // A failed assertion must not leave players in the next test's boss arena.
+                helper.getLevel().getServer().getPlayerList().remove(player);
+                helper.getLevel().getServer().getPlayerList().remove(stayed);
+                enemy.discard();
+            }
+            helper.succeed();
         });
     }
 
