@@ -81,15 +81,12 @@ public final class MapWorld {
     public static void transfer(MinecraftServer server, int mapId, int x, int y, int dir) throws IOException {
         ServerLevel level = server.getLevel(WONDERLAND);
         if (level == null) throw new IOException("no Wonderland dimension");
-        moveParty(level, ensure(level, mapId), x, y, dir);
+        if (!moveParty(level, ensure(level, mapId), x, y, dir)) throw new IOException("player transfer refused");
     }
 
     private static boolean moveParty(ServerLevel level, MapLayout m, int x, int y, int dir) {
         int mapId = m.mapId();
         int cx = Math.clamp(x, 0, m.width() - 1), cy = Math.clamp(y, 0, m.height() - 1);
-        int top = m.top(cx, cy);
-        if (top == MapLayout.NO_TOP) top = m.oy() - 1;
-        double px = m.ox() + cx * MapLayout.BLOCKS + 1.0, pz = m.oz() + cy * MapLayout.BLOCKS + 1.0;
         float yaw = switch (dir) {               // Minecraft: 0 faces south (+z), 90 west, -90 east, 180 north
             case 4 -> 90.0F;
             case 6 -> -90.0F;
@@ -97,19 +94,41 @@ public final class MapWorld {
             default -> 0.0F;
         };
         com.mojang.logging.LogUtils.getLogger().info("BS2: party to map {} cell {},{}", mapId, cx, cy);
-        boolean arrived = true;
-        for (ServerPlayer p : level.getServer().getPlayerList().getPlayers()) {
-            if (!p.teleportTo(level, px, top + 1.0, pz, Set.of(), yaw, 0.0F, true)) {
-                arrived = false;
-                continue;
-            }
-            SAFE.put(p.getUUID(), new net.minecraft.world.phys.Vec3(px, top + 1.0, pz));
-            ARRIVED.put(p.getUUID(), key(mapId, cx, cy));
+        var players = level.getServer().getPlayerList().getPlayers();
+        boolean all = !players.isEmpty();
+        for (ServerPlayer p : players) {
+            if (!moveOne(p, level, m, cx, cy, yaw)) all = false;
         }
-        return arrived;
+        if (all) PartyPosition.get(level.getServer()).remember(m, cx, cy, yaw);
+        return all;
     }
 
-    /** A player's tick (every 4th): on an exit cell they did not just arrive on, the party goes where it leads. */
+    static boolean moveOne(ServerPlayer p, ServerLevel level, MapLayout m, int cx, int cy, float yaw) {
+        int top = m.top(cx, cy);
+        if (top == MapLayout.NO_TOP) top = m.oy() - 1;
+        double px = m.ox() + cx * MapLayout.BLOCKS + 1.0, pz = m.oz() + cy * MapLayout.BLOCKS + 1.0;
+        if (!p.teleportTo(level, px, top + 1.0, pz, Set.of(), yaw, 0.0F, true)) return false;
+        arrived(p, m, cx, cy);
+        return true;
+    }
+
+    static void arrived(ServerPlayer p, MapLayout m, int cx, int cy) {
+        SAFE.put(p.getUUID(), p.position());
+        ARRIVED.put(p.getUUID(), key(m.mapId(), cx, cy));
+    }
+
+    public static void leave(ServerPlayer player) {
+        SAFE.remove(player.getUUID());
+        ARRIVED.remove(player.getUUID());
+        TOLD.remove(player.getUUID());
+    }
+
+    public static void reset() {
+        SAFE.clear();
+        ARRIVED.clear();
+        TOLD.clear();
+    }
+
     /**
      * Proportions. The maps are 2 blocks a tile, and the game's hero is about 1.45 tiles tall (furniture 1-2 tiles, walls
      * 2-4): a 1.8-block player stood below a tile and everything looked huge. On a map the player is 1.6 times bigger

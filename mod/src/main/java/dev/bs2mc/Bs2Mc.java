@@ -140,14 +140,20 @@ public class Bs2Mc {
         // the maps built in the level: to a player arriving in it
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedInEvent event) -> {
             if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer sp) {
-                dev.bs2mc.map.MapBuilder.send(sp);
+                var before = sp.level();
+                dev.bs2mc.map.PartyPosition.join(sp);
+                // A cross-dimension teleport already sent the layout and effects via PlayerChangedDimensionEvent.
+                if (sp.level() == before) dev.bs2mc.map.MapBuilder.send(sp);
                 dev.bs2mc.story.PartyDeath.loggedIn(sp);
                 dev.bs2mc.story.StoryRunner.recoverBattle(sp);
-                dev.bs2mc.story.StoryRunner.effectsTo(sp);
+                if (sp.level() == before) dev.bs2mc.story.StoryRunner.effectsTo(sp);
             }
         });
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedOutEvent event) -> {
-            if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer sp) dev.bs2mc.map.PlayerTorch.leave(sp);
+            if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer sp) {
+                dev.bs2mc.map.PlayerTorch.leave(sp);
+                dev.bs2mc.map.MapWorld.leave(sp);
+            }
         });
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerChangedDimensionEvent event) -> {
             if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer sp) {
@@ -185,6 +191,7 @@ public class Bs2Mc {
         });
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.server.ServerStoppedEvent event) ->
             {
+                dev.bs2mc.map.MapWorld.reset();
                 dev.bs2mc.story.StoryRunner.reset();
                 dev.bs2mc.story.MapEvents.reset();
                 dev.bs2mc.story.PartyDeath.reset();

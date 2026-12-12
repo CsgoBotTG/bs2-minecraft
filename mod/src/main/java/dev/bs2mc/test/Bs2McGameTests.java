@@ -11,6 +11,8 @@ import java.util.List;
 import dev.bs2mc.data.Bs2Game;
 import dev.bs2mc.entity.Bs2Enemy;
 import dev.bs2mc.entity.EnemyRoster;
+import dev.bs2mc.map.MapLayout;
+import dev.bs2mc.map.PartyPosition;
 import dev.bs2mc.story.Interpreter;
 import dev.bs2mc.story.StoryState;
 import java.io.IOException;
@@ -62,6 +64,9 @@ public final class Bs2McGameTests {
 
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> NEW_GAME =
             FUNCTIONS.register("new_game_safe_restart", () -> Bs2McGameTests::newGameSafeRestart);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> PARTY_RETURN =
+            FUNCTIONS.register("party_return", () -> Bs2McGameTests::partyReturn);
 
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> RESUME =
             FUNCTIONS.register("story_battle_reload", () -> Bs2McGameTests::storyBattleReload);
@@ -154,6 +159,8 @@ public final class Bs2McGameTests {
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 20, 0, true)));
         event.registerTest(id("new_game_safe_restart"), new FunctionGameTestInstance(NEW_GAME.getKey(),
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 20, 0, true)));
+        event.registerTest(id("party_return"), new FunctionGameTestInstance(PARTY_RETURN.getKey(),
+                new TestData<>(event.registerEnvironment(id("alone_return")), Identifier.withDefaultNamespace("empty"), 60, 0, true)));
         event.registerTest(id("story_battle_reload"), new FunctionGameTestInstance(RESUME.getKey(),
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 20, 0, true)));
         event.registerTest(id("story_branches_and_choices"), new FunctionGameTestInstance(STORY.getKey(),
@@ -171,6 +178,49 @@ public final class Bs2McGameTests {
             event.registerTest(id("settings_from_scripts"), new FunctionGameTestInstance(SCRIPT_SETTINGS.getKey(),
                     new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 20, 0, true)));
         }
+    }
+
+    /** GameTestServer has no Wonderland. Use private layouts on its test level and two real server players. */
+    private static void partyReturn(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var players = level.getServer().getPlayerList();
+        var codec = PartyPosition.TYPE.codecFactory().create(level);
+        var position = codec.parse(NbtOps.INSTANCE, new net.minecraft.nbt.CompoundTag()).getOrThrow();
+        var origin = helper.absolutePos(BlockPos.ZERO);
+        var first = new MapLayout(9001, 0, origin.getX(), origin.getY(), origin.getZ(), 2, 2,
+                new int[12], new int[0], new int[0], false);
+        int h = origin.getY() + 1;
+        var next = new MapLayout(9002, 0, origin.getX() + 6, h, origin.getZ(), 2, 2,
+                new int[12], new int[] {h, h, h, MapLayout.NO_TOP}, new int[0], false);
+        var maps = List.of(first, next);
+        ServerPlayer leader = null, guest = null;
+        try {
+            leader = survivalPlayerInLevel(helper, new Vec3(7, 2, 1));
+            guest = survivalPlayerInLevel(helper, new Vec3(1, 1, 1));
+            position.remember(next, 1, 0, 180);
+            var encoded = codec.encodeStart(NbtOps.INSTANCE, position).getOrThrow();
+            position.restore(guest, level, maps, 0);
+            helper.assertTrue(guest.position().equals(leader.position()), "guest stayed on the old map");
+            guest.teleportTo(next.ox() + 1, h + 1, next.oz() + 3);
+            position.restore(guest, level, maps, 0);
+            helper.assertTrue(guest.getBlockZ() == next.oz() + 3 && leader.getBlockZ() == next.oz() + 1,
+                    "same-map join moved a player");
+            players.remove(leader);
+            leader = null;
+            guest.teleportTo(first.ox() + 1, h, first.oz() + 1);
+            var loaded = codec.parse(NbtOps.INSTANCE, encoded).getOrThrow();
+            loaded.restore(guest, level, maps, 0);
+            helper.assertTrue(guest.blockPosition().equals(new BlockPos(next.ox() + 3, h + 1, next.oz() + 1))
+                    && guest.getYRot() == 180, "first login ignored saved arrival");
+            guest.teleportTo(first.ox() + 1, h, first.oz() + 1);
+            loaded.remember(next, 1, 1, 0);
+            loaded.restore(guest, level, maps, 0);
+            helper.assertTrue(guest.getBlockX() == first.ox() + 1, "empty arrival sent player into a pit");
+        } finally {
+            if (guest != null) players.remove(guest);
+            if (leader != null) players.remove(leader);
+        }
+        helper.succeed();
     }
 
     /** Use private story data even when /test runall is invoked in a player's world. */

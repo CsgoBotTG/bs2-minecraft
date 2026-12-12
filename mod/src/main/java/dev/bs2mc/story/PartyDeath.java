@@ -4,6 +4,7 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import dev.bs2mc.Bs2Mc;
 import dev.bs2mc.map.MapWorld;
+import dev.bs2mc.map.PartyPosition;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -188,10 +189,13 @@ public final class PartyDeath {
         }
         Rest r = Rest.get(server);
         ServerLevel level = r.dimension == null ? null : server.getLevel(ResourceKey.create(Registries.DIMENSION, r.dimension));
+        boolean moved = false, arrived = true;
         for (ServerPlayer p : server.getPlayerList().getPlayers()) {
             if (!ghost(p)) continue;
-            if (level != null) p.teleportTo(level, r.pos.getX() + 0.5, r.pos.getY(), r.pos.getZ() + 0.5, Set.of(), r.yaw, 0.0F, true);
-            else if (p.getRespawnConfig() != null) {            // nobody rested yet: their own bonfire, if any
+            if (level != null) {
+                moved = true;
+                arrived &= p.teleportTo(level, r.pos.getX() + 0.5, r.pos.getY(), r.pos.getZ() + 0.5, Set.of(), r.yaw, 0.0F, true);
+            } else if (p.getRespawnConfig() != null) {            // nobody rested yet: their own bonfire, if any
                 var at = p.getRespawnConfig().respawnData();
                 ServerLevel own = server.getLevel(at.dimension());
                 if (own != null) p.teleportTo(own, at.pos().getX() + 0.5, at.pos().getY(), at.pos().getZ() + 0.5, Set.of(), at.yaw(), 0.0F, true);
@@ -199,6 +203,7 @@ public final class PartyDeath {
             revive(p);
             title(p, Component.translatable("message.bs2mc.wipe"), Component.empty());
         }
+        if (moved && arrived) PartyPosition.atRest(level, r.pos, r.yaw);
         // as resting there: the enemies come back, everyone's states cleared
         ServerLevel w = level != null ? level : server.getLevel(MapWorld.WONDERLAND);
         if (w != null) {
@@ -222,8 +227,10 @@ public final class PartyDeath {
         Rest r = Rest.get(server);
         ServerLevel level = r.dimension == null ? null : server.getLevel(ResourceKey.create(Registries.DIMENSION, r.dimension));
         if (level == null) return;
+        boolean arrived = true;
         for (ServerPlayer p : server.getPlayerList().getPlayers())
-            if (!p.isSpectator()) p.teleportTo(level, r.pos.getX() + 0.5, r.pos.getY(), r.pos.getZ() + 0.5, Set.of(), r.yaw, 0.0F, true);
+            if (!p.teleportTo(level, r.pos.getX() + 0.5, r.pos.getY(), r.pos.getZ() + 0.5, Set.of(), r.yaw, 0.0F, true)) arrived = false;
+        if (arrived && !server.getPlayerList().getPlayers().isEmpty()) PartyPosition.atRest(level, r.pos, r.yaw);
     }
 
     // ---- при смерти ------------------------------------------------------------------------------------------------
