@@ -1,6 +1,10 @@
 package dev.bs2mc.client;
 
+import com.google.common.cache.CacheBuilder;
+import com.google.common.cache.CacheLoader;
+import com.google.common.cache.LoadingCache;
 import com.mojang.logging.LogUtils;
+import dev.bs2mc.Bs2Mc;
 import dev.bs2mc.map.MapBuilder;
 import dev.bs2mc.map.VoxMap;
 import java.nio.file.Files;
@@ -8,39 +12,64 @@ import java.nio.file.Path;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import net.minecraft.client.renderer.block.dispatch.BlockStateModelPart;
+import net.minecraft.client.renderer.texture.TextureAtlas;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.resources.Identifier;
 import org.slf4j.Logger;
 
-/**
- * Client side: the {@link VoxMap}s of the maps built from the VR mod's scene, read from this computer's maps folder
- * (the same files the server built them from: tools/voxelize-map.mjs, run on the player's computer). Read once each.
- */
+/** One map and everything baked from it. An evicted map remains usable by in-flight chunk builders. */
 public final class ClientVox {
     private static final Logger LOGGER = LogUtils.getLogger();
-    private static final Map<Integer, Optional<VoxMap>> MAPS = new ConcurrentHashMap<>();
+    private static final int RECENT_MAPS = 3;
+    private record Store(TextureAtlas atlas, LoadingCache<Integer, Optional<ClientVox>> maps) {}
+    private static volatile Store store;
 
-    private ClientVox() {}
+    final VoxMap map;
+    final TextureAtlasSprite[] sprites;
+    final Map<Long, Optional<BlockStateModelPart>> parts = new ConcurrentHashMap<>();
 
-    /** Map {@code mapId}'s blocks, or null when this computer has no .vox for it (its blocks then show stone). */
-    public static VoxMap get(int mapId) {
-        return MAPS.computeIfAbsent(mapId, id -> {
-            Path file = VoxMap.fileOf(MapBuilder.mapsDir(), id);
-            if (!Files.exists(file)) {
-                LOGGER.warn("BS2: no {} on this computer: run tools/voxelize-map.mjs {}", file, id);
-                return Optional.empty();
-            }
-            try {
-                VoxMap v = VoxMap.load(file);
-                v.looks();                              // (indexed here, once, not in a chunk builder's thread later)
-                return Optional.of(v);
-            } catch (Exception e) {
-                LOGGER.error("BS2: could not read {}", file, e);
-                return Optional.empty();
-            }
-        }).orElse(null);
+    private ClientVox(VoxMap map, TextureAtlas atlas) {
+        this.map = map;
+        map.looks();
+        sprites = new TextureAtlasSprite[map.sprites.length];
+        for (int k = 0; k < sprites.length; k++) {
+            TextureAtlasSprite s = atlas.getSprite(Identifier.fromNamespaceAndPath(Bs2Mc.MODID, "block/vox/" + map.sprites[k]));
+            sprites[k] = s == atlas.missingSprite() ? null : s;
+        }
     }
 
-    /** Forget what was read (F3+T: the files may have been made again). */
-    public static void clear() {
-        MAPS.clear();
+    static ClientVox get(int id, TextureAtlas atlas) {
+        Store current = store;
+        if (current == null || current.atlas != atlas) current = forAtlas(atlas);
+        return current.maps.getUnchecked(id).orElse(null);
+    }
+
+    /** One concurrent load per key, without holding the atlas-switch lock during disk IO or baking. */
+    private static synchronized Store forAtlas(TextureAtlas atlas) {
+        if (store == null || store.atlas != atlas) {
+            store = new Store(atlas, CacheBuilder.newBuilder().maximumSize(RECENT_MAPS)
+                    .build(CacheLoader.from((Integer id) -> load(id, atlas))));
+        }
+        return store;
+    }
+
+    private static Optional<ClientVox> load(int id, TextureAtlas atlas) {
+        Path file = VoxMap.fileOf(MapBuilder.mapsDir(), id);
+        if (!Files.exists(file)) {
+            LOGGER.warn("BS2: no {} on this computer: run tools/voxelize-map.mjs {}", file, id);
+            return Optional.empty();
+        }
+        try {
+            return Optional.of(new ClientVox(VoxMap.load(file), atlas));
+        } catch (Exception e) {
+            LOGGER.error("BS2: could not read {}", file, e);
+            return Optional.empty();
+        }
+    }
+
+    /** A resource reload or a new connection may have different maps under the same numbers. */
+    public static synchronized void clear() {
+        store = null;
     }
 }

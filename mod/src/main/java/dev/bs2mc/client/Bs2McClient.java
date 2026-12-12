@@ -36,6 +36,8 @@ public class Bs2McClient {
             }
         });
         dev.bs2mc.net.MapLayoutPayload.receiver = ClientMaps::set;
+        net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(
+                (net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent.LoggingOut e) -> ClientVox.clear());
         GameAudio.register();
         Atmosphere.register();
         TravelScreen.register();

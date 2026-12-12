@@ -63,9 +63,8 @@ public final class TileModel implements DynamicBlockStateModel {
     public void collectParts(BlockAndTintGetter level, BlockPos pos, BlockState state, RandomSource random, List<BlockStateModelPart> parts) {
         MapLayout m = ClientMaps.at(pos.getX(), pos.getZ());
         if (m != null && m.vox()) {
-            Part p = voxPart(m, pos);
+            BlockStateModelPart p = voxPart(m, pos);
             if (p != null) parts.add(p);
-            else if (!standee && ClientVox.get(m.mapId()) == null) parts.add(stone);
             return;
         }
         TilesetData ts = m == null ? null : Bs2Game.tileset(m.tilesetId());
@@ -192,41 +191,23 @@ public final class TileModel implements DynamicBlockStateModel {
 
     // ---- maps cut from the VR mod's scene (VoxMap) ---------------------------------------------------------------
 
-    private static final Map<Long, Optional<Part>> VOX_PARTS = new ConcurrentHashMap<>();
-    private static volatile TextureAtlas voxAtlasSeen;
-    /** Per map: its .vox's sprites in the block atlas (null: not in the pack). */
-    private static final Map<Integer, TextureAtlasSprite[]> VOX_SPRITES = new ConcurrentHashMap<>();
-
     /**
      * Block {@code pos} of a map built from its .vox: its open faces (each up to three layers of the VR mod's tiles, a
      * hair apart) and the free quads it keeps (pictures, grilles: drawn whichever way one looks, both sides). Made once
      * per block and kept; null when it shows nothing.
      */
-    private Part voxPart(MapLayout m, BlockPos pos) {
-        VoxMap v = ClientVox.get(m.mapId());
-        if (v == null) return null;
+    private BlockStateModelPart voxPart(MapLayout m, BlockPos pos) {
         TextureAtlas atlas = Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS);
-        if (atlas != voxAtlasSeen) {
-            VOX_PARTS.clear();
-            VOX_SPRITES.clear();
-            voxAtlasSeen = atlas;
-        }
+        ClientVox cached = ClientVox.get(m.mapId(), atlas);
+        if (cached == null) return standee ? null : stone;
         int x = pos.getX() - m.ox(), y = pos.getY() - m.oy(), z = pos.getZ() - m.oz();
-        long key = ((long) m.mapId() << 48) ^ VoxMap.key(x, y, z);
-        return VOX_PARTS.computeIfAbsent(key, k -> Optional.ofNullable(buildVoxPart(v, atlas, x, y, z))).orElse(null);
+        return cached.parts.computeIfAbsent(VoxMap.key(x, y, z),
+                key -> Optional.ofNullable(buildVoxPart(cached.map, cached.sprites, key))).orElse(null);
     }
 
-    private Part buildVoxPart(VoxMap v, TextureAtlas atlas, int x, int y, int z) {
-        VoxMap.Look look = v.looks().get(VoxMap.key(x, y, z));
+    private Part buildVoxPart(VoxMap v, TextureAtlasSprite[] sprites, long key) {
+        VoxMap.Look look = v.looks().get(key);
         if (look == null) return null;
-        TextureAtlasSprite[] sprites = VOX_SPRITES.computeIfAbsent(v.mapId, id -> {
-            TextureAtlasSprite[] a = new TextureAtlasSprite[v.sprites.length];
-            for (int k = 0; k < a.length; k++) {
-                TextureAtlasSprite s = atlas.getSprite(Identifier.fromNamespaceAndPath(dev.bs2mc.Bs2Mc.MODID, "block/vox/" + v.sprites[k]));
-                a[k] = s == atlas.missingSprite() ? null : s;
-            }
-            return a;
-        });
         Map<Direction, List<BakedQuad>> quads = new EnumMap<>(Direction.class);
         for (Direction d : Direction.values()) {
             VoxMap.Face f = look.faces()[d.ordinal()];
