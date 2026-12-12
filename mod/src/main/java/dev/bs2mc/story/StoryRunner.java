@@ -6,6 +6,7 @@ import dev.bs2mc.map.MapPlacements;
 import dev.bs2mc.map.MapWorld;
 import dev.bs2mc.net.StoryHintPayload;
 import dev.bs2mc.net.StoryPayload;
+import dev.bs2mc.net.StoryInputPayload;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -38,6 +39,7 @@ public final class StoryRunner {
     private static long currentEvent;                // (map << 32 | event) of the event running, 0: none / a common one
     private static UUID owner;
     private static StoryPayload shown;               // the message on the screens now (sent again to a new owner)
+    private static long nextPrompt;
     private static boolean windowOpen;
     private static int versionAtStart;
     private static String autorunKey;
@@ -92,7 +94,18 @@ public final class StoryRunner {
         spent.clear();
         lastCell.clear();
         lastRegion.clear();
+        lastBump.clear();
+        lastPos.clear();
         hint.clear();
+    }
+
+    public static void leave(ServerPlayer player) {
+        UUID id = player.getUUID();
+        lastCell.remove(id);
+        lastRegion.remove(id);
+        lastBump.remove(id);
+        lastPos.remove(id);
+        hint.remove(id);
     }
 
     // ---- starting ------------------------------------------------------------------------------------------------
@@ -439,11 +452,17 @@ public final class StoryRunner {
             return;
         }
         // the one who answers left: another of the party takes over (the window comes to them)
-        if (current.awaiting() && (owner == null || server.getPlayerList().getPlayer(owner) == null)) {
-            List<ServerPlayer> party = party(server);
-            if (party.isEmpty()) return;                       // nobody to read it: it waits
-            owner = party.getFirst().getUUID();
-            if (shown != null) sendAll(server, shown);
+        if (current.awaiting() && !canAnswer(ownerPlayer(server))) {
+            ServerPlayer previous = ownerPlayer(server);
+            if (previous != null) sendOne(previous, StoryPayload.closed());
+            owner = null;
+            ServerPlayer next = party(server).stream().filter(StoryRunner::canAnswer).findFirst().orElse(null);
+            if (next == null) return; // keep the interpreter and the unanswered message until someone returns
+            owner = next.getUUID();
+            if (shown != null) {
+                shown = shown.forReader(false, ++nextPrompt);
+                sendAll(server, shown);
+            }
         }
         current.tick();
         // (a story that has stood on one command for a minute, and does not wait for an answer: in the log)
@@ -499,10 +518,12 @@ public final class StoryRunner {
     }
 
     /** A player's answer to the message on their screen. Only the one who answers is heard. */
-    public static void answer(ServerPlayer player, int choice) {
-        if (current == null || !current.awaiting() || !player.getUUID().equals(owner)) return;
+    public static void answer(ServerPlayer player, StoryInputPayload reply) {
+        if (current == null || !current.awaiting() || shown == null || !shown.accepts(reply)) return;
+        if (!canAnswer(player) || player != ownerPlayer(player.level().getServer())) return;
         shown = null;
-        current.answer(choice);
+        if (reply.text().isEmpty()) current.answer(reply.choice());
+        else current.answerText(reply.text());
     }
 
     /**
@@ -524,13 +545,6 @@ public final class StoryRunner {
             if (dir == b) return true;
         }
         return false;
-    }
-
-    /** A typed answer (the hero's name) to the message on this player's screen. */
-    public static void answerText(ServerPlayer player, String text) {
-        if (current == null || !current.awaiting() || !player.getUUID().equals(owner)) return;
-        shown = null;
-        current.answerText(text);
     }
 
     /** Every few ticks per player: the "[R] examine" hint, when what is in front of them changes. */
@@ -770,10 +784,28 @@ public final class StoryRunner {
         return null;
     }
 
+    private static ServerPlayer ownerPlayer(MinecraftServer server) {
+        return owner == null ? null : server.getPlayerList().getPlayer(owner);
+    }
+
+    private static boolean canAnswer(ServerPlayer p) {
+        return p != null && p.level().dimension() == MapWorld.WONDERLAND && p.isAlive()
+                && !p.isSpectator() && !PartyDeath.downed(p);
+    }
+
+    /** A new reader sees the unfinished message. With no owner the next tick assigns one and sends it once. */
+    public static void joined(ServerPlayer p) {
+        if (shown == null || current == null || !current.awaiting() || p.isSpectator()) return;
+        if (p.level().dimension() == MapWorld.WONDERLAND && canAnswer(ownerPlayer(p.level().getServer()))) sendOne(p, shown);
+    }
+
+    private static void sendOne(ServerPlayer p, StoryPayload base) {
+        if (p.connection.hasChannel(StoryPayload.TYPE))
+            PacketDistributor.sendToPlayer(p, base.forReader(p.getUUID().equals(owner), base.prompt()));
+    }
+
     private static void sendAll(MinecraftServer server, StoryPayload base) {
-        for (ServerPlayer p : party(server))
-            PacketDistributor.sendToPlayer(p, new StoryPayload(base.face(), base.faceIndex(), base.position(), base.text(),
-                    base.choices(), base.cancelType(), !base.close() && p.getUUID().equals(owner), base.close(), base.adult()));
+        for (ServerPlayer p : party(server)) sendOne(p, base);
     }
 
     // ---- the bonfires: the game's bonfire event, the travel list --------------------------------------------------
@@ -1086,7 +1118,7 @@ public final class StoryRunner {
 
         @Override
         public void message(String face, int faceIndex, int position, String text, List<String> choices, int cancelType) {
-            shown = new StoryPayload(face, faceIndex, position, text, choices, cancelType, false, false, current != null && current.adult());
+            shown = new StoryPayload(face, faceIndex, position, text, choices, cancelType, false, false, current != null && current.adult(), ++nextPrompt);
             windowOpen = true;
             sendAll(server, shown);
         }

@@ -146,6 +146,7 @@ public class Bs2Mc {
                 if (sp.level() == before) dev.bs2mc.map.MapBuilder.send(sp);
                 dev.bs2mc.story.PartyDeath.loggedIn(sp);
                 dev.bs2mc.story.StoryRunner.recoverBattle(sp);
+                dev.bs2mc.story.StoryRunner.joined(sp);
                 if (sp.level() == before) dev.bs2mc.story.StoryRunner.effectsTo(sp);
             }
         });
@@ -153,6 +154,7 @@ public class Bs2Mc {
             if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer sp) {
                 dev.bs2mc.map.PlayerTorch.leave(sp);
                 dev.bs2mc.map.MapWorld.leave(sp);
+                dev.bs2mc.story.StoryRunner.leave(sp);
             }
         });
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerChangedDimensionEvent event) -> {

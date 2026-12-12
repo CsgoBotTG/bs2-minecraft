@@ -220,13 +220,13 @@ public class StoryScreen extends Screen {
         if (sent || nameBox == null) return;
         sent = true;
         String name = nameBox.getValue().strip();
-        ClientPacketDistributor.sendToServer(name.isEmpty() ? new StoryInputPayload(false, 0) : new StoryInputPayload(false, 0, name));
+        ClientPacketDistributor.sendToServer(new StoryInputPayload(false, 0, name, msg.prompt()));
     }
 
     private void send(int choice) {
         if (sent) return;
         sent = true;
-        ClientPacketDistributor.sendToServer(new StoryInputPayload(false, choice));
+        ClientPacketDistributor.sendToServer(new StoryInputPayload(false, choice, "", msg.prompt()));
     }
 
     private static final java.util.regex.Pattern COLOR = java.util.regex.Pattern.compile("\\\\[Cc]\\[(\\d+)]");

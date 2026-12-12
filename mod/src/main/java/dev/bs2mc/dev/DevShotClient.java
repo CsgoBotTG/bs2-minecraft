@@ -98,7 +98,7 @@ public final class DevShotClient {
         }
         if (ticks == 170 && Boolean.getBoolean("bs2mc.devShotTalk")) {     // the examine key, the message window in the shot
             mc.options.hideGui = false;
-            net.neoforged.neoforge.client.network.ClientPacketDistributor.sendToServer(new dev.bs2mc.net.StoryInputPayload(true, 0));
+            net.neoforged.neoforge.client.network.ClientPacketDistributor.sendToServer(dev.bs2mc.net.StoryInputPayload.examine());
         }
         // -Dbs2mc.devShotAnswers=0,1: then the answers to the messages, one every 4 ticks
         String answers = System.getProperty("bs2mc.devShotAnswers", "");
@@ -106,8 +106,13 @@ public final class DevShotClient {
             String[] a = answers.split(",");
             int k = (ticks - 170) / 4 - 1;
             // ("t": the examine key again; else an answer)
-            if (k < a.length) net.neoforged.neoforge.client.network.ClientPacketDistributor.sendToServer(a[k].trim().equals("t")
-                    ? new dev.bs2mc.net.StoryInputPayload(true, 0) : new dev.bs2mc.net.StoryInputPayload(false, Integer.parseInt(a[k].trim())));
+            if (k < a.length) {
+                var msg = dev.bs2mc.net.StoryPayload.latest;
+                if (a[k].trim().equals("t")) net.neoforged.neoforge.client.network.ClientPacketDistributor.sendToServer(
+                        dev.bs2mc.net.StoryInputPayload.examine());
+                else if (msg != null && msg.canAnswer()) net.neoforged.neoforge.client.network.ClientPacketDistributor.sendToServer(
+                        new dev.bs2mc.net.StoryInputPayload(false, Integer.parseInt(a[k].trim()), "", msg.prompt()));
+            }
         }
         if (ticks == Integer.getInteger("bs2mc.devShotSideTick", 200)) shot(mc, "side");
         if (ticks == Math.max(230, Integer.getInteger("bs2mc.devShotSideTick", 200) + 30)) {

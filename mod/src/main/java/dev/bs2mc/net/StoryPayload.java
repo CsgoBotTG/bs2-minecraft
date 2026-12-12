@@ -18,7 +18,7 @@ import java.util.List;
  * scene (the game's switch 20 branch): a player who chose not to see those reads "…" instead.
  */
 public record StoryPayload(String face, int faceIndex, int position, String text, List<String> choices, int cancelType,
-                           boolean canAnswer, boolean close, boolean adult) implements CustomPacketPayload {
+                           boolean canAnswer, boolean close, boolean adult, long prompt) implements CustomPacketPayload {
     public static final Type<StoryPayload> TYPE = new Type<>(Identifier.fromNamespaceAndPath(Bs2Mc.MODID, "story"));
     public static final StreamCodec<RegistryFriendlyByteBuf, StoryPayload> CODEC = StreamCodec.of((buf, p) -> {
         buf.writeUtf(p.face);
@@ -31,18 +31,35 @@ public record StoryPayload(String face, int faceIndex, int position, String text
         buf.writeBoolean(p.canAnswer);
         buf.writeBoolean(p.close);
         buf.writeBoolean(p.adult);
+        buf.writeVarLong(p.prompt);
     }, buf -> {
         String face = buf.readUtf();
         int index = buf.readVarInt(), position = buf.readVarInt();
         String text = buf.readUtf(1 << 16);
-        int n = Math.min(buf.readVarInt(), 16);
+        int n = buf.readVarInt();
+        if (n < 0 || n > 1024) throw new IllegalArgumentException("bad story choice count " + n);
         List<String> choices = new ArrayList<>();
         for (int k = 0; k < n; k++) choices.add(buf.readUtf());
-        return new StoryPayload(face, index, position, text, List.copyOf(choices), buf.readVarInt(), buf.readBoolean(), buf.readBoolean(), buf.readBoolean());
+        return new StoryPayload(face, index, position, text, List.copyOf(choices), buf.readVarInt(), buf.readBoolean(), buf.readBoolean(), buf.readBoolean(), buf.readVarLong());
     });
 
     public static StoryPayload closed() {
-        return new StoryPayload("", 0, 2, "", List.of(), 0, false, true, false);
+        return new StoryPayload("", 0, 2, "", List.of(), 0, false, true, false, 0);
+    }
+
+    public StoryPayload forReader(boolean answer, long id) {
+        return new StoryPayload(face, faceIndex, position, text, choices, cancelType, answer && !close, close, adult, id);
+    }
+
+    /** Player identity and permission are checked separately against the current connection on the server. */
+    public boolean accepts(StoryInputPayload reply) {
+        if (close || reply.talk() || prompt == 0 || reply.prompt() != prompt) return false;
+        int value = reply.choice();
+        if (cancelType == dev.bs2mc.story.Interpreter.NAME_INPUT) return value == 0;
+        if (!reply.text().isEmpty()) return false;
+        if (cancelType == dev.bs2mc.story.Interpreter.NUMBER_INPUT) return true; // interpreter clamps to the scripted range
+        if (choices.isEmpty()) return value == 0;
+        return value == -1 ? cancelType > 0 : value >= 0 && value < choices.size();
     }
 
     /** Client side: the last one, and how many have come (the story screen opens on a new one). */

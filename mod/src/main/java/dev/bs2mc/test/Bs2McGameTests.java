@@ -13,6 +13,8 @@ import dev.bs2mc.entity.Bs2Enemy;
 import dev.bs2mc.entity.EnemyRoster;
 import dev.bs2mc.map.MapLayout;
 import dev.bs2mc.map.PartyPosition;
+import dev.bs2mc.net.StoryInputPayload;
+import dev.bs2mc.net.StoryPayload;
 import dev.bs2mc.story.Interpreter;
 import dev.bs2mc.story.StoryState;
 import java.io.IOException;
@@ -64,6 +66,9 @@ public final class Bs2McGameTests {
 
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> NEW_GAME =
             FUNCTIONS.register("new_game_safe_restart", () -> Bs2McGameTests::newGameSafeRestart);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> PROMPT =
+            FUNCTIONS.register("story_prompt", () -> Bs2McGameTests::storyPrompt);
 
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> PARTY_RETURN =
             FUNCTIONS.register("party_return", () -> Bs2McGameTests::partyReturn);
@@ -159,6 +164,8 @@ public final class Bs2McGameTests {
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 20, 0, true)));
         event.registerTest(id("new_game_safe_restart"), new FunctionGameTestInstance(NEW_GAME.getKey(),
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 20, 0, true)));
+        event.registerTest(id("story_prompt"), new FunctionGameTestInstance(PROMPT.getKey(),
+                new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 20, 0, true)));
         event.registerTest(id("party_return"), new FunctionGameTestInstance(PARTY_RETURN.getKey(),
                 new TestData<>(event.registerEnvironment(id("alone_return")), Identifier.withDefaultNamespace("empty"), 60, 0, true)));
         event.registerTest(id("story_battle_reload"), new FunctionGameTestInstance(RESUME.getKey(),
@@ -178,6 +185,34 @@ public final class Bs2McGameTests {
             event.registerTest(id("settings_from_scripts"), new FunctionGameTestInstance(SCRIPT_SETTINGS.getKey(),
                     new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 20, 0, true)));
         }
+    }
+
+    private static void storyPrompt(GameTestHelper helper) {
+        long id = (1L << 40) + 9;
+        var choices = java.util.stream.IntStream.range(0, 19).mapToObj(Integer::toString).toList();
+        var prompt = new StoryPayload("", 0, 2, "Выбор", choices, 0, true, false, false, id);
+        var reply = new StoryInputPayload(false, 18, "", id);
+        var buf = new net.minecraft.network.RegistryFriendlyByteBuf(io.netty.buffer.Unpooled.buffer(),
+                helper.getLevel().registryAccess(), net.neoforged.neoforge.network.connection.ConnectionType.OTHER);
+        try {
+            StoryPayload.CODEC.encode(buf, prompt);
+            StoryInputPayload.CODEC.encode(buf, reply);
+            helper.assertTrue(prompt.equals(StoryPayload.CODEC.decode(buf)), "prompt changed in transit");
+            helper.assertTrue(reply.equals(StoryInputPayload.CODEC.decode(buf)) && !buf.isReadable(), "reply changed in transit");
+        } finally {
+            buf.release();
+        }
+        helper.assertTrue(prompt.accepts(reply), "valid choice refused");
+        helper.assertTrue(!prompt.forReader(true, id + 1).accepts(reply), "answer reused after a handover");
+        helper.assertTrue(!prompt.accepts(new StoryInputPayload(false, -1, "", id)), "cancelled a mandatory choice");
+        helper.assertTrue(!prompt.accepts(new StoryInputPayload(false, 19, "", id)), "out-of-range choice accepted");
+        helper.assertTrue(!prompt.accepts(StoryInputPayload.examine()) && !StoryPayload.closed().accepts(reply), "invalid input");
+        var name = new StoryPayload("", 0, 2, "", List.of("6", ""), Interpreter.NAME_INPUT, true, false, false, id);
+        var typed = new StoryInputPayload(false, 0, "Имя", id);
+        helper.assertTrue(name.accepts(typed) && !prompt.accepts(typed), "name answered a choice");
+        var number = new StoryPayload("", 0, 2, "", List.of("0", "50", "2"), Interpreter.NUMBER_INPUT, true, false, false, id);
+        helper.assertTrue(number.accepts(reply), "number treated as a list index");
+        helper.succeed();
     }
 
     /** GameTestServer has no Wonderland. Use private layouts on its test level and two real server players. */

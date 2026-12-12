@@ -35,6 +35,11 @@ public final class TalkKey {
         modEventBus.addListener((RegisterGuiLayersEvent event) ->
                 event.registerAboveAll(Identifier.fromNamespaceAndPath(Bs2Mc.MODID, "examine"), TalkKey::hud));
         NeoForge.EVENT_BUS.addListener(TalkKey::tick);
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent.LoggingOut e) -> {
+            StoryPayload.latest = null;
+            seen = StoryPayload.received = 0;
+            StoryHintPayload.shown = false;
+        });
     }
 
     private static void tick(ClientTickEvent.Post event) {
@@ -42,8 +47,11 @@ public final class TalkKey {
         if (mc.player == null) return;
         // a message (or the end of the event) from the server
         if (StoryPayload.received != seen) {
-            seen = StoryPayload.received;
             StoryPayload p = StoryPayload.latest;
+            // A prompt can precede the first playable frame. Do not dismiss the loading screen or lose a reader.
+            if (p != null && !p.close() && (mc.screen instanceof net.minecraft.client.gui.screens.LevelLoadingScreen
+                    || (!p.canAnswer() && mc.screen != null && !(mc.screen instanceof StoryScreen)))) return;
+            seen = StoryPayload.received;
             if (p != null && p.close()) {
                 if (mc.screen instanceof StoryScreen) mc.setScreen(null);
             } else if (p != null) {
@@ -52,7 +60,7 @@ public final class TalkKey {
             }
         }
         while (KEY.consumeClick())
-            if (mc.screen == null) ClientPacketDistributor.sendToServer(new StoryInputPayload(true, 0));
+            if (mc.screen == null) ClientPacketDistributor.sendToServer(StoryInputPayload.examine());
     }
 
     private static void hud(GuiGraphicsExtractor g, DeltaTracker delta) {
