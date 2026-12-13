@@ -16,6 +16,10 @@ class AfterBattleTest implements Interpreter.Host {
     private int result, fights, messages, transfers, source;
 
     public StoryState state() { return state; }
+    // The original speaker fell and already left a stain. A different UUID answers after the restart.
+    private int answeringSouls;
+    public int gold() { return answeringSouls; }
+    public void addGold(int n) { answeringSouls += n; }
     public void message(String face, int index, int position, String text, List<String> choices, int cancel) {
         if (fights > 0) messages++;
     }
@@ -59,6 +63,7 @@ class AfterBattleTest implements Interpreter.Host {
                 else if (!read) {
                     read = true;
                     reload();
+                    if (result == 2) answeringSouls = 73;
                 } else event.answer(0);
             } else if (!counted && state.var(39) > 0) {
                 counted = true;
@@ -75,6 +80,7 @@ class AfterBattleTest implements Interpreter.Host {
         assertEquals(2, messages);
         if (outcome == 2) {
             assertTrue(counted && moved);
+            assertEquals(73, answeringSouls, "a returning party member paid for somebody else's wipe");
             assertEquals(1, transfers);
             assertEquals(1, state.var(39));
             assertTrue(state.sw(28));

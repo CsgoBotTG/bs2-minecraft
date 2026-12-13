@@ -6,6 +6,9 @@ import dev.bs2mc.client.StoryScreen;
 import dev.bs2mc.map.MapWorld;
 import dev.bs2mc.net.StoryInputPayload;
 import dev.bs2mc.net.StoryPayload;
+import dev.bs2mc.rpg.Hero;
+import dev.bs2mc.story.PartyDeath;
+import dev.bs2mc.story.StoryData;
 import dev.bs2mc.story.StoryRunner;
 import dev.bs2mc.story.StoryState;
 import java.io.IOException;
@@ -21,6 +24,7 @@ import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.multiplayer.resolver.ServerAddress;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.GameType;
 import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
@@ -29,6 +33,7 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 final class Pair {
     private static final Path root = Path.of(System.getProperty("pair.dir"));
     private static final boolean host = Boolean.getBoolean("pair.host");
+    private static final boolean loss = Boolean.getBoolean("pair.loss");
     private static final int port = Integer.getInteger("pair.port");
     private static int phase, age, serverPhase, reading;
     private static long first, second;
@@ -95,7 +100,46 @@ final class Pair {
                                 map.cellX(p.getBlockX()), map.cellY(p.getBlockZ()));
                     }
                     LogUtils.getLogger().info("PAIR player distance after rejoin: {} blocks", h.distanceTo(g));
+                    if (loss) {
+                        h.setGameMode(GameType.ADVENTURE);
+                        g.setGameMode(GameType.ADVENTURE);
+                        Hero.addGold(h, 41 - Hero.of(h).gold());
+                        Hero.addGold(g, 73 - Hero.of(g).gold());
+                    }
                     signal("verified");
+                }
+                case 4 -> {
+                    if (!loss || g != null || !seen("left52")) return;
+                    MapWorld.transfer(server, 51, 18, 52, 8);
+                    var enemy = StoryData.event(51, 13);
+                    check(StoryRunner.engage(h, 51, enemy, StoryState.get(server).page(51, enemy)), "start encounter");
+                }
+                case 5 -> {
+                    if (!StoryRunner.battling(51, 13)) return;
+                    check(g == null && PartyDeath.died(h) && PartyDeath.ghost(h), "solo death");
+                    check(Hero.of(h).gold() == 0, "stain payment");
+                }
+                case 6 -> {
+                    if (g == null || !seen("readDeath")) return;
+                    check(g.getUUID().equals(guestId) && Hero.of(g).gold() == 73, "guest wallet on login");
+                    // Use spectator mode to relinquish the prompt without stopping the integrated server.
+                    h.setGameMode(GameType.SPECTATOR);
+                }
+                case 7 -> {
+                    if (g == null || !seen("answerDeath")) return;
+                    h.setGameMode(GameType.ADVENTURE);
+                }
+                case 8 -> {
+                    if (g == null || !seen("library") || StoryRunner.busy()) return;
+                    var state = StoryState.get(server);
+                    check(state.sw(28) && state.var(39) == 1 && state.var(31) == 101, "one death and Library visit");
+                    var map = MapWorld.ensure(server.getLevel(MapWorld.WONDERLAND), 101);
+                    for (var p : players) {
+                        check(map.covers(p.getBlockX(), p.getBlockZ()), "Library transfer");
+                    }
+                    LogUtils.getLogger().info("PAIR after loss: host={} guest={}", Hero.of(h).gold(), Hero.of(g).gold());
+                    check(Hero.of(h).gold() == 0 && Hero.of(g).gold() == 73, "another player's death spent guest souls");
+                    signal("lossVerified");
                 }
                 default -> { return; }
             }
@@ -116,13 +160,20 @@ final class Pair {
         ClientPacketDistributor.sendToServer(reply);
     }
 
+    private static void disconnect(Minecraft mc) {
+        mc.level.disconnect(ClientLevel.DEFAULT_QUIT_MESSAGE);
+        mc.disconnectWithProgressScreen();
+        mc.setScreen(new TitleScreen());
+    }
+
     static void tick(Minecraft mc) {
         if (seen("abort")) { mc.stop(); return; }
         age++;
         if (age % 200 == 0) LogUtils.getLogger().info("PAIR waiting phase {} screen {} message {}", phase,
                 mc.screen == null ? "-" : mc.screen.getClass().getSimpleName(), StoryPayload.received);
-        if (!host && (phase == 0 || phase == 6)) {
-            if (!(mc.screen instanceof TitleScreen) || mc.getOverlay() != null || !seen(phase == 0 ? "local" : "host52")) return;
+        if (!host && (phase == 0 || phase == 6 || phase == 10)) {
+            String ready = phase == 0 ? "local" : phase == 6 ? "host52" : "death";
+            if (!(mc.screen instanceof TitleScreen) || mc.getOverlay() != null || !seen(ready)) return;
             connect(mc);
             phase++; age = 0;
             return;
@@ -174,6 +225,13 @@ final class Pair {
                 DevShotClient.shot(mc, "host52");
             }
             case 7 -> {
+                if (loss) {
+                    if (id != 51 || !story || !msg.canAnswer() || !msg.choices().isEmpty()) return;
+                    DevShotClient.shot(mc, "death");
+                    signal("death");
+                }
+            }
+            case 8 -> {
                 if (!seen("guestDone") || age < 40) return;
                 signal("hostDone");
                 mc.stop();
@@ -207,9 +265,7 @@ final class Pair {
             }
             case 5 -> {
                 if (age < 20) return;
-                mc.level.disconnect(ClientLevel.DEFAULT_QUIT_MESSAGE);
-                mc.disconnectWithProgressScreen();
-                mc.setScreen(new TitleScreen());
+                disconnect(mc);
                 signal("left");
             }
             case 7 -> {
@@ -222,6 +278,40 @@ final class Pair {
             }
             case 9 -> {
                 if (age < 20) return;
+                if (loss) {
+                    disconnect(mc);
+                    signal("left52");
+                } else {
+                    signal("guestDone");
+                    mc.stop();
+                    return;
+                }
+            }
+            case 11 -> {
+                if (id != 51 || !story || age < 20) return;
+                check(!msg.canAnswer() && msg.choices().isEmpty(), "guest reads death message");
+                first = msg.prompt();
+                DevShotClient.shot(mc, "readDeath");
+                signal("readDeath");
+            }
+            case 12 -> {
+                if (!story || !msg.canAnswer() || age < 20) return;
+                check(msg.prompt() != first && msg.choices().isEmpty(), "guest receives death message");
+                DevShotClient.shot(mc, "answerDeath");
+                signal("answerDeath");
+            }
+            case 13 -> {
+                if (age < 20) return;
+                check(story && msg.canAnswer(), "death prompt lost before answer");
+                answer(msg);
+            }
+            case 14 -> {
+                if (id != 101 || story || age < 100) return;
+                DevShotClient.shot(mc, "library");
+                signal("library");
+            }
+            case 15 -> {
+                if (age < 20 || !seen("lossVerified")) return;
                 signal("guestDone");
                 mc.stop();
             }

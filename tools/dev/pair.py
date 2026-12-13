@@ -15,7 +15,9 @@ from pathlib import Path
 here = Path(__file__).resolve().parent
 args = argparse.ArgumentParser(description=__doc__)
 args.add_argument('--repo', type=Path, default=here.parents[1], help='checkout root')
-repo = args.parse_args().repo.resolve()
+args.add_argument('--loss', action='store_true', help='also rejoin a death prompt with personal souls')
+options = args.parse_args()
+repo = options.repo.resolve()
 mod = repo / 'mod'
 template = mod / 'run/gametestserver/gametestworld'
 artifacts = Path('build/moddev/artifacts')
@@ -24,6 +26,8 @@ for path in (template / 'level.dat', mod / assets, repo / 'out/maps/Map051.vox',
              repo / 'out/maps/Map052.vox', repo / 'gamedata/Data/Map051.rvdata2'):
     if not path.is_file():
         raise SystemExit(f'Missing {path}')
+if options.loss and not (repo / 'out/maps/Map101.vox').is_file():
+    raise SystemExit('The loss scenario needs the Library map (101)')
 if template.is_symlink() or any(f.is_symlink() for f in template.rglob('*')):
     raise SystemExit('The test world template must not include symlinks')
 # Use the cached distribution directly: gradlew itself may download before --offline takes effect.
@@ -80,6 +84,7 @@ def stage(role):
             programArguments.addAll '--username', 'Bs2{role}', '--width', '854', '--height', '480'
             systemProperty 'pair.dir', project.file('..').canonicalPath
             systemProperty 'pair.host', '{str(host).lower()}'
+            systemProperty 'pair.loss', '{str(options.loss).lower()}'
             systemProperty 'pair.port', '{port}'
             jvmArguments.addAll '-Xmx3G', '-XX:ActiveProcessorCount=2'
     """
@@ -143,7 +148,13 @@ try:
     for key in ['both', 'guest51', 'left', 'handoff', 'reward', 'moved', 'guest52', 'host52', 'verified', 'guestDone', 'hostDone']:
         if not (root / key).exists():
             raise RuntimeError(key)
-    for role, shots in [('Host', ['reader', 'handoff', 'host52']), ('Guest', ['owner', 'guest52'])]:
+    frames = {'Host': ['reader', 'handoff', 'host52'], 'Guest': ['owner', 'guest52']}
+    if options.loss:
+        if not (root / 'lossVerified').exists():
+            raise RuntimeError('Missing loss verification')
+        frames['Host'].append('death')
+        frames['Guest'].extend(['readDeath', 'answerDeath', 'library'])
+    for role, shots in frames.items():
         for shot in shots:
             png = root / role / 'run/screenshots' / ('bs2mc_' + shot + '.png')
             if not png.read_bytes().startswith(b'\x89PNG\r\n\x1a\n'):

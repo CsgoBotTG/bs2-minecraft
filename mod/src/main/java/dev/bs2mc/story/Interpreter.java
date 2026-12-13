@@ -201,6 +201,7 @@ public final class Interpreter {
     private static final class Frame {
         final List<Cmd> list;
         final int mapId, eventId;
+        boolean deathPaid;
         int index;
         final Map<Integer, Integer> branch = new HashMap<>();
         /** The end (404) of a choice picked from joined ones -> past the last of them. */
@@ -210,6 +211,24 @@ public final class Interpreter {
             this.list = list;
             this.mapId = mapId;
             this.eventId = eventId;
+        }
+
+        /** Both a live call and a restored parent point just past 117. PartyDeath already charged a 603 loss. */
+        Frame child(StoryData.Common ce) {
+            Frame child = new Frame(ce.list(), mapId, eventId);
+            if (ce.id() == PartyDeath.DEATH_EVENT) {
+                int depth = list.get(index - 1).indent();
+                for (int i = index - 2; i >= 0 && depth > 0; i--) {
+                    Cmd cmd = list.get(i);
+                    if (cmd.indent() >= depth) continue;
+                    depth = cmd.indent();
+                    if (cmd.code() == 603 && branch.getOrDefault(depth, -1) == 2) {
+                        child.deathPaid = true;
+                        break;
+                    }
+                }
+            }
+            return child;
         }
     }
 
@@ -322,7 +341,7 @@ public final class Interpreter {
             if (f.index == 0 || f.list.get(f.index - 1).code() != 117) return false;
             StoryData.Common ce = StoryData.common(f.list.get(f.index - 1).i(0));
             if (ce == null) return false;
-            stack.push(new Frame(ce.list(), f.mapId, f.eventId));
+            stack.push(f.child(ce));
         }
         return false;
     }
@@ -526,7 +545,7 @@ public final class Interpreter {
                 StoryData.Common ce = StoryData.common(c.i(0));
                 f.index++;
                 if (ce != null && stack.size() < 100 && (ce.id() != 1 || host.rest()))
-                    stack.push(new Frame(ce.list(), f.mapId, f.eventId));
+                    stack.push(f.child(ce));
                 return;
             }
             case 119 -> {
@@ -546,6 +565,7 @@ public final class Interpreter {
             case 123 -> s.setSelf(f.mapId, f.eventId, c.s(0), c.i(1) == 0);
             case 125 -> {
                 int n = (c.i(0) == 0 ? 1 : -1) * operand(c.i(1), c.i(2), s);
+                if (n < 0 && f.deathPaid) break;
                 if (n < 0 && !host.chargeDeathGold()) {
                     var death = StoryData.common(PartyDeath.DEATH_EVENT);
                     if (death != null && f.list == death.list()) break;

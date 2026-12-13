@@ -157,7 +157,7 @@ public final class PartyWipeGameTest {
                     && host.story.sw(28) && host.story.sw(127) && host.story.sw(128), "first visit bypassed");
             host.story.add('g', 0, 23);
             host.story.setVar(31, 1);
-            // The 603 loss branch invokes CE11 inside a map event, without the ordinary wipe override.
+            // A direct 117 outside a 603 branch still needs to charge the speaker, unless the penalty is off.
             var loss = new Interpreter(host, 51, 13, List.of(new StoryData.Cmd(117, 0, List.of(11))));
             for (int i = 0; i < 500 && loss.running(); i++) {
                 loss.tick();
