@@ -167,7 +167,11 @@ public final class DevShotClient {
             }
             case "duel" -> {
                 if (duel == null) duel = new DevShotDuel(Integer.parseInt(args[1]));
-                if (!duel.tick(mc)) return;
+                if (!duel.tick(mc)) {
+                    String frame = duel.sample();
+                    if (frame != null) shot(mc, frame);
+                    return;
+                }
                 duel = null;
             }
             case "hero" -> {

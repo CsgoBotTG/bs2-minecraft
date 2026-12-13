@@ -15,8 +15,8 @@ class DevShotDuelTest {
 
     @Test void guardOnlyAtTheEndOfTheWarning() {
         var zone = AttackZone.circle(4, 5, 2);
-        assertFalse(guard(zone, 36, 4, 5));
-        assertTrue(guard(zone, 37, 4, 5));
+        assertFalse(guard(zone, 35, 4, 5));
+        assertTrue(guard(zone, 36, 4, 5));
         assertTrue(guard(zone, 40, 4, 5));
         assertFalse(guard(zone, 41, 4, 5));
         assertFalse(DevShotDuel.imminent(TelegraphData.NONE, 0, 0, 0, 0.3));

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Adventure from newgame through the locked door. Four client launches in a disposable world.
 # Use --cheshire for the full meadow route, the stairs and the gift across seven launches.
+# Use --arena after --cheshire, then --boss (both resume the disposable save).
 # Use --reload for three launches interrupted at two prologue rewards/transfers.
 # Keep screenshots, saves and logs local. See docs/CODEX-CLOUD.md.
 set -euo pipefail
@@ -8,14 +9,16 @@ here=$(cd "$(dirname "$0")" && pwd)
 cheshire=false
 meadow=false
 reload=false
+resume=
 case ${1:-} in
   --meadow) meadow=true; shift ;;
   --cheshire) meadow=true; cheshire=true; shift ;;
+  --arena|--boss) resume=${1#--}; shift ;;
   --reload) reload=true; shift ;;
 esac
 verify=false
 if [[ ${1:-} == --verify ]]; then
-  [[ $# == 2 && -d $2 ]] || { echo "usage: $0 [--meadow|--cheshire|--reload] --verify LOG_DIR" >&2; exit 2; }
+  [[ $# == 2 && -d $2 ]] || { echo "usage: $0 [--meadow|--cheshire|--arena|--boss|--reload] --verify LOG_DIR" >&2; exit 2; }
   logs=$2
   verify=true
 else
@@ -47,6 +50,72 @@ run_stage() {
   require_line 'devShot: done, closing'
   require_line 'BUILD SUCCESSFUL'
 }
+
+# Continue only on a copy of the test save left by the preceding run.
+if [[ $resume == arena ]]; then
+  run_stage approach -1 -PshotSideTick=480 \
+    '-PshotPlay=map 51;look 180 4;left 64;wait 14;shot;walk 50;wait 14;shot;look 180 0;wait 15;shot'
+  require_line 'map 51 cell 29,60'
+  require_line 'map 51 cell 18,52'
+
+  check_fight() {
+    require_line "BS2 story: map 51 event $1 "
+    require_line 'devShot: duel ended after '
+    require_line "[CHAT] Hero: actor 3, Lv 1 (EXP 0), souls $2;"
+    require_value 'switch 28 = off'
+    require_value 'variable 39 = 0'
+  }
+  run_stage e13 -1 -PshotSideTick=740 -PshotCmdTick=670 \
+    '-PshotCmd=bs2 story;bs2 hero;bs2 switch 28;bs2 var 39;bs2 var 31' \
+    '-PshotPlay=map 51;look 180 4;walk 27;wait 15;shot;duel 1;wait 50;shot'
+  check_fight 13 1048
+  run_stage e14 -1 -PshotSideTick=785 -PshotCmdTick=701 '-PshotCmd=bs2 story;bs2 hero;bs2 switch 28;bs2 var 39' \
+    '-PshotPlay=map 51;look 180 4;wait 10;shot;walk 79;wait 22;shot;duel 1;wait 30;shot;look 180 3;wait 28;shot'
+  check_fight 14 1096
+  run_stage e16 -1 -PshotSideTick=795 -PshotCmdTick=720 '-PshotCmd=bs2 story;bs2 hero;bs2 switch 28;bs2 var 39' \
+    '-PshotPlay=map 51;look 180 3;walk 26;wait 24;shot;duel 5;wait 30;shot;look 180 3;wait 25;shot'
+  check_fight 16 1434
+  run_stage gates -1 -PshotSideTick=790 -PshotCmdTick=722 '-PshotCmd=bs2 story;bs2 hero;bs2 switch 29;bs2 switch 56;bs2 var 11' \
+    '-PshotPlay=map 51;look 180 5;right 2;wait 12;shot;walk 64;wait 14;shot;talk;wait 65;shot;look 180 5;wait 5;talk;wait 65;shot;look 180 5;wait 5;talk;wait 65;shot;look 180 5;wait 5;talk;map 52;wait 88;shot'
+  for id in 30 31 32 33; do
+    require_line "BS2 story: map 51 event $id "
+  done
+  require_line 'BS2: party to map 52 cell 18,39'
+  require_value 'switch 29 = on'
+  require_value 'switch 56 = off'
+  require_value 'variable 11 = 0'
+  echo 'Arena approach passed'
+  exit 0
+fi
+if [[ $resume == boss ]]; then
+  run_stage encounter -1 -PshotSideTick=8650 -PshotCmdTick=1000 '-PshotCmd=bs2 story;bs2 hero;bs2 switch 29;bs2 switch 56;bs2 var 11' \
+    '-PshotPlay=map 52;look 180 6;walk 58;wait 10;shot;walk 10;wait 12;reply 0;wait 50;shot;walk 16;wait 90;shot;wait 36;shot;duel 185;wait 40;shot;reply 0;wait 125;shot;stop'
+  require_line 'map 52 cell 18,39'
+  require_line 'BS2 story: map 52 event 22 '
+  require_line 'BS2 story: map 52 event 23 '
+  require_line 'devShot: duel enemy 185 hp '
+  require_line 'BS2 story: troop command 336 on member 0 ([0, 184])'
+  require_line 'BS2 story: troop command 334 on member 0 ([-1])'
+  require_line 'BS2 story: troop command 339 on member 0 ([0, 0, 52, -1])'
+  require_line 'devShot: duel enemy 184 hp '
+  require_line 'devShot: duel ended after '
+  if grep -Fq 'BS2: party to map 101 ' "$log"; then
+    echo 'The hero lost. Restore a copy from the arena entrance to retry.' >&2
+    exit 1
+  fi
+  run_stage outcome -1 -PshotSideTick=360 -PshotCmdTick=265 '-PshotCmd=bs2 story;bs2 hero;bs2 switch 7;bs2 switch 28;bs2 switch 56;bs2 var 11;bs2 var 39;bs2 item 49 0' \
+    '-PshotPlay=map 52;look 180 4;wait 35;shot;wait 90;shot'
+  require_value 'BS2: no story event runs'
+  require_value 'switch 7 = off'
+  require_value 'switch 28 = off'
+  require_value 'switch 56 = on'
+  require_line '[CHAT] Hero: actor 3, Lv 1 (EXP 0), souls 6434;'
+  require_value 'variable 11 = 1'
+  require_value 'variable 39 = 0'
+  require_value 'BS2: item 49 x1'
+  echo 'Boss victory persisted'
+  exit 0
+fi
 
 origin='map 7;reply 0;name Алиса;wait 10;shot;reply 0;name Эдгар;reply 1;name Генри;reply 0;reply 0;reply 0;reply 0;wait 25;shot;reply 0;wait 35;look 135 6;walk 11;wait 12;shot;talk;reply 0;reply 0'
 to_meadow='reply 0;reply 1;reply 0;reply 0;reply 0;reply 0;reply 0;map 110;wait 45;shot'
