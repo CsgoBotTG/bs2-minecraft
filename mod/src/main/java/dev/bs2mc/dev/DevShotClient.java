@@ -43,7 +43,8 @@ public final class DevShotClient {
         }
         // count only once the loading screen is gone (software rendering in the cloud loads slowly); give up after 2 min
         boolean blocking = mc.screen != null && !(mc.screen instanceof dev.bs2mc.client.StoryScreen)
-                && !(mc.screen instanceof dev.bs2mc.client.MenuScreen);
+                && !(mc.screen instanceof dev.bs2mc.client.MenuScreen)
+                && !(mc.screen instanceof dev.bs2mc.client.TravelScreen);
         if (blocking && waited % 200 == 0) LOGGER.info("devShot: waiting on screen {}", mc.screen.getClass().getName());
         if (blocking && ++waited < 2400) return;
         ticks++;
@@ -178,6 +179,20 @@ public final class DevShotClient {
                 if (mc.screen != null) return;
                 net.neoforged.neoforge.client.network.ClientPacketDistributor.sendToServer(
                         new dev.bs2mc.net.MenuPickPayload("hero", -2));
+            }
+            case "travel" -> {
+                if (!(mc.screen instanceof dev.bs2mc.client.TravelScreen screen)) return;
+                int key = switch (args[1]) {
+                    case "up" -> org.lwjgl.glfw.GLFW.GLFW_KEY_UP;
+                    case "down" -> org.lwjgl.glfw.GLFW.GLFW_KEY_DOWN;
+                    case "go" -> org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER;
+                    case "cancel" -> org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE;
+                    default -> throw new IllegalArgumentException("Unknown travel key " + args[1]);
+                };
+                if (!screen.keyPressed(new net.minecraft.client.input.KeyEvent(key, 0, 0)))
+                    throw new IllegalStateException("Travel screen did not handle " + args[1]);
+                if (mc.screen == screen && (args[1].equals("go") || args[1].equals("cancel")))
+                    throw new IllegalStateException("Travel screen stayed open after " + args[1]);
             }
             case "menu", "pick", "close" -> {
                 if (!(mc.screen instanceof dev.bs2mc.client.MenuScreen screen)) return;

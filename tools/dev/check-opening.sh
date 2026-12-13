@@ -2,6 +2,7 @@
 # Adventure from newgame through the locked door. Four client launches in a disposable world.
 # Use --cheshire for the full meadow route, the stairs and the gift across seven launches.
 # Use --arena after --cheshire, then --boss (both resume the disposable save).
+# Use --lutwidge after winning on 52 or --library after a first loss (see prerequisites in CODEX-CLOUD.md).
 # Use --reload for three launches interrupted at two prologue rewards/transfers.
 # Keep screenshots, saves and logs local. See docs/CODEX-CLOUD.md.
 set -euo pipefail
@@ -13,12 +14,12 @@ resume=
 case ${1:-} in
   --meadow) meadow=true; shift ;;
   --cheshire) meadow=true; cheshire=true; shift ;;
-  --arena|--boss) resume=${1#--}; shift ;;
+  --arena|--boss|--lutwidge|--library) resume=${1#--}; shift ;;
   --reload) reload=true; shift ;;
 esac
 verify=false
 if [[ ${1:-} == --verify ]]; then
-  [[ $# == 2 && -d $2 ]] || { echo "usage: $0 [--meadow|--cheshire|--arena|--boss|--reload] --verify LOG_DIR" >&2; exit 2; }
+  [[ $# == 2 && -d $2 ]] || { echo "usage: $0 [--meadow|--cheshire|--arena|--boss|--lutwidge|--library|--reload] --verify LOG_DIR" >&2; exit 2; }
   logs=$2
   verify=true
 else
@@ -52,6 +53,71 @@ run_stage() {
 }
 
 # Continue only on a copy of the test save left by the preceding run.
+if [[ $resume == lutwidge ]]; then
+  run_stage north -1 -PshotSideTick=635 -PshotCmdTick=560 \
+    '-PshotCmd=bs2 story;bs2 hero;bs2 switch 7;bs2 switch 56;bs2 var 11;bs2 var 4;bs2 switch 457;bs2 switch 459' \
+    '-PshotPlay=map 52;look 180 5;wait 14;shot;walk 95;wait 15;shot;walk 16;wait 40;shot;map 2;wait 96;shot'
+  require_line 'BS2 story: map 52 event 18 '
+  require_line 'BS2: party to map 2 cell 70,26'
+  require_value 'switch 56 = on'
+  require_value 'variable 11 = 1'
+  run_stage south -1 -PshotSideTick=485 -PshotCmdTick=395 \
+    '-PshotCmd=bs2 story;bs2 hero;bs2 switch 56;bs2 var 11;bs2 switch 457;bs2 switch 458' \
+    '-PshotPlay=map 2;look 0 4;wait 14;shot;walk 8;wait 85;shot;map 52;wait 55;shot'
+  require_line 'BS2 story: map 2 event 9 '
+  require_line 'BS2: party to map 52 cell 18,7'
+  require_value 'switch 56 = on'
+  require_value 'variable 11 = 1'
+  require_line '[CHAT] Hero: actor 3, Lv 1 (EXP 0), souls 6434;'
+  echo 'Lutwidge round trip passed'
+  exit 0
+fi
+if [[ $resume == library ]]; then
+  run_stage library -1 -PshotSideTick=650 -PshotCmdTick=567 \
+    '-PshotCmd=bs2 story;bs2 hero;bs2 item 1 0;bs2 item 2 0;bs2 var 1;bs2 var 2;bs2 var 11;bs2 var 39;bs2 switch 51' \
+    '-PshotPlay=map 101;look 0 6;wait 12;shot;walk 6;wait 12;shot;talk;wait 18;shot;talk;wait 12;look 180 5;walk 18;wait 12;shot;left 12;wait 12;shot;walk 29;wait 12;shot;left 35;wait 12;shot;look 180 6;wait 10;shot;talk;wait 30;shot'
+  require_line 'map 101 cell 21,32'
+  require_line 'BS2 story: map 101 event 8 '
+  require_line 'BS2 story: map 101 event 5 '
+  require_value 'BS2: item 1 x1'
+  require_value 'BS2: item 2 x1'
+  require_value 'variable 1 = 1'
+  require_value 'variable 2 = 1'
+  require_value 'variable 11 = 0'
+  require_value 'variable 39 = 1'
+  require_value 'switch 51 = off'
+  run_stage gift500 -1 -PshotSideTick=585 -PshotCmdTick=526 \
+    '-PshotCmd=bs2 story;bs2 hero;bs2 switch 51;bs2 switch 236;bs2 var 11;bs2 var 39' \
+    '-PshotPlay=map 101;look 180 10;wait 15;shot;talk;wait 12;shot;reply 0;reply 0;reply 0;reply 0;wait 25;talk;wait 20;shot;reply 0;menu shop;wait 16;shot;close;wait 22;shot;reply 0;reply 0;wait 44;shot;talk;reply 0;menu shop;wait 15;shot;close;wait 38;shot'
+  require_value 'switch 51 = on'
+  require_value 'switch 236 = on'
+  require_line '[CHAT] Hero: actor 3, Lv 1 (EXP 0), souls 500;'
+  run_stage rest -1 -PshotSideTick=725 -PshotCmdTick=645 \
+    '-PshotCmd=bs2 story;bs2 hero;bs2 item 3 0;bs2 item 30 0;bs2 switch 236;bs2 var 29;bs2 var 30;bs2 var 31;bs2 switch 127;bs2 switch 128' \
+    '-PshotPlay=map 101;look 180 10;wait 12;shot;talk;reply 0;menu shop;wait 10;pick 0;wait 10;shot;pick 1;wait 10;shot;close;wait 32;shot;right 35;wait 12;shot;walk 23;wait 12;shot;right 12;wait 12;shot;talk;wait 28;shot;reply 0;wait 34;shot;talk;wait 30;shot;reply 1;wait 45;shot'
+  require_line '[CHAT] Hero: actor 3, Lv 1 (EXP 0), souls 0;'
+  require_value 'BS2: item 3 x1'
+  require_value 'BS2: item 30 x1'
+  require_value 'switch 236 = on'
+  require_line 'BS2 story: map 101 event 2 '
+  require_value 'variable 29 = 21'
+  require_value 'variable 30 = 21'
+  require_value 'variable 31 = 101'
+  require_value 'switch 127 = on'
+  require_value 'switch 128 = on'
+  run_stage travel -1 -PshotSideTick=715 -PshotCmdTick=636 \
+    '-PshotCmd=bs2 story;bs2 hero;bs2 switch 127;bs2 switch 128;bs2 var 29;bs2 var 30;bs2 var 31' \
+    '-PshotPlay=map 101;look 180 10;wait 18;shot;talk;reply 0;wait 20;shot;travel cancel;wait 30;shot;talk;reply 0;wait 24;shot;travel down;wait 15;shot;travel go;wait 140;shot;map 1;wait 38;shot'
+  [[ $(grep -Fc 'BS2 story: map 101 event 2 ' "$log") == 2 ]] || { echo 'Missed cancellation' >&2; exit 1; }
+  require_line 'BS2: party to map 1 cell 20,59'
+  require_value 'variable 29 = 20'
+  require_value 'variable 30 = 59'
+  require_value 'variable 31 = 1'
+  require_value 'BS2: no story event runs'
+  echo 'Library and bonfire travel passed'
+  exit 0
+fi
+
 if [[ $resume == arena ]]; then
   run_stage approach -1 -PshotSideTick=480 \
     '-PshotPlay=map 51;look 180 4;left 64;wait 14;shot;walk 50;wait 14;shot;look 180 0;wait 15;shot'
