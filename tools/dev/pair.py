@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""Exercise dialogue ownership and rejoining with two local NeoForge development clients."""
+import argparse
+import ctypes
+import os
+import re
+import shutil
+import signal
+import socket
+import subprocess as sp
+import tempfile
+import time
+from pathlib import Path
+
+here = Path(__file__).resolve().parent
+args = argparse.ArgumentParser(description=__doc__)
+args.add_argument('--repo', type=Path, default=here.parents[1], help='checkout root')
+repo = args.parse_args().repo.resolve()
+mod = repo / 'mod'
+template = mod / 'run/gametestserver/gametestworld'
+artifacts = Path('build/moddev/artifacts')
+assets = Path('build/moddev/minecraft_assets.properties')
+for path in (template / 'level.dat', mod / assets, repo / 'out/maps/Map051.vox',
+             repo / 'out/maps/Map052.vox', repo / 'gamedata/Data/Map051.rvdata2'):
+    if not path.is_file():
+        raise SystemExit(f'Missing {path}')
+if template.is_symlink() or any(f.is_symlink() for f in template.rglob('*')):
+    raise SystemExit('The test world template must not include symlinks')
+# Use the cached distribution directly: gradlew itself may download before --offline takes effect.
+wrapper = (mod / 'gradle/wrapper/gradle-wrapper.properties').read_text()
+version = re.search(r'gradle-([\d.]+)-bin\.zip', wrapper).group(1)
+cache = Path(os.environ.get('GRADLE_USER_HOME', Path.home() / '.gradle'))
+gradle = next(cache.glob(f'wrapper/dists/gradle-{version}-bin/*/gradle-{version}/bin/gradle'), None)
+if not gradle or not (mod / artifacts).is_dir():
+    raise SystemExit('Prime the Gradle, NeoForge and Minecraft caches first')
+os.umask(0o077)
+root = Path(tempfile.mkdtemp(prefix='bs2-pair-')).resolve()
+print(f'Test directory: {root}', flush=True)
+with socket.socket() as sock:
+    sock.bind(('127.0.0.1', 0))
+    port = sock.getsockname()[1]
+
+
+def edit(path, pairs):
+    data = path.read_text()
+    for key, value in pairs:
+        if data.count(key) != 1:
+            raise RuntimeError(f'Expected one occurrence of {key} in {path}')
+        data = data.replace(key, value)
+    path.write_text(data)
+
+
+def stage(role):
+    project = root / role
+    project.mkdir()
+    host = role == 'Host'
+    shutil.copytree(mod / 'gradle', project / 'gradle')
+    for name in ['gradle.properties', 'build.gradle', 'settings.gradle']:
+        shutil.copy2(mod / name, project / name)
+    # NeoForm refreshes the manifest even with Gradle --offline. Reuse the prepared local artifacts.
+    shutil.copytree(mod / artifacts, project / artifacts)
+    shutil.copyfile(mod / assets, project / assets)
+    shutil.copytree((mod if host else root / 'Host') / 'src', project / 'src')
+    run = project / 'run'
+    run.mkdir()
+    if host:
+        shutil.copytree(template, run / 'saves/bs2shot')
+        dev = project / 'src/main/java/dev/bs2mc/dev'
+        shutil.copyfile(here / 'Pair.java', dev / 'Pair.java')
+        # Reuse the backup prompt handling and PNG helper only in this temporary copy.
+        condition = 'if (mc.level == null || mc.player == null) {'
+        edit(dev / 'DevShotClient.java', [
+            ('private static void shot(', 'static void shot('),
+            ('if (DevShot.ON) NeoForge.', 'Pair.register();\n        if (DevShot.ON) NeoForge.'),
+            (condition, 'if (DevShot.ON) { Pair.tick(mc); return; }\n        ' + condition),
+        ])
+    (run / 'options.txt').write_text('onboardAccessibility:false\npauseOnLostFocus:false\nenableVsync:false\n'
+                                     'renderDistance:3\nsimulationDistance:5\nmaxFps:30\nguiScale:2\ntutorialStep:none\n')
+    extra = f"""
+            programArguments.addAll '--username', 'Bs2{role}', '--width', '854', '--height', '480'
+            systemProperty 'pair.dir', project.file('..').canonicalPath
+            systemProperty 'pair.host', '{str(host).lower()}'
+            systemProperty 'pair.port', '{port}'
+            jvmArguments.addAll '-Xmx3G', '-XX:ActiveProcessorCount=2'
+    """
+    target = "programArguments.addAll '--quickPlaySingleplayer', 'bs2shot'"
+    edit(project / 'build.gradle', [
+        ("systemProperty 'bs2mc.gameDir', file('../gamedata').absolutePath\n            systemProperty 'bs2mc.mapsDir', file('../out/maps').absolutePath",
+         "systemProperty 'bs2mc.gameDir', project.property('pairRepo') + '/gamedata'\n            systemProperty 'bs2mc.mapsDir', project.property('pairRepo') + '/out/maps'"),
+        (target, (target if host else '') + extra)
+    ])
+
+
+def sockets():
+    lines = sp.check_output(['ss', '-ltnH', 'sport', '=', str(port)], text=True)
+    return [line.split()[3] for line in lines.splitlines()]
+
+
+def launch(role):
+    folder = root / role
+    cmd = ['xvfb-run', '-a', '-s', '-screen 0 1024x640x24 -nolisten tcp', str(gradle),
+           '--offline', '--no-daemon', '--max-workers=2', '-x', 'createMinecraftArtifacts',
+           '-x', 'downloadAssets', '--console=plain', 'runClientShot', '-PshotMap=-1', f'-PpairRepo={repo}']
+    env = dict(os.environ, LC_ALL='C.UTF-8', LIBGL_ALWAYS_SOFTWARE='1', LP_NUM_THREADS='2',
+               ALSOFT_DRIVERS='null', TMPDIR=str(folder))
+    with open(root / f'{role}.log', 'wb') as log:
+        procs[role] = sp.Popen(cmd, cwd=folder, env=env, stdout=log, stderr=sp.STDOUT, start_new_session=True)
+
+
+def stop(sig, _):
+    raise SystemExit(sig)
+
+
+signal.signal(signal.SIGTERM, stop)
+procs = {}
+stage('Host')
+stage('Guest')
+# Reap descendants of xvfb-run in Linux containers without init.
+if ctypes.CDLL(None).prctl(36, 1, 0, 0, 0):
+    raise RuntimeError('PR_SET_CHILD_SUBREAPER')
+try:
+    launch('Host')
+    deadline = time.monotonic() + 420
+    while time.monotonic() < deadline:
+        if (root / 'listening').exists() and 'Guest' not in procs:
+            bound = sockets()
+            print('Listener', bound, flush=True)
+            if bound not in ([f'127.0.0.1:{port}'], [f'[::ffff:127.0.0.1]:{port}']):
+                raise RuntimeError('Loopback binding not verified')
+            (root / 'local').touch()
+            launch('Guest')
+        if (root / 'abort').exists():
+            raise RuntimeError('Aborted')
+        for role, proc in procs.items():
+            done = root / (role.lower() + 'Done')
+            if proc.poll() is not None and (proc.returncode or not done.exists()):
+                raise RuntimeError(f'{role} exited {proc.returncode}, check {root / (role + ".log")}')
+        if len(procs) == 2 and all(p.poll() == 0 for p in procs.values()):
+            break
+        time.sleep(1)
+    else:
+        raise TimeoutError(root)
+    for key in ['both', 'guest51', 'left', 'handoff', 'reward', 'moved', 'guest52', 'host52', 'verified', 'guestDone', 'hostDone']:
+        if not (root / key).exists():
+            raise RuntimeError(key)
+    for role, shots in [('Host', ['reader', 'handoff', 'host52']), ('Guest', ['owner', 'guest52'])]:
+        for shot in shots:
+            png = root / role / 'run/screenshots' / ('bs2mc_' + shot + '.png')
+            if not png.read_bytes().startswith(b'\x89PNG\r\n\x1a\n'):
+                raise RuntimeError(png)
+    if sockets():
+        raise RuntimeError('Listener still active')
+    print('PASS', root)
+finally:
+    if any(p.poll() is None for p in procs.values()):
+        (root / 'abort').touch()
+        for p in procs.values():
+            try:
+                p.wait(timeout=20)
+            except sp.TimeoutExpired:
+                os.killpg(p.pid, signal.SIGTERM)
+                try:
+                    p.wait(timeout=5)
+                except sp.TimeoutExpired:
+                    os.killpg(p.pid, signal.SIGKILL)
+                    p.wait()
+    for i in range(20):
+        try:
+            while os.waitpid(-1, os.WNOHANG)[0]:
+                pass
+        except ChildProcessError:
+            break
+        time.sleep(.25)
