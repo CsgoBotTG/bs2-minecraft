@@ -44,6 +44,9 @@ public final class Interpreter {
         /** CE11's variable transfer. False uses the game's destination, including scripted losses. */
         default boolean returnToBonfire() { return false; }
 
+        /** CE11 normally spends the speaker's souls. A party wipe already handled every player's penalty. */
+        default boolean chargeDeathGold() { return true; }
+
         default void note(String s) {}
 
         default void senChanged(int value, int delta) {}
@@ -215,6 +218,10 @@ public final class Interpreter {
     private final Random random = new Random();
     public final int mapId, eventId;
     private int waitTicks;
+    private record Transfer(int map, int x, int y, int direction) {}
+    private Transfer pendingTransfer;
+    // Scene_Map: fade out 30 frames, hold 15, fade in 30. Server ticks are three frames.
+    private static final int TRANSFER_FADE = 10, TRANSFER_HOLD = 5;
     private boolean awaiting;          // a message or choice on the players' screens
     private int choiceIndent = -1;     // the 102 that the awaited answer is for
     private int nameActor, nameMax;    // the actor a name input (303) on screen names (0: none), most characters
@@ -243,40 +250,57 @@ public final class Interpreter {
 
     /** Across a server stop only plain data survives, never the host, entities or command lists. */
     public BattleCheckpoint checkpoint(int arena, int source, int troopId) {
-        var frames = new ArrayList<BattleCheckpoint.Cursor>();
-        for (Frame f : stack.reversed())
-            frames.add(new BattleCheckpoint.Cursor(f.index, BattleCheckpoint.Cursor.layout(f.list),
-                    Map.copyOf(f.branch), Map.copyOf(f.jumps)));
-        return new BattleCheckpoint(arena, mapId, eventId, source, troopId, List.copyOf(frames),
+        return new BattleCheckpoint(arena, mapId, eventId, source, troopId, cursors(),
                 adultDepth, adultIndent, List.of(), List.of());
+    }
+
+    List<BattleCheckpoint.Cursor> cursors() {
+        var frames = new ArrayList<BattleCheckpoint.Cursor>();
+        for (Frame f : stack.reversed()) {
+            int index = f.index;
+            // While the death message is open the interpreter already points past its lines.
+            if (awaiting && f == stack.peek()) {
+                int at = index - 1;
+                while (at >= 0 && f.list.get(at).code() == 401) at--;
+                if (at >= 0 && f.list.get(at).code() == 101) index = at;
+            }
+            frames.add(new BattleCheckpoint.Cursor(index, BattleCheckpoint.Cursor.layout(f.list),
+                    Map.copyOf(f.branch), Map.copyOf(f.jumps)));
+        }
+        return List.copyOf(frames);
     }
 
     /** Rebuild the call stack without replaying any command before the battle. Reject outdated positions. */
     public static Interpreter resumeBattle(Host host, BattleCheckpoint saved, List<Cmd> root) {
-        if (saved.frames().isEmpty() || saved.frames().size() > 100) return null;
         Interpreter in = new Interpreter(host, saved.map(), saved.event(), root);
+        if (!in.restoreStack(saved.frames())) return null;
+        Frame f = in.stack.peek();
+        Cmd c = f.list.get(f.index);
+        if (c.code() != 301 || (c.i(0) == 0 && c.i(1) != saved.troop())) return null;
+        in.resumedTroop = saved.troop();
         in.adultDepth = saved.adultDepth();
         in.adultIndent = saved.adultIndent();
-        for (BattleCheckpoint.Cursor cursor : saved.frames()) {
-            Frame f = in.stack.peek();
+        return in;
+    }
+
+    /** Restore a fresh interpreter only. Callers discard it if its command lists have changed. */
+    boolean restoreStack(List<BattleCheckpoint.Cursor> frames) {
+        if (frames.isEmpty() || frames.size() > 100) return false;
+        for (BattleCheckpoint.Cursor cursor : frames) {
+            Frame f = stack.peek();
             if (cursor.index() < 0 || cursor.index() >= f.list.size()
-                    || cursor.layout() != BattleCheckpoint.Cursor.layout(f.list)) return null;
-            for (int to : cursor.jumps().values()) if (to < 0 || to > f.list.size()) return null;
+                    || cursor.layout() != BattleCheckpoint.Cursor.layout(f.list)) return false;
+            for (int to : cursor.jumps().values()) if (to < 0 || to > f.list.size()) return false;
             f.index = cursor.index();
             f.branch.putAll(cursor.branches());
             f.jumps.putAll(cursor.jumps());
-            if (in.stack.size() == saved.frames().size()) {
-                Cmd c = f.list.get(f.index);
-                if (c.code() != 301 || (c.i(0) == 0 && c.i(1) != saved.troop())) return null;
-                in.resumedTroop = saved.troop();
-                return in;
-            }
-            if (f.index == 0 || f.list.get(f.index - 1).code() != 117) return null;
+            if (stack.size() == frames.size()) return true;
+            if (f.index == 0 || f.list.get(f.index - 1).code() != 117) return false;
             StoryData.Common ce = StoryData.common(f.list.get(f.index - 1).i(0));
-            if (ce == null) return null;
-            in.stack.push(new Frame(ce.list(), f.mapId, f.eventId));
+            if (ce == null) return false;
+            stack.push(new Frame(ce.list(), f.mapId, f.eventId));
         }
-        return null;
+        return false;
     }
 
     /** A saved wipe was already decided. Continue the permitted loss branch without creating enemies again. */
@@ -361,6 +385,11 @@ public final class Interpreter {
     public void tick() {
         if (waitTicks > 0) {
             waitTicks--;
+            if (pendingTransfer != null && waitTicks == TRANSFER_HOLD + TRANSFER_FADE) {
+                Transfer t = pendingTransfer;
+                pendingTransfer = null;
+                host.transfer(t.map, t.x, t.y, t.direction);
+            }
             return;
         }
         for (int n = 0; n < PER_TICK && !awaiting && waitTicks == 0 && !stack.isEmpty() && !fighting(); n++) step();
@@ -491,6 +520,10 @@ public final class Interpreter {
             case 123 -> s.setSelf(f.mapId, f.eventId, c.s(0), c.i(1) == 0);
             case 125 -> {
                 int n = (c.i(0) == 0 ? 1 : -1) * operand(c.i(1), c.i(2), s);
+                if (n < 0 && !host.chargeDeathGold()) {
+                    var death = StoryData.common(PartyDeath.DEATH_EVENT);
+                    if (death != null && f.list == death.list()) break;
+                }
                 host.addGold(n);
                 if (s.sw(INFO_SWITCH)) host.info('g', 0, n);
             }
@@ -515,7 +548,14 @@ public final class Interpreter {
                 f.index++;
                 // Only the ordinary CE11 destination. The first Library visit and map 42 exception are direct.
                 if (!direct && c.i(1) == 31 && c.i(2) == 29 && c.i(3) == 30 && host.returnToBonfire()) return;
-                host.transfer(map, x, y, c.i(4));
+                int fade = c.i(5);
+                if (fade == 0 || fade == 1) {
+                    host.screen("transfer", new int[] {fade, TRANSFER_FADE, TRANSFER_HOLD}, "");
+                    pendingTransfer = new Transfer(map, x, y, c.i(4));
+                    waitTicks = TRANSFER_FADE * 2 + TRANSFER_HOLD;
+                } else {
+                    host.transfer(map, x, y, c.i(4));
+                }
                 return;
             }
             case 230 -> waitTicks = Math.max(1, (c.i(0) + 2) / 3);            // frames at 60 a second, ticks at 20

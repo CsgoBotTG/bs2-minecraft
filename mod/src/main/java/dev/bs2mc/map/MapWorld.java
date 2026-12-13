@@ -98,17 +98,21 @@ public final class MapWorld {
         var players = level.getServer().getPlayerList().getPlayers();
         boolean all = !players.isEmpty();
         for (ServerPlayer p : players) {
-            if (!moveOne(p, level, m, cx, cy, yaw)) all = false;
+            if (!moveOne(p, level, m, cx, cy, dir == 0 ? p.getYRot() : yaw, dir == 0 ? p.getXRot() : 0)) all = false;
         }
-        if (all) PartyPosition.get(level.getServer()).remember(m, cx, cy, yaw);
+        if (all) PartyPosition.get(level.getServer()).remember(m, cx, cy, dir == 0 ? players.getFirst().getYRot() : yaw);
         return all;
     }
 
     static boolean moveOne(ServerPlayer p, ServerLevel level, MapLayout m, int cx, int cy, float yaw) {
+        return moveOne(p, level, m, cx, cy, yaw, 0);
+    }
+
+    private static boolean moveOne(ServerPlayer p, ServerLevel level, MapLayout m, int cx, int cy, float yaw, float pitch) {
         int top = m.top(cx, cy);
         if (top == MapLayout.NO_TOP) top = m.oy() - 1;
         double px = m.ox() + cx * MapLayout.BLOCKS + 1.0, pz = m.oz() + cy * MapLayout.BLOCKS + 1.0;
-        if (!p.teleportTo(level, px, top + 1.0, pz, Set.of(), yaw, 0.0F, true)) return false;
+        if (!p.teleportTo(level, px, top + 1.0, pz, Set.of(), yaw, pitch, true)) return false;
         arrived(p, m, cx, cy);
         return true;
     }

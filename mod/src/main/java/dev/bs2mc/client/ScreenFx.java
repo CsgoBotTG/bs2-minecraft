@@ -50,6 +50,9 @@ public final class ScreenFx {
         final Ramp x = new Ramp(0), y = new Ramp(0), zx = new Ramp(100), zy = new Ramp(100), opacity = new Ramp(255);
     }
 
+    // Independent from commands 221/222. Finish locally even if the story is interrupted.
+    private static final Ramp transferOpacity = new Ramp(0);
+    private static int transferColor, transferHold, transferFade;
     private static final Ramp brightness = new Ramp(255);
     private static final Ramp[] tone = {new Ramp(0), new Ramp(0), new Ramp(0), new Ramp(0)};
     private static final Ramp flash = new Ramp(0);
@@ -77,6 +80,8 @@ public final class ScreenFx {
     private static void clear() {
         shakeLeft = 0;
         brightness.go(255, 0);
+        transferOpacity.go(0, 0);
+        transferHold = 0;
         for (Ramp r : tone) r.go(0, 0);
         flash.go(0, 0);
         pictures.clear();
@@ -85,6 +90,12 @@ public final class ScreenFx {
     private static void apply(ScreenPayload p) {
         switch (p.op()) {
             case "fade" -> brightness.go(p.arg(0), p.arg(1));
+            case "transfer" -> {
+                transferColor = p.arg(0) == 1 ? 0xFFFFFF : 0;
+                transferFade = p.arg(1);
+                transferHold = transferFade + p.arg(2);
+                transferOpacity.go(255, transferFade);
+            }
             case "tone" -> { for (int k = 0; k < 4; k++) tone[k].go(p.arg(k), p.arg(4)); }
             case "flash" -> {
                 flashColor = (p.arg(0) & 0xFF) << 16 | (p.arg(1) & 0xFF) << 8 | (p.arg(2) & 0xFF);
@@ -192,6 +203,8 @@ public final class ScreenFx {
     private static void tick() {
         if (shakeLeft > 0) { shakeLeft--; shakeTime++; }
         brightness.tick();
+        transferOpacity.tick();
+        if (transferHold > 0 && --transferHold == 0) transferOpacity.go(0, transferFade);
         for (Ramp r : tone) r.tick();
         flash.tick();
         if (fogOn) tickFog();
@@ -265,6 +278,7 @@ public final class ScreenFx {
         renderEffects(g, gw, gh);
         // the flash, then the fade over everything
         if (flash.now > 1) g.fill(0, 0, gw, gh, (int) Math.clamp(flash.now, 0, 255) << 24 | flashColor);
+        if (transferOpacity.now > 0) g.fill(0, 0, gw, gh, (int) transferOpacity.now << 24 | transferColor);
         if (brightness.now < 254) g.fill(0, 0, gw, gh, (255 - (int) Math.clamp(brightness.now, 0, 255)) << 24);
     }
 }

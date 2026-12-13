@@ -69,9 +69,12 @@ public final class PartyWipeGameTest {
 
             // GameTestServer has no Wonderland party for StoryRunner.tick. Drive the real CE11 through its host hook.
             var host = new Interpreter.Host() {
-                int returns;
+                int returns, heals, prompts;
                 public StoryState state() { return state; }
-                public void message(String face, int index, int pos, String text, List<String> choices, int cancel) {}
+                public void message(String face, int index, int pos, String text, List<String> choices, int cancel) { prompts++; }
+                public void recover(int id) { heals++; }
+                public int gameData(int type, int a, int b, int map, int event) { return type == 7 && a == 2 ? 37 : 0; }
+                public boolean chargeDeathGold() { return false; }
                 public boolean returnToBonfire() {
                     returns++;
                     return PartyDeath.toRest(server);
@@ -80,13 +83,36 @@ public final class PartyWipeGameTest {
                     helper.assertTrue(false, "unexpected transfer to map " + map);
                 }
             };
-            var event = new Interpreter(host, 51, 0, StoryData.common(PartyDeath.DEATH_EVENT).list());
+            var commands = StoryData.common(PartyDeath.DEATH_EVENT).list();
+            var event = new Interpreter(host, 51, 0, commands);
+            helper.assertTrue(PartyDeath.Rest.get(server).restore(event), "missing queued CE11");
+            state.add('g', 0, 37); // the returning speaker's own souls must not pay for the wipe
+            int reloads = 0;
             for (int n = 0; n < 500 && event.running(); n++) {
                 event.tick();
-                if (event.awaiting()) event.answer(0);
+                var checkpoint = PartyDeath.Rest.get(server);
+                checkpoint.checkpoint(event);
+                // Restart with the death message open, after the death counter and after the transfer.
+                if ((reloads == 0 && event.awaiting()) || (reloads == 1 && state.var(39) == 1)
+                        || (reloads == 2 && host.returns == 1)) {
+                    reloads++;
+                    var data = restCodec.encodeStart(NbtOps.INSTANCE, checkpoint).getOrThrow();
+                    StoryRunner.reset();
+                    PartyDeath.reset();
+                    storage.set(PartyDeath.Rest.TYPE, restCodec.parse(NbtOps.INSTANCE, data).getOrThrow());
+                    PartyDeath.loggedIn(guest);
+                    PartyDeath.loggedIn(leader);
+                    helper.assertTrue(!PartyDeath.wipePending() && StoryRunner.busy(), "CE11 lost on restart");
+                    event = new Interpreter(host, 51, 0, commands);
+                    helper.assertTrue(PartyDeath.Rest.get(server).restore(event), "CE11 cursor rejected");
+                } else if (event.awaiting()) event.answer(0);
             }
-            helper.assertTrue(!event.running() && host.returns == 1 && state.var(39) == 1 && state.var(31) == 1,
-                    "wrong CE11 effects or duplicate return");
+            StoryRunner.reset();
+            PartyDeath.loggedIn(leader);
+            helper.assertTrue(!event.running() && !StoryRunner.busy() && reloads == 3 && host.prompts == 2 && host.heals == 1
+                    && host.returns == 1 && state.var(39) == 1 && state.var(31) == 1 && state.count('i', 17) == 1
+                    && state.count('g', 0) == 37, "wrong CE11 effects or duplicate return");
+            firstVisitAndScriptedLoss(helper, commands);
             for (var p : List.of(leader, guest))
                 helper.assertTrue(p.blockPosition().equals(rest) && p.getYRot() == 90 && !PartyDeath.ghost(p),
                         "player missed saved party rest");
@@ -103,6 +129,42 @@ public final class PartyWipeGameTest {
             storage.set(PartyDeath.Rest.TYPE, oldRest);
             storage.set(PartyDeath.Stains.TYPE, oldStains);
             storage.set(StoryState.TYPE, oldStory);
+        }
+    }
+
+    private static void firstVisitAndScriptedLoss(GameTestHelper helper, List<StoryData.Cmd> commands) {
+        for (boolean free : new boolean[] {false, true}) {
+            var host = new Interpreter.Host() {
+                final StoryState story = new StoryState();
+                int destination, transfers;
+                public StoryState state() { return story; }
+                public void message(String face, int index, int pos, String text, List<String> choices, int cancel) {}
+                public int gameData(int type, int a, int b, int map, int event) {
+                    return type == 7 && a == 2 ? story.count('g', 0) : 0;
+                }
+                public boolean chargeDeathGold() { return !free; }
+                public void transfer(int map, int x, int y, int dir) { destination = map; transfers++; }
+            };
+            var first = new Interpreter(host, 51, 0, commands);
+            for (int i = 0; i < 100 && !first.awaiting(); i++) first.tick();
+            var resumed = new Interpreter(host, 51, 0, commands);
+            helper.assertTrue(first.awaiting() && resumed.restoreStack(first.cursors()), "first visit cannot resume");
+            for (int i = 0; i < 500 && resumed.running(); i++) {
+                resumed.tick();
+                if (resumed.awaiting()) resumed.answer(0);
+            }
+            helper.assertTrue(!resumed.running() && host.destination == 101 && host.transfers == 1
+                    && host.story.sw(28) && host.story.sw(127) && host.story.sw(128), "first visit bypassed");
+            host.story.add('g', 0, 23);
+            host.story.setVar(31, 1);
+            // The 603 loss branch invokes CE11 inside a map event, without the ordinary wipe override.
+            var loss = new Interpreter(host, 51, 13, List.of(new StoryData.Cmd(117, 0, List.of(11))));
+            for (int i = 0; i < 500 && loss.running(); i++) {
+                loss.tick();
+                if (loss.awaiting()) loss.answer(0);
+            }
+            helper.assertTrue(!loss.running() && host.destination == 1 && host.transfers == 2
+                    && host.story.count('g', 0) == (free ? 23 : 0), "scripted loss or no-penalty mode changed");
         }
     }
 }

@@ -179,6 +179,8 @@ public final class PartyDeath {
     public static void loggedIn(ServerPlayer player) {
         Rest rest = Rest.get(player.level().getServer());
         if (rest.pendingWipe && wipeIn < 0) wipeIn = WIPE_TICKS;
+        if (!rest.wipeFrames.isEmpty() && !StoryRunner.busy())
+            StoryRunner.resumeWipe();
         if (ghost(player)) {
             if (downed(player)) standUp(player);
             if (rest.revival > player.getPersistentData().getLongOr(FALLEN_AT, 0)) revive(player);
@@ -396,8 +398,9 @@ public final class PartyDeath {
                 BlockPos.CODEC.optionalFieldOf("pos", BlockPos.ZERO).forGetter(r -> r.pos),
                 Codec.FLOAT.optionalFieldOf("yaw", 0.0F).forGetter(r -> r.yaw),
                 Codec.LONG.optionalFieldOf("revival", 0L).forGetter(r -> r.revival),
-                Codec.BOOL.optionalFieldOf("pendingWipe", false).forGetter(r -> r.pendingWipe)
-        ).apply(i, (d, p, y, r, w) -> new Rest(d.orElse(null), p, y, r, w)));
+                Codec.BOOL.optionalFieldOf("pendingWipe", false).forGetter(r -> r.pendingWipe),
+                BattleCheckpoint.Cursor.CODEC.listOf().lenientOptionalFieldOf("wipeFrames", List.of()).forGetter(r -> r.wipeFrames)
+        ).apply(i, (d, p, y, r, w, frames) -> new Rest(d.orElse(null), p, y, r, w, frames)));
         static final SavedDataType<Rest> TYPE = new SavedDataType<>(
                 Identifier.fromNamespaceAndPath(Bs2Mc.MODID, "party_rest"), Rest::new, CODEC);
 
@@ -406,18 +409,42 @@ public final class PartyDeath {
         private float yaw;
         private long revival;
         private boolean pendingWipe;
+        // An ordinary CE11 already queued after revival. Never restart the countdown or drop souls again.
+        private List<BattleCheckpoint.Cursor> wipeFrames = List.of();
 
         public Rest() {}
 
-        private Rest(Identifier dimension, BlockPos pos, float yaw, long revival, boolean pendingWipe) {
+        private Rest(Identifier dimension, BlockPos pos, float yaw, long revival, boolean pendingWipe,
+                     List<BattleCheckpoint.Cursor> frames) {
             this.dimension = dimension;
             this.pos = pos;
             this.yaw = yaw;
             this.revival = revival;
             this.pendingWipe = pendingWipe;
+            this.wipeFrames = frames;
+        }
+
+        void queued(StoryData.Common death) {
+            wipeFrames = List.of(new BattleCheckpoint.Cursor(0, BattleCheckpoint.Cursor.layout(death.list()), Map.of(), Map.of()));
+            setDirty();
+        }
+
+        void checkpoint(Interpreter event) {
+            var next = event.cursors();
+            if (next.equals(wipeFrames)) return;
+            wipeFrames = next;
+            setDirty();
+        }
+
+        boolean restore(Interpreter event) {
+            if (event.restoreStack(wipeFrames)) return true;
+            wipeFrames = List.of();
+            setDirty();
+            return false;
         }
 
         private void beginWipe() {
+            wipeFrames = List.of();
             pendingWipe = true;
             setDirty();
         }

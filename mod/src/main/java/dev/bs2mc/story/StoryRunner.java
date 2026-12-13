@@ -37,6 +37,7 @@ public final class StoryRunner {
     private static final Logger LOGGER = LogUtils.getLogger();
 
     private static Interpreter current;
+    private static PartyDeath.Rest runningWipe;
     private static long currentEvent;                // (map << 32 | event) of the event running, 0: none / a common one
     private static UUID owner;
     private static StoryPayload shown;               // the message on the screens now (sent again to a new owner)
@@ -83,6 +84,7 @@ public final class StoryRunner {
         currentEvent = 0;
         windowOpen = false;
         current = null;
+        runningWipe = null;
         PARALLEL_COMMONS.clear();
         PARALLEL.clear();
         PARALLEL_PAGE.clear();
@@ -342,6 +344,15 @@ public final class StoryRunner {
     private static void startCommon(MinecraftServer server, ServerPlayer who, StoryData.Common ce, String key, boolean wipe) {
         int mapId = who == null ? 0 : partyMap(server);
         current = new Interpreter(new ServerHost(server, ce.id(), wipe), mapId, 0, ce.list());
+        if (wipe) {
+            runningWipe = PartyDeath.Rest.get(server);
+            if (!runningWipe.restore(current)) {
+                LOGGER.warn("BS2 story: incompatible CE11 checkpoint, not replaying death effects");
+                current = null;
+                runningWipe = null;
+                return;
+            }
+        }
         currentEvent = 0;
         owner = who == null ? null : who.getUUID();
         Menus.closeHeroes(server);
@@ -439,6 +450,7 @@ public final class StoryRunner {
         if (StoryBattle.unloaded()) {
             StoryBattle.abandonAll();
             current = null;
+            runningWipe = null;
             currentEvent = 0;
             owner = null;
             shown = null;
@@ -471,6 +483,8 @@ public final class StoryRunner {
             autorun(server);
             return;
         }
+        // No transfer until there is a living party to move.
+        if (runningWipe != null && party(server).isEmpty()) return;
         // the one who answers left: another of the party takes over (the window comes to them)
         if (current.awaiting() && !canAnswer(ownerPlayer(server))) {
             ServerPlayer previous = ownerPlayer(server);
@@ -485,6 +499,10 @@ public final class StoryRunner {
             }
         }
         current.tick();
+        if (runningWipe != null) {
+            runningWipe.checkpoint(current);
+            if (!current.running()) runningWipe = null;
+        }
         // (a story that has stood on one command for a minute, and does not wait for an answer: in the log)
         String w = current == null ? null : current.where();
         if (w != null && w.equals(lastWhere) && !current.awaiting()) {
@@ -861,9 +879,16 @@ public final class StoryRunner {
         PlayerRoute.reset();
         EventMotion.unlockAll();
         sendAll(server, StoryPayload.closed());
+        runningWipe = null;
+        PartyDeath.Rest.get(server).queued(ce);
         pendingCommons.wipe(id);
         LOGGER.info("BS2 story: common event {} ({}) to run", id, ce.name());
         return true;
+    }
+
+    /** Called on the first login after a server stop, without repeating revival or dropping souls. */
+    static void resumeWipe() {
+        pendingCommons.wipe(PartyDeath.DEATH_EVENT);
     }
 
     /** Opens the travel list for the owner of the running event; what the event waits on: the list closed. */
@@ -1196,6 +1221,11 @@ public final class StoryRunner {
         @Override
         public boolean returnToBonfire() {
             return wipe && PartyDeath.toRest(server);
+        }
+
+        @Override
+        public boolean chargeDeathGold() {
+            return !wipe && !"none".equals(dev.bs2mc.Bs2Config.deathPenalty());
         }
 
         @Override

@@ -114,11 +114,77 @@ public final class DevShotClient {
                         new dev.bs2mc.net.StoryInputPayload(false, Integer.parseInt(a[k].trim()), "", msg.prompt()));
             }
         }
+        if (ticks >= 170 && System.getProperty("bs2mc.devShotPlay") != null) play(mc);
         if (ticks == Integer.getInteger("bs2mc.devShotSideTick", 200)) shot(mc, "side");
         if (ticks == Math.max(230, Integer.getInteger("bs2mc.devShotSideTick", 200) + 30)) {
+            if (actions != null && (action != actions.length || held != null || delay > 0))
+                throw new IllegalStateException("devShot: incomplete play at action " + action + "/" + actions.length);
             LOGGER.info("devShot: done, closing");
             mc.stop();
         }
+    }
+
+    // Scripted client actions use the normal input packets. Never answer a prompt twice.
+    private static int action, delay;
+    private static long answered;
+    private static String[] actions;
+    private static net.minecraft.client.KeyMapping held;
+
+    private static void play(Minecraft mc) {
+        if (actions == null) actions = System.getProperty("bs2mc.devShotPlay").split(";");
+        if (delay > 0 && --delay > 0) return;
+        if (held != null) {
+            held.setDown(false);
+            held = null;
+        }
+        if (action >= actions.length) return;
+        String[] args = actions[action].trim().split(" +", 2);
+        var player = mc.player;
+        var map = dev.bs2mc.client.ClientMaps.at(player.getBlockX(), player.getBlockZ());
+        switch (args[0]) {
+            case "wait" -> delay = Integer.parseInt(args[1]);
+            case "walk", "back", "left", "right" -> {
+                if (mc.screen != null) return;
+                held = switch (args[0]) {
+                    case "walk" -> mc.options.keyUp;
+                    case "back" -> mc.options.keyDown;
+                    case "left" -> mc.options.keyLeft;
+                    default -> mc.options.keyRight;
+                };
+                held.setDown(true);
+                delay = Integer.parseInt(args[1]);
+            }
+            case "look" -> {
+                String[] angles = args[1].split(" +");
+                player.setYRot(Float.parseFloat(angles[0]));
+                player.setXRot(Float.parseFloat(angles[1]));
+            }
+            case "map" -> {
+                if (map == null || map.mapId() != Integer.parseInt(args[1])) return;
+            }
+            case "talk" -> {
+                if (mc.screen != null) return;
+                net.neoforged.neoforge.client.network.ClientPacketDistributor.sendToServer(
+                        dev.bs2mc.net.StoryInputPayload.examine());
+            }
+            case "reply", "name" -> {
+                var msg = dev.bs2mc.net.StoryPayload.latest;
+                if (msg == null || !msg.canAnswer() || msg.prompt() == answered) return;
+                boolean name = args[0].equals("name");
+                if (name != (msg.cancelType() == dev.bs2mc.story.Interpreter.NAME_INPUT))
+                    throw new IllegalStateException("Unexpected prompt type at action " + action);
+                var reply = new dev.bs2mc.net.StoryInputPayload(false, name ? 0 : Integer.parseInt(args[1]),
+                        name ? args[1] : "", msg.prompt());
+                if (!msg.accepts(reply)) throw new IllegalArgumentException("Invalid reply at action " + action);
+                net.neoforged.neoforge.client.network.ClientPacketDistributor.sendToServer(reply);
+                answered = msg.prompt();
+            }
+            case "shot" -> shot(mc, "step_" + action);
+            default -> throw new IllegalArgumentException("Unknown devShot action " + args[0]);
+        }
+        LOGGER.info("devShot: action {}/{} {} at tick {} map {} cell {},{}", ++action, actions.length, args[0],
+                ticks, map == null ? 0 : map.mapId(), map == null ? 0 : map.cellX(player.getBlockX()),
+                map == null ? 0 : map.cellY(player.getBlockZ()));
     }
 
     private static double[] arrival;
