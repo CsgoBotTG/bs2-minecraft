@@ -2,7 +2,7 @@
 # Adventure from newgame through the locked door. Four client launches in a disposable world.
 # Use --cheshire for the full meadow route, the stairs and the gift across seven launches.
 # Use --arena after --cheshire, then --boss (both resume the disposable save).
-# Use --lutwidge after winning on 52 or --library after a first loss (see prerequisites in CODEX-CLOUD.md).
+# Use --lutwidge or --nod after winning on 52 or --library after a first loss (see prerequisites in CODEX-CLOUD.md).
 # Use --reload for three launches interrupted at two prologue rewards/transfers.
 # Keep screenshots, saves and logs local. See docs/CODEX-CLOUD.md.
 set -euo pipefail
@@ -14,12 +14,12 @@ resume=
 case ${1:-} in
   --meadow) meadow=true; shift ;;
   --cheshire) meadow=true; cheshire=true; shift ;;
-  --arena|--boss|--lutwidge|--library) resume=${1#--}; shift ;;
+  --arena|--boss|--lutwidge|--nod|--library) resume=${1#--}; shift ;;
   --reload) reload=true; shift ;;
 esac
 verify=false
 if [[ ${1:-} == --verify ]]; then
-  [[ $# == 2 && -d $2 ]] || { echo "usage: $0 [--meadow|--cheshire|--arena|--boss|--lutwidge|--library|--reload] --verify LOG_DIR" >&2; exit 2; }
+  [[ $# == 2 && -d $2 ]] || { echo "usage: $0 [--meadow|--cheshire|--arena|--boss|--lutwidge|--nod|--library|--reload] --verify LOG_DIR" >&2; exit 2; }
   logs=$2
   verify=true
 else
@@ -53,7 +53,7 @@ run_stage() {
 }
 
 # Continue only on a copy of the test save left by the preceding run.
-if [[ $resume == lutwidge ]]; then
+if [[ $resume == lutwidge || $resume == nod ]]; then
   run_stage north -1 -PshotSideTick=635 -PshotCmdTick=560 \
     '-PshotCmd=bs2 story;bs2 hero;bs2 switch 7;bs2 switch 56;bs2 var 11;bs2 var 4;bs2 switch 457;bs2 switch 459' \
     '-PshotPlay=map 52;look 180 5;wait 14;shot;walk 95;wait 15;shot;walk 16;wait 40;shot;map 2;wait 96;shot'
@@ -61,6 +61,55 @@ if [[ $resume == lutwidge ]]; then
   require_line 'BS2: party to map 2 cell 70,26'
   require_value 'switch 56 = on'
   require_value 'variable 11 = 1'
+fi
+if [[ $resume == nod ]]; then
+  run_stage ashes -1 -PshotSideTick=690 -PshotCmdTick=610 \
+    '-PshotCmd=bs2 story;bs2 hero;bs2 item 67 0;bs2 switch 28;bs2 switch 127;bs2 switch 128;bs2 var 11;bs2 var 39;bs2 var 29;bs2 var 30;bs2 var 31' \
+    '-PshotPlay=map 2;look 180 8;wait 20;shot;hero;menu hero;wait 15;shot;pick item 67;wait 10;shot;map 101;wait 130;shot'
+  require_line 'BS2: party to map 101 cell 21,32'
+  require_value 'BS2: item 67 x1'
+  require_value 'BS2: no story event runs'
+  require_value 'switch 28 = on'
+  require_value 'switch 127 = off'
+  require_value 'switch 128 = off'
+  require_value 'variable 39 = 0'
+  require_line '[CHAT] Hero: actor 3, Lv 1 (EXP 0), souls 0;'
+  run_stage nod -1 -PshotSideTick=740 -PshotCmdTick=661 \
+    '-PshotCmd=bs2 story;bs2 hero;bs2 item 67 0;bs2 switch 28;bs2 switch 174;bs2 switch 157;bs2 var 11;bs2 var 39' \
+    '-PshotPlay=map 101;look 180 10;wait 18;shot;walk 12;wait 14;shot;right 12;wait 14;shot;walk 17;wait 18;shot;talk;wait 23;shot;reply 0;reply 0;reply 0;wait 22;shot;talk;reply 0;reply 0;reply 0;reply 0;wait 22;shot;talk;wait 20;shot;reply 2;reply 0;reply 0;wait 65;shot;reply 0;wait 35;shot'
+  [[ $(grep -Fc 'BS2 story: map 101 event 9 ' "$log") == 3 ]] || { echo 'Missed Nod visit' >&2; exit 1; }
+  require_value 'switch 174 = on'
+  require_value 'switch 157 = on'
+  require_value 'BS2: no story event runs'
+  run_stage level -1 -PshotSideTick=1140 -PshotCmdTick=1065 \
+    '-PshotCmd=bs2 story;bs2 hero;bs2 switch 22;bs2 switch 51;bs2 switch 157;bs2 switch 172;bs2 switch 236;bs2 var 11;bs2 var 26;bs2 var 27;bs2 var 39' \
+    '-PshotPlay=map 101;look 180 10;wait 25;shot;hero;menu hero;wait 13;shot;pick spirit 1;menu hero;wait 14;shot;close;wait 16;shot;back 17;wait 14;shot;left 24;wait 14;shot;walk 29;wait 14;shot;left 35;wait 14;shot;talk;wait 17;shot;reply 0;reply 0;reply 0;reply 0;wait 24;shot;talk;wait 16;shot;reply 0;menu shop;wait 16;shot;close;wait 20;shot;reply 0;reply 0;wait 40;shot;reply 0;reply 0;wait 12;shot;reply 0;reply 0;wait 30;shot;right 35;wait 14;shot;back 29;wait 14;shot;right 24;wait 14;shot;walk 17;wait 14;shot;talk;wait 15;shot;reply 0;reply 0;wait 18;shot;reply 500;wait 30;shot;reply 0;wait 42;shot'
+  require_line 'BS2 story: map 101 event 5 '
+  require_line 'BS2 story: map 101 event 9 '
+  require_value 'variable 26 = 500'
+  require_value 'variable 27 = 500'
+  require_value 'switch 22 = on'
+  require_value 'switch 51 = on'
+  check_level() {
+    require_value 'BS2: no story event runs'
+    require_line '[CHAT] Hero: actor 3, Lv 4 (EXP 500), souls 0; HP 799/799,'
+    require_value 'switch 157 = on'
+    require_value 'switch 172 = on'
+    require_value 'switch 236 = on'
+    require_value 'variable 11 = 1'
+    require_value 'variable 39 = 0'
+  }
+  check_level
+  run_stage zero -1 -PshotSideTick=525 -PshotCmdTick=448 \
+    '-PshotCmd=bs2 story;bs2 hero;bs2 switch 157;bs2 switch 172;bs2 switch 236;bs2 var 11;bs2 var 26;bs2 var 27;bs2 var 39' \
+    '-PshotPlay=map 101;look 180 12;wait 16;shot;talk;wait 16;shot;reply 0;reply 0;wait 45;shot;reply 0;wait 18;shot;reply 0;wait 45;shot'
+  require_value 'variable 26 = 0'
+  require_value 'variable 27 = 0'
+  check_level
+  echo 'Ashes, Nod and leveling passed'
+  exit 0
+fi
+if [[ $resume == lutwidge ]]; then
   run_stage south -1 -PshotSideTick=485 -PshotCmdTick=395 \
     '-PshotCmd=bs2 story;bs2 hero;bs2 switch 56;bs2 var 11;bs2 switch 457;bs2 switch 458' \
     '-PshotPlay=map 2;look 0 4;wait 14;shot;walk 8;wait 85;shot;map 52;wait 55;shot'

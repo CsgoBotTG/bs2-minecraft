@@ -122,7 +122,13 @@ public class StoryScreen extends Screen {
             return;
         }
         boolean num = numberInput();
-        int choicesH = num ? 2 * (font.lineHeight + 4) : msg.choices().size() * (font.lineHeight + 4);
+        List<FormattedCharSequence> hints = num && msg.canAnswer()
+                ? font.split(Component.translatable("hud.bs2mc.number_keys"), w - textX0 - PAD - 6)
+                : List.of();
+        int choicesH = num ? (font.lineHeight + 4) + hints.size() * (font.lineHeight + 1)
+                : msg.choices().size() * (font.lineHeight + 4);
+        // The other party members see a status line below the choices, never on top of the last answer.
+        if (!msg.canAnswer()) choicesH += font.lineHeight + 4;
         int h = PAD * 2 + Math.max(face ? FACE : 0, textH) + (choicesH > 0 ? choicesH + (textH > 0 ? PAD : 0) : 0);
         int x = (width - w) / 2;
         int y = height - h - 26;                     // always at the bottom, just above the hotbar (the scene stays visible)
@@ -146,7 +152,11 @@ public class StoryScreen extends Screen {
             String shown = "◀ " + number + " ▶   / " + range()[1];
             g.fill(x + textX0 - 4, cy - 2, x + w - PAD, cy + font.lineHeight + 2, 0x60C8B070);
             g.text(font, shown, x + textX0 + 6, cy, msg.canAnswer() ? 0xFFFFF4C0 : 0xFF909090, true);
-            g.text(font, Component.translatable("hud.bs2mc.number_keys"), x + textX0 + 6, cy + font.lineHeight + 4, 0xFF9A9080, true);
+            cy += font.lineHeight + 4;
+            for (var line : hints) {
+                g.text(font, line, x + textX0 + 6, cy, 0xFFB9B09E, true);
+                cy += font.lineHeight + 1;
+            }
         } else if (!msg.choices().isEmpty()) {
             int cy = y + PAD + Math.max(face && textH > 0 ? FACE : 0, textH) + (textH > 0 ? PAD : 0);
             choiceTop = cy;

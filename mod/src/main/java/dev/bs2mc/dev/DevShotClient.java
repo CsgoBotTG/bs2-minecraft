@@ -201,7 +201,7 @@ public final class DevShotClient {
                 if (args[0].equals("menu")) {
                     if (!menu.window().equals(args[1])) throw new IllegalStateException("Unexpected menu " + menu.window());
                 } else {
-                    int index = args[0].equals("close") ? -1 : Integer.parseInt(args[1]);
+                    int index = args[0].equals("close") ? -1 : entryIndex(menu, args[1]);
                     if (!args[0].equals("close") && (index < 0 || index >= menu.entries().size()
                             || !menu.entries().get(index).enabled()))
                         throw new IllegalArgumentException("Unavailable menu entry at action " + action);
@@ -251,4 +251,26 @@ public final class DevShotClient {
         Screenshot.grab(mc.gameDirectory, "bs2mc_" + name + ".png", mc.getMainRenderTarget(), 1,
                 msg -> LOGGER.info("devShot: {} -> {}", name, msg.getString()));
     }
+    /** Resolve through the visible list so extra battle loot cannot shift the scripted selection. */
+    private static int entryIndex(dev.bs2mc.net.MenuPayload menu, String pick) {
+        String[] selector = pick.split(" +", 2);
+        if (selector.length == 1) return Integer.parseInt(pick);
+        if (!menu.window().equals("hero")) throw new IllegalStateException("Expected hero menu");
+        int id = Integer.parseInt(selector[1]);
+        String name = switch (selector[0]) {
+            case "item" -> dev.bs2mc.rpg.Hero.dbItem('i', id).s("name");
+            case "spirit" -> dev.bs2mc.rpg.Hero.spiritName(id);
+            default -> throw new IllegalArgumentException("Unknown menu selector " + pick);
+        };
+        int found = -1;
+        for (int i = 0; i < menu.entries().size(); i++) {
+            var entry = menu.entries().get(i);
+            if (name.isBlank() || !entry.name().equals(name) || entry.header()) continue;
+            if (found >= 0) throw new IllegalStateException("Ambiguous menu selector " + pick);
+            found = i;
+        }
+        if (found < 0) throw new IllegalStateException("Missing " + pick);
+        return found;
+    }
+
 }
