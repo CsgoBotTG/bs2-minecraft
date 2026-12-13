@@ -573,10 +573,25 @@ public final class Interpreter {
                 host.addGold(n);
                 if (s.sw(INFO_SWITCH)) host.info('g', 0, n);
             }
-            case 129 -> host.hero("party", c.i(0), c.i(1));
+            case 129 -> {
+                int actor = c.i(0);
+                boolean add = c.i(1) == 0;
+                // Only the nine statues select a new character. A common event inherits the caller's map and event.
+                if (stack.size() == 1 && f.mapId == 7 && f.eventId >= 3 && f.eventId <= 11
+                        && actor == f.eventId - 1 && add) {
+                    host.hero("party", actor, 0);
+                } else if (actor > 11) {
+                    // Actor 11 is the temporary protagonist on 202. Returning to 2–10 must preserve the old hero.
+                    s.companion(actor, add);
+                }
+            }
             case 311 -> host.hero("hp", (c.i(2) == 0 ? 1 : -1) * operand(c.i(3), c.i(4), s), c.b(5) ? 1 : 0);
             case 312 -> host.hero("mp", (c.i(2) == 0 ? 1 : -1) * operand(c.i(3), c.i(4), s), 0);
-            case 313 -> host.actorEffect(c.i(0) == 0 ? c.i(1) : s.var(c.i(1)), "state", c.i(2), c.i(3));
+            case 313 -> {
+                // V14 names the story protagonist even when the current speaker has a different origin (CE11).
+                int actor = c.i(0) == 0 ? c.i(1) : s.var(c.i(1));
+                if (actor <= 11) host.actorEffect(actor, "state", c.i(2), c.i(3));
+            }
             case 315 -> host.hero("exp", (c.i(2) == 0 ? 1 : -1) * operand(c.i(3), c.i(4), s), 0);
             case 316 -> host.hero("level", (c.i(2) == 0 ? 1 : -1) * operand(c.i(3), c.i(4), s), 0);
             case 319 -> host.hero("equip", c.i(1), c.i(2));
@@ -668,7 +683,10 @@ public final class Interpreter {
                 host.screen("shake", new int[] {c.i(0), c.i(1), ticks}, "");
                 if (c.b(3)) waitTicks = Math.max(1, ticks);
             }
-            case 314 -> host.recover(c.i(0) == 0 ? c.i(1) : s.var(c.i(1)));
+            case 314 -> {
+                int actor = c.i(0) == 0 ? c.i(1) : s.var(c.i(1));
+                if (actor <= 11) host.recover(actor);
+            }
             case 353 -> { host.gameOver(); stack.clear(); return; }
             case 231, 232 -> {                              // show / move picture
                 boolean move = c.code() == 232;
@@ -992,7 +1010,8 @@ public final class Interpreter {
             case 2 -> s.self(f.mapId, f.eventId, c.s(1)) == (c.i(2) == 0);
             case 4 -> switch (c.i(2)) {
                 case 1 -> actorName(s, c.i(1)).equals(c.s(3));     // the prologue names actor 1 before class selection
-                case 0, 2, 3, 4, 5, 6 -> host.actorCondition(c.i(1), c.i(2), c.i(3));
+                case 0 -> s.hasCompanion(c.i(1)) || host.actorCondition(c.i(1), 0, 0);
+                case 2, 3, 4, 5, 6 -> host.actorCondition(c.i(1), c.i(2), c.i(3));
                 default -> { skip("if actor " + c.i(2)); yield false; }
             };
             case 7 -> {

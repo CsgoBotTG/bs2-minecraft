@@ -249,6 +249,15 @@ public class StoryState extends SavedData {
         changed();
     }
 
+    /** Actors summoned by 129 belong to the shared story, separate from each player's hero and oath. */
+    boolean hasCompanion(int actor) {
+        return flag("companion." + actor) != null;
+    }
+
+    void companion(int actor, boolean present) {
+        if (hasCompanion(actor) != present) setFlag("companion." + actor, present ? "1" : null);
+    }
+
     @FunctionalInterface
     public interface Transfer {
         void move() throws IOException;
@@ -279,7 +288,7 @@ public class StoryState extends SavedData {
         if (c.variable() && var(c.variableId()) < c.variableValue()) return false;
         if (c.selfSwitch() && !self(mapId, eventId, c.selfSwitchCh())) return false;
         if (c.item() && count('i', c.itemId()) <= 0) return false;
-        if (c.actor() && c.actorId() != 1) return false;        // (the party is the hero alone)
+        if (c.actor() && c.actorId() != 1 && !hasCompanion(c.actorId())) return false;
         return true;
     }
 
