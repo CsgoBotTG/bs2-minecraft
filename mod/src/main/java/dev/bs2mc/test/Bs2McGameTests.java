@@ -167,14 +167,15 @@ public final class Bs2McGameTests {
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
         event.registerTest(id("lob_lands_where_player_stood"), new FunctionGameTestInstance(LOB.getKey(),
                 new TestData<>(aloneLob, Identifier.withDefaultNamespace("empty"), LOB_TIMEOUT, 0, true)));
+        // A poisoned player at 1 HP must be outside the reach of the enemies from other tests.
         event.registerTest(id("states_on_player"), new FunctionGameTestInstance(STATES.getKey(),
-                new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 300, 0, true)));
+                new TestData<>(event.registerEnvironment(id("alone_states")), Identifier.withDefaultNamespace("empty"), 300, 0, true)));
         event.registerTest(id("boss_arena_fog"), new FunctionGameTestInstance(ARENA.getKey(),
                 new TestData<>(aloneArena, Identifier.withDefaultNamespace("empty"), 160, 0, true)));
         event.registerTest(id("bonfire_brings_enemies_back"), new FunctionGameTestInstance(REST_RESPAWNS.getKey(),
                 new TestData<>(aloneRoster, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
         event.registerTest(id("charge_guard"), new FunctionGameTestInstance(CHARGE_GUARD.getKey(),
-                new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 120, 0, true)));
+                new TestData<>(event.registerEnvironment(id("alone_charge")), Identifier.withDefaultNamespace("empty"), 120, 0, true)));
         event.registerTest(id("enemy_strikes_in_zone"), new FunctionGameTestInstance(STRIKE.getKey(),
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 120, 0, true)));
         event.registerTest(id("ally_raises_the_dying"), new FunctionGameTestInstance(RAISE.getKey(),
@@ -868,6 +869,7 @@ public final class Bs2McGameTests {
             helper.assertTrue(front.getHealth() == 14, "parry towards the start of the charge, HP " + front.getHealth());
             helper.assertTrue(back.getHealth() < 20, "facing the endpoint should leave the back exposed");
             var players = helper.getLevel().getServer().getPlayerList();
+            enemy.discard(); // its dash ends outside the tiny test structure
             players.remove(front);
             players.remove(back);
         });
