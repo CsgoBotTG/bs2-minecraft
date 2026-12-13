@@ -11,7 +11,8 @@ import java.util.Map;
 /**
  * A restart point, not a second copy of the game's scripts. The bottom frame belongs to page "source"
  * of the map event (or common event "source" when event is zero). Callers wait just past command 117.
- * The top frame waits on 301. The arena can differ from the map where the event began.
+ * In "battle" the top frame waits on 301. In "after_battle" the caller has selected a result, possibly in CE11.
+ * The arena can differ from the map where the event began.
  */
 public record BattleCheckpoint(int arena, int map, int event, int source, int troop, List<Cursor> frames,
                                int adultDepth, int adultIndent, List<Integer> defeated, List<Integer> revealed) {

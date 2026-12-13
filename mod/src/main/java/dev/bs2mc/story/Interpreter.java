@@ -258,6 +258,8 @@ public final class Interpreter {
         var frames = new ArrayList<BattleCheckpoint.Cursor>();
         for (Frame f : stack.reversed()) {
             int index = f.index;
+            // A transfer before its midpoint has not happened yet.
+            if (pendingTransfer != null && f == stack.peek()) index--;
             // While the death message is open the interpreter already points past its lines.
             if (awaiting && f == stack.peek()) {
                 int at = index - 1;
@@ -272,12 +274,32 @@ public final class Interpreter {
 
     /** Rebuild the call stack without replaying any command before the battle. Reject outdated positions. */
     public static Interpreter resumeBattle(Host host, BattleCheckpoint saved, List<Cmd> root) {
-        Interpreter in = new Interpreter(host, saved.map(), saved.event(), root);
-        if (!in.restoreStack(saved.frames())) return null;
+        Interpreter in = restore(host, saved, root);
+        if (in == null) return null;
         Frame f = in.stack.peek();
         Cmd c = f.list.get(f.index);
         if (c.code() != 301 || (c.i(0) == 0 && c.i(1) != saved.troop())) return null;
         in.resumedTroop = saved.troop();
+        return in;
+    }
+
+    static Interpreter resumeOutcome(Host host, BattleCheckpoint saved, List<Cmd> root) {
+        Interpreter in = restore(host, saved, root);
+        if (in == null) return null;
+        // These pages have a single direct encounter. A stale cursor must never recreate its troop.
+        Frame caller = in.stack.getLast();
+        for (int k = 0; k < caller.index; k++) {
+            Cmd c = root.get(k);
+            if (c.code() != 301 || c.i(0) != 0 || c.i(1) != saved.troop()) continue;
+            int outcome = caller.branch.getOrDefault(c.indent(), -1);
+            if (outcome == 0 || (outcome == 2 && c.b(3))) return in;
+        }
+        return null;
+    }
+
+    private static Interpreter restore(Host host, BattleCheckpoint saved, List<Cmd> root) {
+        Interpreter in = new Interpreter(host, saved.map(), saved.event(), root);
+        if (!in.restoreStack(saved.frames())) return null;
         in.adultDepth = saved.adultDepth();
         in.adultIndent = saved.adultIndent();
         return in;

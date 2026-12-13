@@ -30,6 +30,7 @@ public class StoryState extends SavedData {
             Codec.unboundedMap(Codec.STRING, Codec.INT).optionalFieldOf("items", Map.of()).forGetter(s -> Map.copyOf(s.items)),
             Codec.unboundedMap(Codec.STRING, Codec.STRING).optionalFieldOf("names", Map.of()).forGetter(s -> Map.copyOf(s.names)),
             BattleCheckpoint.CODEC.lenientOptionalFieldOf("battle").forGetter(s -> Optional.ofNullable(s.battle)),
+            BattleCheckpoint.CODEC.lenientOptionalFieldOf("after_battle").forGetter(s -> Optional.ofNullable(s.afterBattle)),
             Codec.BOOL.optionalFieldOf("sen_synced", false).forGetter(s -> true),
             Codec.INT.optionalFieldOf("steps", 0).forGetter(StoryState::steps)
     ).apply(i, StoryState::new));
@@ -46,6 +47,31 @@ public class StoryState extends SavedData {
     private int version;
     private int steps;
     private BattleCheckpoint battle;
+    // Once a result is known the arena must no longer pull returning players back from the Library.
+    private BattleCheckpoint afterBattle;
+
+    BattleCheckpoint afterBattle() { return afterBattle; }
+    boolean pendingEncounter() { return battle != null || afterBattle != null; }
+
+    void finishBattle(int result) {
+        // The opening's two routes through CE11, and the first boss's victory message before V11.
+        // Other outcomes may wait on custom menus which a cursor alone cannot restore.
+        if (battle != null && (result == 0 || result == 2)
+                && ((battle.map() == 52 && battle.event() == 23 && battle.troop() == 174)
+                || (battle.map() == 51 && battle.event() == 13 && battle.troop() == 1)))
+            afterBattle = battle;
+        battle = null;
+        setDirty();
+    }
+
+    void checkpointOutcome(Interpreter event) {
+        if (afterBattle == null) return;
+        var next = event == null || !event.running() ? null
+                : event.checkpoint(afterBattle.arena(), afterBattle.source(), afterBattle.troop());
+        if (afterBattle.equals(next)) return;
+        afterBattle = next;
+        setDirty();
+    }
 
     public BattleCheckpoint battle() {
         return battle;
@@ -54,15 +80,18 @@ public class StoryState extends SavedData {
     // Saving the interpreter position must not retrigger autoruns that watch the story version.
     public void setBattle(BattleCheckpoint battle) {
         this.battle = battle;
+        afterBattle = null;
         setDirty();
     }
 
     public StoryState() {}
 
     private StoryState(List<Integer> sw, Map<String, Integer> vars, List<String> self, Map<String, Integer> items,
-                       Map<String, String> names, Optional<BattleCheckpoint> battle, boolean senSynced, int steps) {
+                       Map<String, String> names, Optional<BattleCheckpoint> battle, Optional<BattleCheckpoint> afterBattle,
+                       boolean senSynced, int steps) {
         this.steps = steps;
         this.battle = battle.orElse(null);
+        this.afterBattle = this.battle == null ? afterBattle.orElse(null) : null;
         this.names.putAll(names);
         switches.addAll(sw);
         vars.forEach((k, v) -> variables.put(Integer.parseInt(k), v));
@@ -206,10 +235,11 @@ public class StoryState extends SavedData {
 
     /** A failed move must leave even a confirmed restart untouched. Old saves have no start marker. */
     public boolean beginNewGame(boolean confirmed, Transfer transfer) throws IOException {
-        if (!confirmed && !(battle == null && names.isEmpty() && switches.isEmpty() && variables.isEmpty() && self.isEmpty() && items.isEmpty()))
+        if (!confirmed && (pendingEncounter() || !names.isEmpty() || !switches.isEmpty() || !variables.isEmpty()
+                || !self.isEmpty() || !items.isEmpty()))
             return false;
         transfer.move();
-        battle = null;
+        battle = afterBattle = null;
         steps = 0;
         names.clear();
         switches.clear();
