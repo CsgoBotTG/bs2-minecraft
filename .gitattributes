@@ -1,2 +1,6 @@
 # Keep the native line endings of the Windows launchers.
 *.bat whitespace=cr-at-eol
+
+# Empty trailing TSV fields are significant. Keep generated text identical on Windows.
+docs/reference/bs2-atlas/*.tsv text eol=lf whitespace=-blank-at-eol
+tools/atlas/*.html text eol=lf

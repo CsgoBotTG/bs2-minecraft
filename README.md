@@ -14,6 +14,7 @@
 Играбельный срез в разработке. Проверяем начало игры с хабом. Выгрузка всех 410 карт сама по себе не подтверждает проходимость.
 
 - **Владельцу на Windows** — [установка и запуск](docs/run-guide.md), [сценарий плейтеста](docs/playtest.md).
+- **Для сверки с оригиналом** — [указатель сцен](docs/reference/20_Scene_Reference_Index.md), [автономная схема 410 карт](tools/atlas/README.md) и [аудит соответствия](docs/ORIGINAL_FIDELITY_AUDIT.md). Содержат спойлеры.
 - **Разработчику** — [AGENTS.md](AGENTS.md) → [текущее состояние](PROGRESS.md) → [карта кода](docs/ARCHITECTURE.md). Также [Codex Cloud](docs/CODEX-CLOUD.md), [аудит](docs/AUDIT.md) и [план](docs/ROADMAP.md).
 - Minecraft Java 26.1.2, NeoForge 26.1.2.130, JDK 25, Node.js LTS и собственная копия игры. Для генерации карт нужны распакованные данные.
 
