@@ -4,6 +4,7 @@
 #
 #   tools/dev/shot.sh MAP [gradle -P options]   ->  mod/run/screenshots/bs2mc_front.png (the map from above)
 #                                                   mod/run/screenshots/bs2mc_side.png  (from where the party stands)
+#   tools/dev/shot.sh new [gradle options]   starts a fresh template without staging (use -PshotCmd for /bs2 newgame)
 #   tools/dev/shot.sh -1 [gradle -P options]    reopens the existing bs2shot save without copying the template
 # A fresh run moves any existing bs2shot to a backup under mod/run/saves/ before installing the template.
 # Options (mod/build.gradle, runClientShot; read by dev/DevShotClient):
@@ -24,7 +25,7 @@ fail() {
 }
 
 map="${1:-}"
-[[ "$map" == -1 || "$map" =~ ^[0-9]+$ ]] || fail "usage: $0 MAP [gradle options] (use -1 to resume bs2shot)"
+[[ "$map" == new || "$map" == -1 || "$map" =~ ^[0-9]+$ ]] || fail "usage: $0 MAP [gradle options] (new for a clean template, -1 to resume bs2shot)"
 shift
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 LOG="${SHOT_LOG:-/tmp/bs2mc-shot.log}"
@@ -67,6 +68,7 @@ if [[ "$map" != -1 ]]; then
   fi
   rmdir -- "$stage"
   trap - EXIT
+  if [[ "$map" == new ]]; then map=-1; fi
 fi
 
 front="$shots/bs2mc_front.png"
@@ -76,7 +78,7 @@ rm -f -- "$front" "$side" || fail "could not clear previous screenshots in $shot
 rc=0
 JAVA_HOME="$JAVA_HOME" LC_ALL=C.UTF-8 LIBGL_ALWAYS_SOFTWARE=1 timeout 900 \
   xvfb-run -a -s "-screen 0 1280x720x24" ./gradlew runClientShot "$@" -PshotMap="$map" --console=plain > "$LOG" 2>&1 || rc=$?
-grep -E "devShot:|BS2:|ERROR|Exception" "$LOG" | grep -v OpenAL | head -15 || true
+grep -E "devShot:|BS2:|ERROR|Exception" "$LOG" | grep -v OpenAL | sed -n '1,15p' || true
 if (( rc == 0 )); then
   for png in "$front" "$side"; do
     if [[ -L "$png" || ! -f "$png" || ! -s "$png" || $(file -b --mime-type -- "$png") != image/png ]]; then

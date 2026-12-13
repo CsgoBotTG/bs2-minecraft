@@ -39,6 +39,11 @@ check 0 ok 52
 grep -Fxq -- '-PshotMap=52' mod/called
 grep -Fxq 'user data' mod/run/saves/bs2shot-backup.*/level.dat
 grep -Fxq template "$world/level.dat"
+echo previous > "$world/level.dat"
+check 0 ok new
+grep -Fxq -- '-PshotMap=-1' mod/called
+grep -Fxq previous mod/run/saves/bs2shot-backup.*/level.dat
+grep -Fxq template "$world/level.dat"
 printf 'in battle' > "$world/level.dat"
 mv "$template" saved-template
 check 0 ok -1
