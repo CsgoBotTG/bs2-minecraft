@@ -15,7 +15,9 @@ from pathlib import Path
 here = Path(__file__).resolve().parent
 args = argparse.ArgumentParser(description=__doc__)
 args.add_argument('--repo', type=Path, default=here.parents[1], help='checkout root')
-args.add_argument('--loss', action='store_true', help='also rejoin a death prompt with personal souls')
+scenario = args.add_mutually_exclusive_group()
+scenario.add_argument('--loss', action='store_true', help='also rejoin a death prompt with personal souls')
+scenario.add_argument('--victory', action='store_true', help='also rejoin the first boss victory as a ghost')
 options = args.parse_args()
 repo = options.repo.resolve()
 mod = repo / 'mod'
@@ -28,6 +30,8 @@ for path in (template / 'level.dat', mod / assets, repo / 'out/maps/Map051.vox',
         raise SystemExit(f'Missing {path}')
 if options.loss and not (repo / 'out/maps/Map101.vox').is_file():
     raise SystemExit('The loss scenario needs the Library map (101)')
+if options.victory and not (repo / 'out/maps/Map002.vox').is_file():
+    raise SystemExit('The victory scenario needs Lutwidge (2)')
 if template.is_symlink() or any(f.is_symlink() for f in template.rglob('*')):
     raise SystemExit('The test world template must not include symlinks')
 # Use the cached distribution directly: gradlew itself may download before --offline takes effect.
@@ -85,6 +89,7 @@ def stage(role):
             systemProperty 'pair.dir', project.file('..').canonicalPath
             systemProperty 'pair.host', '{str(host).lower()}'
             systemProperty 'pair.loss', '{str(options.loss).lower()}'
+            systemProperty 'pair.victory', '{str(options.victory).lower()}'
             systemProperty 'pair.port', '{port}'
             jvmArguments.addAll '-Xmx3G', '-XX:ActiveProcessorCount=2'
     """
@@ -154,6 +159,12 @@ try:
             raise RuntimeError('Missing loss verification')
         frames['Host'].append('death')
         frames['Guest'].extend(['readDeath', 'answerDeath', 'library'])
+    if options.victory:
+        for key in ['ghost52', 'boss184', 'leftVictory', 'ghostRejoined', 'victoryVerified']:
+            if not (root / key).exists():
+                raise RuntimeError(f'Missing victory checkpoint: {key}')
+        frames['Host'].append('victory')
+        frames['Guest'].extend(['ghostVictory', 'ghostRejoined', 'ghost2'])
     for role, shots in frames.items():
         for shot in shots:
             png = root / role / 'run/screenshots' / ('bs2mc_' + shot + '.png')

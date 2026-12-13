@@ -3,6 +3,7 @@ package dev.bs2mc.dev;
 import com.mojang.logging.LogUtils;
 import dev.bs2mc.client.ClientMaps;
 import dev.bs2mc.client.StoryScreen;
+import dev.bs2mc.entity.Bs2Enemy;
 import dev.bs2mc.map.MapWorld;
 import dev.bs2mc.net.StoryInputPayload;
 import dev.bs2mc.net.StoryPayload;
@@ -34,10 +35,12 @@ final class Pair {
     private static final Path root = Path.of(System.getProperty("pair.dir"));
     private static final boolean host = Boolean.getBoolean("pair.host");
     private static final boolean loss = Boolean.getBoolean("pair.loss");
+    private static final boolean victory = Boolean.getBoolean("pair.victory");
     private static final int port = Integer.getInteger("pair.port");
     private static int phase, age, serverPhase, reading;
     private static long first, second;
     private static UUID guestId;
+    private static Bs2Enemy beast;
 
     static void register() {
         if (host) NeoForge.EVENT_BUS.addListener((ServerTickEvent.Post e) -> server(e.getServer()));
@@ -65,6 +68,10 @@ final class Pair {
         }
         if (h == null) return;
         try {
+            if (victory && serverPhase >= 4) {
+                if (victoryTick(server, h, g)) serverPhase++;
+                return;
+            }
             switch (serverPhase) {
                 case 0 -> {
                     if (!seen("hostWorld")) return;
@@ -100,7 +107,7 @@ final class Pair {
                                 map.cellX(p.getBlockX()), map.cellY(p.getBlockZ()));
                     }
                     LogUtils.getLogger().info("PAIR player distance after rejoin: {} blocks", h.distanceTo(g));
-                    if (loss) {
+                    if (loss || victory) {
                         h.setGameMode(GameType.ADVENTURE);
                         g.setGameMode(GameType.ADVENTURE);
                         Hero.addGold(h, 41 - Hero.of(h).gold());
@@ -147,6 +154,82 @@ final class Pair {
         } catch (IOException ex) { throw new IllegalStateException(ex); }
     }
 
+    /** Keep the troop interpreter, transformation, death callback, loot and exit event in the loop. */
+    private static boolean victoryTick(MinecraftServer server, ServerPlayer h, ServerPlayer g) throws IOException {
+        var state = StoryState.get(server);
+        switch (serverPhase) {
+            case 4 -> {
+                if (g == null || !seen("hostReady") || !seen("guestReady") || StoryRunner.busy()) return false;
+                check(!state.sw(56) && state.var(11) == 0 && state.count('i', 273) == 0, "fresh first boss");
+                MapWorld.transfer(server, 52, 18, 27, 8);
+                var event = StoryData.event(52, 23);
+                check(StoryRunner.engage(h, 52, event, state.page(52, event)), "start 52/e23");
+            }
+            case 5 -> {
+                var battle = state.battle();
+                if (g == null || battle == null) return false;
+                check(battle.map() == 52 && battle.event() == 23 && battle.troop() == 174, "T174");
+                if (beast == null) {
+                    var found = h.level().getEntitiesOfClass(Bs2Enemy.class, h.getBoundingBox().inflate(32),
+                            e -> e.isAlive() && e.enemyId() == 185 && e.immortal());
+                    if (found.isEmpty()) return false;
+                    check(found.size() == 1, "one immortal E185");
+                    beast = found.getFirst();
+                }
+                // A lethal hit, then additional hits on the downed player until the normal ghost transition.
+                if (!PartyDeath.ghost(g)) {
+                    check(PartyDeath.died(g), "guest death");
+                    return false;
+                }
+                check(g.isSpectator() && !PartyDeath.downed(g) && Hero.of(g).gold() == 0, "guest stain");
+                signal("ghost52");
+                beast.addGameHp(-(int) Math.ceil(beast.maxHp()), false);
+            }
+            case 6 -> {
+                check(beast.isAlive(), "E185 must transform before death");
+                if (beast.enemyId() != 184 || beast.immortal()) return false;
+                // Accelerate the last hit, but let the normal player damage path and die() resolve the fight.
+                beast.setHealth(0.01F);
+                beast.hurtServer(h.level(), h.damageSources().playerAttack(h), 1.0F);
+                if (beast.isAlive()) return false;
+                beast = null;
+                signal("boss184");
+            }
+            case 7 -> {
+                if (g != null || !seen("leftVictory")) return false;
+                check(state.sw(56) && state.var(11) == 0 && state.count('i', 273) == 1, "loot before CE12 answer");
+                signal("returnVictory");
+            }
+            case 8 -> {
+                if (g == null || !seen("ghostRejoined")) return false;
+                check(g.getUUID().equals(guestId) && PartyDeath.ghost(g) && g.isSpectator(), "ghost after login");
+                check(StoryRunner.busy() && state.var(11) == 0 && state.count('i', 273) == 1, "unchanged victory");
+                signal("allowVictoryAnswer");
+            }
+            case 9 -> {
+                if (g == null || StoryRunner.busy() || !seen("ghostClosed")) return false;
+                LogUtils.getLogger().info("PAIR after T174: host={} guest={} I273={} V11={}",
+                        Hero.of(h).gold(), Hero.of(g).gold(), state.count('i', 273), state.var(11));
+                check(state.sw(56) && !state.sw(7) && state.var(11) == 1, "52/e23 victory branch");
+                check(state.count('i', 273) == 1 && Hero.of(h).gold() == 5041, "one E184 reward");
+                MapWorld.transfer(server, 52, 18, 7, 8);
+                var door = StoryData.event(52, 18);
+                check(StoryRunner.engage(h, 52, door, state.page(52, door)), "north door");
+            }
+            case 10 -> {
+                if (g == null || !seen("host2") || !seen("guest2")) return false;
+                var map = MapWorld.ensure(server.getLevel(MapWorld.WONDERLAND), 2);
+                for (var p : server.getPlayerList().getPlayers())
+                    check(p.level().dimension() == MapWorld.WONDERLAND && map.covers(p.getBlockX(), p.getBlockZ()), "map 2");
+                check(PartyDeath.ghost(g) && g.isSpectator(), "ghost after transfer");
+                check(state.var(11) == 1 && state.count('i', 273) == 1, "no duplicate progression or loot");
+                signal("victoryVerified");
+            }
+            default -> { return false; }
+        }
+        return true;
+    }
+
     private static void connect(Minecraft mc) {
         check(mc.isOfflineDeveloperMode() && mc.allowsMultiplayer(), "guest development profile");
         String address = "127.0.0.1:" + port;
@@ -166,13 +249,62 @@ final class Pair {
         mc.setScreen(new TitleScreen());
     }
 
+    private static boolean ghostTick(Minecraft mc, int id, StoryPayload msg, boolean story) {
+        switch (phase) {
+            case 9 -> {
+                if (!seen("hostVictory") || ++reading < 30) return false;
+                check(id == 52 && mc.player.isSpectator() && story && !msg.canAnswer()
+                        && seen("victory-" + msg.prompt()), "ghost missing CE12 or allowed to answer");
+                if (reading == 30) DevShotClient.shot(mc, "ghostVictory");
+                if (reading < 50) return false;
+                first = msg.prompt();
+                disconnect(mc);
+                signal("leftVictory");
+                reading = 0;
+            }
+            // Phase 10 reconnects only once the server has observed the disconnect.
+            case 11 -> {
+                if (++reading < 40) return false;
+                // TalkKey resets the packet count on disconnect.
+                check(StoryPayload.received > 0 && id == 52 && mc.player.isSpectator()
+                        && story && !msg.canAnswer() && msg.prompt() == first, "missing or changed CE12 after rejoin");
+                DevShotClient.shot(mc, "ghostRejoined");
+                // Try the correct prompt from the wrong player. The server must reject it.
+                ClientPacketDistributor.sendToServer(new StoryInputPayload(false, 0, "", first));
+            }
+            case 12 -> {
+                if (age < 40) return false;
+                check(story && !msg.canAnswer() && msg.prompt() == first, "ghost advanced CE12");
+                signal("ghostRejoined");
+            }
+            case 13 -> {
+                if (story || msg == null || !msg.close()) return false;
+                signal("ghostClosed");
+                reading = 0;
+            }
+            case 14 -> {
+                if (id != 2 || ++reading < 25) return false;
+                check(mc.player.isSpectator(), "client ghost after transfer");
+                DevShotClient.shot(mc, "ghost2");
+                signal("guest2");
+            }
+            case 15 -> {
+                if (age < 20 || !seen("victoryVerified")) return false;
+                signal("guestDone");
+                mc.stop();
+            }
+            default -> { return false; }
+        }
+        return true;
+    }
+
     static void tick(Minecraft mc) {
         if (seen("abort")) { mc.stop(); return; }
         age++;
         if (age % 200 == 0) LogUtils.getLogger().info("PAIR waiting phase {} screen {} message {}", phase,
                 mc.screen == null ? "-" : mc.screen.getClass().getSimpleName(), StoryPayload.received);
         if (!host && (phase == 0 || phase == 6 || phase == 10)) {
-            String ready = phase == 0 ? "local" : phase == 6 ? "host52" : "death";
+            String ready = phase == 0 ? "local" : phase == 6 ? "host52" : victory ? "returnVictory" : "death";
             if (!(mc.screen instanceof TitleScreen) || mc.getOverlay() != null || !seen(ready)) return;
             connect(mc);
             phase++; age = 0;
@@ -183,6 +315,10 @@ final class Pair {
         int id = map == null ? 0 : map.mapId();
         var msg = StoryPayload.latest;
         boolean story = mc.screen instanceof StoryScreen && msg != null && !msg.close();
+        if (victory && !host && phase >= 9) {
+            if (ghostTick(mc, id, msg, story)) { phase++; age = 0; }
+            return;
+        }
         if (host) switch (phase) {
             case 0 -> {
                 check(mc.isOfflineDeveloperMode() && mc.allowsMultiplayer(), "host development profile");
@@ -223,15 +359,30 @@ final class Pair {
             case 6 -> {
                 if (!seen("verified")) return;
                 DevShotClient.shot(mc, "host52");
+                if (victory) { reading = 0; signal("hostReady"); }
             }
             case 7 -> {
-                if (loss) {
+                if (victory) {
+                    if (!seen("boss184") || !story || ++reading < 20) return;
+                    check(id == 52 && msg.canAnswer() && msg.choices().isEmpty()
+                            && msg.text().equals(StoryData.common(12).list().get(4).s(0)), "host CE12");
+                    if (reading == 20) {
+                        first = msg.prompt();
+                        DevShotClient.shot(mc, "victory");
+                        signal("victory-" + first);
+                        signal("hostVictory");
+                    }
+                    if (!seen("allowVictoryAnswer")) return;
+                    check(msg.prompt() == first, "host prompt changed");
+                    answer(msg);
+                } else if (loss) {
                     if (id != 51 || !story || !msg.canAnswer() || !msg.choices().isEmpty()) return;
                     DevShotClient.shot(mc, "death");
                     signal("death");
                 }
             }
             case 8 -> {
+                if (victory && id == 2 && !seen("host2")) signal("host2");
                 if (!seen("guestDone") || age < 40) return;
                 signal("hostDone");
                 mc.stop();
@@ -275,6 +426,7 @@ final class Pair {
             case 8 -> {
                 if (!seen("verified") || age < 25) return;
                 DevShotClient.shot(mc, "guest52");
+                if (victory) { reading = 0; signal("guestReady"); }
             }
             case 9 -> {
                 if (age < 20) return;

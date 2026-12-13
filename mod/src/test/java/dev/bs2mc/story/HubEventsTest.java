@@ -116,6 +116,27 @@ class HubEventsTest implements Interpreter.Host {
     @Override public void info(char kind, int id, int count) { notices.add("" + kind + id + ":" + count); }
 
     @Test
+    void firstBossSoulCanBeExchangedOnceWithoutSpendingAshes() {
+        state.setSw(22, true);
+        state.add('i', 67, 1);
+        StoryBattle.grantDrops(this, List.of(185), false, () -> 0);
+        assertEquals(0, state.count('i', 273));
+        StoryBattle.grantDrops(this, List.of(184), false, () -> 0.999);
+        assertEquals(1, state.count('i', 273));
+        assertEquals(List.of("i273:1"), notices);
+        assertNull(page(101, 12));
+        state.setVar(11, 1);
+        play(101, 12);
+        assertTrue(state.sw(31));
+        play(101, 12, 1);
+        assertTrue(state.self(101, 12, "A"));
+        assertEquals(273, state.var(15));
+        assertEquals(0, state.count('i', 273));
+        assertEquals(1, state.count('w', 288));
+        assertEquals(1, state.count('i', 67));
+    }
+
+    @Test
     void restRefillsSilentlyThenTheBloodyKeyIsAnnounced() {
         state.setSw(22, true);
         state.setVar(1, 3);

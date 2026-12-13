@@ -14,7 +14,7 @@ import java.util.List;
  */
 public record EnemyData(int id, String name, String battlerName, int battlerHue, int[] params,
                         int exp, int gold, int hit, int eva, String note, List<Action> actions,
-                        double breakRate, double stunRate, java.util.Map<Integer, Double> elementRates) {
+                        double breakRate, double stunRate, java.util.Map<Integer, Double> elementRates, List<Drop> drops) {
     /** How much element {@code el} hurts it (features code 11, multiplied; 1 when it says nothing). */
     public double elementRate(int el) {
         return elementRates.getOrDefault(el, 1.0);
@@ -39,6 +39,24 @@ public record EnemyData(int id, String name, String battlerName, int battlerHue,
      * (1-10) when the condition holds - type 0 always, 1 turn, 2 HP %, 3 MP %, 4 state, 5 party level, 6 switch.
      */
     public record Action(int skillId, int rating, int conditionType, double param1, double param2) {}
+
+    /** A non-empty RPG::Enemy::DropItem. VX Ace rolls each slot independently. */
+    public record Drop(char kind, int id, int denominator) {
+        public boolean won(double roll, boolean doubled) {
+            return roll * denominator < (doubled ? 2 : 1);
+        }
+    }
+
+    private static List<Drop> drops(RObject enemy) {
+        List<Drop> result = new ArrayList<>();
+        for (Object raw : enemy.list("drop_items")) {
+            if (!(raw instanceof RObject slot)) continue;
+            int kind = slot.i("kind"), id = slot.i("data_id"), denominator = slot.i("denominator");
+            if (kind >= 1 && kind <= 3 && id > 0 && denominator > 0)
+                result.add(new Drop("iwa".charAt(kind - 1), id, denominator));
+        }
+        return List.copyOf(result);
+    }
 
     public int mhp() { return params[0]; }
     public int mmp() { return params[1]; }
@@ -69,7 +87,7 @@ public record EnemyData(int id, String name, String battlerName, int battlerHue,
         }
         return new EnemyData(e.i("id"), e.s("name"), e.s("battler_name"), e.i("battler_hue"), params,
                 e.i("exp"), e.i("gold"), e.i("hit"), e.i("eva"), e.s("note"), List.copyOf(actions),
-                stateRate(e, BREAK_STATE), stateRate(e, STUN_STATE), elementRates(e));
+                stateRate(e, BREAK_STATE), stateRate(e, STUN_STATE), elementRates(e), drops(e));
     }
 
     static java.util.Map<Integer, Double> elementRates(RObject e) {

@@ -31,10 +31,19 @@ class AfterBattleTest implements Interpreter.Host {
         fights++;
         var active = event.checkpoint(map, source, troop);
         assertNull(Interpreter.resumeOutcome(this, active, active.root()));
+        if (troop == 174 && result == 0) {
+            active = active.defeated(0, 184);
+            assertSame(active, active.defeated(0, 185));
+            var nbt = BattleCheckpoint.CODEC.encodeStart(NbtOps.INSTANCE, active).getOrThrow();
+            active = BattleCheckpoint.CODEC.parse(NbtOps.INSTANCE, nbt).getOrThrow();
+            assertEquals(List.of(184), active.dropForms());
+        }
         state.setBattle(active);
         return () -> result;
     }
-    public void battleOver(int outcome) { state.finishBattle(outcome); }
+    public void battleOver(int outcome) {
+        StoryBattle.grantDrops(this, state.finishBattle(outcome), false, () -> 0.999);
+    }
 
     private void reload() {
         var codec = StoryState.TYPE.codecFactory().create(null);
@@ -102,6 +111,30 @@ class AfterBattleTest implements Interpreter.Host {
         assertFalse(state.sw(7));
         assertEquals(1, state.var(11));
         assertEquals(0, transfers);
+        assertEquals(1, state.count('i', 273));
+        assertTrue(state.finishBattle(0).isEmpty());
+    }
+
+    @Test void escapedAndLostBattlesDiscardPendingDrops() {
+        var root = new Interpreter(this, 52, 23, List.of());
+        for (int outcome : List.of(1, 2, 3)) {
+            state.setBattle(root.checkpoint(52, 0, 174).defeated(0, 184).revealed(1));
+            assertTrue(state.finishBattle(outcome).isEmpty());
+            assertTrue(state.finishBattle(0).isEmpty());
+        }
+    }
+
+    @Test void legacyCheckpointAndTwoMembersOfTheSameForm() {
+        var root = new Interpreter(this, 52, 23, List.of());
+        var first = root.checkpoint(52, 0, 174).defeated(0, 184);
+        var nbt = (net.minecraft.nbt.CompoundTag) BattleCheckpoint.CODEC.encodeStart(NbtOps.INSTANCE, first).getOrThrow();
+        nbt.remove("drop_forms");
+        var old = BattleCheckpoint.CODEC.parse(NbtOps.INSTANCE, nbt).getOrThrow();
+        assertEquals(List.of(0), old.defeated());
+        assertTrue(old.dropForms().isEmpty());
+        state.setBattle(first.revealed(1).defeated(1, 184));
+        assertEquals(List.of(184, 184), state.finishBattle(0));
+        assertTrue(state.finishBattle(0).isEmpty());
     }
 
     @Test void directLossMustMatchTheCommandAtTheSavedPosition() {

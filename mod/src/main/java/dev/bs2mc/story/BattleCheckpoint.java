@@ -15,7 +15,8 @@ import java.util.Map;
  * The arena can differ from the map where the event began.
  */
 public record BattleCheckpoint(int arena, int map, int event, int source, int troop, List<Cursor> frames,
-                               int adultDepth, int adultIndent, List<Integer> defeated, List<Integer> revealed) {
+                               int adultDepth, int adultIndent, List<Integer> defeated, List<Integer> revealed,
+                               List<Integer> dropForms) {
     public record Cursor(int index, int layout, Map<Integer, Integer> branches, Map<Integer, Integer> jumps) {
         private static final Codec<Map<Integer, Integer>> TABLE = Codec.unboundedMap(
                 Codec.STRING.comapFlatMap(key -> {
@@ -51,19 +52,26 @@ public record BattleCheckpoint(int arena, int map, int event, int source, int tr
             Codec.INT.fieldOf("adult_depth").forGetter(BattleCheckpoint::adultDepth),
             Codec.INT.fieldOf("adult_indent").forGetter(BattleCheckpoint::adultIndent),
             Codec.INT.listOf().fieldOf("defeated").forGetter(BattleCheckpoint::defeated),
-            Codec.INT.listOf().fieldOf("revealed").forGetter(BattleCheckpoint::revealed)
+            Codec.INT.listOf().fieldOf("revealed").forGetter(BattleCheckpoint::revealed),
+            Codec.INT.listOf().optionalFieldOf("drop_forms", List.of()).forGetter(BattleCheckpoint::dropForms)
     ).apply(i, BattleCheckpoint::new));
 
-    BattleCheckpoint defeated(int member) {
+    // A member can change form (T174, 185 → 184). Two members can also die in the same form.
+    BattleCheckpoint defeated(int member, int enemyId) {
+        if (defeated.contains(member)) return this;
+        var forms = new ArrayList<>(dropForms);
+        forms.add(enemyId);
         var dead = new ArrayList<>(defeated);
         dead.add(member);
-        return new BattleCheckpoint(arena, map, event, source, troop, frames, adultDepth, adultIndent, List.copyOf(dead), revealed);
+        return new BattleCheckpoint(arena, map, event, source, troop, frames, adultDepth, adultIndent, List.copyOf(dead), revealed,
+                List.copyOf(forms));
     }
 
     BattleCheckpoint revealed(int member) {
         var appeared = new ArrayList<>(revealed);
         appeared.add(member);
-        return new BattleCheckpoint(arena, map, event, source, troop, frames, adultDepth, adultIndent, defeated, List.copyOf(appeared));
+        return new BattleCheckpoint(arena, map, event, source, troop, frames, adultDepth, adultIndent, defeated,
+                List.copyOf(appeared), dropForms);
     }
 
     /** A direct 301 with a simple 603 → CE11 branch. A nested interpreter or menu needs other state. */

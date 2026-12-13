@@ -192,7 +192,7 @@ final class StoryBattle implements Interpreter.Battle {
             if (host == null || result >= 0 || !ACTIVE.contains(this)) return;
             StoryState state = host.state();
             BattleCheckpoint saved = state.battle();
-            if (saved != null && !saved.defeated().contains(index)) state.setBattle(saved.defeated(index));
+            if (saved != null) state.setBattle(saved.defeated(index, e.enemyId()));
         });
         if (!level.addFreshEntity(e)) return null;
         if (host != null && m.hidden()) {
@@ -326,6 +326,22 @@ final class StoryBattle implements Interpreter.Battle {
             return result = 1;
         }
         return -1;
+    }
+
+    /** Game_Enemy#make_drop_items, once per defeated member, into the same bag as event rewards.
+     * The original difficulty table (row 10) has a drop multiplier of 1 at every level. */
+    static void grantDrops(Interpreter.Host host, List<Integer> forms, boolean doubled,
+                           java.util.function.DoubleSupplier roll) {
+        StoryState state = host.state();
+        for (int id : forms) {
+            var enemy = dev.bs2mc.data.Bs2Game.enemy(id);
+            if (enemy == null) continue;
+            for (var drop : enemy.drops()) {
+                if (!drop.won(roll.getAsDouble(), doubled) || state.count(drop.kind(), drop.id()) >= 99) continue;
+                state.add(drop.kind(), drop.id(), 1);
+                host.info(drop.kind(), drop.id(), 1);
+            }
+        }
     }
 
     /** The enemies still standing leave (lost or escaped: the event's branch says what happens next). */

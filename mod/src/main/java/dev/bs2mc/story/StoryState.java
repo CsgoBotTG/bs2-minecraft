@@ -73,7 +73,9 @@ public class StoryState extends SavedData {
     BattleCheckpoint afterBattle() { return afterBattle; }
     boolean pendingEncounter() { return battle != null || afterBattle != null; }
 
-    void finishBattle(int result) {
+    /** Consume the active encounter once. A saved outcome may resume its text, never its loot. */
+    List<Integer> finishBattle(int result) {
+        var drops = result == 0 && battle != null ? battle.dropForms() : List.<Integer>of();
         // Only the loss branch of a direct encounter needs to survive CE11 in the Rabbit Hole.
         // The first boss also waits on the victory message before V11.
         if (battle != null && (result == 0 || result == 2)
@@ -82,6 +84,7 @@ public class StoryState extends SavedData {
             afterBattle = battle;
         battle = null;
         setDirty();
+        return drops;
     }
 
     void checkpointOutcome(Interpreter event) {

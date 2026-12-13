@@ -9,7 +9,7 @@ import org.junit.jupiter.api.Test;
 /** VX Ace's element rule: the attack's element that hurts most counts; no element - 1. */
 class ElementRateTest {
     private static EnemyData hollow() {
-        return new EnemyData(1, "hollow", "", 0, new int[8], 0, 0, 0, 0, "", List.of(), 1, 1, Map.of(9, 1.2, 3, 0.5));
+        return new EnemyData(1, "hollow", "", 0, new int[8], 0, 0, 0, 0, "", List.of(), 1, 1, Map.of(9, 1.2, 3, 0.5), List.of());
     }
 
     @Test

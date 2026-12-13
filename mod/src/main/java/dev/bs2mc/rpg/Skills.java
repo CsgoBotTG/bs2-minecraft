@@ -102,6 +102,15 @@ public final class Skills {
         return sources;
     }
 
+    /** Party ability 5 (feature 64): multiple sources still only double the chance once. */
+    public static boolean doubleDrops(ServerPlayer p) {
+        for (RObject src : sources(p)) if (src != null) for (Object o : src.list("features"))
+            if (o instanceof RObject f && f.i("code") == 64 && f.i("data_id") == 5) return true;
+        for (var st : dev.bs2mc.combat.PlayerStates.states(p))
+            for (var f : st.features()) if (f.code() == 64 && f.dataId() == 5) return true;
+        return false;
+    }
+
     /** The elements of the hero's plain attack (features code 31: the weapon's fire, light...). */
     public static java.util.Set<Integer> attackElements(ServerPlayer p) {
         java.util.Set<Integer> out = new java.util.TreeSet<>();

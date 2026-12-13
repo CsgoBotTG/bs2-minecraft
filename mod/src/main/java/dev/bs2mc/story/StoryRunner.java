@@ -1320,7 +1320,11 @@ public final class StoryRunner {
 
         @Override
         public void battleOver(int result) {
-            state().finishBattle(result);
+            var forms = state().finishBattle(result);
+            if (!forms.isEmpty()) {
+                boolean doubled = party(server).stream().anyMatch(dev.bs2mc.rpg.Skills::doubleDrops);
+                StoryBattle.grantDrops(this, forms, doubled, server.overworld().getRandom()::nextDouble);
+            }
             StoryAudio.battleOver(server, result);
         }
 

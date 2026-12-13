@@ -282,7 +282,7 @@ public final class Interpreter {
     /** Across a server stop only plain data survives, never the host, entities or command lists. */
     public BattleCheckpoint checkpoint(int arena, int source, int troopId) {
         return new BattleCheckpoint(arena, mapId, eventId, source, troopId, cursors(),
-                adultDepth, adultIndent, List.of(), List.of());
+                adultDepth, adultIndent, List.of(), List.of(), List.of());
     }
 
     List<BattleCheckpoint.Cursor> cursors() {
