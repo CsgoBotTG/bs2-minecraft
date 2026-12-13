@@ -1,13 +1,18 @@
 #!/usr/bin/env bash
 # Adventure from newgame through the locked door. Four client launches in a disposable world.
+# Use --reload for three launches interrupted at two prologue rewards/transfers.
 # Keep screenshots, saves and logs local. See docs/CODEX-CLOUD.md.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 meadow=false
-if [[ ${1:-} == --meadow ]]; then meadow=true; shift; fi
+reload=false
+case ${1:-} in
+  --meadow) meadow=true; shift ;;
+  --reload) reload=true; shift ;;
+esac
 verify=false
 if [[ ${1:-} == --verify ]]; then
-  [[ $# == 2 && -d $2 ]] || { echo "usage: $0 [--meadow] --verify LOG_DIR" >&2; exit 2; }
+  [[ $# == 2 && -d $2 ]] || { echo "usage: $0 [--meadow|--reload] --verify LOG_DIR" >&2; exit 2; }
   logs=$2
   verify=true
 else
@@ -40,7 +45,38 @@ run_stage() {
   require_line 'BUILD SUCCESSFUL'
 }
 
-intro='map 7;reply 0;name Алиса;wait 10;shot;reply 0;name Эдгар;reply 1;name Генри;reply 0;reply 0;reply 0;reply 0;wait 25;shot;reply 0;wait 35;look 135 6;walk 11;wait 12;shot;talk;reply 0;reply 0;reply 0;reply 1;reply 0;reply 0;reply 0;reply 0;reply 0;map 110;wait 45;shot;'
+origin='map 7;reply 0;name Алиса;wait 10;shot;reply 0;name Эдгар;reply 1;name Генри;reply 0;reply 0;reply 0;reply 0;wait 25;shot;reply 0;wait 35;look 135 6;walk 11;wait 12;shot;talk;reply 0;reply 0'
+to_meadow='reply 0;reply 1;reply 0;reply 0;reply 0;reply 0;reply 0;map 110;wait 45;shot'
+if [[ $reload == true ]]; then
+  run_stage grant new -PshotSideTick=720 -PshotCmdTick=50 \
+    '-PshotCmd=gamemode adventure;bs2 newgame' "-PshotPlay=$origin;wait 6;shot;stop"
+  require_line 'BS2 story: map 7 event 4 '
+  require_line 'stop at tick'
+  run_stage skip -1 -PshotSideTick=500 -PshotCmdTick=192 \
+    '-PshotCmd=bs2 story;bs2 hero;bs2 switch 102' \
+    "-PshotPlay=map 7;$to_meadow;reply 0;reply 0;reply 0;wait 4;stop"
+  require_line 'BS2 story: resuming prologue at map 7 event 4 command #17 '
+  require_line '[CHAT] Hero: actor 3, Lv 1 (EXP 0), souls 1000;'
+  require_value 'switch 102 = on'
+  require_line 'stop at tick'
+  run_stage room -1 -PshotSideTick=350 -PshotCmdTick=247 \
+    '-PshotCmd=bs2 story;bs2 hero;bs2 item 67 0;bs2 switch 18;bs2 var 29;bs2 var 30;bs2 var 31;bs2 var 38;bs2 var 8' \
+    '-PshotPlay=map 1;wait 85;shot'
+  require_line 'BS2 story: resuming prologue at map 110 event 8 command #20 '
+  require_line 'BS2: party to map 1 cell 20,60'
+  require_line '[CHAT] Hero: actor 3, Lv 1 (EXP 0), souls 1000;'
+  require_value 'BS2: item 67 x1'
+  require_value 'switch 18 = on'
+  require_value 'variable 8 = 1'
+  require_value 'variable 29 = 20'
+  require_value 'variable 30 = 60'
+  require_value 'variable 31 = 1'
+  require_value 'variable 38 = 100'
+  echo 'Prologue reload checks passed'
+  exit 0
+fi
+
+intro="$origin;$to_meadow;"
 if [[ $meadow == true ]]; then
   intro+='reply 1;reply 0;reply 0;reply 0;reply 0;reply 0;wait 15;shot;reply 0;reply 0;reply 0;reply 0;reply 0;reply 0;reply 0;reply 0;reply 0;reply 1;reply 0;reply 0;reply 0;reply 0;reply 0;wait 260;shot;look 0 6;walk 3;map 97;wait 40;shot;look 90 10;walk 32;wait 20;shot;map 98;wait 35;shot;look 90 10;walk 6;map 99;wait 110;shot;reply 0;reply 0;reply 0;map 1;wait 100;shot'
   deadline=2200

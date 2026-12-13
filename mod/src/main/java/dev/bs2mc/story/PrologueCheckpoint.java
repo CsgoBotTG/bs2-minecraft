@@ -1,0 +1,34 @@
+package dev.bs2mc.story;
+
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
+import java.util.List;
+
+/** Restore the page that actually ran, even when it has hidden itself or already transferred the party. */
+record PrologueCheckpoint(int map, int event, int page, List<BattleCheckpoint.Cursor> frames) {
+    static final Codec<PrologueCheckpoint> CODEC = RecordCodecBuilder.create(i -> i.group(
+            Codec.INT.fieldOf("map").forGetter(PrologueCheckpoint::map),
+            Codec.INT.fieldOf("event").forGetter(PrologueCheckpoint::event),
+            Codec.INT.fieldOf("page").forGetter(PrologueCheckpoint::page),
+            BattleCheckpoint.Cursor.CODEC.listOf().fieldOf("frames").forGetter(PrologueCheckpoint::frames)
+    ).apply(i, PrologueCheckpoint::new));
+
+    // Only pages whose waits can be resumed without a live route, battle, or menu.
+    static boolean supports(int map, int event, int page) {
+        return switch (map) {
+            case 7 -> event == 1 && (page == 0 || page == 2)
+                    || event >= 3 && event <= 11 && page == 0;
+            case 110 -> event == 8 && page == 0;
+            case 99 -> event == 2 && page == 0;
+            default -> false;
+        };
+    }
+
+    Interpreter resume(Interpreter.Host host) {
+        if (!supports(map, event, page)) return null;
+        var source = StoryData.event(map, event);
+        if (source == null || page >= source.pages().size()) return null;
+        var in = new Interpreter(host, map, event, source.pages().get(page).list());
+        return in.restoreStack(frames) ? in : null;
+    }
+}

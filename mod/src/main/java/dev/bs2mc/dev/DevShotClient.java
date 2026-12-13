@@ -204,6 +204,12 @@ public final class DevShotClient {
                 answered = msg.prompt();
             }
             case "shot" -> shot(mc, "step_" + action);
+            case "stop" -> {
+                if (action + 1 != actions.length) throw new IllegalArgumentException("devShot: stop must be last");
+                if (ticks < Integer.getInteger("bs2mc.devShotSideTick", 200)) shot(mc, "side");
+                LOGGER.info("devShot: done, closing");
+                mc.stop();
+            }
             default -> throw new IllegalArgumentException("Unknown devShot action " + args[0]);
         }
         LOGGER.info("devShot: action {}/{} {} at tick {} map {} cell {},{}", ++action, actions.length, args[0],

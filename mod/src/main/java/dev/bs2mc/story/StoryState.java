@@ -31,6 +31,7 @@ public class StoryState extends SavedData {
             Codec.unboundedMap(Codec.STRING, Codec.STRING).optionalFieldOf("names", Map.of()).forGetter(s -> Map.copyOf(s.names)),
             BattleCheckpoint.CODEC.lenientOptionalFieldOf("battle").forGetter(s -> Optional.ofNullable(s.battle)),
             BattleCheckpoint.CODEC.lenientOptionalFieldOf("after_battle").forGetter(s -> Optional.ofNullable(s.afterBattle)),
+            PrologueCheckpoint.CODEC.lenientOptionalFieldOf("prologue").forGetter(s -> Optional.ofNullable(s.prologue)),
             Codec.BOOL.optionalFieldOf("sen_synced", false).forGetter(s -> true),
             Codec.INT.optionalFieldOf("steps", 0).forGetter(StoryState::steps)
     ).apply(i, StoryState::new));
@@ -46,9 +47,28 @@ public class StoryState extends SavedData {
     /** Grows with every change: an autorun that ran and changed nothing does not run again until something does. */
     private int version;
     private int steps;
+    private PrologueCheckpoint prologue;
     private BattleCheckpoint battle;
     // Once a result is known the arena must no longer pull returning players back from the Library.
     private BattleCheckpoint afterBattle;
+
+    PrologueCheckpoint prologue() { return prologue; }
+
+    void beginPrologue(Interpreter in, int page) {
+        if (PrologueCheckpoint.supports(in.mapId, in.eventId, page)) {
+            prologue = new PrologueCheckpoint(in.mapId, in.eventId, page, in.cursors());
+            setDirty();
+        }
+    }
+
+    void checkpointPrologue(Interpreter in) {
+        if (prologue == null) return;
+        var next = in == null || !in.running() ? null
+                : new PrologueCheckpoint(in.mapId, in.eventId, prologue.page(), in.cursors());
+        if (prologue.equals(next)) return;
+        prologue = next;
+        setDirty();
+    }
 
     BattleCheckpoint afterBattle() { return afterBattle; }
     boolean pendingEncounter() { return battle != null || afterBattle != null; }
@@ -88,10 +108,11 @@ public class StoryState extends SavedData {
 
     private StoryState(List<Integer> sw, Map<String, Integer> vars, List<String> self, Map<String, Integer> items,
                        Map<String, String> names, Optional<BattleCheckpoint> battle, Optional<BattleCheckpoint> afterBattle,
-                       boolean senSynced, int steps) {
+                       Optional<PrologueCheckpoint> prologue, boolean senSynced, int steps) {
         this.steps = steps;
         this.battle = battle.orElse(null);
         this.afterBattle = this.battle == null ? afterBattle.orElse(null) : null;
+        if (!pendingEncounter()) this.prologue = prologue.orElse(null);
         this.names.putAll(names);
         switches.addAll(sw);
         vars.forEach((k, v) -> variables.put(Integer.parseInt(k), v));
@@ -235,11 +256,12 @@ public class StoryState extends SavedData {
 
     /** A failed move must leave even a confirmed restart untouched. Old saves have no start marker. */
     public boolean beginNewGame(boolean confirmed, Transfer transfer) throws IOException {
-        if (!confirmed && (pendingEncounter() || !names.isEmpty() || !switches.isEmpty() || !variables.isEmpty()
+        if (!confirmed && (prologue != null || pendingEncounter() || !names.isEmpty() || !switches.isEmpty() || !variables.isEmpty()
                 || !self.isEmpty() || !items.isEmpty()))
             return false;
         transfer.move();
         battle = afterBattle = null;
+        prologue = null;
         steps = 0;
         names.clear();
         switches.clear();

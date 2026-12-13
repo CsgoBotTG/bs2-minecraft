@@ -261,9 +261,10 @@ public final class Interpreter {
             int index = f.index;
             // A transfer before its midpoint has not happened yet.
             if (pendingTransfer != null && f == stack.peek()) index--;
-            // While the death message is open the interpreter already points past its lines.
+            // Reopen the unanswered prompt. 303 has advanced one command, 101 past all its lines.
             if (awaiting && f == stack.peek()) {
                 int at = index - 1;
+                if (nameActor > 0 && at >= 0 && f.list.get(at).code() == 303) index = at;
                 while (at >= 0 && f.list.get(at).code() == 401) at--;
                 if (at >= 0 && f.list.get(at).code() == 101) index = at;
             }

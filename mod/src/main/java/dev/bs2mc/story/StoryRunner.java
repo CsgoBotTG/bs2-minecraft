@@ -322,9 +322,12 @@ public final class StoryRunner {
 
     private static void start(MinecraftServer server, ServerPlayer who, int mapId, StoryData.Event e, StoryData.Page p, String key) {
         // Another player may log in away from the arena before the owner of a saved fight.
-        if (StoryState.get(server).pendingEncounter()) return;
+        StoryState story = StoryState.get(server);
+        if (story.pendingEncounter() || story.prologue() != null) return;
         List<StoryData.Cmd> list = p == null ? List.of() : p.list();
-        current = new Interpreter(new ServerHost(server, e == null ? -1 : e.pages().indexOf(p)), mapId, e == null ? 0 : e.id(), list);
+        int page = e == null ? -1 : e.pages().indexOf(p);
+        current = new Interpreter(new ServerHost(server, page), mapId, e == null ? 0 : e.id(), list);
+        story.beginPrologue(current, page);
         currentEvent = e == null ? 0 : ((long) mapId << 32) | e.id();
         owner = who == null ? null : who.getUUID();
         Menus.closeHeroes(server);
@@ -449,6 +452,33 @@ public final class StoryRunner {
         return true;
     }
 
+    /** Pause if the party left during an award or fade. Do not transfer an empty party. */
+    private static boolean resumePrologue(MinecraftServer server, StoryState story) {
+        if (current != null && canAnswer(ownerPlayer(server))) return true;
+        var reader = party(server).stream().filter(StoryRunner::canAnswer).findFirst().orElse(null);
+        if (reader == null) return false;
+        if (current != null) {
+            // The usual handover below resends any unanswered question with a fresh prompt.
+            if (!current.awaiting()) owner = reader.getUUID();
+            return true;
+        }
+        var saved = story.prologue();
+        current = saved.resume(new ServerHost(server, saved.page()));
+        if (current == null) {
+            LOGGER.warn("BS2 story: incompatible prologue checkpoint {}/e{}p{}", saved.map(), saved.event(), saved.page());
+            story.checkpointPrologue(null);
+            return false;
+        }
+        currentEvent = ((long) saved.map() << 32) | saved.event();
+        owner = reader.getUUID();
+        Menus.closeHeroes(server);
+        versionAtStart = story.version();
+        autorunKey = null;
+        shown = null;
+        LOGGER.info("BS2 story: resuming prologue at {}", current.where());
+        return true;
+    }
+
     /** Every server tick. */
     public static void tick(MinecraftServer server) {
         if (StoryBattle.unloaded()) {
@@ -463,7 +493,9 @@ public final class StoryRunner {
             EventMotion.unlockAll();
         }
         if (current == null && PartyDeath.wipePending()) return;
-        if (current == null && StoryState.get(server).pendingEncounter()) {
+        StoryState story = StoryState.get(server);
+        if (story.prologue() != null && !resumePrologue(server, story)) return;
+        if (current == null && story.pendingEncounter()) {
             for (ServerPlayer player : party(server)) recoverBattle(player);
             if (current == null) return;
         }
@@ -488,7 +520,6 @@ public final class StoryRunner {
             return;
         }
         // No transfer until there is a living party to move.
-        StoryState story = StoryState.get(server);
         if ((runningWipe != null || story.afterBattle() != null) && party(server).isEmpty()) return;
         // the one who answers left: another of the party takes over (the window comes to them)
         if (current.awaiting() && !canAnswer(ownerPlayer(server))) {
@@ -505,6 +536,7 @@ public final class StoryRunner {
         }
         current.tick();
         story.checkpointOutcome(current);
+        story.checkpointPrologue(current);
         if (runningWipe != null) {
             runningWipe.checkpoint(current);
             if (!current.running()) runningWipe = null;
@@ -568,6 +600,7 @@ public final class StoryRunner {
         shown = null;
         if (reply.text().isEmpty()) current.answer(reply.choice());
         else current.answerText(reply.text());
+        StoryState.get(player.level().getServer()).checkpointPrologue(current);
     }
 
     /**
@@ -863,7 +896,8 @@ public final class StoryRunner {
         if (!canAnswer(player)) return false;
         MinecraftServer server = player.level().getServer();
         if (server.getPlayerList().getPlayer(player.getUUID()) != player) return false;
-        boolean running = current != null || PartyDeath.wipePending() || StoryState.get(server).pendingEncounter();
+        boolean running = current != null || PartyDeath.wipePending() || StoryState.get(server).pendingEncounter()
+                || StoryState.get(server).prologue() != null;
         return pendingCommons.item(ids, player.getUUID(), running, id -> {
             StoryData.Common ce = StoryData.common(id);
             return ce != null && !ce.list().isEmpty();
@@ -876,6 +910,7 @@ public final class StoryRunner {
         if (ce == null || ce.list().isEmpty()) return false;
         StoryBattle.abandonAll();
         StoryState.get(server).setBattle(null);
+        StoryState.get(server).checkpointPrologue(null);
         current = null;
         currentEvent = 0;
         owner = null;
