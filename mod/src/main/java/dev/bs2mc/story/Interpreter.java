@@ -612,9 +612,8 @@ public final class Interpreter {
                 char kind = c.code() == 126 ? 'i' : c.code() == 127 ? 'w' : 'a';
                 int n = (c.i(1) == 0 ? 1 : -1) * operand(c.i(2), c.i(3), s);
                 s.add(kind, c.i(0), n);
-                // (the game shows a gain only while switch 22 is on; in 3D, with no item window open, nothing showed
-                // that one had found anything - so every gain is shown, a loss only as the game does)
-                if (s.sw(INFO_SWITCH) || n > 0) host.info(kind, c.i(0), n);
+                // CE1 and CE11 rebuild the flask stacks with the game's acquisition window switched off.
+                if (s.sw(INFO_SWITCH) && n != 0) host.info(kind, c.i(0), n);
             }
             case 201 -> {
                 boolean direct = c.i(0) == 0;

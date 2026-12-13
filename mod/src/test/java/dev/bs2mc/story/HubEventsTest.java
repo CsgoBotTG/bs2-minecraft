@@ -111,6 +111,28 @@ class HubEventsTest implements Interpreter.Host {
         assertEquals(0, in.skipped(), () -> in.skippedKinds().toString());
     }
 
+    private final List<String> notices = new ArrayList<>();
+
+    @Override public void info(char kind, int id, int count) { notices.add("" + kind + id + ":" + count); }
+
+    @Test
+    void restRefillsSilentlyThenTheBloodyKeyIsAnnounced() {
+        state.setSw(22, true);
+        state.setVar(1, 3);
+        state.setVar(2, 2);
+        state.add('i', 1, 1);
+        answers.add(1);
+        run(101, new Interpreter(this, 101, 2, StoryData.common(1).list()));
+        assertEquals(3, state.count('i', 1));
+        assertEquals(2, state.count('i', 2));
+        assertTrue(state.sw(22));
+        assertEquals(List.of(), notices);
+        answers.add(0);
+        run(1, new Interpreter(this, 1, 9, StoryData.event(1, 9).pages().getFirst().list()));
+        assertEquals(1, state.count('i', 68));
+        assertEquals(List.of("i68:1"), notices);
+    }
+
     @Test
     void ashesRespectBothRestrictionsThenSpendSoulsWithoutCountingADeath() {
         state.setVar(11, 1);
