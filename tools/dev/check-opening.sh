@@ -1,18 +1,21 @@
 #!/usr/bin/env bash
 # Adventure from newgame through the locked door. Four client launches in a disposable world.
+# Use --cheshire for the full meadow route, the stairs and the gift across seven launches.
 # Use --reload for three launches interrupted at two prologue rewards/transfers.
 # Keep screenshots, saves and logs local. See docs/CODEX-CLOUD.md.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
+cheshire=false
 meadow=false
 reload=false
 case ${1:-} in
   --meadow) meadow=true; shift ;;
+  --cheshire) meadow=true; cheshire=true; shift ;;
   --reload) reload=true; shift ;;
 esac
 verify=false
 if [[ ${1:-} == --verify ]]; then
-  [[ $# == 2 && -d $2 ]] || { echo "usage: $0 [--meadow|--reload] --verify LOG_DIR" >&2; exit 2; }
+  [[ $# == 2 && -d $2 ]] || { echo "usage: $0 [--meadow|--cheshire|--reload] --verify LOG_DIR" >&2; exit 2; }
   logs=$2
   verify=true
 else
@@ -122,4 +125,35 @@ require_line 'BS2: party to map 1 cell 15,43'
 require_value 'BS2: item 68 x0'
 require_value 'variable 38 = 101'
 require_value 'switch 515 = on'
+if [[ $cheshire == true ]]; then
+  run_stage stairs -1 -PshotSideTick=885 -PshotCmdTick=805 \
+    '-PshotCmd=bs2 story;bs2 hero;bs2 var 38;bs2 switch 107' \
+    '-PshotPlay=map 1;look -90 6;walk 58;wait 12;shot;look 180 0;walk 52;wait 12;shot;look 90 6;walk 58;wait 12;shot;look 180 0;walk 64;wait 12;shot;look -90 6;walk 58;wait 12;shot;look 180 5;wait 5;talk;map 51;wait 65;shot'
+  for id in 35 34 37 36 85; do
+    require_line "BS2 story: map 1 event $id "
+  done
+  require_line 'BS2: party to map 51 cell 54,63'
+  require_value 'switch 107 = off'
+  require_value 'variable 38 = 101'
+
+  run_stage gift -1 -PshotSideTick=715 -PshotCmdTick=650 \
+    '-PshotCmd=bs2 story;bs2 hero;bs2 item 49 0;bs2 switch 107;bs2 switch 108;bs2 switch 109' \
+    '-PshotPlay=map 51;look 180 6;walk 12;wait 12;look 90 6;walk 145;wait 12;shot;look 180 6;walk 5;wait 20;shot;talk;reply 0;reply 0;reply 0;reply 0;reply 0;wait 45;shot;left 12;wait 25;shot;right 12;wait 16;shot;talk;reply 0;reply 5;wait 25;shot'
+  require_line 'BS2 story: map 51 event 94 '
+  require_line 'BS2 story: map 51 event 96 '
+  [[ $(grep -Fc 'BS2 story: map 51 event 95 ' "$log") == 2 ]] || { echo 'Expected two conversations with Cheshire' >&2; exit 1; }
+  for id in 107 108 109; do
+    require_value "switch $id = on"
+  done
+  require_value 'BS2: item 49 x1'
+
+  run_stage revisit -1 -PshotSideTick=330 -PshotCmdTick=270 \
+    '-PshotCmd=bs2 story;bs2 hero;bs2 item 49 0;bs2 switch 7;bs2 switch 109' \
+    '-PshotPlay=map 51;look 180 -8;wait 10;shot;talk;wait 15;shot;reply 2;wait 28;shot'
+  require_line 'BS2 story: map 51 event 95 '
+  require_value 'switch 7 = off'
+  require_value 'switch 109 = on'
+  require_value 'BS2: item 49 x1'
+  require_value 'BS2: no story event runs'
+fi
 echo 'Opening checks passed'

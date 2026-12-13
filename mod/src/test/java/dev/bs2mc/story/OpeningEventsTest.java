@@ -87,6 +87,31 @@ class OpeningEventsTest {
         assertEquals(1, scene.state.count('i', 49));
     }
 
+    @Test
+    void cheshireOffersAllSixGiftsOnceOnTheSouthernRoute() {
+        int[] ids = {79, 47, 18, 23, 20, 49};
+        for (int pick = 0; pick < ids.length; pick++) {
+            EventMotion.forget(51);
+            var scene = new Scene();
+            scene.state.setVar(38, 101);
+            scene.play(51, 94, 0);
+            scene.play(51, 95, 0);
+            scene.play(51, 97, 0);
+            assertTrue(scene.state.sw(107) && scene.state.sw(108) && scene.state.sw(109));
+            assertFalse(scene.state.self(51, 95, "A"));
+            for (int i = 0; i < ids.length; i++)
+                assertEquals(0, scene.state.count(i == 0 ? 'a' : 'i', ids[i]));
+            scene.play(51, 95, pick);
+            assertTrue(scene.state.self(51, 95, "A"));
+            scene.play(51, 95, 2);
+            assertEquals(List.of(3, 6, 3), scene.menus);
+            assertFalse(scene.state.sw(7));
+            for (int i = 0; i < ids.length; i++)
+                assertEquals(i == pick ? 1 : 0, scene.state.count(i == 0 ? 'a' : 'i', ids[i]),
+                        "pick " + pick + ", gift " + i);
+        }
+    }
+
     /** Real pages and forced event routes. Stand in for the player's movement and the fight result. */
     private static final class Scene implements Interpreter.Host {
         final StoryState state;
