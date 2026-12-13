@@ -12,24 +12,34 @@ git remote get-url origin
 git status -sb
 git worktree list
 git branch -avv
-base=codex/cloud-migration-audit
+base=codex/opening-runtime
 git fetch origin "refs/heads/$base:refs/remotes/origin/$base"
 git ls-remote origin "refs/heads/$base"
 git rev-parse "origin/$base"
 git log -5 --oneline "origin/$base"
 ```
 
-При открытии Cloud обычный `git fetch origin` забирал только main. В этой локальной копии после отправки добавлено отслеживание ветки миграции. Явно указывай нужную ветку, как в примере с веткой миграции. Сверь её с задачей и удалённым SHA. Если нужная ветка уже открыта, работай в её каталоге. Для **новой** задачи со своей веткой выбери свободные имя и каталог, например:
+В Cloud обычный `git fetch origin` может забирать только main. Команды выше явно получают единственную рабочую ветку Codex. Если `git worktree list` показывает её каталог, перейди в него. Если каталог ещё не создан, используй свободный путь. Следующие команды открывают существующую ветку или создают её локальную копию с тем же именем.
 
 ```bash
-git worktree add -b codex/next-task /workspace/bs2-next "origin/$base"
-cd /workspace/bs2-next
+if git show-ref --verify --quiet "refs/heads/$base"; then
+    git worktree add /workspace/opening "$base"
+else
+    git worktree add -b "$base" /workspace/opening "origin/$base"
+fi
+cd /workspace/opening
+```
+
+Перед работой проверь ветку, состояние каталога и совпадение коммитов.
+
+```bash
 git status -sb
-git rev-parse HEAD
+git branch --show-current
+git rev-list --left-right --count HEAD...origin/codex/opening-runtime
 test -f AGENTS.md && test -x mod/gradlew && test -d gamedata/Data
 ```
 
-Если владелец выбрал уже существующую ветку для записи, используй её. Не переноси локальные изменения между ветками автоматически. Не редактируй служебный снимок. После отправки проверяй `git ls-remote origin "refs/heads/$(git branch --show-current)"`. Изменения документации на этом ответвлении станут доступны другой ветке только после отдельного решения владельца.
+Ожидается `codex/opening-runtime` и два нуля. При расхождении проверь историю и сохрани локальные изменения. После отправки сверяй `git rev-parse HEAD` с `git ls-remote origin refs/heads/codex/opening-runtime`.
 
 ## 2. Проверить инструменты
 
