@@ -217,7 +217,8 @@ public final class Interpreter {
     private final Deque<Frame> stack = new ArrayDeque<>();
     private final Random random = new Random();
     public final int mapId, eventId;
-    private int waitTicks;
+    private int waitTicks, scrollTicks;
+    private boolean waitingForScroll;
     private record Transfer(int map, int x, int y, int direction) {}
     private Transfer pendingTransfer;
     // Scene_Map: fade out 30 frames, hold 15, fade in 30. Server ticks are three frames.
@@ -405,6 +406,7 @@ public final class Interpreter {
 
     /** Runs until it waits (a message, a wait command) or ends. */
     public void tick() {
+        if (scrollTicks > 0 && --scrollTicks == 0) waitingForScroll = false;
         if (waitTicks > 0) {
             waitTicks--;
             if (pendingTransfer != null && waitTicks == TRANSFER_HOLD + TRANSFER_FADE) {
@@ -414,7 +416,7 @@ public final class Interpreter {
             }
             return;
         }
-        for (int n = 0; n < PER_TICK && !awaiting && waitTicks == 0 && !stack.isEmpty() && !fighting(); n++) step();
+        for (int n = 0; n < PER_TICK && !awaiting && !waitingForScroll && waitTicks == 0 && !stack.isEmpty() && !fighting(); n++) step();
     }
 
     /**
@@ -711,9 +713,15 @@ public final class Interpreter {
             }
             case 134, 135, 136 -> s.setFlag(c.code() == 134 ? "noSave" : c.code() == 135 ? "noMenu" : "noEncounter",
                     c.i(0) == 0 ? "1" : null);              // 0 = disable, 1 = enable
-            case 204 -> {                                   // scroll map: the game waits while it scrolls
+            case 204 -> {
+                if (troop != null) break;
+                // Only a previous scroll blocks this command. Dialogue starts during the new one.
+                if (scrollTicks > 0) { waitingForScroll = true; return; }
                 double perFrame = Math.pow(2, c.i(2)) / 256.0;
-                waitTicks = Math.max(1, (int) Math.ceil(c.i(1) / perFrame / 3));
+                scrollTicks = Math.max(1, (int) Math.ceil(c.i(1) / perFrame / 3));
+                Cmd next = f.index + 1 < f.list.size() ? f.list.get(f.index + 1) : null;
+                int animation = next != null && next.code() == 212 && next.b(2) ? next.i(1) : 0;
+                host.screen("scroll", new int[] {f.mapId, f.eventId, c.i(0), c.i(1), scrollTicks, animation}, "");
             }
             case 104 -> {                                   // select item: a key item's id into the variable, 0 = none
                 List<Object[]> keys = host.keyItems();

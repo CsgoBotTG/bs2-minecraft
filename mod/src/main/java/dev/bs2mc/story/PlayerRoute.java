@@ -27,7 +27,7 @@ public final class PlayerRoute {
 
     private static List<Object> route;
     private static int ip, waitTicks, speed = 4, blocked, mapId;
-    private static boolean repeat, skippable, through;
+    private static boolean repeat, skippable, through, directionFix;
     /** A step under way: its cells, how far along (0-1), each player's start. */
     private static int dx, dy;
     private static double along = 1, stepLen, jumpH;
@@ -42,6 +42,7 @@ public final class PlayerRoute {
         waitTicks = 0;
         blocked = 0;
         along = 1;
+        if (mapId != onMap) directionFix = false;
         mapId = onMap;
         return () -> route == null && along >= 1;
     }
@@ -50,7 +51,7 @@ public final class PlayerRoute {
         route = null;
         along = 1;
         speed = 4;
-        through = false;
+        through = directionFix = false;
         FROM.clear();
     }
 
@@ -115,6 +116,8 @@ public final class PlayerRoute {
             case 21 -> turn(party, switch (dir) { case 2 -> 6; case 6 -> 8; case 8 -> 4; default -> 2; });
             case 22 -> turn(party, 10 - dir);
             case 29 -> speed = Math.clamp(num(p, 0), 1, 6);
+            case 35 -> directionFix = true;
+            case 36 -> directionFix = false;
             case 37 -> through = true;
             case 38 -> through = false;
             case 44 -> StoryAudio.routeSe(p);               // play SE
@@ -151,6 +154,7 @@ public final class PlayerRoute {
     }
 
     private static void turn(List<ServerPlayer> party, int dir) {
+        if (directionFix) return; // e.g. 2/e58p0: step backwards while still facing the mirror
         float yaw = switch (dir) { case 4 -> 90F; case 6 -> -90F; case 8 -> 180F; default -> 0F; };
         for (ServerPlayer p : party) {
             p.teleportTo((ServerLevel) p.level(), p.getX(), p.getY(), p.getZ(), Set.of(), yaw, p.getXRot(), true);
