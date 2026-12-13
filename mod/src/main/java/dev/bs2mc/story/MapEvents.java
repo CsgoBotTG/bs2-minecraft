@@ -83,7 +83,8 @@ public final class MapEvents {
                 StoryData.Page page = state.page(mapId, e);
                 EventMotion.State st = EventMotion.of(mapId, e, page);
                 // 7/e1 reveals a figure every two ticks. A periodic refresh alone would group them together.
-                if (!refresh && !st.appearanceDirty) {
+                boolean falling = mapId == 1 && e.id() == 8 && st.cellY() > e.y() && !state.sw(27);
+                if (!refresh && !st.appearanceDirty && !falling) {
                     if (ent == null || ent.isRemoved()) continue;
                     ent.opacity(st.transparent ? 0 : st.opacity);
                     if (st.moving() || st.jumpPeak > 0 || st.cellX() != e.x() || st.cellY() != e.y()) moveTo(ent, m, pl, e, st);
@@ -100,7 +101,9 @@ public final class MapEvents {
                     LIVE.put(key, ent);
                 }
                 st.appearanceDirty = false;
-                moveTo(ent, m, pl, e, st);
+                Place drop = falling ? soldier(pl, e, st.y) : null;
+                if (drop != null) ent.setPos(m.ox() + drop.x(), m.oy() + drop.y(), m.oz() + drop.z());
+                else moveTo(ent, m, pl, e, st);
                 ent.opacity(st.transparent ? 0 : st.opacity);
                 // (off its own cell - the beast stepping out of Lutwidge's mirror - it stands as a figure, not flat on the
                 // wall it was drawn on)
@@ -119,7 +122,7 @@ public final class MapEvents {
                 else {
                     ent.show(sheet, index, st.dir, page.pattern(), page.priority() == 1 && !st.through && page.trigger() == 0);
                     boolean moving = page.moveType() > 0 || st.cellX() != e.x() || st.cellY() != e.y();
-                    ent.look(page.priority(), st.through, moving, page.directionFix() && !moving && st.graphic == null,
+                    ent.look(page.priority(), st.through, moving, page.directionFix() && (!moving || drop != null) && st.graphic == null,
                             !moving && (CORPSE_NAME.matcher(e.name()).find() || CORPSE_NAME.matcher(sheet).find()),
                             page.priority() == 0 && page.trigger() == 0 && NOTE_SHEET.matcher(sheet).find()
                                     && page.list().stream().anyMatch(c -> c.code() == 101));
@@ -227,6 +230,22 @@ public final class MapEvents {
                 break;
             }
         }
+    }
+
+    // 1/e6p2 moves e8 down the shaft seen from the side. In 3D the intermediate rows are behind the
+    // wall with no floor. Keep all ten script steps, but show the drop vertically over the landing (e9).
+    private static Place soldier(Place start, StoryData.Event e, double row) {
+        var body = StoryData.event(1, 9);
+        if (body != null && body.y() > e.y()) {
+            for (Place end : places(1)) if (end.id() == body.id())
+                return dropAt(start, end, (row - e.y()) / (body.y() - e.y()));
+        }
+        return null;
+    }
+
+    static Place dropAt(Place start, Place end, double progress) {
+        double y = start.y() + Math.clamp(progress, 0, 1) * (end.y() - start.y());
+        return new Place(start.id(), end.x(), y, end.z(), MapEventEntity.BILLBOARD, start.yaw(), start.scale());
     }
 
     /** The entity where the event is now: its place, moved by as many cells as the event went (on that cell's floor). */

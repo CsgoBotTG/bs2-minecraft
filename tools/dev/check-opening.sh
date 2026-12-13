@@ -173,7 +173,7 @@ require_line 'BS2: party to map 1 cell 20,60'
 
 run_stage door -1 -PshotSideTick=570 -PshotCmdTick=486 \
   '-PshotCmd=bs2 story;bs2 hero;bs2 var 6;bs2 var 38;bs2 switch 27' \
-  '-PshotPlay=map 1;look 180 5;walk 58;wait 6;shot;reply 0;wait 12;talk;reply 0;wait 12;talk;reply 0;look -112 0;wait 18;shot;wait 60;shot'
+  '-PshotPlay=map 1;look 180 5;walk 58;wait 6;shot;reply 0;wait 12;talk;reply 0;wait 12;talk;reply 0;look -71 -12;wait 15;shot;wait 5;shot;wait 5;shot;wait 4;shot;wait 4;shot;wait 5;shot;wait 5;shot;wait 4;shot;wait 18;shot'
 require_line '[CHAT] Hero: actor 3, Lv 1 (EXP 0), souls 1000;'
 require_value 'variable 6 = 2'
 require_value 'variable 38 = 100'

@@ -19,6 +19,18 @@ class DoorAudioTest implements Interpreter.Host {
     @AfterEach
     void clear() { EventMotion.forget(1); }
 
+    @Test void theShaftEndsDirectlyOverTheSearchableBody() {
+        var start = new MapEvents.Place(8, 47, 16.36, 88.05, 1, 0, 1.25f);
+        var body = new MapEvents.Place(9, 47, 0, 111, 0, 0, 1.25f);
+        for (int step = 0; step <= 10; step++) {
+            var pose = MapEvents.dropAt(start, body, step / 10.0);
+            assertEquals(start.id(), pose.id());
+            assertEquals(body.x(), pose.x());
+            assertEquals(body.z(), pose.z());
+            assertEquals(start.y() * (10 - step) / 10, pose.y(), 0.0001);
+        }
+    }
+
     @Test
     void command251StopsOnlyEffects() {
         var runner = new Interpreter(this, 1, 6, List.of(new StoryData.Cmd(251, 0, List.of())));
