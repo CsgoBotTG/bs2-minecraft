@@ -1040,6 +1040,11 @@ public final class StoryRunner {
         }
 
         @Override
+        public void senChanged(int value, int delta) {
+            StoryAudio.senChanged(server, value, delta);
+        }
+
+        @Override
         public int actorMaxLevel(int id) {
             return dev.bs2mc.rpg.Hero.maxLevel(id);
         }
@@ -1125,6 +1130,11 @@ public final class StoryRunner {
         public void hero(String what, int p0, int p1) {
             ServerPlayer p = heroPlayer(server);
             if (p != null) heroChange(p, what, p0, p1);
+        }
+
+        @Override
+        public void senChanged(int value, int delta) {
+            StoryAudio.senChanged(server, value, delta);
         }
 
         @Override

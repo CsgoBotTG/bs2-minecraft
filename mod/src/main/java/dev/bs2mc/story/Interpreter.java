@@ -40,6 +40,8 @@ public final class Interpreter {
 
         default void note(String s) {}
 
+        default void senChanged(int value, int delta) {}
+
         /**
          * Starts a battle against troop {@code troopId} (a boss's when {@code boss}), or null when it cannot be fought
          * here (the event then stops).
@@ -923,7 +925,10 @@ public final class Interpreter {
                 case 4 -> value == 0 ? a : a / value;
                 default -> value == 0 ? a : a % value;
             };
-            s.setVar(id, Math.clamp(r, -99_999_999, 99_999_999));
+            int now = Math.clamp(r, -99_999_999, 99_999_999);
+            s.setVar(id, now);
+            if (id == StoryState.SEN && now != a && !(c.i(2) == 0 && value == 100))
+                host.senChanged(now, now - a);
         }
     }
 

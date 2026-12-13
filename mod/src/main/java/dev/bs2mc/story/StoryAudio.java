@@ -42,6 +42,15 @@ public final class StoryAudio {
         if (server != null && !params.isEmpty() && params.get(0) instanceof RObject f) play(server, "se", f, 0);
     }
 
+    static void senChanged(MinecraftServer server, int value, int delta) {
+        ServerLevel level = server.getLevel(MapWorld.WONDERLAND);
+        if (level == null) return;
+        var note = net.minecraft.network.chat.Component.translatable("message.bs2mc.sen", value,
+                delta > 0 ? "+" + delta : String.valueOf(delta));
+        for (ServerPlayer player : level.players()) player.sendSystemMessage(note, true);
+        send(server, new AudioPayload("se", delta > 0 ? "Heal7" : "Down2", 80, 100, 0));
+    }
+
     /** What an event plays (Interpreter.Host#audio). */
     static void play(MinecraftServer server, String kind, RObject file, int fade) {
         switch (kind) {

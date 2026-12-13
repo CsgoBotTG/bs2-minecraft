@@ -79,6 +79,9 @@ public final class Bs2McGameTests {
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> RESUME =
             FUNCTIONS.register("story_battle_reload", () -> Bs2McGameTests::storyBattleReload);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> SEN =
+            FUNCTIONS.register("sen_thresholds", () -> Bs2McGameTests::senThresholds);
+
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> STORY =
             FUNCTIONS.register("story_branches_and_choices", () -> Bs2McGameTests::storyBranchesAndChoices);
 
@@ -174,6 +177,8 @@ public final class Bs2McGameTests {
         event.registerTest(id("party_return"), new FunctionGameTestInstance(PARTY_RETURN.getKey(),
                 new TestData<>(event.registerEnvironment(id("alone_return")), Identifier.withDefaultNamespace("empty"), 60, 0, true)));
         event.registerTest(id("story_battle_reload"), new FunctionGameTestInstance(RESUME.getKey(),
+                new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 20, 0, true)));
+        event.registerTest(id("sen_thresholds"), new FunctionGameTestInstance(SEN.getKey(),
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 20, 0, true)));
         event.registerTest(id("story_branches_and_choices"), new FunctionGameTestInstance(STORY.getKey(),
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 20, 0, true)));
@@ -948,6 +953,61 @@ public final class Bs2McGameTests {
         Vec3 at = helper.absoluteVec(relative);
         player.teleportTo(at.x, at.y, at.z);
         return player;
+    }
+
+    private static void senThresholds(GameTestHelper helper) {
+        StoryState state = new StoryState();
+        var changes = new java.util.ArrayList<Integer>();
+        Interpreter.Host host = new Interpreter.Host() {
+            public StoryState state() { return state; }
+            public void message(String face, int index, int position, String text, List<String> choices, int cancel) {}
+            public void transfer(int map, int x, int y, int dir) {}
+            public void senChanged(int value, int delta) { changes.add(delta); }
+        };
+        var codec = StoryState.TYPE.codecFactory().create(helper.getLevel());
+        state.setSw(25, true);
+        for (int n : new int[]{71, 70, 31, 30, 1, 0, -1, 1, 31, 71}) {
+            state.setVar(38, n);
+            helper.assertTrue(state.sw(14) == (n <= 0) && state.sw(15) == (n <= 30) && state.sw(16) == (n <= 70),
+                    "SEN thresholds at " + n);
+            state.setSw(14, true);
+            state.setSw(15, false);
+            state.setSw(16, false);
+            var saved = (net.minecraft.nbt.CompoundTag) codec.encodeStart(NbtOps.INSTANCE, state).getOrThrow();
+            var loaded = codec.parse(NbtOps.INSTANCE, saved).getOrThrow();
+            helper.assertTrue(loaded.sw(14) && !loaded.sw(15) && !loaded.sw(16), "explicit switches lost");
+            saved.remove("sen_synced");
+            var old = codec.parse(NbtOps.INSTANCE, saved).getOrThrow();
+            helper.assertTrue(old.sw(14) && old.sw(15) == (n <= 30) && old.sw(16) == (n <= 70), "old save at " + n);
+            state.setVar(38, n);
+            helper.assertTrue(state.sw(14) == (n <= 0), "same-value write must refresh SEN");
+        }
+        var fresh = codec.parse(NbtOps.INSTANCE, new net.minecraft.nbt.CompoundTag()).getOrThrow();
+        helper.assertTrue(!fresh.sw(14) && !fresh.sw(15) && !fresh.sw(16), "uninitialized SEN before prologue");
+        new Interpreter(host, 1, 9, List.of(cmd(122, 0, 38, 38, 0, 0, 100), cmd(122, 0, 38, 38, 1, 0, 0),
+                cmd(122, 0, 38, 38, 2, 0, 1), cmd(122, 0, 38, 38, 1, 0, 1))).tick();
+        helper.assertTrue(changes.equals(List.of(-1, 1)), "silent reset vs increase to 100");
+        if (Bs2Game.files() != null) {
+            var cat = dev.bs2mc.story.StoryData.event(51, 95);
+            var mirror = dev.bs2mc.story.StoryData.event(2, 58);
+            state.setSw(107, true);
+            state.setVar(38, 60);
+            for (int stage : new int[]{0, 1}) {
+                state.setSw(109, stage == 1);
+                helper.assertTrue(state.page(51, cat) == cat.pages().get(stage == 0 ? 0 : 3), "cat at 60");
+                for (int i = 1; i <= 2; i++) {
+                    // I48 calls CE47, twice from 60 to reach both thresholds.
+                    new Interpreter(host, 51, 0, dev.bs2mc.story.StoryData.common(47).list()).tick();
+                    int page = i == 2 ? 7 : stage == 0 ? 1 : 5;
+                    helper.assertTrue(state.var(38) == 60 - 30 * i && state.page(51, cat) == cat.pages().get(page)
+                            && state.page(2, mirror) == mirror.pages().get(i - 1), "cat or mirror after CE47");
+                }
+                state.setVar(38, 60);
+            }
+            state.setVar(11, 1);
+            helper.assertTrue(state.page(51, cat) == cat.pages().get(6), "progress hides early cat");
+        }
+        helper.succeed();
     }
 
     /**

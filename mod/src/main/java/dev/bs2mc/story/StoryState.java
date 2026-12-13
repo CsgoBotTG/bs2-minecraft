@@ -22,13 +22,15 @@ import java.util.Optional;
  * inventory - the party's items, weapons, armour and gold as the events count them. Kept with the world (SavedData).
  */
 public class StoryState extends SavedData {
+    public static final int SEN = 38;
     private static final Codec<StoryState> CODEC = RecordCodecBuilder.create(i -> i.group(
             Codec.INT.listOf().optionalFieldOf("switches", List.of()).forGetter(s -> List.copyOf(s.switches)),
             Codec.unboundedMap(Codec.STRING, Codec.INT).optionalFieldOf("variables", Map.of()).forGetter(s -> strKeys(s.variables)),
             Codec.STRING.listOf().optionalFieldOf("self", List.of()).forGetter(s -> List.copyOf(s.self)),
             Codec.unboundedMap(Codec.STRING, Codec.INT).optionalFieldOf("items", Map.of()).forGetter(s -> Map.copyOf(s.items)),
             Codec.unboundedMap(Codec.STRING, Codec.STRING).optionalFieldOf("names", Map.of()).forGetter(s -> Map.copyOf(s.names)),
-            BattleCheckpoint.CODEC.lenientOptionalFieldOf("battle").forGetter(s -> Optional.ofNullable(s.battle))
+            BattleCheckpoint.CODEC.lenientOptionalFieldOf("battle").forGetter(s -> Optional.ofNullable(s.battle)),
+            Codec.BOOL.optionalFieldOf("sen_synced", false).forGetter(s -> true)
     ).apply(i, StoryState::new));
     public static final SavedDataType<StoryState> TYPE = new SavedDataType<>(
             Identifier.fromNamespaceAndPath(Bs2Mc.MODID, "story"), StoryState::new, CODEC);
@@ -56,13 +58,20 @@ public class StoryState extends SavedData {
     public StoryState() {}
 
     private StoryState(List<Integer> sw, Map<String, Integer> vars, List<String> self, Map<String, Integer> items,
-                       Map<String, String> names, Optional<BattleCheckpoint> battle) {
+                       Map<String, String> names, Optional<BattleCheckpoint> battle, boolean senSynced) {
         this.battle = battle.orElse(null);
         this.names.putAll(names);
         switches.addAll(sw);
         vars.forEach((k, v) -> variables.put(Integer.parseInt(k), v));
         this.self.addAll(self);
         this.items.putAll(items);
+        // Old saves omit zero variables. S25 is set just after SEN initialization in 7/e1p2.
+        // Preserve an explicit S14 override (172/e37p0). Later saves keep all overrides as written.
+        if (!senSynced && (variables.containsKey(SEN) || sw(25))) {
+            boolean forced = sw(14);
+            updateSen(var(SEN));
+            if (forced) setSw(14, true);
+        }
     }
 
     private static Map<String, Integer> strKeys(Map<Integer, Integer> m) {
@@ -100,6 +109,13 @@ public class StoryState extends SavedData {
     public void setVar(int id, int value) {
         Integer was = value == 0 ? variables.remove(id) : variables.put(id, value);
         if (was == null ? value != 0 : was != value) changed();
+        if (id == SEN) updateSen(value);
+    }
+
+    private void updateSen(int value) {
+        setSw(14, value <= 0);
+        setSw(15, value <= 30);
+        setSw(16, value <= 70);
     }
 
     public boolean self(int mapId, int eventId, String ch) {
