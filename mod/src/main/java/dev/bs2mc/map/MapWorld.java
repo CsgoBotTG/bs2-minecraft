@@ -112,7 +112,7 @@ public final class MapWorld {
         return true;
     }
 
-    static void arrived(ServerPlayer p, MapLayout m, int cx, int cy) {
+    public static void arrived(ServerPlayer p, MapLayout m, int cx, int cy) {
         SAFE.put(p.getUUID(), p.position());
         ARRIVED.put(p.getUUID(), key(m.mapId(), cx, cy));
     }

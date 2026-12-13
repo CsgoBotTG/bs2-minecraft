@@ -203,7 +203,6 @@ public final class Hero extends SavedData {
     /** The hero the game starts with before the prologue chooses one (actor 2: the first statue). */
     static final int DEFAULT_ACTOR = 2;
 
-    /** {@code p}'s hero (made from the story's last chosen actor, or the default, the first time). */
     /** Does {@code p}'s hero wear weapon ('w') or armour ('a') {@code id}? (Slot 0 the weapon, slot 1 either.) */
     public static boolean wears(ServerPlayer p, char kind, int id) {
         int[] e = of(p).equips;
@@ -212,6 +211,34 @@ public final class Hero extends SavedData {
         return false;
     }
 
+    /** CE77 and T174 test each possible protagonist separately. Another player's gear never counts. */
+    public static boolean actorCondition(ServerPlayer p, int actor, int test, int value) {
+        return actorCondition(of(p), actor, test, value, id -> dev.bs2mc.combat.PlayerStates.has(p, id));
+    }
+
+    static boolean actorCondition(Data d, int actor, int test, int value, java.util.function.IntPredicate hasState) {
+        if (actor <= 0 || d.actor != actor) return false;
+        return switch (test) {
+            case 0 -> true;
+            case 2 -> {
+                RObject a = Db.actor(actor);
+                yield a != null && a.i("class_id") == value;
+            }
+            case 3 -> {
+                if (d.forgotten.contains(value)) yield false;
+                if (d.learned.contains(value)) yield true;
+                RObject cls = Db.cls(actor);
+                yield cls != null && cls.list("learnings").stream().anyMatch(o -> o instanceof RObject l
+                        && l.i("skill_id") == value && l.i("level") <= d.level);
+            }
+            case 4 -> value > 0 && d.weapon() == value;
+            case 5 -> value > 0 && java.util.Arrays.stream(d.equips, 1, SLOTS).anyMatch(id -> id == value);
+            case 6 -> hasState.test(value);
+            default -> false;
+        };
+    }
+
+    /** {@code p}'s hero (made from the story's last chosen actor, or the default, the first time). */
     public static Data of(ServerPlayer p) {
         Hero h = get(p.level().getServer());
         Data d = h.heroes.get(p.getUUID().toString());

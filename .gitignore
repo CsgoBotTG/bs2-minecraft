@@ -2,6 +2,7 @@
 .gradle/
 build/
 run/
+/mod/logs/
 runs/
 out/
 extracted/

@@ -23,7 +23,7 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
     public static class State extends EntityRenderState {
         Identifier texture;
         float u0, v0, u1, v1, w, h, yaw;
-        int mode, dir, index, pattern;
+        int mode, dir, index, pattern, opacity;
         boolean single, rowsFixed, corpse, note;
         float drop;
         int cols, rows;
@@ -45,7 +45,8 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
     public void extractRenderState(MapEventEntity e, State s, float partialTicks) {
         super.extractRenderState(e, s, partialTicks);
         String sheet = e.sheet();
-        s.shown = !sheet.isEmpty();
+        s.opacity = e.opacity();
+        s.shown = !sheet.isEmpty() && s.opacity > 0;
         if (!s.shown) return;
         s.texture = BattlerTextures.character(sheet);
         int[] size = BattlerTextures.size(s.texture);
@@ -121,7 +122,7 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
         if (s.note) {
             // its glow: the drawing again, added on, a little larger, slowly pulsing
             float k = 0.55F + 0.45F * (float) Math.sin(s.ageInTicks * 0.12F);
-            int c = 0xFF000000 | ((int) (255 * k) << 16) | ((int) (60 * k) << 8) | (int) (60 * k);
+            int c = (s.opacity << 24) | ((int) (255 * k) << 16) | ((int) (60 * k) << 8) | (int) (60 * k);
             poseStack.pushPose();
             poseStack.translate(0.0F, 0.5F, 0.01F);
             poseStack.scale(1.25F, 1.25F, 1.0F);
@@ -134,11 +135,13 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
             });
             poseStack.popPose();
         }
-        collector.submitCustomGeometry(poseStack, RenderTypes.entityCutout(s.texture), (pose, buffer) -> {
-            vertex(buffer, pose, -0.5F, 0.0F, u0, v1, light);
-            vertex(buffer, pose, 0.5F, 0.0F, u1, v1, light);
-            vertex(buffer, pose, 0.5F, 1.0F, u1, v0, light);
-            vertex(buffer, pose, -0.5F, 1.0F, u0, v0, light);
+        int color = (s.opacity << 24) | 0xFFFFFF;
+        var layer = s.opacity == 255 ? RenderTypes.entityCutout(s.texture) : RenderTypes.entityTranslucent(s.texture);
+        collector.submitCustomGeometry(poseStack, layer, (pose, buffer) -> {
+            vertex(buffer, pose, -0.5F, 0.0F, u0, v1, light, color);
+            vertex(buffer, pose, 0.5F, 0.0F, u1, v1, light, color);
+            vertex(buffer, pose, 0.5F, 1.0F, u1, v0, light, color);
+            vertex(buffer, pose, -0.5F, 1.0F, u0, v0, light, color);
             // (one face, drawn from both sides - seen from behind mirrored, as a picture through glass: a second face
             // in the same plane fought it for every pixel, the flicker)
         });

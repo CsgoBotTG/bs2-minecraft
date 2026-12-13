@@ -200,6 +200,10 @@ publishing {
     }
 }
 
+// Interpreter tests use SavedData and the same Minecraft types as the server.
+sourceSets.test.compileClasspath += sourceSets.main.compileClasspath
+sourceSets.test.runtimeClasspath += sourceSets.main.runtimeClasspath
+
 tasks.named('test', Test) {
     useJUnitPlatform()
     // Tests that need the game's files read ../gamedata and are skipped where it is missing (GitHub Actions).

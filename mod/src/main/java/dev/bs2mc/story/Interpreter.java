@@ -38,6 +38,12 @@ public final class Interpreter {
         /** The party to cell (x, y) of map {@code mapId}, facing {@code dir}. */
         void transfer(int mapId, int x, int y, int dir);
 
+        /** CE1 can run only if its initiator can still rest. */
+        default boolean rest() { return true; }
+
+        /** CE11's variable transfer. False uses the game's destination, including scripted losses. */
+        default boolean returnToBonfire() { return false; }
+
         default void note(String s) {}
 
         default void senChanged(int value, int delta) {}
@@ -121,6 +127,9 @@ public final class Interpreter {
             }
             return out;
         }
+
+        /** A personal actor check (111/4), scoped to the hero running this event. */
+        default boolean actorCondition(int actor, int test, int value) { return test == 0 && actor == 1; }
 
         /** Does a hero of the party wear this weapon ('w') or armour ('a')? */
         default boolean wears(char kind, int id) { return false; }
@@ -457,7 +466,8 @@ public final class Interpreter {
             case 117 -> {
                 StoryData.Common ce = StoryData.common(c.i(0));
                 f.index++;
-                if (ce != null && stack.size() < 100) stack.push(new Frame(ce.list(), f.mapId, f.eventId));
+                if (ce != null && stack.size() < 100 && (ce.id() != 1 || host.rest()))
+                    stack.push(new Frame(ce.list(), f.mapId, f.eventId));
                 return;
             }
             case 119 -> {
@@ -499,6 +509,8 @@ public final class Interpreter {
                 boolean direct = c.i(0) == 0;
                 int map = direct ? c.i(1) : s.var(c.i(1)), x = direct ? c.i(2) : s.var(c.i(2)), y = direct ? c.i(3) : s.var(c.i(3));
                 f.index++;
+                // Only the ordinary CE11 destination. The first Library visit and map 42 exception are direct.
+                if (!direct && c.i(1) == 31 && c.i(2) == 29 && c.i(3) == 30 && host.returnToBonfire()) return;
                 host.transfer(map, x, y, c.i(4));
                 return;
             }
@@ -719,7 +731,7 @@ public final class Interpreter {
             }
             public void addParam(int actorId, int k, int v) { host.hero("param", k, v); }
             public void changeEquip(int actorId, int slot, int itemId) { host.hero("equip", slot, itemId); }
-            public String name(int actorId) { String n = st.name(actorId); return n != null ? n : StoryData.actorName(actorId); }
+            public String name(int actorId) { return actorName(st, actorId); }
             public void setName(int actorId, String name) { st.setName(actorId, name); }
             public void numberRange(int min, int max) { numberMin = min; numberMax = max; }
             public void recipe(char kind, int id, boolean on) { dev.bs2mc.rpg.Synthesis.set(st, kind, id, on); }
@@ -854,13 +866,17 @@ public final class Interpreter {
             while (m.find()) {
                 int id = Integer.parseInt(m.group(1));
                 int actor = m.group().charAt(1) == 'P' || m.group().charAt(1) == 'p' ? 1 : id;
-                String given = s.name(actor);
-                m.appendReplacement(b, Matcher.quoteReplacement(given != null ? given : StoryData.actorName(actor)));
+                m.appendReplacement(b, Matcher.quoteReplacement(actorName(s, actor)));
             }
             m.appendTail(b);
             t = b.toString();
         }
         return t;
+    }
+
+    private static String actorName(StoryState s, int actor) {
+        String given = s.name(actor);
+        return given != null ? given : StoryData.actorName(actor);
     }
 
     private boolean condition(Frame f, Cmd c, StoryState s) {
@@ -878,7 +894,11 @@ public final class Interpreter {
                 };
             }
             case 2 -> s.self(f.mapId, f.eventId, c.s(1)) == (c.i(2) == 0);
-            case 4 -> c.i(1) == 1 && c.i(2) == 0;          // actor in the party: the hero
+            case 4 -> switch (c.i(2)) {
+                case 1 -> actorName(s, c.i(1)).equals(c.s(3));     // the prologue names actor 1 before class selection
+                case 0, 2, 3, 4, 5, 6 -> host.actorCondition(c.i(1), c.i(2), c.i(3));
+                default -> { skip("if actor " + c.i(2)); yield false; }
+            };
             case 7 -> {
                 int g = host.gold(), v = c.i(1);
                 yield switch (c.i(2)) {

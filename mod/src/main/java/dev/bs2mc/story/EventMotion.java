@@ -22,6 +22,7 @@ public final class EventMotion {
         public int dir;
         int speed;
         public boolean through, transparent;
+        int opacity = 255;
         public String graphic;                    // null: the page's own picture
         public int graphicIndex;
         StoryData.Page page;
@@ -33,7 +34,7 @@ public final class EventMotion {
         boolean ownRepeat, ownSkippable, locked;
         int wanderFreq;                           // >0: wanders at random at this frequency whatever its page says (a roaming monster)
         int blocked;                              // ticks the forced route's step has been blocked
-        double jumpLeft;                          // (a jump: how far up it is drawn, in cells - fades to 0)
+        int jumpPeak, jumpFrames;                 // Game_Character#jump, in original frames
         int eventId;                              // whose state it is
 
         /** The cell it stands on (or is stepping onto). */
@@ -41,7 +42,12 @@ public final class EventMotion {
         public int cellY() { return ty; }
 
         boolean moving() {
-            return Math.abs(x - tx) > 1e-6 || Math.abs(y - ty) > 1e-6;
+            return jumpFrames > 0 || Math.abs(x - tx) > 1e-6 || Math.abs(y - ty) > 1e-6;
+        }
+
+        /** Game_CharacterBase#jump_height, pixels to cells. */
+        double jumpHeight() {
+            return jumpFrames * (2 * jumpPeak - jumpFrames) / 64.0;
         }
     }
 
@@ -68,7 +74,7 @@ public final class EventMotion {
         if (s.page != page) {                     // another page: its own picture, direction and speed (the game: refresh)
             s.page = page;
             s.graphic = null;
-            s.transparent = false;
+            // Opacity and transparency belong to the route, not the page (51/e59 returns via e96 or e97).
             s.through = page != null && page.through();
             if (page != null) { s.dir = page.direction(); s.speed = page.moveSpeed(); }
             RObject r = page == null ? null : page.moveRoute();
@@ -78,6 +84,18 @@ public final class EventMotion {
             s.ownIp = 0;
         }
         return s;
+    }
+
+    enum Contact { NONE, STEP, BUMP }
+
+    /** A route can remove a barrier without a page change (52/e22, CE40). */
+    static Contact contact(int mapId, StoryData.Event e, StoryData.Page page) {
+        if (page == null || (page.trigger() != 1 && page.trigger() != 2)) return Contact.NONE;
+        if (page.priority() != 1) return Contact.STEP;
+        State s = of(mapId, e, page);
+        if (!s.through) return Contact.BUMP;
+        // Preserve passable triggers authored as such, e.g. the exit 29/e5.
+        return page.through() && !s.transparent && s.opacity > 0 ? Contact.STEP : Contact.NONE;
     }
 
     /** The cell event {@code eventId} of map {@code mapId} is on now: {x, y}, or null when it has not moved. */
@@ -97,6 +115,7 @@ public final class EventMotion {
         State s = of(mapId, e, page);
         s.x = s.tx = x;
         s.y = s.ty = y;
+        s.jumpFrames = 0;
         if (dir > 0) s.dir = dir;
     }
 
@@ -167,11 +186,19 @@ public final class EventMotion {
         for (Map.Entry<Long, State> en : STATES.entrySet()) {
             if ((int) (en.getKey() >> 32) != mapId) continue;
             State s = en.getValue();
+            if (s.jumpFrames > 0) {
+                // Update three original frames per tick, landing exactly on the destination.
+                int frames = Math.min(3, s.jumpFrames);
+                s.x += (s.tx - s.x) * frames / s.jumpFrames;
+                s.y += (s.ty - s.y) * frames / s.jumpFrames;
+                s.jumpFrames -= frames;
+                continue;
+            }
+            s.jumpPeak = 0; // keep the landing tick for jumps on the spot
             if (s.moving()) {
                 double step = 3.0 * Math.pow(2, s.speed) / 256.0;     // the game: 2^speed / 256 cells a frame, 3 frames a tick
                 s.x = approach(s.x, s.tx, step);
                 s.y = approach(s.y, s.ty, step);
-                s.jumpLeft = Math.max(0, s.jumpLeft - step);
                 continue;
             }
             if (s.waitTicks > 0) { s.waitTicks--; continue; }
@@ -273,7 +300,9 @@ public final class EventMotion {
                 int dx = num(p, 0), dy = num(p, 1);
                 s.tx += dx;
                 s.ty += dy;
-                s.jumpLeft = Math.max(1.0, Math.hypot(dx, dy));
+                s.jumpPeak = 10 + (int) Math.round(Math.hypot(dx, dy)) - s.speed;
+                s.jumpFrames = 2 * s.jumpPeak;
+                s.stopTicks = 0;
                 if (Math.abs(dx) > Math.abs(dy)) s.dir = dx > 0 ? 6 : 4; else if (dy != 0) s.dir = dy > 0 ? 2 : 8;
             }
             case 15 -> s.waitTicks = Math.max(1, (num(p, 0) + 2) / 3);
@@ -291,16 +320,16 @@ public final class EventMotion {
             case 28 -> g.story.setSw(num(p, 0), false);
             case 29 -> s.speed = num(p, 0);
             case 37 -> s.through = true;
-            case 38 -> s.through = s.page != null && s.page.through();
+            case 38 -> s.through = false;
             case 39 -> s.transparent = true;
             case 40 -> s.transparent = false;
-            case 42 -> s.transparent = num(p, 0) == 0;              // opacity: none at all - not seen
+            case 42 -> s.opacity = Math.clamp(num(p, 0), 0, 255);
             case 41 -> {
                 s.graphic = p.size() > 0 && p.get(0) instanceof String name ? name : "";
                 s.graphicIndex = num(p, 1);
             }
             case 44 -> StoryAudio.routeSe(p);                       // play SE (wings flapping, steps...)
-            default -> {}                                           // frequency, animations, opacity, scripts
+            default -> {}                                           // frequency, animations, scripts
         }
         if (forced && s.blocked >= BLOCKED_TICKS && code != 37 && code != 38) s.through = wasThrough;
         if (ok || skippable) {

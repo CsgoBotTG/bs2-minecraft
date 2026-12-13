@@ -31,7 +31,7 @@ public class MapEventEntity extends Entity {
     private static final EntityDataAccessor<Integer> MODE = SynchedEntityData.defineId(MapEventEntity.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Float> SCALE = SynchedEntityData.defineId(MapEventEntity.class, EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Integer> BALLOON = SynchedEntityData.defineId(MapEventEntity.class, EntityDataSerializers.INT);
-    /** How the page that is on stands: its priority (0 below, 1 same as, 2 above characters) + 4 through + 8 moving. */
+    /** Low byte: priority and pose flags. Next byte: fade amount (zero is the default, fully opaque). */
     private static final EntityDataAccessor<Integer> LOOK = SynchedEntityData.defineId(MapEventEntity.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Boolean> SOLID = SynchedEntityData.defineId(MapEventEntity.class, EntityDataSerializers.BOOLEAN);
 
@@ -66,8 +66,7 @@ public class MapEventEntity extends Entity {
 
     /** ... and {@code posed}: a figure set in one pose (direction fixed, never moving: a corpse, someone slumped). */
     public void look(int priority, boolean through, boolean moving, boolean posed) {
-        int v = (priority & 3) | (through ? 4 : 0) | (moving ? 8 : 0) | (posed ? 16 : 0);
-        if (v != entityData.get(LOOK)) entityData.set(LOOK, v);
+        look(priority, through, moving, posed, false, false);
     }
 
     public int priority() { return entityData.get(LOOK) & 3; }
@@ -82,8 +81,14 @@ public class MapEventEntity extends Entity {
 
     /** (server) ... and {@code corpse}, {@code note}. */
     public void look(int priority, boolean through, boolean moving, boolean posed, boolean corpse, boolean note) {
-        int v = (priority & 3) | (through ? 4 : 0) | (moving ? 8 : 0) | (posed ? 16 : 0) | (corpse ? 32 : 0) | (note ? 64 : 0);
-        if (v != entityData.get(LOOK)) entityData.set(LOOK, v);
+        int flags = (priority & 3) | (through ? 4 : 0) | (moving ? 8 : 0) | (posed ? 16 : 0) | (corpse ? 32 : 0) | (note ? 64 : 0);
+        entityData.set(LOOK, (entityData.get(LOOK) & ~255) | flags);
+    }
+
+    public int opacity() { return 255 - ((entityData.get(LOOK) >>> 8) & 255); }
+
+    public void opacity(int value) {
+        if (value != opacity()) entityData.set(LOOK, (entityData.get(LOOK) & 255) | ((255 - value) << 8));
     }
 
     /** (server) Balloon icon {@code id} over it (Graphics/System/Balloon.png, row id-1) for its animation's time. */

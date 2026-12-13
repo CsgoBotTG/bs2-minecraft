@@ -16,6 +16,7 @@ import dev.bs2mc.map.PartyPosition;
 import dev.bs2mc.net.StoryInputPayload;
 import dev.bs2mc.net.StoryPayload;
 import dev.bs2mc.story.Interpreter;
+import dev.bs2mc.story.StoryData;
 import dev.bs2mc.story.StoryState;
 import java.io.IOException;
 import io.netty.channel.ChannelHandler;
@@ -60,6 +61,9 @@ import net.neoforged.neoforge.registries.DeferredRegister;
 public final class Bs2McGameTests {
     private static final DeferredRegister<Consumer<GameTestHelper>> FUNCTIONS =
             DeferredRegister.create(Registries.TEST_FUNCTION, Bs2Mc.MODID);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> BONFIRE_EVENTS =
+            FUNCTIONS.register("bonfire_events", () -> Bs2McGameTests::bonfireEvents);
 
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> BONFIRE_REST =
             FUNCTIONS.register("bonfire_rest", () -> Bs2McGameTests::bonfireRest);
@@ -186,6 +190,8 @@ public final class Bs2McGameTests {
         event.registerTest(id("execution_spares_the_healthy"), new FunctionGameTestInstance(EXECUTION.getKey(),
                 new TestData<>(aloneExecution, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
         if (Bs2Game.files() != null) {
+            event.registerTest(id("bonfire_events"), new FunctionGameTestInstance(BONFIRE_EVENTS.getKey(),
+                    new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 40, 0, true)));
             event.registerTest(id("frederick_roars_at_half"), new FunctionGameTestInstance(BOSS_PHASE.getKey(),
                     new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
             event.registerTest(id("enemy_from_game"), new FunctionGameTestInstance(ENEMY_FROM_GAME.getKey(),
@@ -481,6 +487,83 @@ public final class Bs2McGameTests {
         boss.forgetHits();
         helper.assertFalse(boss.hurtServer(level, level.damageSources().playerAttack(p), 1.0F) && boss.getHealth() < hp, "unhurt while it roars");
         boss.setBoss(false);
+        helper.succeed();
+    }
+
+    /** Run the real bonfire and death events without moving other GameTests' players. */
+    private static void bonfireEvents(GameTestHelper helper) {
+        class Host implements Interpreter.Host {
+            final StoryState story = new StoryState();
+            int map, x, y, rests, heals, transfers, returns;
+            boolean allowRest, hasPartyRest;
+            public StoryState state() { return story; }
+            public void message(String face, int index, int pos, String text, List<String> choices, int cancel) {}
+            public boolean rest() { if (allowRest) rests++; return allowRest; }
+            public void recover(int actor) { heals++; }
+            public boolean returnToBonfire() { returns++; return hasPartyRest; }
+            public void transfer(int map, int x, int y, int dir) {
+                this.map = map;
+                this.x = x;
+                this.y = y;
+                transfers++;
+            }
+            public int gameData(int type, int p1, int p2, int mapId, int eventId) {
+                if (type == 7 && p1 == 0) return map;
+                if (type == 5 && p1 == -1) return p2 == 0 ? x : y;
+                return 0;
+            }
+            void run(int event, List<StoryData.Cmd> commands) {
+                var i = new Interpreter(this, map, event, commands);
+                for (int n = 0; n < 500 && i.running(); n++) {
+                    i.tick();
+                    if (i.awaiting()) i.answer(1); // leave the travel menu
+                }
+                helper.assertTrue(!i.running(), "bonfire event stalled at " + i.where());
+            }
+            void use(int event) { run(event, story.page(map, StoryData.event(map, event)).list()); }
+            void common(int id) { run(0, StoryData.common(id).list()); }
+        }
+        for (int map : new int[] {53, 101}) {
+            Host h = new Host();
+            h.map = map;
+            int event = map == 53 ? 13 : 2;
+            h.story.setVar(31, 1);
+            h.allowRest = true;
+            h.use(event);
+            helper.assertTrue(h.story.self(map, event, "A") && (map == 53 ? h.story.sw(129) : h.story.sw(127) && h.story.sw(128)),
+                    "bonfire did not light on " + map);
+            helper.assertTrue(h.rests == 0 && h.heals == 0 && h.story.var(31) == 1, "lighting rested on " + map);
+            h.allowRest = false;
+            h.use(event);
+            helper.assertTrue(h.heals == 0 && h.story.var(31) == 1, "denied CE1 still healed or moved checkpoint");
+            h.allowRest = true;
+            h.x = map == 53 ? 50 : 21;
+            h.y = map == 53 ? 52 : 21;
+            h.use(event);
+            helper.assertTrue(h.rests == 1 && h.heals == 1 && h.story.var(29) == h.x && h.story.var(30) == h.y
+                    && h.story.var(31) == map, "wrong CE1 rest on " + map);
+        }
+
+        Host h = new Host();
+        h.hasPartyRest = true;
+        h.common(11);
+        helper.assertTrue(h.story.sw(28) && h.map == 101 && h.transfers == 1 && h.returns == 0, "lost first Library visit");
+        h.map = 1;
+        h.x = 20;
+        h.y = 59;
+        h.common(2);
+        h.map = 51;
+        h.common(11);
+        helper.assertTrue(h.returns == 1 && h.transfers == 1 && h.story.var(31) == 1 && h.story.var(39) == 2,
+                "ordinary wipe lost its rest, overwrote CE2 or skipped death effects");
+        h.hasPartyRest = false;
+        h.common(11);
+        helper.assertTrue(h.map == 1 && h.x == 20 && h.y == 59 && h.transfers == 2, "missing CE11 fallback");
+        h.hasPartyRest = true;
+        h.story.setVar(31, 42);
+        h.story.setSw(223, true);
+        h.common(11);
+        helper.assertTrue(h.map == 19 && h.transfers == 3 && h.returns == 2, "lost map 42 exception");
         helper.succeed();
     }
 

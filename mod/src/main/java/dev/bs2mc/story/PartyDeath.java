@@ -3,6 +3,7 @@ package dev.bs2mc.story;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import dev.bs2mc.Bs2Mc;
+import dev.bs2mc.map.MapPlacements;
 import dev.bs2mc.map.MapWorld;
 import dev.bs2mc.map.PartyPosition;
 import java.util.List;
@@ -193,7 +194,7 @@ public final class PartyDeath {
             return;
         }
         // the game's own death: its common event 11 (全滅処理) - the first one takes the party to the Library of Dreams
-        // (switch 28), later ones to the last bonfire (variables 29-31, set by the bonfire's common event 1); it also
+        // (switch 28), later ones to the party's rest (falling back to variables 29-31 without a saved rest); it also
         // sets what the story counts on a death. The souls are already in each player's stain (its own gold step finds 0).
         if (StoryData.common(DEATH_EVENT) != null) {
             for (ServerPlayer p : server.getPlayerList().getPlayers()) if (ghost(p)) revive(p);
@@ -210,7 +211,7 @@ public final class PartyDeath {
             if (!ghost(p)) continue;
             if (level != null) {
                 moved = true;
-                arrived &= p.teleportTo(level, r.pos.getX() + 0.5, r.pos.getY(), r.pos.getZ() + 0.5, Set.of(), r.yaw, 0.0F, true);
+                arrived &= moveToRest(p, level, r);
             } else if (p.getRespawnConfig() != null) {            // nobody rested yet: their own bonfire, if any
                 var at = p.getRespawnConfig().respawnData();
                 ServerLevel own = server.getLevel(at.dimension());
@@ -228,7 +229,7 @@ public final class PartyDeath {
         }
         // (no death event in the game read: the last bonfire by those variables, if any)
         StoryState st = StoryState.get(server);
-        if (st.var(31) > 0 && StoryRunner.knows(st.var(31))) {
+        if (level == null && st.var(31) > 0 && StoryRunner.knows(st.var(31))) {
             try {
                 MapWorld.transfer(server, st.var(31), st.var(29), st.var(30), 2);
             } catch (java.io.IOException e) {
@@ -239,14 +240,29 @@ public final class PartyDeath {
     }
 
     /** Everyone to the party's bonfire (the last one anyone rested at), if there is one. */
-    static void toRest(MinecraftServer server) {
+    static boolean toRest(MinecraftServer server) {
         Rest r = Rest.get(server);
         ServerLevel level = r.dimension == null ? null : server.getLevel(ResourceKey.create(Registries.DIMENSION, r.dimension));
-        if (level == null) return;
+        if (level == null) return false;
         boolean arrived = true;
-        for (ServerPlayer p : server.getPlayerList().getPlayers())
-            if (!p.teleportTo(level, r.pos.getX() + 0.5, r.pos.getY(), r.pos.getZ() + 0.5, Set.of(), r.yaw, 0.0F, true)) arrived = false;
+        for (ServerPlayer p : server.getPlayerList().getPlayers()) arrived &= moveToRest(p, level, r);
         if (arrived && !server.getPlayerList().getPlayers().isEmpty()) PartyPosition.atRest(level, r.pos, r.yaw);
+        if (!arrived) com.mojang.logging.LogUtils.getLogger().warn("BS2: a player refused transfer to the party bonfire");
+        return true; // never issue a second transfer to a different destination on partial failure
+    }
+
+    private static boolean moveToRest(ServerPlayer p, ServerLevel level, Rest r) {
+        int x = r.pos.getX(), z = r.pos.getZ();
+        if (!p.teleportTo(level, x + 0.5, r.pos.getY(), z + 0.5, Set.of(), r.yaw, 0.0F, true)) return false;
+        // The old floor can be high above this map. Never let fall protection undo a successful transfer.
+        MapWorld.forgetSafe(p);
+        if (level.dimension() == MapWorld.WONDERLAND) {
+            for (var m : MapPlacements.get(level).maps()) if (m.covers(x, z)) {
+                MapWorld.arrived(p, m, m.cellX(x), m.cellY(z));
+                break;
+            }
+        }
+        return true;
     }
 
     // ---- при смерти ------------------------------------------------------------------------------------------------

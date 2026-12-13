@@ -1,0 +1,149 @@
+package dev.bs2mc.story;
+
+import static dev.bs2mc.story.EventMotion.Contact.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+import dev.bs2mc.data.RObject;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.BooleanSupplier;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.Test;
+
+class OpeningEventsTest {
+    @AfterEach
+    void clear() {
+        EventMotion.reset();
+    }
+
+    @Test
+    void openingABarrierDoesNotDisableFloorTriggersOrAuthoredPassages() {
+        var door = page(1, false);
+        var event = new StoryData.Event(1, "", 0, 0, List.of(door));
+        assertEquals(BUMP, EventMotion.contact(1, event, door));
+        EventMotion.of(1, event, door).through = true;
+        assertEquals(NONE, EventMotion.contact(1, event, door));
+        assertEquals(STEP, EventMotion.contact(1, event, page(0, true)));
+        assertEquals(STEP, EventMotion.contact(1, event, page(1, true)));
+        EventMotion.forget(1);
+        assertEquals(BUMP, EventMotion.contact(1, event, door));
+    }
+
+    private static StoryData.Page page(int layer, boolean through) {
+        return new StoryData.Page(null, "", 0, 2, 0, 0, 1, layer, through, false, 3, 0, 3, null, List.of());
+    }
+
+    @Test
+    void mistRefusalAcceptanceAndBossRetry() {
+        var scene = new Scene();
+        var door = StoryData.event(1, 6);
+        assertEquals(BUMP, EventMotion.contact(1, door, scene.state.page(1, door)));
+        var fog = StoryData.event(52, 22);
+        var boss = StoryData.event(52, 23);
+        scene.play(52, 22, 1);
+        assertEquals(BUMP, EventMotion.contact(52, fog, scene.state.page(52, fog)));
+        scene.play(52, 22, 0);
+        assertEquals(NONE, EventMotion.contact(52, fog, scene.state.page(52, fog)));
+        assertEquals(STEP, EventMotion.contact(52, boss, scene.state.page(52, boss)));
+        assertEquals(0, scene.battles);
+        scene.result = 2;
+        scene.play(52, 23, 0);
+        assertEquals(1, scene.battles);
+        assertTrue(scene.state.sw(57));
+        assertTrue(scene.state.self(52, 23, "A"));
+        assertEquals(101, scene.transferred);
+        EventMotion.forget(52);
+        assertEquals(BUMP, EventMotion.contact(52, fog, scene.state.page(52, fog)));
+        assertSame(boss.pages().get(1), scene.state.page(52, boss));
+        scene.play(52, 22, 0);
+        scene.result = 0;
+        scene.play(52, 23, 0);
+        assertEquals(2, scene.battles);
+        assertTrue(scene.state.sw(56));
+        assertEquals(1, scene.state.var(11));
+        assertEquals(NONE, EventMotion.contact(52, fog, scene.state.page(52, fog)));
+        assertEquals(NONE, EventMotion.contact(52, boss, scene.state.page(52, boss)));
+    }
+
+    @Test
+    void cheshireReturnsWithOneSixWayGift() {
+        var scene = new Scene();
+        scene.play(51, 93, 0);
+        scene.play(51, 95, 0);
+        assertTrue(scene.state.sw(108));
+        assertEquals(List.of(200, 150, 100, 50, 0), scene.fade);
+        scene.play(51, 96, 0);
+        assertTrue(scene.state.sw(109));
+        assertEquals(255, scene.fade.getLast());
+        scene.play(51, 95, 5);
+        assertEquals(List.of(3, 6), scene.menus);
+        assertEquals(1, scene.state.count('i', 49));
+        assertTrue(scene.state.self(51, 95, "A"));
+        scene.play(51, 95, 2);
+        assertEquals(List.of(3, 6, 3), scene.menus);
+        assertEquals(1, scene.state.count('i', 49));
+    }
+
+    /** Real pages and forced event routes. Stand in for the player's movement and the fight result. */
+    private static final class Scene implements Interpreter.Host {
+        final StoryState state;
+        final List<Integer> menus = new ArrayList<>(), fade = new ArrayList<>();
+        int result, battles, transferred;
+
+        Scene() {
+            Assumptions.assumeTrue(Files.isDirectory(Path.of(System.getProperty("bs2mc.gameDir", ""), "Data")));
+            state = new StoryState();
+            state.setVar(38, 100);
+        }
+
+        @Override public StoryState state() { return state; }
+
+        @Override public void message(String face, int index, int pos, String text, List<String> choices, int cancel) {
+            if (!choices.isEmpty()) menus.add(choices.size());
+        }
+
+        @Override public void transfer(int map, int x, int y, int dir) { transferred = map; }
+
+        @Override public BooleanSupplier route(int target, RObject route, int map, int id) {
+            if (target < 0) return null;
+            var event = StoryData.event(map, target == 0 ? id : target);
+            return EventMotion.start(map, event, state.page(map, event), route);
+        }
+
+        @Override public Interpreter.Battle battle(int troop, boolean escape, boolean lose, boolean boss, int map, int id) {
+            assertEquals(174, troop);
+            assertTrue(lose);
+            assertArrayEquals(new int[] {18, 24}, EventMotion.cell(52, 17));
+            battles++;
+            return () -> result;
+        }
+
+        void play(int map, int id, int answer) {
+            var event = StoryData.event(map, id);
+            var runner = new Interpreter(this, map, id, state.page(map, event).list());
+            int jumps = 0;
+            boolean airborne = false;
+            for (int t = 0; t < 1000 && runner.running(); t++) {
+                runner.tick();
+                if (runner.awaiting()) runner.answer(answer);
+                EventMotion.tick(map, state, List.of());
+                if (map == 51 && EventMotion.cell(51, 59) != null) {
+                    var cat = StoryData.event(51, 59);
+                    int alpha = EventMotion.of(51, cat, state.page(51, cat)).opacity;
+                    if (fade.isEmpty() || fade.getLast() != alpha) fade.add(alpha);
+                }
+                if (map == 52 && id == 23) {
+                    var rabbit = StoryData.event(52, 17);
+                    double height = EventMotion.of(52, rabbit, state.page(52, rabbit)).jumpHeight();
+                    if (!airborne && height > 0) jumps++;
+                    airborne = height > 0;
+                }
+            }
+            assertFalse(runner.running(), runner::where);
+            if (map == 52 && id == 23) assertEquals(3, jumps);
+        }
+    }
+}

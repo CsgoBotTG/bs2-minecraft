@@ -115,11 +115,7 @@ public final class StoryRunner {
         if (busy() || player.isSpectator()) return;      // (a ghost: PartyDeath)
         Found f = facing(player);
         if (f == null) return;
-        // the game's bonfire: the rest of the mod as well (heal, respawn point, enemies back, the party's bonfire) -
-        // one key for the bonfire, as in the game
-        if (Bonfires.is(f.event) && dev.bs2mc.combat.PlayerCombat.hunted(player)) return;      // no rest in a fight
-        if (Bonfires.is(f.event) && player.level() instanceof ServerLevel lvl)
-            dev.bs2mc.block.BonfireBlock.rest(lvl, player.blockPosition(), player, false);
+        if (Bonfires.is(f.event) && !canUseBonfire(player)) return;
         start(player.level().getServer(), player, f.map, f.event, f.page, null);
     }
 
@@ -133,11 +129,10 @@ public final class StoryRunner {
         for (StoryData.Event e : StoryData.events(m.mapId())) {
             if (!at(m.mapId(), e, x, y)) continue;
             StoryData.Page p = s.page(m.mapId(), e);
-            if (p == null || (p.trigger() != 1 && p.trigger() != 2) || empty(p)) continue;
-            // one that stands as a character (fog, a door): in the game one never stands on its cell - one bumps it
-            // from the cell before, and its event moves the hero on from there (the boss fog: two steps, onto the
-            // fight's own cell). Walked in by momentum: back on the cell one came from.
-            if (p.priority() == 1 && !p.through() && was != null && (was >>> 40) == m.mapId()) {
+            EventMotion.Contact contact = EventMotion.contact(m.mapId(), e, p);
+            if (contact == EventMotion.Contact.NONE || empty(p)) continue;
+            // Walked into a barrier by momentum: return to the cell before it.
+            if (contact == EventMotion.Contact.BUMP && was != null && (was >>> 40) == m.mapId()) {
                 int px = (int) ((was >>> 20) & 0xFFFFF), py = (int) (was & 0xFFFFF);
                 if (Math.abs(px - x) + Math.abs(py - y) == 1) {
                     player.teleportTo(m.ox() + px * MapLayout.BLOCKS + 1.0, player.getY(), m.oz() + py * MapLayout.BLOCKS + 1.0);
@@ -216,7 +211,7 @@ public final class StoryRunner {
         for (StoryData.Event e : StoryData.events(m.mapId())) {
             if (!at(m.mapId(), e, x, y)) continue;
             StoryData.Page p = s.page(m.mapId(), e);
-            if (p == null || (p.trigger() != 1 && p.trigger() != 2) || p.priority() != 1 || p.through() || empty(p)) continue;
+            if (EventMotion.contact(m.mapId(), e, p) != EventMotion.Contact.BUMP || empty(p)) continue;
             lastBump.put(player.getUUID(), now);
             start(player.level().getServer(), player, m.mapId(), e, p, null);
             return true;
@@ -254,7 +249,8 @@ public final class StoryRunner {
             boolean own = ex == cx && ey == cy;
             // the action button starts an action event; a touch event only one in the way (a door, someone: the game's
             // event bumped into) - not one lying on the floor ahead (a pit, a fall: its touch is meant for the feet)
-            boolean ok = p.trigger() == 0 || (!own && (p.trigger() == 1 || p.trigger() == 2) && p.priority() == 1);
+            boolean ok = p.trigger() == 0 || (!own && p.priority() == 1
+                    && EventMotion.contact(m.mapId(), e, p) != EventMotion.Contact.NONE);
             if (!ok) continue;
             // underfoot: only while looking down at one's feet (not when looking up, or ahead at the floor far off)
             if (own && p.priority() != 1) { if (under == null && look.y < -0.75) under = new Found(m.mapId(), e, p); continue; }
@@ -342,9 +338,9 @@ public final class StoryRunner {
         LOGGER.info("BS2 story: map {} event {} ({}) starts", mapId, e == null ? "-" : e.id(), e == null ? "" : e.name());
     }
 
-    private static void startCommon(MinecraftServer server, ServerPlayer who, StoryData.Common ce, String key) {
+    private static void startCommon(MinecraftServer server, ServerPlayer who, StoryData.Common ce, String key, boolean wipe) {
         int mapId = who == null ? 0 : partyMap(server);
-        current = new Interpreter(new ServerHost(server, ce.id()), mapId, 0, ce.list());
+        current = new Interpreter(new ServerHost(server, ce.id(), wipe), mapId, 0, ce.list());
         currentEvent = 0;
         owner = who == null ? null : who.getUUID();
         Menus.closeHeroes(server);
@@ -463,7 +459,9 @@ public final class StoryRunner {
             StoryData.Common common = next == null ? null : StoryData.common(next.id());
             if (common != null) {
                 ServerPlayer who = next.who() == null ? null : server.getPlayerList().getPlayer(next.who());
-                startCommon(server, who != null && party.contains(who) ? who : party.getFirst(), common, null);
+                // Only interruptForWipe queues an ownerless CE11. A 603 branch runs inside the original story.
+                boolean wipe = next.who() == null && next.id() == PartyDeath.DEATH_EVENT;
+                startCommon(server, who != null && party.contains(who) ? who : party.getFirst(), common, null, wipe);
                 return;
             }
             autorun(server);
@@ -530,7 +528,7 @@ public final class StoryRunner {
             if (ce == null || ce.trigger() != 1 || !s.sw(ce.switchId()) || ce.list().size() <= 1) continue;
             String key = "c" + ce.id();
             if (spent.contains(key + "@" + s.version())) continue;
-            startCommon(server, party.getFirst(), ce, key);
+            startCommon(server, party.getFirst(), ce, key, false);
             return;
         }
     }
@@ -903,13 +901,18 @@ public final class StoryRunner {
         }
     }
 
-    /**
-     * A bonfire block used at {@code pos}: the game's own bonfire event there runs (its first time lights it - the
-     * travel list shows it from then -, then the game's rest: enemies back, the party healed, "travel / leave").
-     * True when there was one.
-     */
-    public static boolean bonfire(ServerPlayer player, net.minecraft.core.BlockPos pos) {
-        if (busy() || !(player.level() instanceof ServerLevel lvl) || lvl.dimension() != MapWorld.WONDERLAND) return false;
+    private static boolean canUseBonfire(ServerPlayer player) {
+        return player.isAlive() && !player.isSpectator() && !PartyDeath.downed(player) && !PartyDeath.ghost(player)
+                && !PartyDeath.wipePending() && !dev.bs2mc.combat.PlayerCombat.hunted(player);
+    }
+
+    /** The block and examine key both start the active page. Only calling CE1 actually rests. */
+    public static void bonfire(ServerPlayer player, net.minecraft.core.BlockPos pos) {
+        if (busy() || !canUseBonfire(player) || !(player.level() instanceof ServerLevel lvl)) return;
+        if (lvl.dimension() != MapWorld.WONDERLAND) {
+            dev.bs2mc.block.BonfireBlock.rest(lvl, pos, player);
+            return;
+        }
         StoryState s = StoryState.get(lvl.getServer());
         for (MapLayout m : MapPlacements.get(lvl).maps()) {
             if (!m.covers(pos.getX(), pos.getZ())) continue;
@@ -921,13 +924,15 @@ public final class StoryRunner {
                 int d = Math.abs(e.x() - cx) + Math.abs(e.y() - cy);
                 if (d < bestD) { bestD = d; best = e; }
             }
-            if (best == null) return false;
+            if (best == null) {
+                // Maps built from JSON alone have blocks but no game event.
+                if (!knows(m.mapId())) dev.bs2mc.block.BonfireBlock.rest(lvl, pos, player);
+                return;
+            }
             StoryData.Page p = s.page(m.mapId(), best);
-            if (p == null || empty(p)) return false;
-            start(lvl.getServer(), player, m.mapId(), best, p, null);
-            return true;
+            if (p != null && !empty(p)) start(lvl.getServer(), player, m.mapId(), best, p, null);
+            return;
         }
-        return false;
     }
 
     /** The bonfire blocks of the party's map burn as the game's bonfire events do (lit: their burning page). */
@@ -1040,6 +1045,12 @@ public final class StoryRunner {
         }
 
         @Override
+        public boolean actorCondition(int actor, int test, int value) {
+            ServerPlayer p = owner == null ? heroPlayer(server) : ownerPlayer(server);
+            return p != null && dev.bs2mc.rpg.Hero.actorCondition(p, actor, test, value);
+        }
+
+        @Override
         public void senChanged(int value, int delta) {
             StoryAudio.senChanged(server, value, delta);
         }
@@ -1083,7 +1094,11 @@ public final class StoryRunner {
         }
     }
 
-    private record ServerHost(MinecraftServer server, int source) implements Interpreter.Host {
+    private record ServerHost(MinecraftServer server, int source, boolean wipe) implements Interpreter.Host {
+        ServerHost(MinecraftServer server, int source) {
+            this(server, source, false);
+        }
+
         ServerHost(MinecraftServer server) {
             this(server, -1);
         }
@@ -1133,6 +1148,12 @@ public final class StoryRunner {
         }
 
         @Override
+        public boolean actorCondition(int actor, int test, int value) {
+            ServerPlayer p = owner == null ? heroPlayer(server) : ownerPlayer(server);
+            return p != null && dev.bs2mc.rpg.Hero.actorCondition(p, actor, test, value);
+        }
+
+        @Override
         public void senChanged(int value, int delta) {
             StoryAudio.senChanged(server, value, delta);
         }
@@ -1152,6 +1173,19 @@ public final class StoryRunner {
             shown = new StoryPayload(face, faceIndex, position, text, choices, cancelType, false, false, current != null && current.adult(), ++nextPrompt);
             windowOpen = true;
             sendAll(server, shown);
+        }
+
+        @Override
+        public boolean rest() {
+            ServerPlayer p = ownerPlayer(server);
+            if (!canAnswer(p) || !canUseBonfire(p)) return false;
+            dev.bs2mc.block.BonfireBlock.rest((ServerLevel) p.level(), p.blockPosition(), p, false);
+            return true;
+        }
+
+        @Override
+        public boolean returnToBonfire() {
+            return wipe && PartyDeath.toRest(server);
         }
 
         @Override

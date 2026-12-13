@@ -83,7 +83,9 @@ public final class MapEvents {
                 if (!refresh && ent != null && !ent.isRemoved()) {   // between the checks: only the ones moving
                     StoryData.Page page = state.page(mapId, e);
                     EventMotion.State st = EventMotion.of(mapId, e, page);
-                    if (st.x != st.cellX() || st.y != st.cellY() || st.cellX() != e.x() || st.cellY() != e.y()) moveTo(ent, m, pl, e, st);
+                    // A fade step can be much shorter than the page refresh (51/e95).
+                    ent.opacity(st.transparent ? 0 : st.opacity);
+                    if (st.moving() || st.jumpPeak > 0 || st.cellX() != e.x() || st.cellY() != e.y()) moveTo(ent, m, pl, e, st);
                     continue;
                 }
                 if (!refresh) continue;
@@ -100,6 +102,7 @@ public final class MapEvents {
                 StoryData.Page page = state.page(mapId, e);
                 EventMotion.State st = EventMotion.of(mapId, e, page);
                 moveTo(ent, m, pl, e, st);
+                ent.opacity(st.transparent ? 0 : st.opacity);
                 // (off its own cell - the beast stepping out of Lutwidge's mirror - it stands as a figure, not flat on the
                 // wall it was drawn on)
                 boolean away = st.cellX() != e.x() || st.cellY() != e.y();
@@ -238,6 +241,7 @@ public final class MapEvents {
             int top = m.top(Math.clamp(st.cellX(), 0, m.width() - 1), Math.clamp(st.cellY(), 0, m.height() - 1));
             if (top != MapLayout.NO_TOP) y = top + 1.0;
         }
+        y += st.jumpHeight() * MapLayout.BLOCKS;
         if (Math.abs(ent.getX() - x) > 1e-3 || Math.abs(ent.getY() - y) > 1e-3 || Math.abs(ent.getZ() - z) > 1e-3) ent.setPos(x, y, z);
     }
 
