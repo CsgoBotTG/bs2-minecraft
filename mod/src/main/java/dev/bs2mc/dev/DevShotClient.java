@@ -42,7 +42,8 @@ public final class DevShotClient {
             return;
         }
         // count only once the loading screen is gone (software rendering in the cloud loads slowly); give up after 2 min
-        boolean blocking = mc.screen != null && !(mc.screen instanceof dev.bs2mc.client.StoryScreen);   // (a message: part of the shot)
+        boolean blocking = mc.screen != null && !(mc.screen instanceof dev.bs2mc.client.StoryScreen)
+                && !(mc.screen instanceof dev.bs2mc.client.MenuScreen);
         if (blocking && waited % 200 == 0) LOGGER.info("devShot: waiting on screen {}", mc.screen.getClass().getName());
         if (blocking && ++waited < 2400) return;
         ticks++;
@@ -127,6 +128,7 @@ public final class DevShotClient {
     // Scripted client actions use the normal input packets. Never answer a prompt twice.
     private static int action, delay;
     private static long answered;
+    private static dev.bs2mc.net.MenuPayload picked;
     private static String[] actions;
     private static net.minecraft.client.KeyMapping held;
 
@@ -161,6 +163,28 @@ public final class DevShotClient {
             }
             case "map" -> {
                 if (map == null || map.mapId() != Integer.parseInt(args[1])) return;
+            }
+            case "hero" -> {
+                if (mc.screen != null) return;
+                net.neoforged.neoforge.client.network.ClientPacketDistributor.sendToServer(
+                        new dev.bs2mc.net.MenuPickPayload("hero", -2));
+            }
+            case "menu", "pick", "close" -> {
+                if (!(mc.screen instanceof dev.bs2mc.client.MenuScreen screen)) return;
+                var menu = screen.displayed();
+                if (menu == picked) return;
+                if (args[0].equals("menu")) {
+                    if (!menu.window().equals(args[1])) throw new IllegalStateException("Unexpected menu " + menu.window());
+                } else {
+                    int index = args[0].equals("close") ? -1 : Integer.parseInt(args[1]);
+                    if (!args[0].equals("close") && (index < 0 || index >= menu.entries().size()
+                            || !menu.entries().get(index).enabled()))
+                        throw new IllegalArgumentException("Unavailable menu entry at action " + action);
+                    net.neoforged.neoforge.client.network.ClientPacketDistributor.sendToServer(
+                            new dev.bs2mc.net.MenuPickPayload(menu.kind(), index));
+                    picked = menu;
+                    if (index == -1) screen.onClose();
+                }
             }
             case "talk" -> {
                 if (mc.screen != null) return;

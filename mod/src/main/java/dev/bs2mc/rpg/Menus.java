@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
+import java.util.function.IntConsumer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
@@ -28,10 +29,44 @@ public final class Menus {
     record Good(char kind, int id, int price) {}
 
     /** One line of the hero's menu and what picking it does. */
-    private record Act(String what, char kind, int id, int slot) {}
+    record Act(String what, int id, int slot, int worn) {
+        Act(String what, int id) { this(what, id, -1, 0); }
+        Act(Hero.Data d, int slot, int id) { this("equip", id, slot, d.equip(slot)); }
+
+        private char kind() { return slot == 0 ? 'w' : 'a'; }
+
+        // Recheck both stacks and the slot as shown. StoryState.add silently caps a stack at 99.
+        boolean canEquip(StoryState s, Hero.Data d) {
+            return slot >= 0 && d.equip(slot) == worn && worn != id
+                    && (id == 0 || s.count(kind(), id) > 0)
+                    && (worn == 0 || s.count(kind(), worn) < 99);
+        }
+
+        boolean exchange(StoryState s, Hero.Data d, IntConsumer equip) {
+            if (!canEquip(s, d)) return false;
+            if (id != 0) s.add(kind(), id, -1);
+            if (worn != 0) s.add(kind(), worn, 1);
+            equip.accept(id);
+            return true;
+        }
+    }
 
     private static final Map<UUID, List<Good>> SHOPS = new HashMap<>();
-    private static final Map<UUID, List<Act>> HERO = new HashMap<>();
+    private static final Map<UUID, View<Act>> HERO = new HashMap<>();
+    private static long revision;
+
+    /** A row number belongs to just one rendering, even if the bag changes between two clicks. */
+    record View<T>(String token, List<T> actions) {
+        static <T> View<T> create(String window, List<T> actions) {
+            // A null action marks a heading or a disabled row.
+            return new View<>(window + "#" + ++revision, java.util.Collections.unmodifiableList(new ArrayList<>(actions)));
+        }
+
+        T pick(String kind, int index) {
+            if (!token.equals(kind) || index < 0 || index >= actions.size()) return null;
+            return actions.get(index);
+        }
+    }
 
     // ---- the shop ------------------------------------------------------------------------------------------------
 
@@ -119,9 +154,11 @@ public final class Menus {
         for (int k = 0; k < Hero.SLOTS; k++) {
             RObject o = Hero.dbItem(k == 0 ? 'w' : 'a', d.equip(k));
             String slot = Component.translatable(SLOTS[k]).getString() + (k >= 4 ? " " + (k - 3) : "");
+            Act off = new Act(d, k, 0);
+            boolean enabled = o != null && off.canEquip(s, d);
             e.add(new MenuPayload.Entry(slot + ": " + (o == null ? "—" : o.s("name")), o == null ? "" : about(k == 0 ? 'w' : 'a', o),
-                    "", o != null, false));
-            acts.add(new Act("off", k == 0 ? 'w' : 'a', d.equip(k), k));
+                    "", enabled, false));
+            acts.add(enabled ? off : null);
         }
         e.add(header("screen.bs2mc.bag")); acts.add(null);
         for (char kind : new char[] {'w', 'a'}) for (int id : s.owned(kind)) {
@@ -129,8 +166,10 @@ public final class Menus {
             if (o == null) continue;
             int slot = kind == 'w' ? 0 : Math.clamp(o.i("etype_id"), 1, 4);
             if (slot == 4) for (int k = 4; k < Hero.SLOTS; k++) if (d.equip(k) == 0) { slot = k; break; }   // a ring: the first free finger
-            e.add(new MenuPayload.Entry(o.s("name"), about(kind, o), "×" + s.count(kind, id), true, false));
-            acts.add(new Act("on", kind, id, slot));
+            Act on = new Act(d, slot, id);
+            boolean enabled = on.canEquip(s, d);
+            e.add(new MenuPayload.Entry(o.s("name"), about(kind, o), "×" + s.count(kind, id), enabled, false));
+            acts.add(enabled ? on : null);
         }
         e.add(header("screen.bs2mc.items")); acts.add(null);
         for (int id : s.owned('i')) {
@@ -138,7 +177,7 @@ public final class Menus {
             if (o == null) continue;
             boolean usable = o.i("itype_id") != 2 && (o.i("occasion") == 0 || o.i("occasion") == 2) && !o.list("effects").isEmpty();
             e.add(new MenuPayload.Entry(o.s("name"), about('i', o), "×" + s.count('i', id), usable, false));
-            acts.add(new Act("use", 'i', id, -1));
+            acts.add(new Act("use", id));
         }
         List<Integer> spirits = s.owned('s');
         if (!spirits.isEmpty()) {                            // the covenant: whom this hero is pledged to (each their own)
@@ -149,42 +188,36 @@ public final class Menus {
                 boolean mine = d.partner() == n;
                 e.add(new MenuPayload.Entry((mine ? "▶ " : "") + name, Component.translatable(mine ? "screen.bs2mc.covenant_off" : "screen.bs2mc.covenant_on").getString(),
                         "", true, false));
-                acts.add(new Act("pledge", 's', n, -1));
+                acts.add(new Act("pledge", n));
             }
         }
-        HERO.put(p.getUUID(), acts);
+        var view = View.create("hero", acts);
+        HERO.put(p.getUUID(), view);
         int[] ps = Hero.params(p);
         String footer = Component.translatable("screen.bs2mc.hero_line", d.level(), Hero.hp(p), ps[0], ps[2], ps[3], ps[6], d.gold()).getString();
-        PacketDistributor.sendToPlayer(p, new MenuPayload("hero", Component.translatable("screen.bs2mc.hero").getString(), footer, e));
+        PacketDistributor.sendToPlayer(p, new MenuPayload(view.token(), Component.translatable("screen.bs2mc.hero").getString(), footer, e));
     }
 
     private static MenuPayload.Entry header(String key) {
         return new MenuPayload.Entry(Component.translatable(key).getString(), "", "", false, true);
     }
 
-    private static void heroPick(ServerPlayer p, int index) {
+    private static void heroPick(ServerPlayer p, String kind, int index) {
         if (!heroAllowed(p)) {
             HERO.remove(p.getUUID());
             return;
         }
-        List<Act> acts = HERO.get(p.getUUID());
-        if (acts == null || index < 0 || index >= acts.size() || acts.get(index) == null) return;
-        Act a = acts.get(index);
+        var view = HERO.get(p.getUUID());
+        if (view == null) return;
+        if (index == -1 && view.token().equals(kind)) HERO.remove(p.getUUID());
+        Act a = view.pick(kind, index);
+        if (a == null) return;
         StoryState s = StoryState.get(p.level().getServer());
         Hero.Data d = Hero.of(p);
         switch (a.what) {
-            case "off" -> {                                   // take it off: back to the bag
-                if (d.equip(a.slot) == 0) return;
-                s.add(a.slot == 0 ? 'w' : 'a', d.equip(a.slot), 1);
-                Hero.equip(p, a.slot, 0);
-            }
-            case "on" -> {                                    // put it on: the one worn goes to the bag
-                if (s.count(a.kind, a.id) <= 0) return;
-                int was = d.equip(a.slot);
-                s.add(a.kind, a.id, -1);
-                if (was != 0) s.add(a.slot == 0 ? 'w' : 'a', was, 1);
-                Hero.equip(p, a.slot, a.id);
-                p.level().playSound(null, p.blockPosition(), SoundEvents.ARMOR_EQUIP_IRON.value(), SoundSource.PLAYERS, 0.8F, 1.0F);
+            case "equip" -> {
+                if (a.exchange(s, d, id -> Hero.equip(p, a.slot, id)) && a.id != 0)
+                    p.level().playSound(null, p.blockPosition(), SoundEvents.ARMOR_EQUIP_IRON.value(), SoundSource.PLAYERS, 0.8F, 1.0F);
             }
             case "pledge" -> {                                // pledge to it, or (pledged already) break it
                 if (s.count('s', a.id) <= 0) return;
@@ -299,10 +332,10 @@ public final class Menus {
             case "skillnext" -> Skills.cycle(p, index);
             case "hero" -> {
                 if (index == -2) openHero(p);
-                else if (index < 0) HERO.remove(p.getUUID());
-                else heroPick(p, index);
             }
-            default -> {}
+            default -> {
+                if (kind.startsWith("hero#")) heroPick(p, kind, index);
+            }
         }
     }
 

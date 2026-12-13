@@ -16,6 +16,12 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
  * one chosen), what stands on its right (a price, a count), whether it can be picked, a header (not an entry).
  */
 public record MenuPayload(String kind, String title, String footer, List<Entry> entries) implements CustomPacketPayload {
+    /** Some server menus append a revision to kind. Always echo the full kind when answering. */
+    public String window() {
+        int hash = kind.indexOf('#');
+        return hash < 0 ? kind : kind.substring(0, hash);
+    }
+
     public record Entry(String name, String about, String right, boolean enabled, boolean header) {
         static final StreamCodec<RegistryFriendlyByteBuf, Entry> CODEC = StreamCodec.composite(
                 ByteBufCodecs.STRING_UTF8, Entry::name, ByteBufCodecs.STRING_UTF8, Entry::about, ByteBufCodecs.STRING_UTF8, Entry::right,

@@ -35,6 +35,8 @@ public class MenuScreen extends Screen {
         show(menu);
     }
 
+    public MenuPayload displayed() { return menu; }
+
     private void show(MenuPayload m) {
         this.menu = m;
         if (selected < 0 || selected >= m.entries().size() || m.entries().get(selected).header()) {
@@ -48,9 +50,9 @@ public class MenuScreen extends Screen {
         MenuPayload.receiver = p -> Minecraft.getInstance().execute(() -> {
             Minecraft mc = Minecraft.getInstance();
             if (p.entries().isEmpty()) {
-                if (mc.screen instanceof MenuScreen s && (p.kind().equals("close") || s.menu.kind().equals(p.kind())))
+                if (mc.screen instanceof MenuScreen s && (p.kind().equals("close") || s.menu.window().equals(p.window())))
                     mc.setScreen(null);
-            } else if (mc.screen instanceof MenuScreen s && s.menu.kind().equals(p.kind())) s.show(p);
+            } else if (mc.screen instanceof MenuScreen s && s.menu.window().equals(p.window())) s.show(p);
             else mc.setScreen(new MenuScreen(p));
         });
         modEventBus.addListener((RegisterKeyMappingsEvent event) -> { event.register(KEY); event.register(SKILLS); });
@@ -125,7 +127,7 @@ public class MenuScreen extends Screen {
         if (e.isUp()) { move(-1); return true; }
         if (e.isDown()) { move(1); return true; }
         if (e.isSelection()) { pick(selected); return true; }
-        if (e.isEscape() || (KEY.matches(e) && menu.kind().equals("hero")) || (SKILLS.matches(e) && menu.kind().equals("skills"))) { close(); return true; }
+        if (e.isEscape() || (KEY.matches(e) && menu.window().equals("hero")) || (SKILLS.matches(e) && menu.kind().equals("skills"))) { close(); return true; }
         return super.keyPressed(e);
     }
 
