@@ -38,6 +38,9 @@ public final class Interpreter {
         /** The party to cell (x, y) of map {@code mapId}, facing {@code dir}. */
         void transfer(int mapId, int x, int y, int dir);
 
+        /** Map occupied by the party after a transfer. Zero if unavailable. */
+        default int currentMap() { return 0; }
+
         /** CE1 can run only if its initiator can still rest. */
         default boolean rest() { return true; }
 
@@ -213,9 +216,17 @@ public final class Interpreter {
             this.eventId = eventId;
         }
 
+        /** Game_Interpreter#get_character: the player follows the transfer. Local events stay behind. */
+        int characterMap(int target, int currentMap) {
+            if (currentMap <= 0 || currentMap == mapId) return mapId;
+            return target < 0 ? currentMap : -1;
+        }
+
         /** Both a live call and a restored parent point just past 117. PartyDeath already charged a 603 loss. */
-        Frame child(StoryData.Common ce) {
-            Frame child = new Frame(ce.list(), mapId, eventId);
+        Frame child(StoryData.Common ce, int currentMap) {
+            // Game_Interpreter#command_117 sets the child's map at call time. Keep the parent for self switches.
+            Frame child = currentMap > 0 && currentMap != mapId
+                    ? new Frame(ce.list(), currentMap, 0) : new Frame(ce.list(), mapId, eventId);
             if (ce.id() == PartyDeath.DEATH_EVENT) {
                 int depth = list.get(index - 1).indent();
                 for (int i = index - 2; i >= 0 && depth > 0; i--) {
@@ -341,7 +352,7 @@ public final class Interpreter {
             if (f.index == 0 || f.list.get(f.index - 1).code() != 117) return false;
             StoryData.Common ce = StoryData.common(f.list.get(f.index - 1).i(0));
             if (ce == null) return false;
-            stack.push(f.child(ce));
+            stack.push(f.child(ce, host.currentMap()));
         }
         return false;
     }
@@ -545,7 +556,7 @@ public final class Interpreter {
                 StoryData.Common ce = StoryData.common(c.i(0));
                 f.index++;
                 if (ce != null && stack.size() < 100 && (ce.id() != 1 || host.rest()))
-                    stack.push(f.child(ce));
+                    stack.push(f.child(ce, host.currentMap()));
                 return;
             }
             case 119 -> {
@@ -562,7 +573,9 @@ public final class Interpreter {
                 }
             }
             case 122 -> variables(f, c, s);
-            case 123 -> s.setSelf(f.mapId, f.eventId, c.s(0), c.i(1) == 0);
+            case 123 -> {
+                if (f.eventId > 0) s.setSelf(f.mapId, f.eventId, c.s(0), c.i(1) == 0);
+            }
             case 125 -> {
                 int n = (c.i(0) == 0 ? 1 : -1) * operand(c.i(1), c.i(2), s);
                 if (n < 0 && f.deathPaid) break;
@@ -622,7 +635,8 @@ public final class Interpreter {
             case 230 -> waitTicks = Math.max(1, (c.i(0) + 2) / 3);            // frames at 60 a second, ticks at 20
             case 205 -> {
                 var r = c.params().size() > 1 && c.params().get(1) instanceof dev.bs2mc.data.RObject o ? o : null;
-                var done = r == null ? null : host.route(c.i(0), r, f.mapId, f.eventId);
+                int on = f.characterMap(c.i(0), host.currentMap());
+                var done = r == null || on < 0 ? null : host.route(c.i(0), r, on, f.eventId);
                 if (done != null && r.b("wait")) { routeDone = done; screenWait = false; }
             }
             case 301 -> {
@@ -734,17 +748,21 @@ public final class Interpreter {
             }
             case 320 -> s.setName(c.i(0), c.s(1));          // change actor name
             case 203 -> {                                   // set event location: direct / by variables
-                if (c.i(1) <= 1) {
+                if (c.i(1) <= 1 && f.characterMap(c.i(0), host.currentMap()) >= 0) {
                     int x = c.i(1) == 0 ? c.i(2) : s.var(c.i(2)), y = c.i(1) == 0 ? c.i(3) : s.var(c.i(3));
                     host.placeEvent(c.i(0) == 0 ? f.eventId : c.i(0), x, y, c.i(4), f.mapId);
                 }
             }
             case 212 -> {                                   // show animation on a character
-                int ticks = host.animation(c.i(0), c.i(1), f.mapId, f.eventId);
+                int on = f.characterMap(c.i(0), host.currentMap());
+                if (on < 0) break;
+                int ticks = host.animation(c.i(0), c.i(1), on, f.eventId);
                 if (c.b(2) && ticks > 0) waitTicks = ticks;
             }
             case 213 -> {                                   // balloon icon
-                host.balloon(c.i(0), c.i(1), f.mapId, f.eventId);
+                int on = f.characterMap(c.i(0), host.currentMap());
+                if (on < 0) break;
+                host.balloon(c.i(0), c.i(1), on, f.eventId);
                 if (c.b(2)) waitTicks = 26;                 // (8 frames of 8, and a little after: 76 frames)
             }
             case 322 -> {                                   // change actor graphic: kept, for the sprite and face

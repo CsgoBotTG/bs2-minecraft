@@ -32,6 +32,7 @@ class HubEventsTest implements Interpreter.Host {
 
     @AfterEach void reset() { EventMotion.reset(); }
     @Override public StoryState state() { return state; }
+    @Override public int currentMap() { return destination == null ? 0 : destination.getFirst(); }
     @Override public void transfer(int map, int x, int y, int dir) { destination = List.of(map, x, y, dir); }
     @Override public void hero(String what, int amount, int unused) {
         assertEquals("exp", what);
@@ -60,6 +61,7 @@ class HubEventsTest implements Interpreter.Host {
     }
 
     @Override public BooleanSupplier route(int target, RObject route, int map, int id) {
+        if (currentMap() > 0) assertEquals(currentMap(), map, "Route on departed map, target " + target);
         if (target < 0) return null;
         var event = StoryData.event(map, target == 0 ? id : target);
         return EventMotion.start(map, event, state.page(map, event), route);
@@ -102,11 +104,33 @@ class HubEventsTest implements Interpreter.Host {
         for (int tick = 0; tick < 1500 && in.running(); tick++) {
             in.tick();
             if (in.awaiting()) in.answer(answer);
-            EventMotion.tick(map, state, List.of());
+            EventMotion.tick(currentMap() > 0 ? currentMap() : map, state, List.of());
         }
         assertFalse(in.running(), in::where);
         assertTrue(answers.isEmpty(), "Unused answers");
         assertEquals(0, in.skipped(), () -> in.skippedKinds().toString());
+    }
+
+    @Test
+    void ashesRespectBothRestrictionsThenSpendSoulsWithoutCountingADeath() {
+        state.setVar(11, 1);
+        addGold(6434);
+        var ashes = StoryData.common(36).list();
+        for (int blocked : List.of(675, 518)) {
+            state.setSw(blocked, true);
+            run(2, new Interpreter(this, 2, 0, ashes));
+            assertNull(destination);
+            assertEquals(6434, gold());
+            assertFalse(state.sw(28));
+            state.setSw(blocked, false);
+        }
+        run(2, new Interpreter(this, 2, 0, ashes));
+        assertEquals(List.of(101, 21, 32, 2), destination);
+        assertEquals(0, gold());
+        assertTrue(state.sw(28));
+        assertEquals(1, state.var(11));
+        assertEquals(0, state.var(39));
+        expectPage(101, 9, 0);
     }
 
     @Test

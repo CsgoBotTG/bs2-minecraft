@@ -175,7 +175,7 @@ public final class Menus {
         for (int id : s.owned('i')) {
             RObject o = Hero.dbItem('i', id);
             if (o == null) continue;
-            boolean usable = o.i("itype_id") != 2 && (o.i("occasion") == 0 || o.i("occasion") == 2) && !o.list("effects").isEmpty();
+            boolean usable = canUseFromMenu(o);
             e.add(new MenuPayload.Entry(o.s("name"), about('i', o), "×" + s.count('i', id), usable, false));
             acts.add(new Act("use", id));
         }
@@ -232,12 +232,19 @@ public final class Menus {
         openHero(p);
     }
 
+    /** VR menuUsable: category controls the tab, not use. The key item I67 runs CE36. */
+    static boolean canUseFromMenu(RObject item) {
+        if (item == null || item.list("effects").isEmpty()) return false;
+        int occasion = item.i("occasion"), scope = item.i("scope");
+        return (occasion == 0 || occasion == 2) && (scope < 1 || scope > 6);
+    }
+
     /** The hero of {@code p} uses item {@code id} from the party's bag, as from the menu. */
     public static boolean useItem(ServerPlayer p, int id) {
         if (!heroAllowed(p)) return false;
         StoryState s = StoryState.get(p.level().getServer());
         RObject o = Hero.dbItem('i', id);
-        if (o == null || s.count('i', id) <= 0 || !reserveEvents(p, o) || !applyEffects(p, o)) return false;
+        if (!canUseFromMenu(o) || s.count('i', id) <= 0 || !reserveEvents(p, o) || !applyEffects(p, o)) return false;
         if (o.b("consumable")) s.add('i', id, -1);
         return true;
     }

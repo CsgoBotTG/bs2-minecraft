@@ -2,6 +2,7 @@ package dev.bs2mc.story;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import dev.bs2mc.story.StoryData.Cmd;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -12,15 +13,39 @@ import org.junit.jupiter.api.Test;
 class TransferTest implements Interpreter.Host {
     private final StoryState state = new StoryState();
     private final List<String> effects = new ArrayList<>();
-    private int tick;
+    private int tick, activeMap;
 
     public StoryState state() { return state; }
     public void message(String face, int index, int pos, String text, List<String> options, int cancel) { fail(); }
     public void transfer(int map, int x, int y, int dir) {
+        activeMap = map;
         effects.add(tick + " to " + map + " " + x + " " + y + " " + dir);
     }
     public void screen(String op, int[] args, String name) {
         effects.add(tick + " " + op + " " + java.util.Arrays.toString(args));
+    }
+
+    @Override public int currentMap() { return activeMap; }
+
+    @Override public int animation(int target, int id, int map, int event) {
+        effects.add(target + " on " + map);
+        return 0;
+    }
+
+    @Test
+    void transferKeepsCallerSwitchButOnlyPlayerAnimationsFollow() {
+        var in = new Interpreter(this, 2, 9, List.of(
+                new Cmd(212, 0, List.of(0, 77, false)),
+                new Cmd(201, 0, List.of(0, 101, 21, 32, 2, 2)),
+                new Cmd(212, 0, List.of(0, 77, false)),
+                new Cmd(212, 0, List.of(9, 77, false)),
+                new Cmd(212, 0, List.of(-1, 77, false)),
+                new Cmd(123, 0, List.of("A", 0))));
+        in.tick();
+        assertFalse(in.running());
+        assertEquals(List.of("0 on 2", "0 to 101 21 32 2", "-1 on 101"), effects);
+        assertTrue(state.self(2, 9, "A"));
+        assertFalse(state.self(101, 9, "A"));
     }
 
     private void play(StoryData.Cmd transfer) {

@@ -1136,6 +1136,8 @@ public final class StoryRunner {
             return dev.bs2mc.rpg.Hero.maxLevel(id);
         }
 
+        @Override public int currentMap() { return partyMap(server); }
+
         @Override
         public int gameData(int type, int p1, int p2, int mapId, int eventId) {
             return StoryRunner.gameData(server, type, p1, p2, mapId, eventId);
@@ -1238,6 +1240,8 @@ public final class StoryRunner {
         public int actorMaxLevel(int id) {
             return dev.bs2mc.rpg.Hero.maxLevel(id);
         }
+
+        @Override public int currentMap() { return partyMap(server); }
 
         @Override
         public int gameData(int type, int p1, int p2, int mapId, int eventId) {
