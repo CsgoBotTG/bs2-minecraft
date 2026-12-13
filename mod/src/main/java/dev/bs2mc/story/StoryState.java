@@ -74,11 +74,11 @@ public class StoryState extends SavedData {
     boolean pendingEncounter() { return battle != null || afterBattle != null; }
 
     void finishBattle(int result) {
-        // The opening's two routes through CE11, and the first boss's victory message before V11.
-        // Other outcomes may wait on custom menus which a cursor alone cannot restore.
+        // Only the loss branch of a direct encounter needs to survive CE11 in the Rabbit Hole.
+        // The first boss also waits on the victory message before V11.
         if (battle != null && (result == 0 || result == 2)
                 && ((battle.map() == 52 && battle.event() == 23 && battle.troop() == 174)
-                || (battle.map() == 51 && battle.event() == 13 && battle.troop() == 1)))
+                || (result == 2 && battle.map() == 51 && battle.endsInDeathEvent())))
             afterBattle = battle;
         battle = null;
         setDirty();

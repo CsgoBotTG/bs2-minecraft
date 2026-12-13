@@ -131,6 +131,21 @@ tools/dev/shot.sh new -PshotSideTick=780 -PshotCmdTick=50 \
 
 Ожидается 185 → 7, особый ответ на «Алиса», отказ при «Эдгар» и обращение «Генри» после подтверждения. На этом прогон закрывает игру до появления статуй. Восстановление именно этой страницы после перезапуска поддерживается. Границы см. по `PrologueCheckpoint` в [архитектуре](ARCHITECTURE.md).
 
+### Проверка встречи 51/e13
+
+Нужна копия тестового мира после `--cheshire`. Из (29,60) смотри на север и пройди до (18,52) через (18,60). Для двух вариантов сохрани отдельные копии перед боем. Меняй копию только после остановки клиента.
+
+```bash
+tools/dev/shot.sh -1 -PshotSideTick=480 '-PshotPlay=map 51;look 180 4;left 64;wait 14;shot;walk 50;wait 14;shot;look 180 0;wait 15;shot'
+# Victory from (18,52)
+tools/dev/shot.sh -1 -PshotSideTick=740 -PshotCmdTick=670 '-PshotCmd=bs2 story;bs2 hero;bs2 switch 28;bs2 var 39;bs2 var 31' '-PshotPlay=map 51;look 180 4;walk 27;wait 15;shot;duel 1;wait 50;shot'
+# Defeat from a separate copy of (18,52), exit on the death message, then resume
+tools/dev/shot.sh -1 -PshotSideTick=1150 -PshotCmdTick=1060 '-PshotCmd=bs2 story;bs2 hero;bs2 switch 28;bs2 var 39;bs2 var 31' '-PshotPlay=map 51;look 180 4;walk 27;wait 36;shot;wait 108;shot;wait 200;shot;wait 320;shot'
+tools/dev/shot.sh -1 -PshotSideTick=430 -PshotCmdTick=370 '-PshotCmd=bs2 story;bs2 hero;bs2 item 49 0;bs2 switch 28;bs2 var 39;bs2 var 31;bs2 var 38' '-PshotPlay=map 51;shot;reply 0;map 101;wait 80;shot'
+```
+
+`duel N` рассчитан на один бой в закрытом одиночном мире DevShot. Клиент ищет видимого врага с номером N из Enemies, двигается, целится и нажимает клавиши атаки и блока. Лог о завершении шага означает, что цель исчезла после хотя бы одного клика. Подтверждай победу отдельно по флагам и награде. На 51/e13 ожидается D и увеличение душ с 1000 до 1048 у Вора 1-го уровня в проверенном мире. При первом поражении и выходе на сообщении CE11 после загрузки ожидаются один ответ, перенос на 101 (21,32) и V39=1. Если герой ещё сражается, сравни действия, здоровье и `shotSideTick` в журнале.
+
 ### Проверка до выхода за первую дверь
 
 ```bash

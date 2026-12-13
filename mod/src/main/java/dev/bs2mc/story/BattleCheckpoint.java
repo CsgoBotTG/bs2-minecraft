@@ -66,6 +66,26 @@ public record BattleCheckpoint(int arena, int map, int event, int source, int tr
         return new BattleCheckpoint(arena, map, event, source, troop, frames, adultDepth, adultIndent, defeated, List.copyOf(appeared));
     }
 
+    /** A direct 301 with a simple 603 → CE11 branch. A nested interpreter or menu needs other state. */
+    boolean endsInDeathEvent() {
+        if (frames.size() != 1) return false;
+        var commands = root();
+        int at = frames.getFirst().index();
+        if (at < 0 || at >= commands.size()) return false;
+        var fight = commands.get(at);
+        if (fight.code() != 301 || fight.i(0) != 0 || fight.i(1) != troop || !fight.b(3)) return false;
+        for (int k = at + 1; k + 3 < commands.size(); k++) {
+            var branch = commands.get(k);
+            if (branch.indent() != fight.indent()) continue;
+            if (branch.code() == 604) return false;
+            if (branch.code() != 603) continue;
+            var call = commands.get(k + 1);
+            return call.code() == 117 && call.i(0) == PartyDeath.DEATH_EVENT
+                    && commands.get(k + 2).code() == 0 && commands.get(k + 3).code() == 604;
+        }
+        return false;
+    }
+
     List<StoryData.Cmd> root() {
         if (event == 0) {
             StoryData.Common ce = StoryData.common(source);

@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import net.minecraft.nbt.NbtOps;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
@@ -16,7 +17,7 @@ class AfterBattleTest implements Interpreter.Host {
 
     public StoryState state() { return state; }
     public void message(String face, int index, int position, String text, List<String> choices, int cancel) {
-        messages++;
+        if (fights > 0) messages++;
     }
     public void transfer(int map, int x, int y, int direction) {
         assertEquals(101, map);
@@ -54,7 +55,8 @@ class AfterBattleTest implements Interpreter.Host {
             event.tick();
             state.checkpointOutcome(event);
             if (event.awaiting()) {
-                if (!read) {
+                if (fights == 0) event.answer(0);
+                else if (!read) {
                     read = true;
                     reload();
                 } else event.answer(0);
@@ -96,7 +98,24 @@ class AfterBattleTest implements Interpreter.Host {
         assertEquals(0, transfers);
     }
 
+    @Test void directLossMustMatchTheCommandAtTheSavedPosition() {
+        Assumptions.assumeTrue(Files.isDirectory(Path.of(System.getProperty("bs2mc.gameDir", ""), "Data")));
+        var commands = StoryData.event(51, 13).pages().getFirst().list();
+        var start = new Interpreter(this, 51, 13, commands);
+        assertFalse(start.checkpoint(51, 0, 1).endsInDeathEvent());
+        var atFight = new BattleCheckpoint.Cursor(1, BattleCheckpoint.Cursor.layout(commands), Map.of(), Map.of());
+        assertTrue(start.restoreStack(List.of(atFight)));
+        assertTrue(start.checkpoint(51, 0, 1).endsInDeathEvent());
+        assertFalse(start.checkpoint(51, 0, 4).endsInDeathEvent());
+        assertFalse(start.checkpoint(51, 9, 1).endsInDeathEvent());
+    }
+
     @Test void rabbitHoleLossAlsoFinishesAfterReload() {
-        run(51, 13, 0, 2);
+        for (int id : List.of(13, 14, 15, 16, 11, 12, 52)) {
+            var encounter = new AfterBattleTest();
+            encounter.run(51, id, 0, 2);
+            assertFalse(encounter.state.self(51, id, "D"));
+            assertFalse(encounter.state.self(51, id, "B"));
+        }
     }
 }

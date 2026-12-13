@@ -127,6 +127,7 @@ public final class DevShotClient {
 
     // Scripted client actions use the normal input packets. Never answer a prompt twice.
     private static int action, delay;
+    private static DevShotDuel duel;
     private static long answered;
     private static dev.bs2mc.net.MenuPayload picked;
     private static String[] actions;
@@ -163,6 +164,11 @@ public final class DevShotClient {
             }
             case "map" -> {
                 if (map == null || map.mapId() != Integer.parseInt(args[1])) return;
+            }
+            case "duel" -> {
+                if (duel == null) duel = new DevShotDuel(Integer.parseInt(args[1]));
+                if (!duel.tick(mc)) return;
+                duel = null;
             }
             case "hero" -> {
                 if (mc.screen != null) return;
