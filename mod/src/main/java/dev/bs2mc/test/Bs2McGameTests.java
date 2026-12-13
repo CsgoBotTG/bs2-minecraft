@@ -108,6 +108,8 @@ public final class Bs2McGameTests {
             FUNCTIONS.register("guard_and_perfect_guard", () -> Bs2McGameTests::guardAndPerfectGuard);
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> EVADE =
             FUNCTIONS.register("evade_iframes", () -> Bs2McGameTests::evadeIframes);
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> CHARGE_GUARD =
+            FUNCTIONS.register("charge_guard", () -> Bs2McGameTests::chargeGuard);
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> STRIKE =
             FUNCTIONS.register("enemy_strikes_in_zone", () -> Bs2McGameTests::enemyStrikesInZone);
 
@@ -171,6 +173,8 @@ public final class Bs2McGameTests {
                 new TestData<>(aloneArena, Identifier.withDefaultNamespace("empty"), 160, 0, true)));
         event.registerTest(id("bonfire_brings_enemies_back"), new FunctionGameTestInstance(REST_RESPAWNS.getKey(),
                 new TestData<>(aloneRoster, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
+        event.registerTest(id("charge_guard"), new FunctionGameTestInstance(CHARGE_GUARD.getKey(),
+                new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 120, 0, true)));
         event.registerTest(id("enemy_strikes_in_zone"), new FunctionGameTestInstance(STRIKE.getKey(),
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 120, 0, true)));
         event.registerTest(id("ally_raises_the_dying"), new FunctionGameTestInstance(RAISE.getKey(),
@@ -838,6 +842,35 @@ public final class Bs2McGameTests {
         PlayerCombat.startGuard(parry, now);
         expect(helper, PlayerCombat.takeBlow(level, parry, enemy, 6.0F, false, false), PlayerCombat.Outcome.PERFECT, "a perfect guard stops even a heavy blow");
         helper.succeed();
+    }
+
+    /** Skill 53 runs through two players. Only the one facing the oncoming boss should parry it. */
+    private static void chargeGuard(GameTestHelper helper) {
+        for (int x = -1; x <= 7; x++) for (int z = -1; z <= 1; z++) helper.setBlock(new BlockPos(x, 0, z), Blocks.STONE);
+        var enemy = helper.spawn(Bs2Mc.ENEMY.get(), new Vec3(0.5, 1, 0.5));
+        enemy.setBoss(true);
+        var front = survivalPlayerInLevel(helper, new Vec3(2.5, 1, 0.5));
+        var back = survivalPlayerInLevel(helper, new Vec3(3.5, 1, 0.5));
+        front.setYRot(90);
+        back.setYRot(-90);
+        front.setHealth(10);
+        var charge = new dev.bs2mc.data.SkillData(53, "charge", 1, "200", 0, 1, 1, 0, 1, "");
+        enemy.forceAction(front, charge);
+        helper.assertTrue(enemy.parts().size() == 1, "a charge must telegraph one line");
+        long impact = enemy.parts().getFirst().end();
+        for (var p : List.of(front, back)) {
+            p.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Bs2Mc.KNIGHT_SWORD.get()));
+            p.startUsingItem(InteractionHand.MAIN_HAND);
+            PlayerCombat.startGuard(p, impact - 3);
+        }
+        helper.succeedWhen(() -> {
+            helper.assertTrue(enemy.getX() > back.getX(), "boss has not crossed both players yet");
+            helper.assertTrue(front.getHealth() == 14, "parry towards the start of the charge, HP " + front.getHealth());
+            helper.assertTrue(back.getHealth() < 20, "facing the endpoint should leave the back exposed");
+            var players = helper.getLevel().getServer().getPlayerList();
+            players.remove(front);
+            players.remove(back);
+        });
     }
 
     /** Evade: i-frames make a blow miss, but not a sure hit; the next dodge waits for its cool-down. */

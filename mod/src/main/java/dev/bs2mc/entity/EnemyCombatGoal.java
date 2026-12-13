@@ -569,6 +569,8 @@ public class EnemyCombatGoal extends Goal {
                 level.playSound(null, z.x(), part.y, z.z(), SoundEvents.TRIDENT_THROW.value(), SoundSource.HOSTILE, 0.8F, 0.8F);
             }
         }
+        // VR bossacts.js checks the shield on contact. The Minecraft dash has already moved to its far end.
+        Vec3 from = plan.motion() == BossMoves.Motion.CHARGE ? new Vec3(z.x(), part.y, z.z()) : enemy.position();
         SkillData s = enemy.skill;
         int[] me = enemy.params();
         double reach = z.radius() + z.width() + 2;
@@ -584,7 +586,7 @@ public class EnemyCombatGoal extends Goal {
             int[] hero = PlayerStates.withRates(dev.bs2mc.rpg.Hero.params(pl), pl);
             double raw = rawDamage(s, me, hero) * (plan.parts().size() == 1 ? plan.cap() : 1) * dev.bs2mc.rpg.Skills.heroElementRate(pl, s.id());
             float dmg = (float) (raw / hero[0] * pl.getMaxHealth());
-            PlayerCombat.Outcome got = PlayerCombat.takeBlow(level, pl, enemy, dmg, plan.blockable(), plan.certain());
+            PlayerCombat.Outcome got = PlayerCombat.takeBlow(level, pl, enemy, dmg, plan.blockable(), plan.certain(), from);
             double share = got == PlayerCombat.Outcome.HIT ? 1 : got == PlayerCombat.Outcome.GUARDED ? PlayerCombat.GUARD_MULT : 0;
             if (got == PlayerCombat.Outcome.HIT && raw > 0) PlayerStates.struck(pl, level.getGameTime(), enemy.getRandom());
             if (share > 0) for (SkillData.Effect e : s.addsStates()) {

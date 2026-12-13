@@ -209,13 +209,19 @@ public final class PlayerCombat {
      * @param certain   a sure hit: i-frames do not help
      */
     public static Outcome takeBlow(ServerLevel level, Player p, LivingEntity attacker, float damage, boolean blockable, boolean certain) {
+        return takeBlow(level, p, attacker, damage, blockable, certain, attacker.position());
+    }
+
+    /** A charge crosses the player in one tick. Face the incoming blow even if the entity has run past. */
+    public static Outcome takeBlow(ServerLevel level, Player p, LivingEntity attacker, float damage, boolean blockable,
+                                   boolean certain, Vec3 from) {
         long now = level.getGameTime();
         State s = state(p);
         if (!certain && now < s.iframesUntil) {
             level.sendParticles(ParticleTypes.CLOUD, p.getX(), p.getY() + 0.3, p.getZ(), 6, 0.3, 0.1, 0.3, 0.02);
             return Outcome.EVADED;
         }
-        if (guarding(p) && facing(p, attacker.position())) {
+        if (guarding(p) && facing(p, from)) {
             if (now - s.guardStart <= PERFECT_TICKS) {
                 p.heal(p.getMaxHealth() * PERFECT_HEAL);
                 s.powerUntil = now + POWER_TICKS;
