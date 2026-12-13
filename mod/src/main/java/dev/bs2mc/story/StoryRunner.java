@@ -48,6 +48,8 @@ public final class StoryRunner {
     /** Autoruns that ran and changed nothing, with the story's version then: not again until something changes. */
     private static final Set<String> spent = new HashSet<>();
     private static final Map<UUID, Long> lastCell = new HashMap<>();
+    // One attempted step, even if the client sends another position inside the barrier during the prompt.
+    private static final Map<UUID, Long> blockedCell = new HashMap<>();
     private static final Map<UUID, Boolean> hint = new HashMap<>();
     private static final Set<String> noted = new HashSet<>();
 
@@ -96,6 +98,7 @@ public final class StoryRunner {
         shown = null;
         spent.clear();
         lastCell.clear();
+        blockedCell.clear();
         lastRegion.clear();
         lastBump.clear();
         lastPos.clear();
@@ -105,6 +108,7 @@ public final class StoryRunner {
     public static void leave(ServerPlayer player) {
         UUID id = player.getUUID();
         lastCell.remove(id);
+        blockedCell.remove(id);
         lastRegion.remove(id);
         lastBump.remove(id);
         lastPos.remove(id);
@@ -122,9 +126,15 @@ public final class StoryRunner {
         start(player.level().getServer(), player, f.map, f.event, f.page, null);
     }
 
+    private static long cellKey(MapLayout map, int x, int y) {
+        return ((long) map.mapId() << 40) | ((long) x << 20) | y;
+    }
+
     /** Player {@code player} on cell (x, y) of a map: a touch event there starts. True when one did. */
     public static boolean touch(ServerPlayer player, MapLayout m, int x, int y) {
-        long cell = ((long) m.mapId() << 40) | ((long) x << 20) | y;
+        long cell = cellKey(m, x, y);
+        Long blocked = blockedCell.get(player.getUUID());
+        if (blocked != null && blocked != cell) blockedCell.remove(player.getUUID());
         Long was = lastCell.put(player.getUUID(), cell);
         if (current == null) regionCall(player, m.mapId(), x, y, was == null || was != cell);
         if (current != null || (was != null && was == cell)) return current != null;
@@ -138,9 +148,13 @@ public final class StoryRunner {
             if (contact == EventMotion.Contact.BUMP && was != null && (was >>> 40) == m.mapId()) {
                 int px = (int) ((was >>> 20) & 0xFFFFF), py = (int) (was & 0xFFFFF);
                 if (Math.abs(px - x) + Math.abs(py - y) == 1) {
-                    player.teleportTo(m.ox() + px * MapLayout.BLOCKS + 1.0, player.getY(), m.oz() + py * MapLayout.BLOCKS + 1.0);
-                    player.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
+                    // ServerPlayer.teleportTo(x,y,z) preserves client velocity with Relative.DELTA.
+                    // Stop both ends, or momentum reopens 52/e22 immediately after declining the fog.
+                    player.connection.teleport(m.ox() + px * MapLayout.BLOCKS + 1.0, player.getY(),
+                            m.oz() + py * MapLayout.BLOCKS + 1.0, player.getYRot(), player.getXRot());
                     lastCell.put(player.getUUID(), was);
+                    if (blocked != null && blocked == cell) return true;
+                    blockedCell.put(player.getUUID(), cell);
                 }
             }
             start(player.level().getServer(), player, m.mapId(), e, p, null);
@@ -215,6 +229,9 @@ public final class StoryRunner {
             if (!at(m.mapId(), e, x, y)) continue;
             StoryData.Page p = s.page(m.mapId(), e);
             if (EventMotion.contact(m.mapId(), e, p) != EventMotion.Contact.BUMP || empty(p)) continue;
+            long cell = cellKey(m, x, y);
+            Long blocked = blockedCell.put(player.getUUID(), cell);
+            if (blocked != null && blocked == cell) return false;
             lastBump.put(player.getUUID(), now);
             start(player.level().getServer(), player, m.mapId(), e, p, null);
             return true;

@@ -14,12 +14,12 @@ resume=
 case ${1:-} in
   --meadow) meadow=true; shift ;;
   --cheshire) meadow=true; cheshire=true; shift ;;
-  --arena|--boss|--lutwidge|--nod|--library) resume=${1#--}; shift ;;
+  --arena|--fog|--boss|--lutwidge|--nod|--library) resume=${1#--}; shift ;;
   --reload) reload=true; shift ;;
 esac
 verify=false
 if [[ ${1:-} == --verify ]]; then
-  [[ $# == 2 && -d $2 ]] || { echo "usage: $0 [--meadow|--cheshire|--arena|--boss|--lutwidge|--nod|--library|--reload] --verify LOG_DIR" >&2; exit 2; }
+  [[ $# == 2 && -d $2 ]] || { echo "usage: $0 [--meadow|--cheshire|--arena|--fog|--boss|--lutwidge|--nod|--library|--reload] --verify LOG_DIR" >&2; exit 2; }
   logs=$2
   verify=true
 else
@@ -200,6 +200,25 @@ if [[ $resume == arena ]]; then
   require_value 'switch 56 = off'
   require_value 'variable 11 = 0'
   echo 'Arena approach passed'
+  exit 0
+fi
+if [[ $resume == fog ]]; then
+  run_stage fog -1 -PshotSideTick=690 -PshotCmdTick=602 \
+    '-PshotCmd=bs2 story;bs2 hero;bs2 switch 29;bs2 switch 56;bs2 var 11' \
+    '-PshotPlay=map 52;look 180 6;walk 58;wait 10;shot;walk 9;reply 1;wait 45;shot;walk 10;reply 1;wait 34;shot;walk 10;reply 1;wait 45;shot;walk 10;reply 1;wait 45;shot'
+  # An immediate refusal can race the position packet. Inspect the next settled frame, not the reply tick.
+  awk '
+    /devShot: action .* walk at tick .* map 52 cell 18,29$/ { steps++ }
+    /BS2 story: map 52 event 22 / { if (++prompts != steps) exit 1 }
+    /devShot: action .* reply at tick/ { replies++ }
+    /devShot: action .* shot at tick .* map 52 cell 18,29$/ { if (replies == shots) shots++ }
+    END { if (steps != 4 || prompts != 4 || replies != 4 || shots != 5) exit 1 }
+  ' "$log" || { echo 'Unexpected movement or repeated fog prompt' >&2; exit 1; }
+  require_value 'BS2: no story event runs'
+  require_value 'switch 29 = on'
+  require_value 'switch 56 = off'
+  require_value 'variable 11 = 0'
+  echo 'Fog refusals passed'
   exit 0
 fi
 if [[ $resume == boss ]]; then
