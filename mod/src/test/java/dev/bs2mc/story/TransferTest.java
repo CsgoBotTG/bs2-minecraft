@@ -29,7 +29,7 @@ class TransferTest implements Interpreter.Host {
         state.setSw(7, false);
         for (tick = 0; tick < 40 && interpreter.running(); tick++) interpreter.tick();
         assertTrue(state.sw(7));
-        assertEquals(transfer.i(5) == 2 ? 1 : 27, tick);
+        assertEquals(transfer.i(5) == 2 ? 1 : 26, tick);
     }
 
     @Test

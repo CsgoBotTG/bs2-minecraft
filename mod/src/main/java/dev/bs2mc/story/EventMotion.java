@@ -35,6 +35,7 @@ public final class EventMotion {
         int wanderFreq;                           // >0: wanders at random at this frequency whatever its page says (a roaming monster)
         int blocked;                              // ticks the forced route's step has been blocked
         int jumpPeak, jumpFrames;                 // Game_Character#jump, in original frames
+        boolean appearanceDirty = true;
         int eventId;                              // whose state it is
 
         /** The cell it stands on (or is stepping onto). */
@@ -72,6 +73,7 @@ public final class EventMotion {
             return n;
         });
         if (s.page != page) {                     // another page: its own picture, direction and speed (the game: refresh)
+            s.appearanceDirty = true;
             s.page = page;
             s.graphic = null;
             // Opacity and transparency belong to the route, not the page (51/e59 returns via e96 or e97).
@@ -272,6 +274,7 @@ public final class EventMotion {
         }
         List<Object> p = c.list("parameters");
         int code = c.i("code");
+        if ((code >= 16 && code <= 26) || (code >= 37 && code <= 41)) s.appearanceDirty = true;
         boolean ok = true;
         // a scene's route blocked for long (a player standing in the way: in the game the player stood still while it
         // played, here they walk about): the step is taken through them, or the story would wait for ever

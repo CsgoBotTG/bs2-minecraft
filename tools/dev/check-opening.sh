@@ -3,9 +3,11 @@
 # Keep screenshots, saves and logs local. See docs/CODEX-CLOUD.md.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
+meadow=false
+if [[ ${1:-} == --meadow ]]; then meadow=true; shift; fi
 verify=false
 if [[ ${1:-} == --verify ]]; then
-  [[ $# == 2 && -d $2 ]] || { echo "usage: $0 --verify LOG_DIR" >&2; exit 2; }
+  [[ $# == 2 && -d $2 ]] || { echo "usage: $0 [--meadow] --verify LOG_DIR" >&2; exit 2; }
   logs=$2
   verify=true
 else
@@ -38,9 +40,24 @@ run_stage() {
   require_line 'BUILD SUCCESSFUL'
 }
 
-run_stage intro new -PshotSideTick=1460 -PshotCmdTick=50 \
-  '-PshotCmd=gamemode adventure;bs2 newgame' \
-  '-PshotPlay=map 7;reply 0;name Алиса;wait 10;shot;reply 0;name Эдгар;reply 1;name Генри;reply 0;reply 0;reply 0;reply 0;wait 25;shot;reply 0;wait 35;look 135 6;walk 11;wait 12;shot;talk;reply 0;reply 0;reply 0;reply 1;reply 0;reply 0;reply 0;reply 0;reply 0;map 110;wait 45;shot;reply 0;reply 0;reply 0;map 1;wait 100;shot'
+intro='map 7;reply 0;name Алиса;wait 10;shot;reply 0;name Эдгар;reply 1;name Генри;reply 0;reply 0;reply 0;reply 0;wait 25;shot;reply 0;wait 35;look 135 6;walk 11;wait 12;shot;talk;reply 0;reply 0;reply 0;reply 1;reply 0;reply 0;reply 0;reply 0;reply 0;map 110;wait 45;shot;'
+if [[ $meadow == true ]]; then
+  intro+='reply 1;reply 0;reply 0;reply 0;reply 0;reply 0;wait 15;shot;reply 0;reply 0;reply 0;reply 0;reply 0;reply 0;reply 0;reply 0;reply 0;reply 1;reply 0;reply 0;reply 0;reply 0;reply 0;wait 260;shot;look 0 6;walk 3;map 97;wait 40;shot;look 90 10;walk 32;wait 20;shot;map 98;wait 35;shot;look 90 10;walk 6;map 99;wait 110;shot;reply 0;reply 0;reply 0;map 1;wait 100;shot'
+  deadline=2200
+else
+  intro+='reply 0;reply 0;reply 0;map 1;wait 100;shot'
+  deadline=1460
+fi
+run_stage intro new "-PshotSideTick=$deadline" -PshotCmdTick=50 \
+  '-PshotCmd=gamemode adventure;bs2 newgame' "-PshotPlay=$intro"
+if [[ $meadow == true ]]; then
+  require_line 'BS2: party to map 97 cell 15,13'
+  require_line 'BS2 story: map 97 region 10 runs common event 71'
+  require_line 'BS2: party to map 98 cell 11,13'
+  require_line 'BS2 story: map 98 region 10 runs common event 71'
+  require_line 'BS2: party to map 99 cell 11,13'
+  require_line 'BS2 story: map 99 event 2 '
+fi
 require_line 'BS2 story: map 185 event 1 '
 require_line 'BS2 story: map 7 event 4 '
 require_line 'BS2 story: map 110 event 8 '

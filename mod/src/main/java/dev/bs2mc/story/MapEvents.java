@@ -28,8 +28,8 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * The living events of the maps the party is on, as entities ({@link MapEventEntity}): where they stand comes from
  * the voxelizer ({@code MapNNN_events.json}: the VR mod's places for them), what they show from the page that is on
- * now - so a door the story opens opens, someone the story sends away is gone. Checked twice a second; entities that
- * went (their chunk unloaded: they are not saved) are put back.
+ * now. Apply page and route appearance changes immediately. Twice a second restore missing entities
+ * after chunk unloads. They are not saved.
  */
 public final class MapEvents {
     record Place(int id, double x, double y, double z, int mode, float yaw, float scale) {}
@@ -80,15 +80,15 @@ public final class MapEvents {
                 if (e == null) continue;
                 long key = ((long) mapId << 32) | pl.id();
                 MapEventEntity ent = LIVE.get(key);
-                if (!refresh && ent != null && !ent.isRemoved()) {   // between the checks: only the ones moving
-                    StoryData.Page page = state.page(mapId, e);
-                    EventMotion.State st = EventMotion.of(mapId, e, page);
-                    // A fade step can be much shorter than the page refresh (51/e95).
+                StoryData.Page page = state.page(mapId, e);
+                EventMotion.State st = EventMotion.of(mapId, e, page);
+                // 7/e1 reveals a figure every two ticks. A periodic refresh alone would group them together.
+                if (!refresh && !st.appearanceDirty) {
+                    if (ent == null || ent.isRemoved()) continue;
                     ent.opacity(st.transparent ? 0 : st.opacity);
                     if (st.moving() || st.jumpPeak > 0 || st.cellX() != e.x() || st.cellY() != e.y()) moveTo(ent, m, pl, e, st);
                     continue;
                 }
-                if (!refresh) continue;
                 if (ent == null || ent.isRemoved()) {
                     ent = Bs2Mc.MAP_EVENT.get().create(level, EntitySpawnReason.EVENT);
                     if (ent == null) continue;
@@ -99,8 +99,7 @@ public final class MapEvents {
                     level.addFreshEntity(ent);
                     LIVE.put(key, ent);
                 }
-                StoryData.Page page = state.page(mapId, e);
-                EventMotion.State st = EventMotion.of(mapId, e, page);
+                st.appearanceDirty = false;
                 moveTo(ent, m, pl, e, st);
                 ent.opacity(st.transparent ? 0 : st.opacity);
                 // (off its own cell - the beast stepping out of Lutwidge's mirror - it stands as a figure, not flat on the

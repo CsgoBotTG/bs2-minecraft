@@ -414,7 +414,8 @@ public final class Interpreter {
                 pendingTransfer = null;
                 host.transfer(t.map, t.x, t.y, t.direction);
             }
-            return;
+            // Game_Interpreter#wait yields exactly duration frames. Resume on the last tick.
+            if (waitTicks > 0) return;
         }
         for (int n = 0; n < PER_TICK && !awaiting && !waitingForScroll && waitTicks == 0 && !stack.isEmpty() && !fighting(); n++) step();
     }
