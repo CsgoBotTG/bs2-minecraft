@@ -1,0 +1,264 @@
+package dev.bs2mc.story;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+import dev.bs2mc.data.RObject;
+import dev.bs2mc.rpg.Synthesis;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.BooleanSupplier;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/** Runs the original pages. Stand in for UI selections, hero EXP, teleports and battle outcomes. */
+class HubEventsTest implements Interpreter.Host {
+    private final StoryState state = new StoryState();
+    private final ArrayDeque<Integer> answers = new ArrayDeque<>();
+    private final List<Integer> menus = new ArrayList<>(), goods = new ArrayList<>();
+    private List<Integer> destination;
+    private int answer, exp, synthesis, battle, mirrorEffects, mirrorReveals;
+    private String lastFace;
+
+    @BeforeEach
+    void start() {
+        assumeTrue(Files.isDirectory(Path.of(System.getProperty("bs2mc.gameDir", ""), "Data")));
+        state.setVar(38, 100);
+    }
+
+    @AfterEach void reset() { EventMotion.reset(); }
+    @Override public StoryState state() { return state; }
+    @Override public void transfer(int map, int x, int y, int dir) { destination = List.of(map, x, y, dir); }
+    @Override public void hero(String what, int amount, int unused) {
+        assertEquals("exp", what);
+        exp += amount;
+    }
+
+    @Override public void message(String face, int index, int pos, String text, List<String> choices, int cancel) {
+        lastFace = face;
+        answer = choices.isEmpty() ? 0 : answers.removeFirst();
+        if (cancel == Interpreter.NUMBER_INPUT) {
+            assertEquals(List.of("0", String.valueOf(gold()), "6"), choices);
+        } else if (!choices.isEmpty()) {
+            menus.add(choices.size());
+            assertTrue(answer >= 0 && answer < choices.size());
+        }
+    }
+
+    @Override public BooleanSupplier shop(List<int[]> entries) {
+        for (int[] entry : entries) goods.add(entry[1]);
+        return null;
+    }
+
+    @Override public BooleanSupplier script(String code, int map, int id) {
+        if (code.contains("Scene_ItemSynthesis")) synthesis++;
+        return Interpreter.Host.super.script(code, map, id);
+    }
+
+    @Override public BooleanSupplier route(int target, RObject route, int map, int id) {
+        if (target < 0) return null;
+        var event = StoryData.event(map, target == 0 ? id : target);
+        return EventMotion.start(map, event, state.page(map, event), route);
+    }
+
+    @Override public void balloon(int target, int id, int map, int event) {
+        if (map == 2 && event == 58 && target == 49 && id == 1) {
+            var actor = EventMotion.of(2, StoryData.event(2, 49), page(2, 49));
+            assertArrayEquals(new int[] {31, 23}, EventMotion.cell(2, 49));
+            assertFalse(actor.through);
+            assertFalse(actor.graphic.isBlank());
+            mirrorReveals++;
+        }
+    }
+
+    @Override public int animation(int target, int effect, int map, int id) {
+        if (map == 2 && target == 7 && effect == 109) mirrorEffects++;
+        return 0;
+    }
+
+    @Override public Interpreter.Battle battle(int troop, boolean escape, boolean lose, boolean boss, int map, int id) {
+        battle = troop;
+        return () -> 0;
+    }
+
+    private StoryData.Page page(int map, int id) {
+        return state.page(map, StoryData.event(map, id));
+    }
+
+    private void expectPage(int map, int id, int index) {
+        assertSame(StoryData.event(map, id).pages().get(index), page(map, id));
+    }
+
+    private void play(int map, int id, int... selections) {
+        for (int value : selections) answers.add(value);
+        run(map, new Interpreter(this, map, id, page(map, id).list()));
+    }
+
+    private void run(int map, Interpreter in) {
+        for (int tick = 0; tick < 1500 && in.running(); tick++) {
+            in.tick();
+            if (in.awaiting()) in.answer(answer);
+            EventMotion.tick(map, state, List.of());
+        }
+        assertFalse(in.running(), in::where);
+        assertTrue(answers.isEmpty(), "Unused answers");
+        assertEquals(0, in.skipped(), () -> in.skippedKinds().toString());
+    }
+
+    @Test
+    void nodRequiresProgressAndTwoVisitsBeforeSpendingSouls() {
+        assertNull(page(101, 9));
+        state.setVar(11, 1);
+        expectPage(101, 9, 0);
+        play(101, 9);
+        assertTrue(state.sw(174));
+        expectPage(101, 9, 1);
+        play(101, 9);
+        assertTrue(state.self(101, 9, "A"));
+        assertTrue(menus.isEmpty());
+        expectPage(101, 9, 2);
+        addGold(120);
+        play(101, 9, 0, 0);
+        assertEquals(120, gold());
+        assertEquals(0, exp);
+        play(101, 9, 0, 50);
+        assertEquals(70, gold());
+        assertEquals(50, exp);
+        assertTrue(state.sw(22));
+        play(101, 9, 0, 1000);           // 103 clamps the answer to the remaining souls
+        assertEquals(0, gold());
+        assertEquals(120, exp);
+        play(101, 9, 1);
+        play(101, 9, 5);                 // consecutive 102s at #346 and #372 are a single six-way menu
+        assertEquals(List.of(6, 6, 6, 6, 6), menus);
+        assertEquals(List.of(9, 10, 11, 12, 13, 14, 15, 16), goods);
+    }
+
+    @Test
+    void covenantFirstUpgradeAndSleepPagePriority() {
+        state.setVar(11, 1);
+        state.setSelf(101, 9, "A", true);
+        play(101, 9, 2);
+        assertTrue(state.sw(157));
+        assertEquals(1, state.count('s', 1));
+        addGold(999);
+        play(101, 9, 2, 0, 0);
+        assertEquals(999, gold());
+        assertEquals(0, state.var(68));
+        addGold(1);
+        play(101, 9, 2, 0, 0);
+        assertEquals(0, gold());
+        assertEquals(1, state.var(68));
+        assertEquals(0, state.count('s', 1));
+        assertEquals(1, state.count('s', 2));
+
+        var library = Bonfires.all().getFirst();
+        assertEquals(101, library.mapId());
+        assertEquals(List.of(213), library.commons());
+        state.setVar(83, 1);             // CE213 checks the existing roll even with V68 below 3
+        run(101, new Interpreter(this, 101, 0, StoryData.common(213).list()));
+        assertTrue(state.sw(598));
+        expectPage(101, 9, 3);
+        expectPage(101, 32, 0);
+        play(101, 9, 0);
+        assertFalse(state.sw(598));
+        assertEquals(0, state.var(83));
+        assertNull(page(101, 32));
+        expectPage(101, 9, 2);
+        state.setSw(598, true);
+        state.setSw(173, true);
+        expectPage(101, 9, 4);
+        state.setSw(501, true);
+        expectPage(101, 9, 5);
+        expectPage(101, 32, 1);
+    }
+
+    @Test
+    void merchantEnablesWeaponRecipesBeforeOpeningSynthesis() {
+        play(101, 5);
+        assertTrue(state.sw(51));
+        assertFalse(Synthesis.on(state, 'w', 102));
+        state.add('w', 101, 1);
+        play(101, 5, 1);
+        assertEquals(1, synthesis);
+        assertTrue(Synthesis.on(state, 'w', 102));
+        assertTrue(Synthesis.on(state, 'w', 111));
+        assertEquals(1, state.count('w', 101));
+    }
+
+    @Test
+    void northDoorAndReturnPreserveTheRandomEncounterFlag() {
+        state.setVar(11, 1);
+        play(52, 18);
+        assertEquals(List.of(2, 70, 26, 8), destination);
+        assertTrue(state.var(4) >= 1 && state.var(4) <= 4);
+        assertEquals(state.var(4) == 1, state.sw(457));
+        play(2, 9);
+        assertEquals(List.of(52, 18, 7, 0), destination);
+        assertEquals(state.sw(457), state.sw(458));
+    }
+
+    @Test
+    void clearMirrorCallAndEscapeByDoorThenKey() {
+        mirror(31);
+        assertEquals(StoryData.event(2, 58).pages().getFirst().list().get(28).s(0), lastFace);
+        assertTrue(state.sw(7));
+        assertNotNull(state.flag("noMenu"));
+        expectPage(2, 49, 1);
+        play(2, 60);
+        assertTrue(state.sw(179) && state.sw(180));
+        assertNull(state.flag("noMenu"));
+        assertFalse(state.sw(7));
+        expectPage(2, 49, 2);
+        expectPage(2, 60, 1);
+        state.add('i', 47, 1);
+        expectPage(2, 60, 2);
+        play(2, 60);
+        assertEquals(0, state.count('i', 47));
+        expectPage(2, 60, 3);
+        assertEquals(0, battle);
+    }
+
+    @Test
+    void distortedMirrorCallAndDefeatingPursuer() {
+        mirror(30);
+        assertEquals(StoryData.event(2, 58).pages().getFirst().list().get(24).s(0), lastFace);
+        expectPage(2, 49, 1);
+        play(2, 49);
+        assertEquals(176, battle);
+        assertTrue(state.sw(179) && state.sw(181));
+        assertFalse(state.sw(7));
+        expectPage(2, 49, 4);
+    }
+
+    @Test
+    void zeroSenConversationOverridesPursuitEvenOnReturn() {
+        mirror(0, 1, 0);
+        assertEquals(List.of(2, 1), menus);
+        assertEquals(1, state.var(9));
+        assertFalse(state.sw(7));
+        expectPage(2, 49, 3);
+        EventMotion.forget(2);
+        state.setVar(38, 100);
+        expectPage(2, 49, 3);
+        expectPage(2, 58, 3);
+        assertEquals(0, battle);
+    }
+
+    private void mirror(int sen, int... selections) {
+        state.setVar(11, 1);
+        state.setVar(38, sen);
+        expectPage(2, 58, sen == 0 ? 1 : 0);
+        play(2, 58, selections);
+        assertEquals(1, mirrorReveals);
+        assertEquals(sen == 0 ? 2 : 1, mirrorEffects);
+        assertTrue(state.sw(178));
+        assertEquals(sen == 0 ? 1 : 0, state.var(9));
+        expectPage(2, 58, sen == 0 ? 3 : 2);
+        assertEquals(EventMotion.Contact.NONE, EventMotion.contact(2, StoryData.event(2, 58), page(2, 58)));
+    }
+}

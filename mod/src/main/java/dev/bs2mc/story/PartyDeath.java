@@ -450,13 +450,14 @@ public final class PartyDeath {
      * A new death burns the old one. Kept with the world (SavedData).
      */
     public static final class Stains extends SavedData {
-        record Stain(Identifier dimension, double x, double y, double z, int souls) {
+        record Stain(Identifier dimension, double x, double y, double z, int souls, boolean waitingForDeparture) {
             static final Codec<Stain> CODEC = RecordCodecBuilder.create(i -> i.group(
                     Identifier.CODEC.fieldOf("dimension").forGetter(Stain::dimension),
                     Codec.DOUBLE.fieldOf("x").forGetter(Stain::x),
                     Codec.DOUBLE.fieldOf("y").forGetter(Stain::y),
                     Codec.DOUBLE.fieldOf("z").forGetter(Stain::z),
-                    Codec.INT.fieldOf("souls").forGetter(Stain::souls)
+                    Codec.INT.fieldOf("souls").forGetter(Stain::souls),
+                    Codec.BOOL.optionalFieldOf("waitingForDeparture", false).forGetter(Stain::waitingForDeparture)
             ).apply(i, Stain::new));
         }
 
@@ -486,7 +487,7 @@ public final class PartyDeath {
             if (s.stains.remove(p.getUUID().toString()) != null) s.setDirty();
             if (souls <= 0) return 0;
             dev.bs2mc.rpg.Hero.addGold(p, -souls);
-            s.stains.put(p.getUUID().toString(), new Stain(p.level().dimension().identifier(), p.getX(), p.getY(), p.getZ(), souls));
+            s.stains.put(p.getUUID().toString(), new Stain(p.level().dimension().identifier(), p.getX(), p.getY(), p.getZ(), souls, true));
             s.setDirty();
             return souls;
         }
@@ -502,8 +503,18 @@ public final class PartyDeath {
                 level.sendParticles(net.minecraft.core.particles.ParticleTypes.SOUL_FIRE_FLAME, st.x(), st.y() + 0.3, st.z(), 4, 0.25, 0.3, 0.25, 0.01);
                 level.sendParticles(net.minecraft.core.particles.ParticleTypes.SOUL, st.x(), st.y() + 0.6, st.z(), 1, 0.2, 0.3, 0.2, 0.01);
                 ServerPlayer owner = server.getPlayerList().getPlayer(java.util.UUID.fromString(e.getKey()));
-                if (owner == null || owner.isSpectator() || owner.level() != level
-                        || owner.distanceToSqr(st.x(), st.y(), st.z()) > REACH * REACH) continue;
+                if (owner == null || owner.isSpectator() || ghost(owner)) continue;
+                boolean near = owner.level() == level && owner.distanceToSqr(st.x(), st.y(), st.z()) <= REACH * REACH;
+                // A wipe revives players on their stains before CE11's message and transfer.
+                // Require a living departure before pickup, even across a save during that message.
+                if (st.waitingForDeparture()) {
+                    if (!near) {
+                        e.setValue(new Stain(st.dimension(), st.x(), st.y(), st.z(), st.souls(), false));
+                        s.setDirty();
+                    }
+                    continue;
+                }
+                if (!near) continue;
                 it.remove();
                 s.setDirty();
                 dev.bs2mc.rpg.Hero.addGold(owner, st.souls());

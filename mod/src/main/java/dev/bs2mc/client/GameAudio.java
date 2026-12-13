@@ -48,6 +48,7 @@ public final class GameAudio {
     private static final int FORMAT = 84;
 
     private static Track bgm, bgs;
+    private static final Set<Track> effects = new HashSet<>();
     private static final Set<String> missing = new HashSet<>(), played = new HashSet<>();
 
     private GameAudio() {}
@@ -107,8 +108,14 @@ public final class GameAudio {
                 sm.play(t);
             }
             default -> {                                                 // me, se: once
-                if (p.name().isEmpty() || !exists(kind, p.name())) return;
-                sm.play(new Track(kind, p.name(), kind.equals("me") ? SoundSource.MUSIC : SoundSource.NEUTRAL, volume, pitch, false));
+                if (p.name().isEmpty()) {
+                    if (kind.equals("se")) stopEffects();
+                    return;
+                }
+                if (!exists(kind, p.name())) return;
+                Track track = new Track(kind, p.name(), kind.equals("me") ? SoundSource.MUSIC : SoundSource.NEUTRAL, volume, pitch, false);
+                sm.play(track);
+                if (kind.equals("se")) effects.add(track);
             }
         }
     }
@@ -117,6 +124,7 @@ public final class GameAudio {
 
     private static void tick() {
         Minecraft mc = Minecraft.getInstance();
+        effects.removeIf(track -> !mc.getSoundManager().isActive(track));
         if (bgm != null && !bgm.isStopped()) {
             mc.getMusicManager().stopPlaying();                      // (the game's music, not Minecraft's)
             // Minecraft's music fades the whole music category in from silence (MusicManager.fadePlaying): stopped
@@ -125,7 +133,14 @@ public final class GameAudio {
         } else musicGainReset = false;
     }
 
+    /** Stop only our SE instances. Minecraft and other mods share the NEUTRAL category. */
+    private static void stopEffects() {
+        for (Track effect : effects) effect.fadeOut(0);
+        effects.clear();
+    }
+
     private static void stopAll() {
+        stopEffects();
         if (bgm != null) bgm.fadeOut(0);
         if (bgs != null) bgs.fadeOut(0);
         bgm = bgs = null;

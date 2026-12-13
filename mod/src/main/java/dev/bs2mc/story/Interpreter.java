@@ -108,9 +108,13 @@ public final class Interpreter {
          */
         default void hero(String what, int p0, int p1) {}
 
+        default void actorEffect(int actor, String what, int p0, int p1) {
+            hero(what, p0, p1);
+        }
+
         /**
          * Game data for Control Variables (122 operand 3): type 5 a character's (p1: -1 the player, 0 this event, else
-         * the event id) x / y / direction (p2 0/1/2), type 7 other (p1: 0 map id, 1 party size, 2 gold), type 3 an actor's
+         * the event id) x / y / direction (p2 0/1/2), type 7 other (p1: 0 map id, 1 party size, 2 gold, 3 steps), type 3 an actor's
          * (p2: 0 level, 1 EXP, 2 HP, 3 MP, 4+ parameter p2-4).
          */
         default int gameData(int type, int p1, int p2, int mapId, int eventId) { return 0; }
@@ -493,7 +497,7 @@ public final class Interpreter {
             case 129 -> host.hero("party", c.i(0), c.i(1));
             case 311 -> host.hero("hp", (c.i(2) == 0 ? 1 : -1) * operand(c.i(3), c.i(4), s), c.b(5) ? 1 : 0);
             case 312 -> host.hero("mp", (c.i(2) == 0 ? 1 : -1) * operand(c.i(3), c.i(4), s), 0);
-            case 313 -> host.hero("state", c.i(2), c.i(3));
+            case 313 -> host.actorEffect(c.i(0) == 0 ? c.i(1) : s.var(c.i(1)), "state", c.i(2), c.i(3));
             case 315 -> host.hero("exp", (c.i(2) == 0 ? 1 : -1) * operand(c.i(3), c.i(4), s), 0);
             case 316 -> host.hero("level", (c.i(2) == 0 ? 1 : -1) * operand(c.i(3), c.i(4), s), 0);
             case 319 -> host.hero("equip", c.i(1), c.i(2));
@@ -556,7 +560,7 @@ public final class Interpreter {
             case 249 -> host.audio("me", audioFile(c), 0);
             case 250 -> host.audio("se", audioFile(c), 0);
             case 132 -> host.audio("battle", audioFile(c), 0);
-            case 251 -> {}                                  // (stop sound effects: they are short)
+            case 251 -> host.audio("se", null, 0);
             case 221, 222 -> {                              // fade out / in: half a second, waited for
                 host.screen("fade", new int[] {c.code() == 221 ? 0 : 255, 10}, "");
                 waitTicks = 10;
@@ -684,7 +688,7 @@ public final class Interpreter {
                 return;
             }
             case 331, 332, 333, 334, 335, 336, 337, 339, 340 -> { if (troop != null) troop.command(c.code(), c); }
-            case 318 -> host.hero(c.i(2) == 0 ? "learn" : "forget", c.i(3), 0);   // change skills: [kind, actor, op, skill]
+            case 318 -> host.actorEffect(c.i(0) == 0 ? c.i(1) : s.var(c.i(1)), c.i(2) == 0 ? "learn" : "forget", c.i(3), 0);   // change skills: [kind, actor, op, skill]
             case 352, 206, 604, 283, 284, 281, 138, 211, 216, 261 -> {}   // save screen, vehicles, battle end, battle
                                                             // background, parallax, map name, window colour, transparency,
                                                             // followers, movie: nothing of them here                             // save screen (Minecraft saves itself); vehicles (none here)
@@ -929,7 +933,12 @@ public final class Interpreter {
                 case 0 -> s.count('i', c.i(5));
                 case 1 -> s.count('w', c.i(5));
                 case 2 -> s.count('a', c.i(5));
-                case 3, 5, 7 -> c.i(4) == 7 && c.i(5) == 2 ? host.gold() : host.gameData(c.i(4), c.i(5), c.i(6), f.mapId, f.eventId);
+                case 7 -> switch (c.i(5)) {
+                    case 2 -> host.gold();
+                    case 3 -> s.steps();
+                    default -> host.gameData(7, c.i(5), c.i(6), f.mapId, f.eventId);
+                };
+                case 3, 5 -> host.gameData(c.i(4), c.i(5), c.i(6), f.mapId, f.eventId);
                 default -> { skip("var 3/" + c.i(4)); yield 0; }
             };
             case 4 -> Ruby.toInt(Ruby.eval(c.s(4), world()));   // a script's value

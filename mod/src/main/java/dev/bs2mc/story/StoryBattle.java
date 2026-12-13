@@ -61,6 +61,10 @@ final class StoryBattle implements Interpreter.Battle {
     /** Battles under way (an event waits on each): a wipe the story does not allow ends them all. */
     private static final java.util.List<StoryBattle> ACTIVE = new java.util.ArrayList<>();
 
+    static boolean active() {
+        return !ACTIVE.isEmpty();
+    }
+
     /** The wipe goes to the game's death event: every battle under way is over (its enemies go; it counts as lost). */
     static void abandonAll() {
         for (StoryBattle b : List.copyOf(ACTIVE)) { b.result = 3; b.end(); }

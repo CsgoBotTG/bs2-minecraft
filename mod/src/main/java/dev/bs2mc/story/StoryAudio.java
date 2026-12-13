@@ -59,7 +59,11 @@ public final class StoryAudio {
             case "save" -> saved = bgm;
             case "resume" -> { bgm = saved; send(server, bgm != null ? bgm : new AudioPayload("bgm", "", 0, 0, 0)); }
             case "battle" -> battleBgm = file;
-            default -> { if (file != null) send(server, of(kind, file)); }      // me, se
+            case "se" -> {
+                // 251 stops SE. A blank recording in 250 is just silent.
+                if (file == null || !file.s("name").isEmpty()) send(server, of(kind, file));
+            }
+            default -> { if (file != null) send(server, of(kind, file)); }      // me
         }
     }
 

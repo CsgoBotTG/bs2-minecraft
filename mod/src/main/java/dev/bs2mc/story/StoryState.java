@@ -30,7 +30,8 @@ public class StoryState extends SavedData {
             Codec.unboundedMap(Codec.STRING, Codec.INT).optionalFieldOf("items", Map.of()).forGetter(s -> Map.copyOf(s.items)),
             Codec.unboundedMap(Codec.STRING, Codec.STRING).optionalFieldOf("names", Map.of()).forGetter(s -> Map.copyOf(s.names)),
             BattleCheckpoint.CODEC.lenientOptionalFieldOf("battle").forGetter(s -> Optional.ofNullable(s.battle)),
-            Codec.BOOL.optionalFieldOf("sen_synced", false).forGetter(s -> true)
+            Codec.BOOL.optionalFieldOf("sen_synced", false).forGetter(s -> true),
+            Codec.INT.optionalFieldOf("steps", 0).forGetter(StoryState::steps)
     ).apply(i, StoryState::new));
     public static final SavedDataType<StoryState> TYPE = new SavedDataType<>(
             Identifier.fromNamespaceAndPath(Bs2Mc.MODID, "story"), StoryState::new, CODEC);
@@ -43,6 +44,7 @@ public class StoryState extends SavedData {
     private final Map<String, String> names = new HashMap<>();
     /** Grows with every change: an autorun that ran and changed nothing does not run again until something does. */
     private int version;
+    private int steps;
     private BattleCheckpoint battle;
 
     public BattleCheckpoint battle() {
@@ -58,7 +60,8 @@ public class StoryState extends SavedData {
     public StoryState() {}
 
     private StoryState(List<Integer> sw, Map<String, Integer> vars, List<String> self, Map<String, Integer> items,
-                       Map<String, String> names, Optional<BattleCheckpoint> battle, boolean senSynced) {
+                       Map<String, String> names, Optional<BattleCheckpoint> battle, boolean senSynced, int steps) {
+        this.steps = steps;
         this.battle = battle.orElse(null);
         this.names.putAll(names);
         switches.addAll(sw);
@@ -90,6 +93,21 @@ public class StoryState extends SavedData {
 
     private void changed() {
         version++;
+        setDirty();
+    }
+
+    // CE31 resets the party step counter. Walking alone must not restart unrelated autoruns.
+    public int steps() {
+        return steps;
+    }
+
+    public void step() {
+        if (steps < Integer.MAX_VALUE) steps++;
+        setDirty();
+    }
+
+    void resetSteps() {
+        steps = 0;
         setDirty();
     }
 
@@ -192,6 +210,7 @@ public class StoryState extends SavedData {
             return false;
         transfer.move();
         battle = null;
+        steps = 0;
         names.clear();
         switches.clear();
         variables.clear();

@@ -26,7 +26,8 @@ test('only top-level event commands are inventoried', () => {
 test('the actual command switch includes partial and empty branches', () => {
   const file = new URL('../../mod/src/main/java/dev/bs2mc/story/Interpreter.java', import.meta.url);
   const kinds = handlers(fs.readFileSync(file, 'utf8'));
-  assert.equal(kinds.get(251), 'empty');
+  assert.equal(kinds.get(251), 'branch');
+  assert.equal(kinds.get(352), 'empty');
   assert.equal(kinds.get(204), 'partial');
   assert.equal(kinds.get(121), 'branch');
   assert.equal(kinds.has(4), false);

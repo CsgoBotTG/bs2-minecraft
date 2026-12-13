@@ -62,6 +62,9 @@ public final class Bs2McGameTests {
     private static final DeferredRegister<Consumer<GameTestHelper>> FUNCTIONS =
             DeferredRegister.create(Registries.TEST_FUNCTION, Bs2Mc.MODID);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> PARTY_WIPE =
+            FUNCTIONS.register("party_wipe_reload", () -> Bs2McGameTests::partyWipeReload);
+
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> BONFIRE_EVENTS =
             FUNCTIONS.register("bonfire_events", () -> Bs2McGameTests::bonfireEvents);
 
@@ -190,6 +193,10 @@ public final class Bs2McGameTests {
         event.registerTest(id("execution_spares_the_healthy"), new FunctionGameTestInstance(EXECUTION.getKey(),
                 new TestData<>(aloneExecution, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
         if (Bs2Game.files() != null) {
+            // A real party transfer affects every connected player. Never register it for /test in a dev world.
+            if (net.neoforged.neoforge.server.loading.ServerModLoader.isGameTestServer())
+                event.registerTest(id("party_wipe_reload"), new FunctionGameTestInstance(PARTY_WIPE.getKey(),
+                        new TestData<>(event.registerEnvironment(id("alone_wipe")), Identifier.withDefaultNamespace("empty"), 60, 0, true)));
             event.registerTest(id("bonfire_events"), new FunctionGameTestInstance(BONFIRE_EVENTS.getKey(),
                     new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 40, 0, true)));
             event.registerTest(id("frederick_roars_at_half"), new FunctionGameTestInstance(BOSS_PHASE.getKey(),
@@ -413,9 +420,13 @@ public final class Bs2McGameTests {
             }
             helper.assertTrue(fresh.beginNewGame(false, () -> {}), "retry refused");
             var codec = StoryState.TYPE.codecFactory().create(helper.getLevel());
+            fresh.step();
+            fresh.step();
             var saved = codec.encodeStart(NbtOps.INSTANCE, fresh).getOrThrow();
             StoryState loaded = codec.parse(NbtOps.INSTANCE, saved).getOrThrow();
+            helper.assertTrue(loaded.steps() == 2, "CE30 steps lost on reload");
             helper.assertTrue(!loaded.beginNewGame(false, () -> helper.fail("repeated transfer")), "double start after reload");
+            helper.assertTrue(loaded.beginNewGame(true, () -> {}) && loaded.steps() == 0, "steps carried to new game");
         } catch (IOException ex) {
             helper.fail(ex.toString());
         }
@@ -487,6 +498,23 @@ public final class Bs2McGameTests {
         boss.forgetHits();
         helper.assertFalse(boss.hurtServer(level, level.damageSources().playerAttack(p), 1.0F) && boss.getHealth() < hp, "unhurt while it roars");
         boss.setBoss(false);
+        helper.succeed();
+    }
+
+    private static void partyWipeReload(GameTestHelper helper) {
+        var server = helper.getLevel().getServer();
+        var players = server.getPlayerList();
+        helper.assertTrue(server instanceof net.minecraft.gametest.framework.GameTestServer && players.getPlayers().isEmpty(),
+                "wipe test needs an isolated GameTestServer");
+        ServerPlayer leader = null, guest = null;
+        try {
+            leader = survivalPlayerInLevel(helper, new Vec3(1, 1, 1));
+            guest = survivalPlayerInLevel(helper, new Vec3(2, 1, 1));
+            dev.bs2mc.story.PartyWipeGameTest.run(helper, leader, guest);
+        } finally {
+            if (guest != null) players.remove(guest);
+            if (leader != null) players.remove(leader);
+        }
         helper.succeed();
     }
 

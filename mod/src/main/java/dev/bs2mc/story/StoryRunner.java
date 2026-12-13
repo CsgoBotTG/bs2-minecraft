@@ -31,7 +31,7 @@ import java.util.UUID;
  *   <li>by itself (autorun) - on the party's map, while its page is on; a common event while its switch is on.</li>
  * </ul>
  * Its messages show on every player's screen in Wonderland; the player who started it answers (an autorun: any of
- * them). Parallel events do not run yet.
+ * them). Parallel interpreters share state but do not own the story window.
  */
 public final class StoryRunner {
     private static final Logger LOGGER = LogUtils.getLogger();
@@ -83,6 +83,7 @@ public final class StoryRunner {
         currentEvent = 0;
         windowOpen = false;
         current = null;
+        PARALLEL_COMMONS.clear();
         PARALLEL.clear();
         PARALLEL_PAGE.clear();
         StoryAudio.reset();
@@ -353,6 +354,8 @@ public final class StoryRunner {
 
     // ---- parallel events -------------------------------------------------------------------------------------------
 
+    private static final ParallelCommons PARALLEL_COMMONS = new ParallelCommons();
+
     /** The parallel pages (trigger 4) running on the party's map, by event (map << 32 | event), with the page each runs. */
     private static final Map<Long, Interpreter> PARALLEL = new HashMap<>();
     private static final Map<Long, StoryData.Page> PARALLEL_PAGE = new HashMap<>();
@@ -382,6 +385,7 @@ public final class StoryRunner {
         }
         PARALLEL.keySet().retainAll(on);
         PARALLEL_PAGE.keySet().retainAll(on);
+        PARALLEL_COMMONS.tick(mapId, StoryBattle.active(), StoryData.commons(), new ParallelHost(server));
     }
 
     /** Install the waiting event before touch/autorun can replay its introduction. Spawn on the next tick. */
@@ -1036,6 +1040,12 @@ public final class StoryRunner {
         public void addGold(int n) {
             ServerPlayer p = heroPlayer(server);
             if (p != null) dev.bs2mc.rpg.Hero.addGold(p, n);
+        }
+
+        // CE346 removes states from actor 111, not from the player who started a scene.
+        @Override
+        public void actorEffect(int actor, String what, int p0, int p1) {
+            if (actor == 0 || actorCondition(actor, 0, 0)) hero(what, p0, p1);
         }
 
         @Override

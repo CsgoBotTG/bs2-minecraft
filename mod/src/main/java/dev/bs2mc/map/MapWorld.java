@@ -31,6 +31,7 @@ public final class MapWorld {
 
     /** Where each player last arrived (map, cell): an exit there does not fire until they step off it. */
     private static final Map<UUID, Long> ARRIVED = new ConcurrentHashMap<>();
+    private static final Map<UUID, Long> WALKED = new ConcurrentHashMap<>();
 
     private MapWorld() {}
 
@@ -115,17 +116,20 @@ public final class MapWorld {
     public static void arrived(ServerPlayer p, MapLayout m, int cx, int cy) {
         SAFE.put(p.getUUID(), p.position());
         ARRIVED.put(p.getUUID(), key(m.mapId(), cx, cy));
+        WALKED.put(p.getUUID(), key(m.mapId(), cx, cy));
     }
 
     public static void leave(ServerPlayer player) {
         SAFE.remove(player.getUUID());
         ARRIVED.remove(player.getUUID());
+        WALKED.remove(player.getUUID());
         TOLD.remove(player.getUUID());
     }
 
     public static void reset() {
         SAFE.clear();
         ARRIVED.clear();
+        WALKED.clear();
         TOLD.clear();
     }
 
@@ -180,7 +184,13 @@ public final class MapWorld {
             // (over a pit one is falling: its touch event - the game's fall - starts on the way down)
             if ((!player.onGround() && !overPit) || dev.bs2mc.story.StoryRunner.busy()) return;
             // the game's events: a touch event here starts (an exit is one: Transfer Player in its page)
-            if (dev.bs2mc.story.StoryRunner.touch(player, m, cx, cy) || dev.bs2mc.story.StoryRunner.knows(m.mapId())) return;
+            boolean touched = dev.bs2mc.story.StoryRunner.touch(player, m, cx, cy);
+            // A closed door can push the player back during touch. Only count completed steps.
+            if (!overPit && m.cellX(player.getBlockX()) == cx && m.cellY(player.getBlockZ()) == cy) {
+                Long from = WALKED.put(player.getUUID(), here);
+                if (from != null && adjacent(from, here)) StoryState.get(level.getServer()).step();
+            }
+            if (touched || dev.bs2mc.story.StoryRunner.knows(m.mapId())) return;
             // (without the game's events: the exits as the extractor found them)
             MapExits.Exit e = MapExits.at(m.mapId(), cx, cy);
             if (e == null) return;
@@ -223,7 +233,13 @@ public final class MapWorld {
         SAFE.remove(player.getUUID());
     }
 
-    private static long key(int mapId, int x, int y) {
+    static boolean adjacent(long from, long to) {
+        return from != to && (from >>> 40) == (to >>> 40)
+                && Math.abs(((from >>> 20) & 0xFFFFF) - ((to >>> 20) & 0xFFFFF)) <= 1
+                && Math.abs((from & 0xFFFFF) - (to & 0xFFFFF)) <= 1;
+    }
+
+    static long key(int mapId, int x, int y) {
         return ((long) mapId << 40) | ((long) x << 20) | y;
     }
 }

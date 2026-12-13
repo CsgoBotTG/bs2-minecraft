@@ -18,6 +18,10 @@ final class Scripts {
     /** Runs what it knows of {@code code}; returns null (nothing to wait on). */
     static BooleanSupplier run(StoryState s, String code) {
         for (String line : code.split("\\n")) {
+            if (line.trim().equals("$game_party.steps = 0")) {
+                s.resetSteps();
+                continue;
+            }
             Matcher m = NAME_COPY.matcher(line);
             if (m.find()) {
                 int to = Integer.parseInt(m.group(1)), from = Integer.parseInt(m.group(2));
