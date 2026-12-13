@@ -6,7 +6,9 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.resources.Identifier;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.client.event.CustomizeGuiOverlayEvent;
 import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
+import net.neoforged.neoforge.common.NeoForge;
 
 /**
  * The game's states on the player (poison 54 s, bleeding...), listed in the top left corner of the screen. A GUI layer
@@ -15,9 +17,31 @@ import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
 public final class StatesHud {
     private StatesHud() {}
 
+    private static final int PANEL_TOP_FROM_BOTTOM = 40;
+    private static final int FLASK_OFFSET = 14;
+
     public static void register(IEventBus modEventBus) {
+        NeoForge.EVENT_BUS.addListener(StatesHud::chat);
         modEventBus.addListener((RegisterGuiLayersEvent event) ->
                 event.registerAboveAll(Identifier.fromNamespaceAndPath(Bs2Mc.MODID, "states"), StatesHud::render));
+    }
+
+    private static boolean showHero(Minecraft mc) {
+        return mc.screen == null && mc.player != null && !mc.player.isSpectator() && mc.level != null
+                && mc.level.dimension() == dev.bs2mc.map.MapWorld.WONDERLAND;
+    }
+
+    private static void chat(CustomizeGuiOverlayEvent.Chat event) {
+        Minecraft mc = Minecraft.getInstance();
+        if (!showHero(mc) || mc.options.hideGui || dev.bs2mc.net.HeroPayload.shown == null) return;
+        // Gui.extractChat divides the event offset by chat scale before translating the background chat.
+        event.setPosY(chatY(event.getGuiGraphics().guiHeight(), event.getPosY(), mc.gui.getChat().getScale()));
+    }
+
+    static int chatY(int height, int current, double scale) {
+        int vanilla = height - 40;
+        int gap = PANEL_TOP_FROM_BOTTOM + FLASK_OFFSET + 4 - 40;
+        return Math.min(current, vanilla - (int) Math.ceil(gap * scale));
     }
 
     private static void render(GuiGraphicsExtractor g, net.minecraft.client.DeltaTracker delta) {
@@ -52,16 +76,15 @@ public final class StatesHud {
      */
     private static void hero(GuiGraphicsExtractor g, Minecraft mc) {
         var h = dev.bs2mc.net.HeroPayload.shown;
-        if (h == null || mc.screen != null || mc.player.isSpectator() || mc.level == null
-                || mc.level.dimension() != dev.bs2mc.map.MapWorld.WONDERLAND) return;
+        if (h == null || !showHero(mc)) return;
         var font = mc.font;
         int hp = Math.round(mc.player.getHealth() / Math.max(1, mc.player.getMaxHealth()) * h.mhp());
-        int w = Math.clamp((g.guiWidth() - 182) / 2 - 14, 70, 120), x = 6, y = g.guiHeight() - 40;   // (beside the hotbar)
+        int w = Math.clamp((g.guiWidth() - 182) / 2 - 14, 70, 120), x = 6, y = g.guiHeight() - PANEL_TOP_FROM_BOTTOM;   // (beside the hotbar)
         g.fill(x - 2, y - 2, x + w + 2, y + 34, 0x90000000);
         g.text(font, net.minecraft.network.chat.Component.translatable("hud.bs2mc.hero_level", h.level()), x, y, 0xFFE8D8B0, true);
         // the flasks above the panel: [G] x3
         var fl = net.minecraft.network.chat.Component.translatable("hud.bs2mc.flasks", FlaskKey.KEY.getTranslatedKeyMessage(), h.flasks());
-        g.fill(x - 2, y - 14, x + font.width(fl) + 2, y - 3, 0x90000000);
+        g.fill(x - 2, y - FLASK_OFFSET, x + font.width(fl) + 2, y - 3, 0x90000000);
         g.text(font, fl, x, y - 12, h.flasks() > 0 ? 0xFF90E090 : 0xFF909090, true);
         String souls = net.minecraft.network.chat.Component.translatable("hud.bs2mc.hero_souls", h.souls()).getString();
         g.text(font, souls, x + w - font.width(souls), y, 0xFFB8D8F0, true);
