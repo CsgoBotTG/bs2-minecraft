@@ -86,6 +86,9 @@ public final class Interpreter {
         /** Game Over (353): the party falls (a wipe to the party's bonfire). */
         default void gameOver() {}
 
+        /** The full prologue's collapse gets a visible descent before the original blackout. */
+        default boolean prologueFallDone() { return true; }
+
         /** Set Event Location (203): event {@code eventId} of map {@code mapId} to cell (x, y), facing {@code dir} (0: as it is). */
         default void placeEvent(int eventId, int x, int y, int dir, int mapId) {}
 
@@ -682,7 +685,14 @@ public final class Interpreter {
             case 223 -> {                                   // tint the screen
                 var t = audioFile(c);
                 int ticks = (c.i(1) + 2) / 3;
-                if (t != null) host.screen("tone", new int[] {t.i("red"), t.i("green"), t.i("blue"), t.i("gray"), ticks}, "");
+                if (f.index == PrologueCheckpoint.ABYSS_BLACKOUT && PrologueCheckpoint.abyss(f.mapId, f.eventId)) {
+                    if (!host.prologueFallDone()) {
+                        // Keep the checkpoint before the blackout until the descent has finished.
+                        waitTicks = 1;
+                        return;
+                    }
+                    host.screen("fade", new int[] {0, ticks}, "");
+                } else if (t != null) host.screen("tone", new int[] {t.i("red"), t.i("green"), t.i("blue"), t.i("gray"), ticks}, "");
                 if (c.b(2)) waitTicks = Math.max(1, ticks);
             }
             case 224 -> {                                   // flash

@@ -9,6 +9,7 @@ final class PartyView {
     private PartyView() {}
 
     static void render(RenderPlayerEvent.Pre<?> event) {
+        if (ScreenFx.falling()) { event.setCanceled(true); return; }
         var mc = Minecraft.getInstance();
         var me = mc.player;
         if (me == null || me.level().dimension() != MapWorld.WONDERLAND || !mc.options.getCameraType().isFirstPerson()) return;

@@ -23,6 +23,22 @@ public final class DreamMeadow {
 
     private DreamMeadow() {}
 
+    // At 99/e2 open a shaft below the last safe cell. Invisible support keeps the party
+    // together across a save, disconnect or an interrupted cutscene. Only touch our own floor.
+    public static void collapse(ServerLevel level, boolean open) {
+        BlockPos center = MapWorld.corner(99).offset(11 * STEP + 1, 0, 13 * STEP + 1);
+        var floor = Bs2Mc.TILE.get();
+        var support = Bs2Mc.SHUT.get();
+        for (int dx = -4; dx < 4; dx++) for (int dz = -4; dz < 4; dz++) {
+            if (Math.hypot(dx + 0.5, dz + 0.5) > 4) continue;
+            for (int depth = 1; depth <= MapBuilder.GROUND + 1; depth++) {
+                var pos = center.offset(dx, -depth, dz);
+                if (level.getBlockState(pos).getBlock() == (open ? floor : support))
+                    level.setBlock(pos, (open ? support : floor).defaultBlockState(), Block.UPDATE_CLIENTS);
+            }
+        }
+    }
+
     public static boolean isMeadow(int id) {
         return id == 110 || id == 97 || id == 98 || id == 99;
     }

@@ -45,6 +45,8 @@ public final class StoryRunner {
     private static boolean windowOpen;
     private static int versionAtStart;
     private static String autorunKey;
+    private static final int ABYSS_FALL_TICKS = 36;
+    private static int abyssFallStarted = -1;
     /** Autoruns that ran and changed nothing, with the story's version then: not again until something changes. */
     private static final Set<String> spent = new HashSet<>();
     private static final Map<UUID, Long> lastCell = new HashMap<>();
@@ -92,6 +94,7 @@ public final class StoryRunner {
         PARALLEL_PAGE.clear();
         StoryAudio.reset();
         dark = false;
+        abyssFallStarted = -1;
         travelFor = null;
         pendingCommons.clear();
         owner = null;
@@ -209,6 +212,9 @@ public final class StoryRunner {
         if (call == null) return;
         if (call[1] == 0 && was != null && was == (mapId << 8 | region)) return;      // type 0: only on coming in
         if (call[1] != 0 && !moved && was != null) return;                              // (type 1: each step here)
+        // A second player may enter after CE71 ends and before the collapse autorun changes the map.
+        if (call[0] == 71 && (mapId == 97 || mapId == 98)
+                && StoryState.get(player.level().getServer()).var(55) >= mapId - 96) return;
         if (!pendingCommons.region(call[0], player.getUUID())) return;
         LOGGER.info("BS2 story: map {} region {} runs common event {}", mapId, region, call[0]);
     }
@@ -527,6 +533,7 @@ public final class StoryRunner {
         versionAtStart = story.version();
         autorunKey = null;
         shown = null;
+        if (saved.inAbyssBlackout()) screen(server, "fade", new int[] {0, 0}, "", false);
         LOGGER.info("BS2 story: resuming prologue at {}", current.where());
         return true;
     }
@@ -805,6 +812,14 @@ public final class StoryRunner {
         StoryState s = StoryState.get(p.level().getServer());
         for (String k : new String[] {"fog", "noise"})
             PacketDistributor.sendToPlayer(p, new dev.bs2mc.net.ScreenPayload(k, List.of(s.flag(k) != null ? 1 : 0), "", false));
+        if (!readsStory(p)) return;
+        var prologue = s.prologue();
+        if (prologue != null && prologue.inAbyssBlackout()) {
+            PacketDistributor.sendToPlayer(p, new dev.bs2mc.net.ScreenPayload("fade", List.of(0, 0), "", false));
+        } else if (abyssFallStarted >= 0) {
+            int elapsed = Math.min(ABYSS_FALL_TICKS, p.level().getServer().getTickCount() - abyssFallStarted);
+            PacketDistributor.sendToPlayer(p, new dev.bs2mc.net.ScreenPayload("abyss_fall", List.of(ABYSS_FALL_TICKS, elapsed), "", false));
+        }
     }
 
     /** The game's weather (236) as the server's: 0 clear, 1 rain, 2 storm, 3 snow (rain: snow where the biome is cold). */
@@ -973,6 +988,7 @@ public final class StoryRunner {
         owner = null;
         shown = null;
         windowOpen = false;
+        abyssFallStarted = -1;
         travelFor = null;
         PlayerRoute.reset();
         EventMotion.unlockAll();
@@ -1336,6 +1352,14 @@ public final class StoryRunner {
             // party's bonfire, if someone rested, else they stay)
             if (mapId <= 0) { PartyDeath.toRest(server); return; }
             try {
+                if (mapId == PrologueCheckpoint.ABYSS_MAP && current != null && current.mapId == 98) {
+                    ServerLevel level = server.getLevel(MapWorld.WONDERLAND);
+                    MapLayout map = level == null ? null : MapWorld.ensure(level, mapId);
+                    // Everyone sees the collapse from the same safe cell after stepping back.
+                    if (map != null) dev.bs2mc.map.DreamMeadow.collapse(level, false);
+                    x = 11;
+                    y = 13;
+                }
                 MapWorld.transfer(server, mapId, x, y, dir);
             } catch (IOException e) {
                 LOGGER.warn("BS2 story: no map {} to go to: {}", mapId, e.getMessage());
@@ -1382,6 +1406,20 @@ public final class StoryRunner {
         @Override
         public void gameOver() {
             PartyDeath.gameOver(server);
+        }
+
+        @Override
+        public boolean prologueFallDone() {
+            int now = server.getTickCount();
+            if (abyssFallStarted < 0) {
+                abyssFallStarted = now;
+                var level = server.getLevel(MapWorld.WONDERLAND);
+                if (level != null) dev.bs2mc.map.DreamMeadow.collapse(level, true);
+                StoryRunner.screen(server, "abyss_fall", new int[] {ABYSS_FALL_TICKS, 0}, "", false);
+            }
+            if (now - abyssFallStarted < ABYSS_FALL_TICKS) return false;
+            abyssFallStarted = -1;
+            return true;
         }
 
         @Override

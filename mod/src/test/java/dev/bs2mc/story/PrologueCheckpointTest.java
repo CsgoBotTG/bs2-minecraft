@@ -13,11 +13,27 @@ import org.junit.jupiter.api.Test;
 class PrologueCheckpointTest implements Interpreter.Host {
     private StoryState state = new StoryState();
     private Interpreter event;
-    private int input, selections;
+    private int input, selections, fallChecks;
+    private boolean falling;
     private final List<Integer> transfers = new ArrayList<>();
+    private final List<String> cues = new ArrayList<>();
 
     public StoryState state() { return state; }
-    public void message(String face, int index, int pos, String text, List<String> choices, int cancel) { input = cancel; }
+    public void message(String face, int index, int pos, String text, List<String> choices, int cancel) {
+        input = cancel;
+        cues.add("message");
+    }
+    public void audio(String kind, dev.bs2mc.data.RObject file, int fade) {
+        if (kind.equals("se") && file != null && file.s("name").equals("崩れる２")) cues.add("collapse");
+    }
+    public void screen(String op, int[] args, String name) {
+        if (op.equals("shake")) cues.add(op);
+        if (op.equals("fade") && args[0] == 0) cues.add("blackout");
+    }
+    public boolean prologueFallDone() {
+        fallChecks++;
+        return !falling;
+    }
     public void transfer(int map, int x, int y, int dir) { transfers.add(map); }
     public void hero(String what, int actor, int op) {
         if (what.equals("party") && op == 0) selections++;
@@ -159,6 +175,30 @@ class PrologueCheckpointTest implements Interpreter.Host {
         assertEquals(20, state.var(29));
         assertEquals(60, state.var(30));
         assertEquals(1, state.var(31));
+        assertEquals(0, fallChecks);
+    }
+
+    @Test void saveDuringFallPreservesTheBlackoutAndPoemOrder() {
+        falling = true;
+        start(99, 2, 0);
+        until(4);
+        assertEquals(List.of("collapse", "shake"), cues);
+        assertEquals(1, fallChecks);
+        assertFalse(state.prologue().inAbyssBlackout());
+        reload();
+        tick();
+        assertEquals(2, fallChecks);
+        assertFalse(event.awaiting());
+        assertEquals(List.of("collapse", "shake"), cues);
+
+        falling = false;
+        until(5);
+        assertTrue(state.prologue().inAbyssBlackout());
+        reload();
+        finish();
+        assertEquals(List.of("collapse", "shake", "blackout", "message", "message", "message", "blackout"), cues);
+        assertEquals(List.of(1), transfers);
+        assertEquals(3, fallChecks);
     }
 
     @Test void theSecondPoemReopensWithoutReturningToTheFirst() {

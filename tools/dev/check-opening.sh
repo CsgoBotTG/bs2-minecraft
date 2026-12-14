@@ -313,8 +313,8 @@ fi
 
 intro="$origin;$to_meadow;"
 if [[ $meadow == true ]]; then
-  intro+='reply 1;reply 0;reply 0;reply 0;reply 0;reply 0;wait 15;shot;reply 0;reply 0;reply 0;reply 0;reply 0;reply 0;reply 0;reply 0;reply 0;reply 1;reply 0;reply 0;reply 0;reply 0;reply 0;wait 260;shot;look 0 6;walk 3;map 97;wait 40;shot;look 90 10;walk 32;wait 20;shot;map 98;wait 35;shot;look 90 10;walk 6;map 99;wait 110;shot;reply 0;reply 0;reply 0;map 1;wait 100;shot'
-  deadline=2200
+  intro+='reply 1;reply 0;reply 0;reply 0;reply 0;reply 0;wait 15;shot;reply 0;reply 0;reply 0;reply 0;reply 0;reply 0;reply 0;reply 0;reply 0;reply 1;reply 0;reply 0;reply 0;reply 0;reply 0;wait 260;shot;look 0 6;walk 3;map 97;wait 40;shot;look 90 10;walk 32;wait 20;shot;map 98;wait 35;shot;look 90 10;walk 6;map 99;wait 39;shot;wait 12;shot;wait 13;shot;wait 85;shot;reply 0;reply 0;reply 0;map 1;wait 100;shot'
+  deadline=2260
 else
   intro+='reply 0;reply 0;reply 0;map 1;wait 100;shot'
   deadline=1460

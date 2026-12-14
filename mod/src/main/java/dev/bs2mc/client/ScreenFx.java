@@ -68,7 +68,8 @@ public final class ScreenFx {
         net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.ClientTickEvent.Post e) -> tick());
         // The reticle would cover the speaker at the far end of the corridor.
         net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.RenderGuiLayerEvent.Pre e) -> {
-            if ((pan != null || flyover.active()) && e.getName().equals(net.neoforged.neoforge.client.gui.VanillaGuiLayers.CROSSHAIR)) e.setCanceled(true);
+            if ((pan != null || abyssFall != null || flyover.active())
+                    && e.getName().equals(net.neoforged.neoforge.client.gui.VanillaGuiLayers.CROSSHAIR)) e.setCanceled(true);
         });
         // Shake Screen (225): the camera sways side to side (RPG Maker moves the picture; here the view turns)
         net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.ViewportEvent.ComputeCameraAngles e) -> {
@@ -85,6 +86,7 @@ public final class ScreenFx {
 
     private static void clear() {
         pan = null;
+        endAbyssFall();
         flyover.clear();
         shakeLeft = 0;
         brightness.go(255, 0);
@@ -98,6 +100,10 @@ public final class ScreenFx {
     private static void apply(ScreenPayload p) {
         switch (p.op()) {
             case "fade" -> brightness.go(p.arg(0), p.arg(1));
+            case "abyss_fall" -> {
+                endAbyssFall();
+                abyssFall = PrologueFallView.begin(p.arg(0), p.arg(1));
+            }
             case "scroll" -> {
                 // Only this paired scroll has a verified first-person focus.
                 if (p.arg(0) == 2 && p.arg(1) == 58) {
@@ -107,6 +113,7 @@ public final class ScreenFx {
             }
             case "transfer" -> {
                 pan = null;
+                endAbyssFall();
                 transferColor = p.arg(0) == 1 ? 0xFFFFFF : 0;
                 transferFade = p.arg(1);
                 transferHold = transferFade + p.arg(2);
@@ -154,6 +161,14 @@ public final class ScreenFx {
     }
 
     private static MirrorPan pan;
+    private static PrologueFallView abyssFall;
+    static boolean falling() { return abyssFall != null; }
+
+    private static void endAbyssFall() {
+        if (abyssFall == null) return;
+        abyssFall.close();
+        abyssFall = null;
+    }
     private static final FlyoverView flyover = new FlyoverView();
     private static int shakePower, shakeSpeed, shakeLeft, shakeTime;
 
@@ -221,9 +236,10 @@ public final class ScreenFx {
 
     private static void tick() {
         if (pan != null && pan.finished()) pan = null;
-        flyover.tick(pan != null);
+        flyover.tick(pan != null || abyssFall != null);
         if (shakeLeft > 0) { shakeLeft--; shakeTime++; }
         brightness.tick();
+        if (abyssFall != null && (brightness.now == 0 || !abyssFall.tick())) endAbyssFall();
         transferOpacity.tick();
         if (transferHold > 0 && --transferHold == 0) transferOpacity.go(0, transferFade);
         for (Ramp r : tone) r.tick();
@@ -300,6 +316,7 @@ public final class ScreenFx {
         // the flash, then the fade over everything
         if (flash.now > 1) g.fill(0, 0, gw, gh, (int) Math.clamp(flash.now, 0, 255) << 24 | flashColor);
         if (transferOpacity.now > 0) g.fill(0, 0, gw, gh, (int) transferOpacity.now << 24 | transferColor);
+        if (abyssFall != null) g.fill(0, 0, gw, gh, abyssFall.opacity(delta.getGameTimeDeltaPartialTick(true)) << 24);
         if (brightness.now < 254) g.fill(0, 0, gw, gh, (255 - (int) Math.clamp(brightness.now, 0, 255)) << 24);
     }
 }

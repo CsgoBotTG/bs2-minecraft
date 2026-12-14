@@ -6,6 +6,8 @@ import java.util.List;
 
 /** Restore the page that actually ran, even when it has hidden itself or already transferred the party. */
 record PrologueCheckpoint(int map, int event, int page, List<BattleCheckpoint.Cursor> frames) {
+    static final int ABYSS_MAP = 99, ABYSS_EVENT = 2;
+    static final int ABYSS_BLACKOUT = 4, ABYSS_FADE_IN = 48;
     static final Codec<PrologueCheckpoint> CODEC = RecordCodecBuilder.create(i -> i.group(
             Codec.INT.fieldOf("map").forGetter(PrologueCheckpoint::map),
             Codec.INT.fieldOf("event").forGetter(PrologueCheckpoint::event),
@@ -19,9 +21,19 @@ record PrologueCheckpoint(int map, int event, int page, List<BattleCheckpoint.Cu
             case 7 -> event == 1 && (page == 0 || page == 2)
                     || event >= 3 && event <= 11 && page == 0;
             case 110 -> event == 8 && page == 0;
-            case 99 -> event == 2 && page == 0;
+            case ABYSS_MAP -> abyss(map, event) && page == 0;
             default -> false;
         };
+    }
+
+    static boolean abyss(int map, int event) {
+        return map == ABYSS_MAP && event == ABYSS_EVENT;
+    }
+
+    boolean inAbyssBlackout() {
+        if (!abyss(map, event) || frames.isEmpty()) return false;
+        int command = frames.getFirst().index();
+        return command > ABYSS_BLACKOUT && command <= ABYSS_FADE_IN;
     }
 
     Interpreter resume(Interpreter.Host host) {
