@@ -11,6 +11,9 @@ import dev.bs2mc.data.Bs2Game;
 import dev.bs2mc.data.EnemyData;
 import dev.bs2mc.data.SkillData;
 import dev.bs2mc.data.StateData;
+import dev.bs2mc.story.Interpreter;
+import dev.bs2mc.story.StoryData;
+import dev.bs2mc.story.StoryState;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Random;
@@ -110,7 +113,7 @@ public class EnemyCombatGoal extends Goal {
         // a boss: a skill with a move of its own starts from wherever that move reaches (a charge from afar, a leap,
         // a rain of blows...); its other skills wait until it is close (VR combat/enemies.js)
         if (enemy.isBoss() && enemy.cooldown <= 0 && level.getGameTime() >= enemy.nextMove && attackersOn(level, target) < MAX_ATTACKERS) {
-            if (enemy.pending == null) enemy.pending = chooseSkill();
+            if (enemy.pending == null) enemy.pending = chooseSkill(level);
             if (BossMoves.family(enemy.pending) != null) {
                 SkillData s = enemy.pending;
                 enemy.skill = s;
@@ -123,8 +126,7 @@ public class EnemyCombatGoal extends Goal {
             }
         }
         if (enemy.cooldown <= 0 && dist < strike + 0.3 * M && enemy.hasLineOfSight(target) && attackersOn(level, target) < MAX_ATTACKERS) {
-            SkillData s = enemy.pending != null ? enemy.pending : chooseSkill();
-            enemy.pending = null;
+            SkillData s = enemy.pending != null ? enemy.pending : chooseSkill(level);
             begin(level, target, s);
             return;
         }
@@ -154,23 +156,47 @@ public class EnemyCombatGoal extends Goal {
         return s != null ? s : Moves.PLAIN_ATTACK;
     }
 
-    /** VX Ace's choice by rating, among the actions whose condition holds (only "always" and HP% are checked: TODO the rest). */
-    private SkillData chooseSkill() {
-        List<EnemyData.Action> all = enemy.actions();
+    private SkillData chooseSkill(ServerLevel level) {
+        return skill(chooseAction(enemy.actions(), enemy.getHealth() / enemy.getMaxHealth(), StoryState.get(level.getServer()), rnd));
+    }
+
+    /** Test HP and switches before rating. E184's skill 53 outweighs the entire action table when S24 is on. */
+    static int chooseAction(List<EnemyData.Action> all, double hp, StoryState state, Random rnd) {
         java.util.ArrayList<EnemyData.Action> ok = new java.util.ArrayList<>();
-        double hp = enemy.getHealth() / enemy.getMaxHealth();
         for (EnemyData.Action a : all) {
             if (a.conditionType() == 2 && (hp < a.param1() || hp > a.param2())) continue;
+            if (a.conditionType() == 6 && !state.sw((int) a.param1())) continue;
             ok.add(a);
         }
-        if (ok.isEmpty()) return skill(1);
+        if (ok.isEmpty()) return 1;
         int[] ratings = ok.stream().mapToInt(EnemyData.Action::rating).toArray();
-        return skill(ok.get(Moves.pickAction(ratings, rnd)).skillId());
+        return ok.get(Moves.pickAction(ratings, rnd)).skillId();
+    }
+
+    /** CE37/38 contain only switch commands. Run them on release, even if everyone steps out of the charge. */
+    private record ChargeHost(StoryState state) implements Interpreter.Host {
+        @Override public void transfer(int mapId, int x, int y, int dir) {}
+        @Override public void message(String face, int index, int position, String text, List<String> choices, int cancel) {}
+    }
+
+    static void chargeEvents(SkillData skill, StoryState state) {
+        for (SkillData.Effect effect : skill.effects()) {
+            if (effect.code() != 44 || (effect.dataId() != 37 && effect.dataId() != 38)) continue;
+            StoryData.Common event = StoryData.common(effect.dataId());
+            if (event != null) new Interpreter(new ChargeHost(state), 0, 0, event.list()).tick();
+        }
+    }
+
+    static boolean requiresCharge(int enemyId, SkillData skill) {
+        return enemyId == 184 && skill.id() == 53;
     }
 
     // ---- winding up -------------------------------------------------------------------------------------------
 
     void begin(ServerLevel level, LivingEntity target, SkillData s) {
+        // Force Action (339) supersedes both a queued attack and any move already winding up.
+        enemy.pending = null;
+        if (enemy.phase() == Bs2Enemy.Phase.WINDUP) enemy.setPhase(Bs2Enemy.Phase.CHASE);
         enemy.skill = s;
         enemy.style = Moves.style(s);
         enemy.comboStep = 0;
@@ -192,6 +218,11 @@ public class EnemyCombatGoal extends Goal {
             default -> { }
         }
         if (enemy.isBoss() && level.getGameTime() >= enemy.nextMove && beginMove(level, target, s)) return;
+        // During the move cooldown the generic sure-hit fallback would turn the charge into a 14 m circle.
+        if (enemy.isBoss() && requiresCharge(enemy.enemyId(), s)) {
+            enemy.pending = s;
+            return;
+        }
         int agi = enemy.params()[6];
         enemy.plan = Moves.plan(s, enemy.style, enemy.isBoss(), enemy.getBbWidth() / 2.0 / M);
         boolean execution = enemy.plan != null && Moves.executes(s);
@@ -305,6 +336,7 @@ public class EnemyCombatGoal extends Goal {
 
     private void strike(ServerLevel level) {
         SkillData s = enemy.skill;
+        if (enemy.enemyId() == 184 && enemy.comboStep == 0) chargeEvents(s, StoryState.get(level.getServer()));
         Moves.Plan p = enemy.plan;
         int[] me = enemy.params();
         if (enemy.style == Moves.Style.HEAL) {
@@ -519,6 +551,8 @@ public class EnemyCombatGoal extends Goal {
             if (part.at > now) { left = true; continue; }
             part.done = true;
             struck = true;
+            if (enemy.enemyId() == 184 && part == enemy.moveParts.getFirst())
+                chargeEvents(enemy.skill, StoryState.get(level.getServer()));
             strikePart(level, plan, part);
             if (enemy.phase() != Bs2Enemy.Phase.WINDUP || enemy.move == null) return;   // (it fell, a Break...)
         }

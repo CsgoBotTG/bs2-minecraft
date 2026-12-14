@@ -467,6 +467,20 @@ public final class Bs2McGameTests {
         helper.assertTrue(!enemy.breakOpen(), "no Break opens it");
         enemy.recoverAll();
         helper.assertTrue(!enemy.unbreakableNow(), "recover all clears it");
+        if (helper.getLevel().getServer() instanceof net.minecraft.gametest.framework.GameTestServer server) {
+            enemy.setEnemy(184, true);
+            enemy.selfBuff(helper.getLevel(), Bs2Game.skill(52));
+            helper.assertTrue(enemy.statesNow().contains(32), "52 prepares the charge");
+            var state = StoryState.get(server);
+            boolean before = state.sw(24);
+            try {
+                state.setSw(24, true);
+                enemy.breakEnemy();
+                helper.assertFalse(enemy.statesNow().contains(32) || state.sw(24), "Break left the charge armed");
+            } finally {
+                state.setSw(24, before);
+            }
+        }
         helper.succeed();
     }
 

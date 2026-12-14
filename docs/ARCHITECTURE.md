@@ -109,6 +109,7 @@
 | `PlayerCombat` | Сторона игрока на сервере: выносливость, блок (Guard ×0.5, идеальный блок), Evade (i-frames), Break. |
 | `Tune` | Множители баланса для плейтеста (`/bs2 tune`), SavedData `bs2mc:tune`; читаются в `Bs2Enemy.applyHp/moveSpeed/hurtServer`, `EnemyCombatGoal` (замах), `PlayerCombat.hurt`. |
 | `Moves` | Навык врага из базы → удар в реальном времени (форма зоны, замах, урон). |
+| `EnemyCombatGoal` (T174) | Условия действий типа 6 проверяются до отбора по рейтингу. У E184 подготовка 52 исполняет CE37, выпуск 53 — CE38 даже при промахе. В отличие от общей запасной атаки VR, 53 ждёт готовности линейного рывка. Break снимает S24 и состояние 32, смена формы сбрасывает старую очередь. |
 | `BossMoves` | Свои приёмы боссов VR-мода (`skilljudge.js` bossFamily по номерам навыков `bs2ids.js`, `bossacts.js`/`bossmoves.js`): рывок, прыжок, землетрясение, дыхание, крест/пентаграмма, дождь, решётка, полосы, звезда лучей, сфера издалека, цепь телепортов, шахматы… — набор зон с задержками (`Part.at`), движение босса (`Motion`). В `EnemyCombatGoal.beginMove/moveTick/strikePart`; между приёмами 2.5–5 с (`Bs2Enemy.nextMove`). |
 | `AttackZone`, `TelegraphData` | Зона удара на полу и её данные для клиента; `TelegraphData.LIST_SERIALIZER` — зоны приёма босса (`Bs2Enemy.parts()`, у каждой свой тик удара). |
 | `Groggy` | Шкала оглушения (VR `combat/damage.js`). |

@@ -497,6 +497,7 @@ public class Bs2Enemy extends Monster {
     /** Enemy Transform (336): another of the game's enemies, the same share of its HP left. */
     public void transform(int enemyId) {
         if (setEnemy(enemyId, false)) {
+            pending = null; // a queued skill belongs to the old form
             plan = null;
             zone = null;
             if (phase() != Phase.STAGGER) { setPhase(Phase.CHASE); timer = 0; }
@@ -608,6 +609,13 @@ public class Bs2Enemy extends Monster {
         zone = null;
         this.getNavigation().stop();
         if (this.level() instanceof ServerLevel level) {
+            // T174p6 clears S24 on incapacitation. Real-time Break may finish before the next troop turn.
+            if (enemyId() == 184) {
+                if (pending != null && EnemyCombatGoal.requiresCharge(enemyId(), pending)) pending = null;
+                buffs.remove(32); // Preparation's AGI boost has remove_by_restriction in States.
+                eventStates.remove(32);
+                dev.bs2mc.story.StoryState.get(level.getServer()).setSw(24, false);
+            }
             level.playSound(null, getX(), getY(), getZ(), SoundEvents.ANVIL_LAND, SoundSource.HOSTILE, 0.8F, 0.5F);
             level.sendParticles(ParticleTypes.CRIT, getX(), getY() + getBbHeight() * 0.6, getZ(), 24, getBbWidth() * 0.4, getBbHeight() * 0.3, getBbWidth() * 0.4, 0.3);
         }
