@@ -17,7 +17,9 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
 
 /**
  * Wonderland: an empty dimension (data/bs2mc/dimension/wonderland.json, void, no terrain) where the game's maps stand,
@@ -110,7 +112,7 @@ public final class MapWorld {
         long started = PerformanceLog.active() ? System.nanoTime() : 0;
         boolean all = !players.isEmpty();
         for (ServerPlayer p : players) {
-            if (!moveOne(p, level, m, cx, cy, dir == 0 ? p.getYRot() : yaw, dir == 0 ? p.getXRot() : 0)) all = false;
+            if (!moveOne(p, level, m, cx, cy, dir == 0 ? p.getYRot() : yaw, dir == 0 ? p.getXRot() : 0, false)) all = false;
         }
         if (all) PartyPosition.get(level.getServer()).remember(m, cx, cy, dir == 0 ? players.getFirst().getYRot() : yaw);
         if (started != 0) PerformanceLog.record("map_transfer", "map=%d players=%d success=%s elapsed_ms=%d",
@@ -118,17 +120,38 @@ public final class MapWorld {
         return all;
     }
 
-    static boolean moveOne(ServerPlayer p, ServerLevel level, MapLayout m, int cx, int cy, float yaw) {
-        return moveOne(p, level, m, cx, cy, yaw, 0);
+    static boolean moveOne(ServerPlayer p, ServerLevel level, MapLayout m, int cx, int cy, float yaw, boolean requireLanding) {
+        return moveOne(p, level, m, cx, cy, yaw, 0, requireLanding);
     }
 
-    private static boolean moveOne(ServerPlayer p, ServerLevel level, MapLayout m, int cx, int cy, float yaw, float pitch) {
+    private static boolean moveOne(ServerPlayer p, ServerLevel level, MapLayout m, int cx, int cy, float yaw,
+                                   float pitch, boolean requireLanding) {
         int top = m.top(cx, cy);
-        if (top == MapLayout.NO_TOP) top = m.oy() - 1;
+        if (top == MapLayout.NO_TOP) {
+            if (requireLanding) return false;
+            top = m.oy() - 1;
+        }
         double px = m.ox() + cx * MapLayout.BLOCKS + 1.0, pz = m.oz() + cy * MapLayout.BLOCKS + 1.0;
-        if (!p.teleportTo(level, px, top + 1.0, pz, Set.of(), yaw, pitch, true)) return false;
+        Vec3 at = new Vec3(px, top + 1.0, pz);
+        if (requireLanding && !hasStandingRoom(p, level, at)) return false;
+        if (!p.teleportTo(level, at.x, at.y, at.z, Set.of(), yaw, pitch, true)) return false;
         arrived(p, m, cx, cy);
         return true;
+    }
+
+    /** Test the feet and the standing body before a flying spectator returns to Adventure. */
+    public static boolean hasStandingRoom(ServerPlayer player, ServerLevel level, Vec3 at) {
+        BlockPos feet = BlockPos.containing(at);
+        if (!level.isInWorldBounds(feet)) return false;
+        var body = player.getDimensions(Pose.STANDING).makeBoundingBox(at);
+        // Joining may target a camp in an unloaded chunk. Load the columns touched by the body before checking.
+        int firstX = (int) Math.floor(body.minX) >> 4, lastX = (int) Math.floor(body.maxX) >> 4;
+        int firstZ = (int) Math.floor(body.minZ) >> 4, lastZ = (int) Math.floor(body.maxZ) >> 4;
+        for (int x = firstX; x <= lastX; x++) {
+            for (int z = firstZ; z <= lastZ; z++) level.getChunk(x, z);
+        }
+        return !level.getBlockCollisions(player, body).iterator().hasNext()
+                && level.getBlockCollisions(player, body.move(0, -0.05, 0)).iterator().hasNext();
     }
 
     public static void arrived(ServerPlayer p, MapLayout m, int cx, int cy) {

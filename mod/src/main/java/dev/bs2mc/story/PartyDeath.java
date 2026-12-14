@@ -25,6 +25,7 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.level.saveddata.SavedDataType;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
@@ -181,14 +182,14 @@ public final class PartyDeath {
     }
 
     /** A disconnect is not a revival. A rest or wipe that happened while offline still counts. */
-    public static void loggedIn(ServerPlayer player) {
+    public static void loggedIn(ServerPlayer player, boolean landed) {
         Rest rest = Rest.get(player.level().getServer());
         if (rest.pendingWipe && wipeIn < 0) wipeIn = WIPE_TICKS;
         if (!rest.wipeFrames.isEmpty() && !StoryRunner.busy())
             StoryRunner.resumeWipe();
         if (ghost(player)) {
             if (downed(player)) standUp(player);
-            if (revivalDue(player)) revive(player);
+            if (landed && revivalDue(player)) revive(player);
             else if (!player.isSpectator()) player.setGameMode(GameType.SPECTATOR);
         } else if (downed(player)) crawl(player, true);
     }
@@ -256,6 +257,13 @@ public final class PartyDeath {
         if (arrived && !server.getPlayerList().getPlayers().isEmpty()) PartyPosition.atRest(level, r.pos, r.yaw);
         if (!arrived) com.mojang.logging.LogUtils.getLogger().warn("BS2: a player refused transfer to the party bonfire");
         return true; // never issue a second transfer to a different destination on partial failure
+    }
+
+    /** Rejoin at the exact recorded height when there is still room to stand by this camp. */
+    public static boolean returnAtRest(ServerPlayer player, ServerLevel level) {
+        Rest rest = Rest.get(level.getServer());
+        return rest.on(level) && MapWorld.hasStandingRoom(player, level, Vec3.atBottomCenterOf(rest.pos()))
+                && moveToRest(player, level, rest);
     }
 
     private static boolean moveToRest(ServerPlayer p, ServerLevel level, Rest r) {

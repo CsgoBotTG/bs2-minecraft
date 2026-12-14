@@ -149,10 +149,10 @@ public class Bs2Mc {
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedInEvent event) -> {
             if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer sp) {
                 var before = sp.level();
-                dev.bs2mc.map.PartyPosition.join(sp);
+                boolean landed = dev.bs2mc.map.PartyPosition.join(sp);
                 // A cross-dimension teleport already sent the layout and effects via PlayerChangedDimensionEvent.
                 if (sp.level() == before) dev.bs2mc.map.MapBuilder.send(sp);
-                dev.bs2mc.story.PartyDeath.loggedIn(sp);
+                dev.bs2mc.story.PartyDeath.loggedIn(sp, landed);
                 dev.bs2mc.story.StoryRunner.recoverBattle(sp);
                 dev.bs2mc.story.StoryRunner.joined(sp);
                 if (sp.level() == before) dev.bs2mc.story.StoryRunner.effectsTo(sp);

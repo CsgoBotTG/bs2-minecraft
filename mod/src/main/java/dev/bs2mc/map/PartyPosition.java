@@ -95,47 +95,62 @@ public final class PartyPosition extends SavedData {
     }
 
     /** Called after vanilla placed the player, before the first touch, autorun or resumed battle. */
-    public static void join(ServerPlayer player) {
+    public static boolean join(ServerPlayer player) {
         MinecraftServer server = player.level().getServer();
         ServerLevel level = server.getLevel(MapWorld.WONDERLAND);
-        if (level == null) return;
+        if (level == null) return false;
         var fight = StoryState.get(server).battle();
-        get(server).restore(player, level, MapPlacements.get(level).maps(), fight == null ? 0 : fight.arena());
+        return get(server).restore(player, level, MapPlacements.get(level).maps(), fight == null ? 0 : fight.arena());
     }
 
     /** Resolve the destination against the current layouts. Never move the rest of the party on login. */
-    public void restore(ServerPlayer player, ServerLevel level, List<MapLayout> maps, int arena) {
+    public boolean restore(ServerPlayer player, ServerLevel level, List<MapLayout> maps, int arena) {
+        boolean reviving = PartyDeath.revivalDue(player);
         Point saved = arrival;
         int destination = arena != 0 ? arena : saved != null ? saved.map : 0;
-        // Before party_position existed, the other player or a saved encounter may be our only evidence.
+        // Before party_position existed, an ally, a saved encounter or the resting place may be our only evidence.
         Point near = ally(player, level, maps, destination);
         if (destination == 0 && near != null) destination = near.map;
-        if (destination == 0) return;
+        var rest = PartyDeath.Rest.get(level.getServer());
+        BlockPos camp = reviving && arena == 0 && rest.on(level) ? rest.pos() : null;
+        if (destination == 0 && camp != null) {
+            for (MapLayout map : maps) {
+                if (map.covers(camp.getX(), camp.getZ())) {
+                    destination = map.mapId();
+                    break;
+                }
+            }
+        }
+        if (destination == 0) return false;
         for (MapLayout m : maps) {
             if (m.mapId() != destination) continue;
-            // Even on the same map, a returning ghost may have logged out above a pit or inside a wall.
-            boolean reviving = PartyDeath.revivalDue(player);
             if (!reviving && player.level() == level && m.covers(player.getBlockX(), player.getBlockZ())) {
                 if (saved != null && saved.valid(m) && m.cellX(player.getBlockX()) == saved.x
                         && m.cellY(player.getBlockZ()) == saved.y) MapWorld.arrived(player, m, saved.x, saved.y);
-                return;
+                return true;
             }
+            // If the party is still on the same map, use the actual place where someone rested.
+            // A subsequent map transfer or a saved encounter takes precedence over that camp.
+            if (camp != null && m.covers(camp.getX(), camp.getZ()) && PartyDeath.returnAtRest(player, level)) return true;
+
             Point point = near != null ? near : saved;
-            if (reviving && near == null && level.dimension() == MapWorld.WONDERLAND && arena == 0) {
-                var rest = PartyDeath.Rest.get(level.getServer());
-                if (rest.on(level) && m.covers(rest.pos().getX(), rest.pos().getZ())) {
-                    var fire = new Point(destination, m.cellX(rest.pos().getX()), m.cellY(rest.pos().getZ()), player.getYRot());
-                    if (fire.valid(m)) point = fire;
-                }
-            }
             if (point == null || !point.valid(m)) point = entrance(m);
-            if (point != null && MapWorld.moveOne(player, level, m, point.x, point.y, point.yaw)) {
-                if (saved == null || !saved.valid(m)) set(point);
-                return;
+            if (move(player, level, m, point, reviving)) return true;
+            if (reviving && saved != null && !saved.equals(point) && move(player, level, m, saved, true)) return true;
+            if (reviving) {
+                Point entry = entrance(m);
+                if (entry != null && !entry.equals(point) && !entry.equals(saved) && move(player, level, m, entry, true)) return true;
             }
             break;
         }
         player.sendSystemMessage(net.minecraft.network.chat.Component.translatable("command.bs2mc.no_map", destination));
         com.mojang.logging.LogUtils.getLogger().warn("BS2: could not return a player to party map {}", destination);
+        return false;
+    }
+
+    private boolean move(ServerPlayer player, ServerLevel level, MapLayout map, Point point, boolean reviving) {
+        if (point == null || !point.valid(map) || !MapWorld.moveOne(player, level, map, point.x, point.y, point.yaw, reviving)) return false;
+        if (arrival == null || !arrival.valid(map)) set(point);
+        return true;
     }
 }

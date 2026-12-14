@@ -1,17 +1,98 @@
 package dev.bs2mc.story;
 
+import dev.bs2mc.map.MapLayout;
 import dev.bs2mc.map.PartyPosition;
 import dev.bs2mc.rpg.Hero;
 import java.util.List;
+import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestServer;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.Vec3;
 
-/** A20. Separate GameTestServer batch only. The test level substitutes for Wonderland. */
+/** Party recovery in an isolated GameTestServer batch. The test level substitutes for Wonderland. */
 public final class PartyWipeGameTest {
     private PartyWipeGameTest() {}
+
+    /** A guest missed a rest, and rejoins after the host has left the place where they rested. */
+    public static void offlineRest(GameTestHelper helper, ServerPlayer leader, ServerPlayer guest) {
+        var level = helper.getLevel();
+        var storage = level.getServer().overworld().getDataStorage();
+        var oldRest = PartyDeath.Rest.get(level.getServer());
+        try {
+            var rest = new PartyDeath.Rest();
+            storage.set(PartyDeath.Rest.TYPE, rest);
+            BlockPos camp = helper.absolutePos(new BlockPos(1, 2, 1));
+            int x = camp.getX() - 1, z = camp.getZ() - 1, floor = camp.getY() - 1;
+            var campMap = new MapLayout(9101, 0, x, floor, z, 2, 2, new int[12], new int[] {floor, floor, floor, floor}, new int[0], false);
+            var nextMap = new MapLayout(9102, 0, x + 8, floor, z, 2, 2, new int[12], new int[] {floor, floor, floor, floor}, new int[0], false);
+            var maps = List.of(campMap, nextMap);
+            var codec = PartyPosition.TYPE.codecFactory().create(level);
+            var position = codec.parse(NbtOps.INSTANCE, new CompoundTag()).getOrThrow();
+            Vec3 campFeet = Vec3.atBottomCenterOf(camp);
+            BlockPos other = camp.offset(8, 0, 0);
+            Vec3 otherFeet = new Vec3(other.getX(), other.getY(), other.getZ());
+            level.setBlock(camp.below(), Blocks.STONE.defaultBlockState(), 3);
+            level.setBlock(other.below(), Blocks.STONE.defaultBlockState(), 3);
+
+            // The new rest was saved while this guest's only saved coordinates were above the floor.
+            leader.teleportTo(campFeet.x, campFeet.y, campFeet.z);
+            leader.setYRot(90);
+            PartyDeath.rested(leader);
+            var serializedRest = PartyDeath.Rest.TYPE.codecFactory().create(level);
+            storage.set(PartyDeath.Rest.TYPE,
+                    serializedRest.parse(NbtOps.INSTANCE, serializedRest.encodeStart(NbtOps.INSTANCE, rest).getOrThrow()).getOrThrow());
+            position.remember(campMap, 1, 0, 0);
+            leader.teleportTo(camp.getX() + 2.5, camp.getY(), campFeet.z);
+            makeReturningGhost(guest, camp);
+            boolean landed = position.restore(guest, level, maps, 0);
+            PartyDeath.loggedIn(guest, landed);
+            helper.assertTrue(landed && guest.position().equals(campFeet) && guest.getYRot() == 90 && !PartyDeath.ghost(guest),
+                    "returning ghost followed the host instead of keeping the recorded resting point");
+
+            // Legacy worlds can have a rest but no recorded party arrival and nobody on either map.
+            leader.teleportTo(camp.getX() + 18, camp.getY(), camp.getZ());
+            var legacy = codec.parse(NbtOps.INSTANCE, new CompoundTag()).getOrThrow();
+            makeReturningGhost(guest, camp);
+            helper.assertTrue(legacy.restore(guest, level, maps, 0) && guest.position().equals(campFeet),
+                    "legacy world left the returning ghost in mid-air");
+
+            // Arena recovery and a later group transfer both take priority over an old rest on another map.
+            makeReturningGhost(guest, camp);
+            leader.teleportTo(otherFeet.x, otherFeet.y, otherFeet.z);
+            helper.assertTrue(position.restore(guest, level, maps, nextMap.mapId()) && guest.position().equals(otherFeet),
+                    "the last rest pulled a returning guest out of the arena");
+            position.remember(nextMap, 0, 0, 180);
+            makeReturningGhost(guest, camp);
+            helper.assertTrue(position.restore(guest, level, maps, 0) && guest.position().equals(otherFeet),
+                    "returning guest left the party's current map");
+
+            // If all candidates are blocked, retain the ghost state and the unconsumed opportunity to revive.
+            leader.teleportTo(camp.getX() + 18, camp.getY(), camp.getZ());
+            position.remember(campMap, 0, 0, 180);
+            level.setBlock(camp, Blocks.STONE.defaultBlockState(), 3);
+            level.setBlock(camp.west(), Blocks.STONE.defaultBlockState(), 3);
+            makeReturningGhost(guest, camp);
+            landed = position.restore(guest, level, maps, 0);
+            PartyDeath.loggedIn(guest, landed);
+            helper.assertTrue(!landed && guest.isSpectator() && PartyDeath.revivalDue(guest),
+                    "revived a player at a blocked destination");
+        } finally {
+            storage.set(PartyDeath.Rest.TYPE, oldRest);
+        }
+        helper.succeed();
+    }
+
+    private static void makeReturningGhost(ServerPlayer guest, BlockPos camp) {
+        guest.setGameMode(GameType.SPECTATOR);
+        guest.getPersistentData().putInt("bs2mc_ghost", GameType.ADVENTURE.getId());
+        guest.getPersistentData().putLong("bs2mc_fallen_at", 0);
+        guest.teleportTo(camp.getX(), camp.getY() + 8, camp.getZ());
+    }
 
     public static void run(GameTestHelper helper, ServerPlayer leader, ServerPlayer guest) {
         var level = helper.getLevel();
@@ -57,8 +138,8 @@ public final class PartyWipeGameTest {
             var stainsCodec = PartyDeath.Stains.TYPE.codecFactory().create(level);
             var stains = stainsCodec.encodeStart(NbtOps.INSTANCE, PartyDeath.Stains.get(server)).getOrThrow();
             storage.set(PartyDeath.Stains.TYPE, stainsCodec.parse(NbtOps.INSTANCE, stains).getOrThrow());
-            PartyDeath.loggedIn(guest);
-            PartyDeath.loggedIn(leader);
+            PartyDeath.loggedIn(guest, false);
+            PartyDeath.loggedIn(leader, false);
             for (int i = 0; i < PartyDeath.WIPE_TICKS; i++) PartyDeath.tick(server);
             helper.assertTrue(PartyDeath.wipePending() && guest.isSpectator() && leader.isSpectator(), "early revival");
             PartyDeath.tick(server);
@@ -100,15 +181,15 @@ public final class PartyWipeGameTest {
                     StoryRunner.reset();
                     PartyDeath.reset();
                     storage.set(PartyDeath.Rest.TYPE, restCodec.parse(NbtOps.INSTANCE, data).getOrThrow());
-                    PartyDeath.loggedIn(guest);
-                    PartyDeath.loggedIn(leader);
+                    PartyDeath.loggedIn(guest, false);
+                    PartyDeath.loggedIn(leader, false);
                     helper.assertTrue(!PartyDeath.wipePending() && StoryRunner.busy(), "CE11 lost on restart");
                     event = new Interpreter(host, 51, 0, commands);
                     helper.assertTrue(PartyDeath.Rest.get(server).restore(event), "CE11 cursor rejected");
                 } else if (event.awaiting()) event.answer(0);
             }
             StoryRunner.reset();
-            PartyDeath.loggedIn(leader);
+            PartyDeath.loggedIn(leader, false);
             helper.assertTrue(!event.running() && !StoryRunner.busy() && reloads == 3 && host.prompts == 2 && host.heals == 1
                     && host.returns == 1 && state.var(39) == 1 && state.var(31) == 1 && state.count('i', 17) == 1
                     && state.count('g', 0) == 37, "wrong CE11 effects or duplicate return");

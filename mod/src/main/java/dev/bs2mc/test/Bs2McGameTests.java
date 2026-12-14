@@ -66,6 +66,9 @@ public final class Bs2McGameTests {
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> PARTY_WIPE =
             FUNCTIONS.register("party_wipe_reload", () -> Bs2McGameTests::partyWipeReload);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> OFFLINE_REST =
+            FUNCTIONS.register("party_rest_offline_guest", () -> Bs2McGameTests::partyRestOfflineGuest);
+
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> BONFIRE_EVENTS =
             FUNCTIONS.register("bonfire_events", () -> Bs2McGameTests::bonfireEvents);
 
@@ -203,6 +206,9 @@ public final class Bs2McGameTests {
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 20, 0, true)));
         event.registerTest(id("story_branches_and_choices"), new FunctionGameTestInstance(STORY.getKey(),
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 20, 0, true)));
+        if (net.neoforged.neoforge.server.loading.ServerModLoader.isGameTestServer())
+            event.registerTest(id("party_rest_offline_guest"), new FunctionGameTestInstance(OFFLINE_REST.getKey(),
+                    new TestData<>(event.registerEnvironment(id("alone_offline_rest")), Identifier.withDefaultNamespace("empty"), 60, 0, true)));
         // Needs the game's files: only where they are (dev runs read ../gamedata; GitHub Actions has none).
         event.registerTest(id("execution_spares_the_healthy"), new FunctionGameTestInstance(EXECUTION.getKey(),
                 new TestData<>(aloneExecution, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
@@ -224,6 +230,17 @@ public final class Bs2McGameTests {
         }
     }
 
+    private static void partyRestOfflineGuest(GameTestHelper helper) {
+        var leader = survivalPlayerInLevel(helper, new Vec3(1, 2, 1));
+        var guest = survivalPlayerInLevel(helper, new Vec3(1, 2, 2));
+        try {
+            dev.bs2mc.story.PartyWipeGameTest.offlineRest(helper, leader, guest);
+        } finally {
+            helper.getLevel().getServer().getPlayerList().remove(guest);
+            helper.getLevel().getServer().getPlayerList().remove(leader);
+        }
+    }
+
     /** Login must not revive a ghost, even when vanilla restored its old game mode before the login event. */
     private static void ghostReturn(GameTestHelper helper) {
         var player = survivalPlayerInLevel(helper, new Vec3(1, 1, 1));
@@ -231,7 +248,7 @@ public final class Bs2McGameTests {
             var data = player.getPersistentData();
             data.putInt("bs2mc_ghost", net.minecraft.world.level.GameType.ADVENTURE.getId());
             data.putLong("bs2mc_fallen_at", Long.MAX_VALUE); // no newer rest, even in an existing test world
-            dev.bs2mc.story.PartyDeath.loggedIn(player);
+            dev.bs2mc.story.PartyDeath.loggedIn(player, false);
             helper.assertTrue(player.isSpectator() && dev.bs2mc.story.PartyDeath.ghost(player), "free revival on login");
             helper.assertTrue(!dev.bs2mc.story.PartyDeath.downed(player), "ghost is still downed");
         } finally {
@@ -315,9 +332,10 @@ public final class Bs2McGameTests {
             position.restore(guest, level, maps, 0);
             helper.assertTrue(guest.getY() == h + 9, "a ghost was grounded without a new rest");
             data.putLong("bs2mc_fallen_at", -1L);
-            position.restore(guest, level, maps, 0);
+            level.setBlock(new BlockPos(next.ox() + 1, h, next.oz() + 1), Blocks.STONE.defaultBlockState(), 3);
+            boolean landed = position.restore(guest, level, maps, 0);
             helper.assertTrue(guest.position().equals(leader.position()), "reviving guest left in mid-air");
-            dev.bs2mc.story.PartyDeath.loggedIn(guest);
+            dev.bs2mc.story.PartyDeath.loggedIn(guest, landed);
             helper.assertTrue(!guest.isSpectator() && !dev.bs2mc.story.PartyDeath.ghost(guest), "rest did not revive guest");
             players.remove(leader);
             leader = null;
