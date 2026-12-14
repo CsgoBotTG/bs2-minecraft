@@ -1,4 +1,5 @@
 package dev.bs2mc.test;
+import dev.bs2mc.combat.PlaytestMode;
 
 import com.mojang.authlib.GameProfile;
 import net.minecraft.nbt.NbtOps;
@@ -113,6 +114,8 @@ public final class Bs2McGameTests {
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> STRIKE =
             FUNCTIONS.register("enemy_strikes_in_zone", () -> Bs2McGameTests::enemyStrikesInZone);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> GOD =
+            FUNCTIONS.register("personal_god_mode", () -> Bs2McGameTests::personalGodMode);
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> GROGGY =
             FUNCTIONS.register("groggy_gauge_stuns", () -> Bs2McGameTests::groggyGaugeStuns);
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> PARTY_HITS =
@@ -162,6 +165,8 @@ public final class Bs2McGameTests {
         event.registerTest(id("stamina_runs_out"), new FunctionGameTestInstance(STAMINA.getKey(),
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
         event.registerTest(id("party_hits_all_land"), new FunctionGameTestInstance(PARTY_HITS.getKey(),
+                new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
+        event.registerTest(id("personal_god_mode"), new FunctionGameTestInstance(GOD.getKey(),
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
         event.registerTest(id("groggy_gauge_stuns"), new FunctionGameTestInstance(GROGGY.getKey(),
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
@@ -730,6 +735,42 @@ public final class Bs2McGameTests {
     }
 
     // ---- the fight ------------------------------------------------------------------------------------------
+    private static void personalGodMode(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        Player p = helper.makeMockPlayer(GameType.SURVIVAL);
+        Player guest = helper.makeMockPlayer(GameType.SURVIVAL);
+        Bs2Enemy boss = helper.spawnWithNoFreeWill(Bs2Mc.ENEMY.get(), new Vec3(3.5, 1, 0.5));
+        tough(boss);
+        boss.setBoss(true);
+        PlaytestMode.set(p, true);
+        try {
+            float hp = p.getHealth();
+            p.hurtServer(level, level.damageSources().magic(), 3);
+            helper.assertTrue(p.getHealth() == hp, "magic damage blocked");
+            helper.assertTrue(PlayerCombat.takeBlow(level, p, boss, 50, false, true) == PlayerCombat.Outcome.EVADED,
+                    "even a certain blow misses");
+            guest.hurtServer(level, level.damageSources().magic(), 3);
+            helper.assertTrue(guest.getHealth() < guest.getMaxHealth(), "other player remains vulnerable");
+            boss.hurtServer(level, level.damageSources().playerAttack(guest), 1);
+            helper.assertTrue(boss.isAlive(), "guest still has normal boss cap");
+            if (dev.bs2mc.data.Bs2Game.state(10) != null) {
+                boss.eventState(10, true);
+                boss.hurtServer(level, level.damageSources().playerAttack(p), 1);
+                helper.assertTrue(boss.isAlive() && boss.hpPercent() <= 1, "story transformation still possible");
+                boss.eventState(10, false);
+                boss.setHealth(boss.getMaxHealth());
+                boss.forgetHits();
+            }
+            boss.hurtServer(level, level.damageSources().playerAttack(p), 1);
+            helper.assertFalse(boss.isAlive(), "one legal hit kills the vulnerable form");
+        } finally {
+            PlaytestMode.set(p, false);
+        }
+        p.hurtServer(level, level.damageSources().magic(), 3);
+        helper.assertTrue(p.getHealth() < p.getMaxHealth(), "off restores ordinary damage");
+        helper.succeed();
+    }
+
 
     /**
      * Break: a weak swing during a wind-up does not break it, a charged one does (stagger); a charged swing on the

@@ -1,6 +1,7 @@
 package dev.bs2mc.command;
 
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import dev.bs2mc.Bs2Mc;
@@ -53,6 +54,15 @@ public final class Bs2Commands {
         src.sendSystemMessage(Component.translatable("help.bs2mc.bonfire"));
         src.sendSystemMessage(Component.translatable("help.bs2mc.death"));
         src.sendSystemMessage(Component.translatable("help.bs2mc.story"));
+        if (Commands.hasPermission(Commands.LEVEL_GAMEMASTERS).test(src)) src.sendSystemMessage(Component.translatable("help.bs2mc.god"));
+        return 1;
+    }
+
+    private static int god(CommandSourceStack src, Boolean requested) throws CommandSyntaxException {
+        var player = src.getPlayerOrException();
+        boolean on = requested != null ? requested : !dev.bs2mc.combat.PlaytestMode.active(player);
+        dev.bs2mc.combat.PlaytestMode.set(player, on);
+        src.sendSystemMessage(Component.translatable(on ? "message.bs2mc.god_on" : "message.bs2mc.god_off"));
         return 1;
     }
 
@@ -60,6 +70,11 @@ public final class Bs2Commands {
         dispatcher.register(Commands.literal("bs2")
                 .executes(ctx -> help(ctx.getSource()))
                 .then(Commands.literal("help").executes(ctx -> help(ctx.getSource())))
+                .then(Commands.literal("god")
+                        .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                        .executes(ctx -> god(ctx.getSource(), null))
+                        .then(Commands.literal("on").executes(ctx -> god(ctx.getSource(), true)))
+                        .then(Commands.literal("off").executes(ctx -> god(ctx.getSource(), false))))
                 .then(Commands.literal("game").executes(ctx -> game(ctx.getSource())))
                 .then(Commands.literal("enemies")
                         .executes(ctx -> enemies(ctx.getSource(), ""))

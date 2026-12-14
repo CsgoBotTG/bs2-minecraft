@@ -683,6 +683,9 @@ public class Bs2Enemy extends Monster {
             hitBy.put(p.getUUID(), now);
             this.invulnerableTime = 0;                        // three players hitting in one tick all land (HIT_AGAIN is per player)
         }
+        // Keep normal death, rewards and the story immortality floor during transformations.
+        if (damage > 0 && source.getEntity() instanceof Player p && dev.bs2mc.combat.PlaytestMode.active(p))
+            damage = Math.max(damage, 10 * (getMaxHealth() + getAbsorptionAmount()));
         boolean hurt = super.hurtServer(level, source, damage);
         if (hurt && attacker != null && this.isAlive()) groggyHit(level, playerAttack(attacker instanceof Player ap ? ap : null), 0, grogMult);
         if (hurt && this.isAlive()) checkBossPhase(level);

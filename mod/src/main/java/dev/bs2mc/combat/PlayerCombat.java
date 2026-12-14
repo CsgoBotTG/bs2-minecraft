@@ -215,6 +215,7 @@ public final class PlayerCombat {
     /** A charge crosses the player in one tick. Face the incoming blow even if the entity has run past. */
     public static Outcome takeBlow(ServerLevel level, Player p, LivingEntity attacker, float damage, boolean blockable,
                                    boolean certain, Vec3 from) {
+        if (PlaytestMode.active(p)) return Outcome.EVADED;
         long now = level.getGameTime();
         State s = state(p);
         if (!certain && now < s.iframesUntil) {

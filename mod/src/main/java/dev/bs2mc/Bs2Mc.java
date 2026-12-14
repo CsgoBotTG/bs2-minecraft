@@ -139,6 +139,7 @@ public class Bs2Mc {
             }
         });
         // the maps built in the level: to a player arriving in it
+        NeoForge.EVENT_BUS.addListener(dev.bs2mc.combat.PlaytestMode::protect);
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedInEvent event) -> {
             if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer sp) {
                 var before = sp.level();
@@ -153,6 +154,7 @@ public class Bs2Mc {
         });
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedOutEvent event) -> {
             if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer sp) {
+                dev.bs2mc.combat.PlaytestMode.set(sp, false);
                 dev.bs2mc.map.PlayerTorch.leave(sp);
                 dev.bs2mc.map.MapWorld.leave(sp);
                 dev.bs2mc.story.StoryRunner.leave(sp);
