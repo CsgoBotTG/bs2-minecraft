@@ -42,6 +42,23 @@ class DoorStepTest {
         assertFalse(PlayerRoute.clearDoorStep(ROOM, DOOR, 2, null, HERO, box -> !box.intersects(FLOOR)));
     }
 
+    @Test void checkTheApproachAndSweptBodyInEveryDirection() {
+        AABB floor = new AABB(36, 63, 102, 46, 64, 112);
+        // Destination centre is (41, 107); start one two-block cell away.
+        for (int[] direction : new int[][] {{2, 0, 1}, {4, -1, 0}, {6, 1, 0}, {8, 0, -1}}) {
+            int dir = direction[0], dx = direction[1], dz = direction[2];
+            double x = 41 - 2 * dx, z = 107 - 2 * dz;
+            AABB body = new AABB(x - .48, 64, z - .48, x + .48, 66.88, z + .48);
+            AABB obstruction = new AABB(40.75, 65, 106.75, 41.25, 66, 107.25);
+            assertTrue(PlayerRoute.clearDoorStep(ROOM, DOOR, dir, null, body,
+                    box -> !box.intersects(floor)), "direction " + dir);
+            assertFalse(PlayerRoute.clearDoorStep(ROOM, DOOR, dir, null, body,
+                    box -> !box.intersects(floor) && !box.intersects(obstruction)), "direction " + dir);
+            assertFalse(PlayerRoute.clearDoorStep(ROOM, DOOR, dir, null, body.move(-2 * dx, 0, -2 * dz),
+                    box -> !box.intersects(floor)), "distant player, direction " + dir);
+        }
+    }
+
     @Test void testTheWholePathAtStandingHeightAndRequireARealFloor() {
         AABB lintel = new AABB(40, 66.5, 107.75, 42, 68, 108.25);
         assertFalse(HERO.intersects(lintel));

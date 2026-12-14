@@ -251,7 +251,7 @@ if [[ $resume == fog ]]; then
 fi
 if [[ $resume == boss ]]; then
   run_stage encounter -1 -PshotSideTick=8650 -PshotCmdTick=1000 '-PshotCmd=bs2 story;bs2 hero;bs2 switch 29;bs2 switch 56;bs2 var 11' \
-    '-PshotPlay=map 52;look 180 6;walk 58;wait 10;shot;walk 10;wait 12;reply 0;wait 50;shot;walk 16;wait 90;shot;wait 36;shot;duel 185;wait 40;shot;stop'
+    '-PshotPlay=map 52;look 180 6;walkprompt 70;shot;reply 0;wait 50;shot;walk 16;wait 90;shot;wait 36;shot;duel 185;prompt;wait 4;shot;stop'
   require_line 'map 52 cell 18,39'
   require_line 'BS2 story: map 52 event 22 '
   require_line 'BS2 story: map 52 event 23 '
@@ -261,12 +261,13 @@ if [[ $resume == boss ]]; then
   require_line 'BS2 story: troop command 339 on member 0 ([0, 0, 52, -1])'
   require_line 'devShot: duel enemy 184 hp '
   require_line 'devShot: duel ended after '
-  run_stage outcome -1 -PshotSideTick=360 -PshotCmdTick=265 '-PshotCmd=bs2 story;bs2 hero;bs2 switch 7;bs2 switch 28;bs2 switch 56;bs2 var 11;bs2 var 39;bs2 item 49 0;bs2 item 273 0' \
-    '-PshotPlay=map 52;look 180 4;wait 25;shot;reply 0;wait 100;shot'
+  run_stage outcome -1 -PshotSideTick=560 \
+    '-PshotPlay=map 52;look 180 4;prompt;shot;reply 0;wait 100;shot;cmd bs2 story;cmd bs2 hero;cmd bs2 switch 7;cmd bs2 switch 28;cmd bs2 switch 56;cmd bs2 var 11;cmd bs2 var 39;cmd bs2 item 49 0;cmd bs2 item 273 0'
   if grep -Fq 'BS2: party to map 101 ' "$log"; then
     echo 'The hero lost. Restore a copy from the arena entrance to retry.' >&2
     exit 1
   fi
+  require_line 'BS2 story: resuming outcome of troop 174 at '
   require_value 'BS2: no story event runs'
   require_value 'switch 7 = off'
   require_value 'switch 28 = off'

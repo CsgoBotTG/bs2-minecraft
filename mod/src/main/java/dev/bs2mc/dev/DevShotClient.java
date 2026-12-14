@@ -1,6 +1,8 @@
 package dev.bs2mc.dev;
 
 import com.mojang.logging.LogUtils;
+import dev.bs2mc.client.StoryScreen;
+import dev.bs2mc.net.StoryPayload;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
@@ -42,7 +44,7 @@ public final class DevShotClient {
             return;
         }
         // count only once the loading screen is gone (software rendering in the cloud loads slowly); give up after 2 min
-        boolean blocking = mc.screen != null && !(mc.screen instanceof dev.bs2mc.client.StoryScreen)
+        boolean blocking = mc.screen != null && !(mc.screen instanceof StoryScreen)
                 && !(mc.screen instanceof dev.bs2mc.client.MenuScreen)
                 && !(mc.screen instanceof dev.bs2mc.client.TravelScreen);
         if (blocking && waited % 200 == 0) LOGGER.info("devShot: waiting on screen {}", mc.screen.getClass().getName());
@@ -113,7 +115,7 @@ public final class DevShotClient {
             int k = (ticks - 170) / 4 - 1;
             // ("t": the examine key again; else an answer)
             if (k < a.length) {
-                var msg = dev.bs2mc.net.StoryPayload.latest;
+                var msg = StoryPayload.latest;
                 if (a[k].trim().equals("t")) net.neoforged.neoforge.client.network.ClientPacketDistributor.sendToServer(
                         dev.bs2mc.net.StoryInputPayload.examine());
                 else if (msg != null && msg.canAnswer()) net.neoforged.neoforge.client.network.ClientPacketDistributor.sendToServer(
@@ -124,7 +126,7 @@ public final class DevShotClient {
         if (ticks == Integer.getInteger("bs2mc.devShotSideTick", 200)) shot(mc, "side");
         if (ticks == Math.max(230, Integer.getInteger("bs2mc.devShotSideTick", 200) + 30)) {
             if (actions != null && (action != actions.length || held != null || delay > 0))
-                throw new IllegalStateException("devShot: incomplete play at action " + action + "/" + actions.length);
+                throw playFailure(mc, "incomplete play");
             LOGGER.info("devShot: done, closing");
             mc.stop();
         }
@@ -132,6 +134,7 @@ public final class DevShotClient {
 
     // Scripted client actions use the normal input packets. Never answer a prompt twice.
     private static int action, delay;
+    private static int walkPromptDeadline;
     private static DevShotDuel duel;
     private static long answered;
     private static dev.bs2mc.net.MenuPayload picked;
@@ -140,6 +143,8 @@ public final class DevShotClient {
 
     private static void play(Minecraft mc) {
         if (actions == null) actions = System.getProperty("bs2mc.devShotPlay").split(";");
+        // Release forward as soon as the prompt arrives, even if the movement budget has ticks left.
+        if (walkPromptDeadline != 0 && promptReady(mc)) delay = 0;
         if (delay > 0 && --delay > 0) return;
         if (held != null) {
             held.setDown(false);
@@ -161,6 +166,23 @@ public final class DevShotClient {
                 };
                 held.setDown(true);
                 delay = Integer.parseInt(args[1]);
+            }
+            case "walkprompt" -> {
+                if (!promptReady(mc)) {
+                    if (walkPromptDeadline == 0) {
+                        if (mc.screen != null) throw playFailure(mc, "cannot start walking");
+                        delay = Integer.parseInt(args[1]);
+                        if (delay <= 0) throw playFailure(mc, "expected a positive walking duration");
+                        held = mc.options.keyUp;
+                        held.setDown(true);
+                        // The server may finish processing movement after the client releases the key.
+                        walkPromptDeadline = ticks + delay + 100;
+                    } else if (ticks >= walkPromptDeadline) {
+                        throw playFailure(mc, "no prompt after walking");
+                    }
+                    return;
+                }
+                walkPromptDeadline = 0;
             }
             case "look" -> {
                 String[] angles = args[1].split(" +");
@@ -184,6 +206,7 @@ public final class DevShotClient {
                 if (item <= 0) throw new IllegalArgumentException("Expected a positive item id");
                 player.connection.sendCommand("bs2 item " + item + " 0");
             }
+            case "cmd" -> player.connection.sendCommand(args[1]);
             case "hero", "skills" -> {
                 if (mc.screen != null) return;
                 net.neoforged.neoforge.client.network.ClientPacketDistributor.sendToServer(
@@ -221,11 +244,11 @@ public final class DevShotClient {
                 }
             }
             case "confirm" -> {
-                if (!(mc.screen instanceof dev.bs2mc.client.StoryScreen
+                if (!(mc.screen instanceof StoryScreen
                         || mc.screen instanceof dev.bs2mc.client.TravelScreen
                         || mc.screen instanceof dev.bs2mc.client.MenuScreen)) return;
-                if (mc.screen instanceof dev.bs2mc.client.StoryScreen) {
-                    var msg = dev.bs2mc.net.StoryPayload.latest;
+                if (mc.screen instanceof StoryScreen) {
+                    var msg = StoryPayload.latest;
                     if (msg == null || !msg.canAnswer() || msg.prompt() == answered) return;
                     answered = msg.prompt();
                 }
@@ -248,7 +271,7 @@ public final class DevShotClient {
                         dev.bs2mc.net.StoryInputPayload.examine());
             }
             case "reply", "name" -> {
-                var msg = dev.bs2mc.net.StoryPayload.latest;
+                var msg = StoryPayload.latest;
                 if (msg == null || !msg.canAnswer() || msg.prompt() == answered) return;
                 boolean name = args[0].equals("name");
                 if (name != (msg.cancelType() == dev.bs2mc.story.Interpreter.NAME_INPUT))
@@ -258,6 +281,9 @@ public final class DevShotClient {
                 if (!msg.accepts(reply)) throw new IllegalArgumentException("Invalid reply at action " + action);
                 net.neoforged.neoforge.client.network.ClientPacketDistributor.sendToServer(reply);
                 answered = msg.prompt();
+            }
+            case "prompt" -> {
+                if (!promptReady(mc)) return;
             }
             case "shot" -> shot(mc, "step_" + action);
             case "stop" -> {
@@ -271,6 +297,18 @@ public final class DevShotClient {
         LOGGER.info("devShot: action {}/{} {} at tick {} map {} cell {},{}", ++action, actions.length, args[0],
                 ticks, map == null ? 0 : map.mapId(), map == null ? 0 : map.cellX(player.getBlockX()),
                 map == null ? 0 : map.cellY(player.getBlockZ()));
+    }
+
+    private static boolean promptReady(Minecraft mc) {
+        StoryPayload msg = StoryPayload.latest;
+        return mc.screen instanceof StoryScreen && msg != null && msg.canAnswer() && msg.prompt() != answered;
+    }
+
+    private static IllegalStateException playFailure(Minecraft mc, String reason) {
+        String step = action < actions.length ? actions[action].trim() : "after final action";
+        String screen = mc.screen == null ? "none" : mc.screen.getClass().getSimpleName();
+        return new IllegalStateException("devShot: " + reason + " at action " + (action + 1) + "/" + actions.length
+                + " (" + step + "), tick " + ticks + ", screen " + screen + ", player " + mc.player.blockPosition());
     }
 
     private static double[] arrival;
