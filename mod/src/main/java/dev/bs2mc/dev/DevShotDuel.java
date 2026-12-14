@@ -1,9 +1,11 @@
 package dev.bs2mc.dev;
 
 import com.mojang.logging.LogUtils;
+import dev.bs2mc.client.FlaskKey;
 import dev.bs2mc.combat.AttackZone;
 import dev.bs2mc.combat.TelegraphData;
 import dev.bs2mc.entity.Bs2Enemy;
+import dev.bs2mc.net.HeroPayload;
 import dev.bs2mc.net.StaminaPayload;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -13,9 +15,12 @@ import org.slf4j.Logger;
 /** One opponent in a local shotPlay test. Exercise the crosshair, attack cooldown and shield via ordinary inputs. */
 final class DevShotDuel {
     private static final Logger LOGGER = LogUtils.getLogger();
+    private static final boolean DODGE_BOSS = Boolean.getBoolean("bs2mc.devShotDodgeBoss");
     private final int expected;
     private Bs2Enemy target;
-    private boolean guarding;
+    private boolean guarding, sidestepLeft;
+    private TelegraphData charge = TelegraphData.NONE;
+    private long nextSip;
     private int clicks, form, ticks, formStart;
     private String sample;
 
@@ -62,13 +67,40 @@ final class DevShotDuel {
         long now = mc.level.getGameTime();
         boolean block = imminent(target.telegraph(), now, player.getX(), player.getZ(), player.getBbWidth() / 2);
         for (var area : target.parts()) block |= imminent(area, now, player.getX(), player.getZ(), player.getBbWidth() / 2);
-        mc.options.keyUp.setDown(!block && distance > 2.5);
+        double radius = player.getBbWidth() / 2 + 0.3;
+        // The second form has a committed line attack. Move perpendicular to it before the impact.
+        if (DODGE_BOSS && form == 184 && (charge.none() || now >= charge.end())) {
+            charge = TelegraphData.NONE;
+            for (var area : target.parts()) {
+                if (area.shape() != AttackZone.Shape.LINE.ordinal() + 1 || now >= area.end()
+                        || !area.covers(player.getX(), player.getZ(), radius)) continue;
+                charge = area;
+                double nx = -Math.sin(area.aim()), nz = Math.cos(area.aim());
+                double side = nx * (player.getX() - area.x()) + nz * (player.getZ() - area.z());
+                double yaw = Math.toRadians(player.getYRot());
+                double left = nx * Math.cos(yaw) + nz * Math.sin(yaw);
+                sidestepLeft = (side >= 0) == (left >= 0);
+                LOGGER.info("devShot: sidestep line at tick {} until {}, width {}", now, area.end(), area.width());
+                break;
+            }
+        }
+        boolean avoiding = !charge.none() && now <= charge.end();
+        boolean step = avoiding && charge.covers(player.getX(), player.getZ(), radius);
+        mc.options.keyLeft.setDown(step && sidestepLeft);
+        mc.options.keyRight.setDown(step && !sidestepLeft);
+        mc.options.keyUp.setDown(!avoiding && !block && distance > 2.5);
+        if (DODGE_BOSS && form == 184 && !avoiding && !block && now >= nextSip && player.getHealth() <= player.getMaxHealth() / 2
+                && HeroPayload.shown != null && HeroPayload.shown.flasks() > 0) {
+            KeyMapping.click(FlaskKey.KEY.getKey());
+            nextSip = now + 30;
+            LOGGER.info("devShot: flask at tick {} health {}", now, player.getHealth());
+        }
         // Match a mouse press plus hold. A held key alone can wait behind the client's use cooldown.
         if (block && !guarding) KeyMapping.click(mc.options.keyUse.getKey());
         mc.options.keyUse.setDown(block);
         boolean releasing = guarding && !block;
         guarding = block;
-        if (!block && !releasing && !player.isUsingItem() && StaminaPayload.shown.stamina() >= 0.32F
+        if (!avoiding && !block && !releasing && !player.isUsingItem() && StaminaPayload.shown.stamina() >= 0.32F
                 && player.getAttackStrengthScale(0.5F) >= 0.99F
                 && mc.hitResult instanceof EntityHitResult hit && hit.getEntity() == target) {
             KeyMapping.click(mc.options.keyAttack.getKey());
@@ -86,6 +118,8 @@ final class DevShotDuel {
     private void release(Minecraft mc) {
         mc.options.keyUp.setDown(false);
         mc.options.keyUse.setDown(false);
+        mc.options.keyLeft.setDown(false);
+        mc.options.keyRight.setDown(false);
         guarding = false;
     }
 

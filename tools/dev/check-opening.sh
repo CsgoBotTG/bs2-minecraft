@@ -251,7 +251,7 @@ if [[ $resume == fog ]]; then
 fi
 if [[ $resume == boss ]]; then
   run_stage encounter -1 -PshotSideTick=8650 -PshotCmdTick=1000 '-PshotCmd=bs2 story;bs2 hero;bs2 switch 29;bs2 switch 56;bs2 var 11' \
-    '-PshotPlay=map 52;look 180 6;walkprompt 70;shot;reply 0;wait 50;shot;walk 16;wait 90;shot;wait 36;shot;duel 185;prompt;wait 4;shot;stop'
+    '-PshotPlay=map 52;look 180 6;cmd bs2 god off;walkprompt 70;shot;reply 0;wait 50;shot;walk 16;wait 90;shot;wait 36;shot;duel 185;prompt;wait 4;shot;stop'
   require_line 'map 52 cell 18,39'
   require_line 'BS2 story: map 52 event 22 '
   require_line 'BS2 story: map 52 event 23 '

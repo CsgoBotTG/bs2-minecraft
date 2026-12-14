@@ -11,6 +11,7 @@
 #   -PshotAt=x,y,z -PshotYaw=180 -PshotPitch=30   where the side shot looks from (blocks from the map's corner)
 #   -PshotAt=cell:X,Y                             or onto the map's cell X,Y at tick 150 (a step: touch events fire)
 #   -PshotTalk=1                                  press the examine key (R) at tick 170: a message window in the shot
+#   -PshotDodgeBoss=true                         DevShot sidesteps the rabbit boss line and uses the ordinary flask key
 #   -PshotAnswers=0,1,t                           then answers every 4 ticks (t = R again)
 #   -PshotCmd="bs2 souls 500;bs2 menu"            chat commands (; between), at -PshotCmdTick=N (default 2)
 #   -PshotHud=1                                   the HUD in the side shot (on a map; map 0 always has it)
