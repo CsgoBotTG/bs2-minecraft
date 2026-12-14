@@ -78,14 +78,16 @@ public class TravelScreen extends Screen {
         int n = entries.size();
         if (e.isUp()) { selected = (selected + n - 1) % n; return true; }
         if (e.isDown()) { selected = (selected + 1) % n; return true; }
-        if (e.isSelection()) { pick(selected); return true; }
+        if (e.isSelection() || TalkKey.KEY.matches(e)) { pick(selected); return true; }
         if (e.isEscape()) { send(-1); onClose(); return true; }
         return super.keyPressed(e);
     }
 
     @Override
     public boolean mouseClicked(MouseButtonEvent e, boolean doubleClick) {
-        if (listTop < 0) return false;
+        // A bound side button activates the highlighted row, wherever the pointer last rested.
+        if (e.button() != 0 && TalkKey.KEY.matchesMouse(e)) { pick(selected); return true; }
+        if (e.button() != 0 || listTop < 0) return false;
         int k = top + (int) Math.floor((e.y() - listTop + 2) / ROW);
         if (k < 0 || k >= entries.size() || k >= top + Math.max(3, (height - 120) / ROW)) return false;
         if (k == selected) pick(k); else selected = k;

@@ -211,6 +211,28 @@ public final class DevShotClient {
                     if (index == -1) screen.onClose();
                 }
             }
+            case "confirm" -> {
+                if (!(mc.screen instanceof dev.bs2mc.client.StoryScreen
+                        || mc.screen instanceof dev.bs2mc.client.TravelScreen
+                        || mc.screen instanceof dev.bs2mc.client.MenuScreen)) return;
+                if (mc.screen instanceof dev.bs2mc.client.StoryScreen) {
+                    var msg = dev.bs2mc.net.StoryPayload.latest;
+                    if (msg == null || !msg.canAnswer() || msg.prompt() == answered) return;
+                    answered = msg.prompt();
+                }
+                if (mc.screen instanceof dev.bs2mc.client.MenuScreen screen) {
+                    if (screen.displayed() == picked) return;
+                    picked = screen.displayed();
+                }
+                var key = dev.bs2mc.client.TalkKey.KEY.getKey();
+                boolean handled = switch (key.getType()) {
+                    case MOUSE -> mc.screen.mouseClicked(new net.minecraft.client.input.MouseButtonEvent(0, 0,
+                            new net.minecraft.client.input.MouseButtonInfo(key.getValue(), 0)), false);
+                    case KEYSYM -> mc.screen.keyPressed(new net.minecraft.client.input.KeyEvent(key.getValue(), 0, 0));
+                    case SCANCODE -> mc.screen.keyPressed(new net.minecraft.client.input.KeyEvent(-1, key.getValue(), 0));
+                };
+                if (!handled) throw new IllegalStateException("Interaction key not handled: " + key);
+            }
             case "talk" -> {
                 if (mc.screen != null) return;
                 net.neoforged.neoforge.client.network.ClientPacketDistributor.sendToServer(

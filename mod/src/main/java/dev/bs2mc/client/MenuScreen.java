@@ -126,14 +126,16 @@ public class MenuScreen extends Screen {
     public boolean keyPressed(KeyEvent e) {
         if (e.isUp()) { move(-1); return true; }
         if (e.isDown()) { move(1); return true; }
-        if (e.isSelection()) { pick(selected); return true; }
+        if (e.isSelection() || TalkKey.KEY.matches(e)) { pick(selected); return true; }
         if (e.isEscape() || (KEY.matches(e) && menu.window().equals("hero")) || (SKILLS.matches(e) && menu.kind().equals("skills"))) { close(); return true; }
         return super.keyPressed(e);
     }
 
     @Override
     public boolean mouseClicked(MouseButtonEvent e, boolean doubleClick) {
-        if (listTop < 0) return false;
+        // A bound side button activates the highlighted row, wherever the pointer last rested.
+        if (e.button() != 0 && TalkKey.KEY.matchesMouse(e)) { pick(selected); return true; }
+        if (e.button() != 0 || listTop < 0) return false;
         int k = top + (int) Math.floor((e.y() - listTop + 2) / ROW);
         if (k < 0 || k >= menu.entries().size() || k >= top + visible || menu.entries().get(k).header()) return false;
         if (k == selected) pick(k); else selected = k;

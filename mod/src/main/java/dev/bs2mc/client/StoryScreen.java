@@ -211,6 +211,12 @@ public class StoryScreen extends Screen {
     public boolean mouseClicked(MouseButtonEvent e, boolean doubleClick) {
         if (!msg.canAnswer()) return false;
         int n = msg.choices().size();
+        if (e.button() != 0) {
+            if (!TalkKey.KEY.matchesMouse(e)) return false;
+            if (nameInput()) sendName();
+            else send(numberInput() ? (int) number : n > 0 ? selected : 0);
+            return true;
+        }
         if (nameInput()) return super.mouseClicked(e, doubleClick);
         if (numberInput()) { send((int) number); return true; }
         if (n == 0) { send(0); return true; }

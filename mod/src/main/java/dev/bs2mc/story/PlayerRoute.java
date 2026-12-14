@@ -11,21 +11,26 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Pose;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 /**
  * A scene moving the hero (Set Move Route on the player, 205 with -1): a step forward to a door, a leap back from a
  * monster, a turn to someone talking. The party moves together - every player on the map by the same cells, each from
  * where they stand - at the game's speed; a step blocked by the map waits (unless the route may skip it), and after
- * {@link EventMotion#BLOCKED_TICKS} goes through, as an event's does. Turns turn everyone.
+ * {@link EventMotion#BLOCKED_TICKS} goes through, as an event's does. A door's step before transfer only moves
+ * players who can walk safely into the opening. Turns turn everyone.
  */
 public final class PlayerRoute {
     private PlayerRoute() {}
 
     private static List<Object> route;
+    private static StoryData.Event door;
     private static int ip, waitTicks, speed = 4, blocked, mapId;
     private static boolean repeat, skippable, through, directionFix;
     /** A step under way: its cells, how far along (0-1), each player's start. */
@@ -34,8 +39,9 @@ public final class PlayerRoute {
     private static final Map<UUID, Vec3> FROM = new HashMap<>();
 
     /** Starts {@code r} on the party (on map {@code onMap}); the event waiting on it asks the supplier. */
-    public static BooleanSupplier start(MinecraftServer server, int onMap, RObject r) {
+    public static BooleanSupplier start(MinecraftServer server, int onMap, RObject r, int eventId) {
         route = r.list("list");
+        door = transferDoor(onMap, eventId, r);
         repeat = r.b("repeat");
         skippable = r.b("skippable");
         ip = 0;
@@ -49,6 +55,7 @@ public final class PlayerRoute {
 
     public static void reset() {
         route = null;
+        door = null;
         along = 1;
         speed = 4;
         through = directionFix = false;
@@ -71,6 +78,10 @@ public final class PlayerRoute {
                 int top = m.top(m.cellX((int) Math.floor(x)), m.cellY((int) Math.floor(z)));
                 double y = top == MapLayout.NO_TOP ? p.getY() : top + 1.0;
                 if (jumpH > 0) y += Math.sin(Math.PI * along) * jumpH;
+                if (door != null && !level.noCollision(p, p.getDimensions(Pose.STANDING).makeBoundingBox(x, y, z))) {
+                    FROM.remove(p.getUUID());  // The opening closed during the step.
+                    continue;
+                }
                 p.teleportTo(level, x, y, z, Set.of(), p.getYRot(), p.getXRot(), true);
                 p.resetFallDistance();
             }
@@ -100,7 +111,10 @@ public final class PlayerRoute {
             case 6 -> ok = step(m, party, 1, 1, 0, force);
             case 7 -> ok = step(m, party, -1, -1, 0, force);
             case 8 -> ok = step(m, party, 1, -1, 0, force);
-            case 12 -> ok = step(m, party, dxOf(dir), dyOf(dir), dir, force);
+            case 12 -> {
+                if (door != null) doorStep(m, party);
+                else ok = step(m, party, dxOf(dir), dyOf(dir), dir, force);
+            }
             case 13 -> { ok = step(m, party, -dxOf(dir), -dyOf(dir), 0, force); }
             case 14 -> {                                    // a jump by (dx, dy): over whatever is between
                 int jx = num(p, 0), jy = num(p, 1);
@@ -125,6 +139,57 @@ public final class PlayerRoute {
         }
         if (ok || skippable) { ip++; blocked = 0; }
         else { waitTicks = 1; blocked++; }
+    }
+
+    /** A forward step followed by 201 in the same branch (1/e6, e31, e85, 51/e33). Match the actual route
+     * object: after a transfer the old event ID can refer to an unrelated door on the new map. */
+    static StoryData.Event transferDoor(int map, int eventId, RObject r) {
+        if (eventId <= 0 || !r.b("wait") || r.list("list").stream().noneMatch(o -> o instanceof RObject c && c.i("code") == 12))
+            return null;
+        var e = StoryData.event(map, eventId);
+        if (e == null) return null;
+        for (var page : e.pages()) {
+            int depth = -1;
+            for (var cmd : page.list()) {
+                if (cmd.code() == 205 && cmd.i(0) == -1) {
+                    depth = cmd.params().size() > 1 && cmd.params().get(1) == r ? cmd.indent() : -1;
+                } else if (depth >= 0) {
+                    if (cmd.indent() < depth) break;
+                    if (cmd.indent() == depth && cmd.code() == 201) return e;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static void doorStep(MapLayout m, List<ServerPlayer> party) {
+        if (party.isEmpty()) return;
+        ServerPlayer actor = StoryRunner.heroPlayer(party.getFirst().level().getServer());
+        if (actor == null || !party.contains(actor)) return;
+        int dir = dirOf(actor.getYRot());
+        StoryData.Passage pass = through ? null : StoryData.passage(mapId);
+        begin(party, dxOf(dir), dyOf(dir), 1, 0);
+        for (ServerPlayer p : party) {
+            AABB body = p.getDimensions(Pose.STANDING).makeBoundingBox(p.position());
+            if (!clearDoorStep(m, door, dir, pass, body, box -> p.level().noCollision(p, box)))
+                FROM.remove(p.getUUID());
+        }
+        // The script still plays the sound/fade and transfers everybody, including distant companions.
+        if (FROM.isEmpty()) along = 1;
+    }
+
+    /** Check the swept standing body, including a player's offset from the tile centre. */
+    static boolean clearDoorStep(MapLayout m, StoryData.Event door, int dir, StoryData.Passage pass,
+                                 AABB body, Predicate<AABB> empty) {
+        Vec3 centre = body.getCenter();
+        int x = m.cellX((int) Math.floor(centre.x)), y = m.cellY((int) Math.floor(centre.z));
+        int sx = dxOf(dir), sy = dyOf(dir);
+        if (x + sx != door.x() || y + sy != door.y()) return false;
+        if (pass != null && (!pass.passable(x, y, dir) || !pass.passable(door.x(), door.y(), 10 - dir))) return false;
+        int top = m.top(x, y);
+        if (top == MapLayout.NO_TOP || m.top(door.x(), door.y()) != top || Math.abs(body.minY - (top + 1.0)) > 1e-5) return false;
+        double bx = sx * MapLayout.BLOCKS, bz = sy * MapLayout.BLOCKS;
+        return empty.test(body.expandTowards(bx, 0, bz)) && !empty.test(body.move(bx, -0.05, bz));
     }
 
     /** One step of (sx, sy) cells, turning to {@code face} (0: as they are); false when the map blocks it. */

@@ -1429,7 +1429,7 @@ public final class StoryRunner {
             int id = target == 0 ? eventId : target;
             if (target < 0) {                                        // the hero: the party steps together
                 int on = mapId > 0 ? mapId : partyMap(server);
-                return on > 0 ? PlayerRoute.start(server, on, route) : null;
+                return on > 0 ? PlayerRoute.start(server, on, route, eventId) : null;
             }
             if (mapId <= 0) return null;
             StoryData.Event e = StoryData.event(mapId, id);
