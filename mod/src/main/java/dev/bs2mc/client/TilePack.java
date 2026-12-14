@@ -58,8 +58,8 @@ public final class TilePack {
      * which {@link TileModel} draws the blocks of those maps with.
      */
     private static int voxPictures(Path root) throws IOException {
+        long start = System.nanoTime();
         Path dir = root.resolve("assets").resolve(Bs2Mc.MODID).resolve("textures").resolve("block").resolve("vox");
-        Files.createDirectories(dir.resolve("t"));
         Path maps = dev.bs2mc.map.MapBuilder.mapsDir();
         // All installed .vox files contribute, including maps left over from earlier exports.
         int found = 0, readable = 0;
@@ -76,46 +76,19 @@ public final class TilePack {
                 }
             }
         }
-        // Auto uses source pixels, before atlas padding and packing. The final atlas can be much larger.
-        long source = 0;
-        for (String name : want) {
-            Path from = source(maps, name);
-            if (Files.exists(from)) source += pictureSize(from);
-        }
+        long mapMs = (System.nanoTime() - start) / 1_000_000;
         String detail = Bs2ClientConfig.SPEC.isLoaded() ? Bs2ClientConfig.TILE_DETAIL.get() : "auto";
-        boolean half = detail.equalsIgnoreCase("half") || (!detail.equalsIgnoreCase("full") && source > 40_000_000L);
+        TileCache cache = new TileCache(maps, dir, want, detail);
         LOGGER.info("BS2: voxel maps {}/{} headers read, {} source pixels, tileDetail={} -> {}",
-                readable, found, source, detail, half ? "half" : "full");
-        Path mark = dir.resolve("detail.txt");
-        String was = Files.exists(mark) ? Files.readString(mark).trim() : "full";
-        if (!was.equals(half ? "half" : "full")) {                // (another detail: every picture again)
-            try (var old = Files.walk(dir)) {
-                for (Path f : (Iterable<Path>) old::iterator) if (Files.isRegularFile(f)) Files.delete(f);
-            }
-        }
-        Files.writeString(mark, half ? "half" : "full");
-        long pixels = 0;
-        int n = 0;
-        for (String name : want) {
-            Path from = source(maps, name);
-            if (!Files.exists(from)) continue;
-            Path to = dir.resolve(name + ".png");
-            if (half) copyHalf(from, to);
-            else copyIfNewer(from, to);
-            Path meta = from.resolveSibling(from.getFileName() + ".mcmeta");
-            if (Files.exists(meta)) copyIfNewer(meta, to.resolveSibling(to.getFileName() + ".mcmeta"));
-            pixels += Files.size(from) > 0 ? pictureSize(to) : 0;
-            n++;
-        }
-        // and nothing else (a map voxelized again, or taken away: its pictures leave the atlas)
-        try (var old = Files.walk(dir)) {
-            for (Path f : (Iterable<Path>) old::iterator) {
-                if (!Files.isRegularFile(f)) continue;
-                String rel = dir.relativize(f).toString().replace('\\', '/').replaceAll("\\.png(\\.mcmeta)?$", "");
-                if (!want.contains(rel) && !rel.equals("detail.txt")) Files.delete(f);
-            }
-        }
-        LOGGER.info("BS2: {} pictures of voxelized maps in the pack ({} Mpx{})", n, pixels / 1_000_000, half ? ", half detail: tileDetail in bs2mc-client.toml" : "");
+                readable, found, cache.sourcePixels, detail, cache.half ? "half" : "full");
+        LOGGER.info("BS2: tile pack .vox headers={} ms, file scan={} ms, PNG headers={}/{} in {} ms",
+                mapMs, cache.scanMs, cache.headersRead, cache.pictures, cache.headersMs);
+        TileCache.Result result = cache.update(TilePack::copyHalf);
+        LOGGER.info("BS2: tile pack wrote {} files with {} workers in {} ms, removed {}, cleanup/index={} ms, total={} ms",
+                result.written(), result.workers(), result.writeMs(), result.removed(), result.cleanupMs(), (System.nanoTime() - start) / 1_000_000);
+        int n = cache.pictures;
+        long pixels = result.pixels();
+        LOGGER.info("BS2: {} pictures of voxelized maps in the pack ({} Mpx{})", n, pixels / 1_000_000, cache.half ? ", half detail: tileDetail in bs2mc-client.toml" : "");
         if (n < want.size())
             LOGGER.warn("BS2: {} missing map pictures. Check the maps directory and export those maps again.", want.size() - n);
         if (pixels > 64_000_000L)
@@ -161,23 +134,8 @@ public final class TilePack {
         return ids;
     }
 
-    /** Width x height of a PNG (its header). */
-    private static long pictureSize(Path png) throws IOException {
-        try (var in = new java.io.DataInputStream(Files.newInputStream(png))) {
-            in.skipNBytes(16);
-            return (long) in.readInt() * in.readInt();
-        }
-    }
-
-    private static Path source(Path maps, String name) {
-        return name.startsWith("t/") ? dev.bs2mc.map.VoxMap.tilesOf(maps).resolve(name.substring(2) + ".png")
-                : dev.bs2mc.map.VoxMap.pictureOf(maps, Integer.parseInt(name.substring(3, 6)), name.charAt(7) - '0');
-    }
-
-    /** The picture at half its size (each 2 x 2 pixels one, their colours weighed by how opaque they are), when newer. */
+    /** The picture at half its size (each 2 x 2 pixels one, their colours weighed by how opaque they are). */
     private static void copyHalf(Path from, Path to) throws IOException {
-        if (Files.exists(to) && Files.getLastModifiedTime(to).compareTo(Files.getLastModifiedTime(from)) >= 0) return;
-        Files.createDirectories(to.getParent());
         try (var img = com.mojang.blaze3d.platform.NativeImage.read(Files.readAllBytes(from))) {
             int w = Math.max(1, img.getWidth() / 2), h = Math.max(1, img.getHeight() / 2);
             try (var out = new com.mojang.blaze3d.platform.NativeImage(w, h, true)) {
@@ -201,11 +159,6 @@ public final class TilePack {
         }
     }
 
-    private static void copyIfNewer(Path from, Path to) throws IOException {
-        if (!Files.exists(to) || Files.size(to) != Files.size(from) || Files.getLastModifiedTime(to).compareTo(Files.getLastModifiedTime(from)) < 0)
-            Files.copy(from, to, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-    }
-
     /** Writes (or brings up to date) the pack; null without the game. */
     static Path write() {
         GameFiles files = Bs2Game.files();
@@ -214,8 +167,10 @@ public final class TilePack {
         try {
             Path dir = root.resolve("assets").resolve(Bs2Mc.MODID).resolve("textures").resolve("block").resolve("sheet");
             Files.createDirectories(dir);
-            Files.writeString(root.resolve("pack.mcmeta"), "{\"pack\":{\"description\":\"BLACK SOULS II tiles from your copy of the game\","
-                    + "\"min_format\":[" + FORMAT + ",0],\"max_format\":[" + FORMAT + ",0]}}", StandardCharsets.UTF_8);
+            Path pack = root.resolve("pack.mcmeta");
+            String format = "{\"pack\":{\"description\":\"BLACK SOULS II tiles from your copy of the game\","
+                    + "\"min_format\":[" + FORMAT + ",0],\"max_format\":[" + FORMAT + ",0]}}";
+            if (!Files.exists(pack) || !Files.readString(pack).equals(format)) Files.writeString(pack, format);
             Set<String> done = new HashSet<>();
             int n = 0;
             Set<Integer> cellMaps = cellTilesets();
