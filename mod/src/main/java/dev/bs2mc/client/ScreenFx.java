@@ -68,11 +68,12 @@ public final class ScreenFx {
         net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.ClientTickEvent.Post e) -> tick());
         // The reticle would cover the speaker at the far end of the corridor.
         net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.RenderGuiLayerEvent.Pre e) -> {
-            if (pan != null && e.getName().equals(net.neoforged.neoforge.client.gui.VanillaGuiLayers.CROSSHAIR)) e.setCanceled(true);
+            if ((pan != null || flyover.active()) && e.getName().equals(net.neoforged.neoforge.client.gui.VanillaGuiLayers.CROSSHAIR)) e.setCanceled(true);
         });
         // Shake Screen (225): the camera sways side to side (RPG Maker moves the picture; here the view turns)
         net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.ViewportEvent.ComputeCameraAngles e) -> {
             if (pan != null) pan.apply(e);
+            else flyover.apply(e);
             if (shakeLeft <= 0) return;
             double t = (shakeTime + e.getPartialTick()) * (0.15 + shakeSpeed * 0.12);
             float a = (float) (Math.sin(t * Math.PI * 2) * shakePower * 0.35);
@@ -84,6 +85,7 @@ public final class ScreenFx {
 
     private static void clear() {
         pan = null;
+        flyover.clear();
         shakeLeft = 0;
         brightness.go(255, 0);
         transferOpacity.go(0, 0);
@@ -151,6 +153,7 @@ public final class ScreenFx {
     }
 
     private static MirrorPan pan;
+    private static final FlyoverView flyover = new FlyoverView();
     private static int shakePower, shakeSpeed, shakeLeft, shakeTime;
 
     // the game's screen effects (ろかん's scripts): the drifting mist - three sheets of System/RichFog, each fading out
@@ -217,6 +220,7 @@ public final class ScreenFx {
 
     private static void tick() {
         if (pan != null && pan.finished()) pan = null;
+        flyover.tick(pan != null);
         if (shakeLeft > 0) { shakeLeft--; shakeTime++; }
         brightness.tick();
         transferOpacity.tick();

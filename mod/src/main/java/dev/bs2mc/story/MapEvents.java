@@ -259,6 +259,15 @@ public final class MapEvents {
         return new Place(start.id(), end.x(), y, end.z(), MapEventEntity.BILLBOARD, start.yaw(), start.scale());
     }
 
+    static boolean flyover(int map, int event) {
+        return map == 2 && event == 87;
+    }
+
+    // Fit the crossing into the sky visible through the narrow exit at 70,26.
+    static double flightX(double steps) {
+        return 70.5 * MapLayout.BLOCKS + (steps - 8) * 0.6;
+    }
+
     /** The entity where the event is now: its place, moved by as many cells as the event went (on that cell's floor). */
     private static void moveTo(MapEventEntity ent, MapLayout m, Place pl, StoryData.Event e, EventMotion.State st) {
         double x = m.ox() + pl.x() + (st.x - e.x()) * MapLayout.BLOCKS, z = m.oz() + pl.z() + (st.y - e.y()) * MapLayout.BLOCKS;
@@ -267,8 +276,20 @@ public final class MapEvents {
             // (off its own cell: in the middle of where it is now, not as far off it as its place on a wall was)
             x = m.ox() + (st.x + 0.5) * MapLayout.BLOCKS;
             z = m.oz() + (st.y + 0.5) * MapLayout.BLOCKS;
-            int top = m.top(Math.clamp(st.cellX(), 0, m.width() - 1), Math.clamp(st.cellY(), 0, m.height() - 1));
-            if (top != MapLayout.NO_TOP) y = top + 1.0;
+            // 2/e88 moves the bird 16 cells due east. Its original priority is above the
+            // hero: keep its placed altitude over the bridge, roofs and void alike.
+            if (!flyover(m.mapId(), e.id())) {
+                int top = m.top(Math.clamp(st.cellX(), 0, m.width() - 1), Math.clamp(st.cellY(), 0, m.height() - 1));
+                if (top != MapLayout.NO_TOP) y = top + 1.0;
+            }
+        }
+        // The original overhead drawing passes behind the 3D entrance wall from 2:70,26.
+        // Project only this non-interactive actor over the open side of the street. The
+        // route, position used by scripts, 16 eastward steps, wing beats and S458 are unchanged.
+        if (flyover(m.mapId(), e.id())) {
+            x = m.ox() + flightX(st.x - e.x());
+            z = m.oz() + 20.5 * MapLayout.BLOCKS;
+            y = m.oy() + pl.y() + 2 * MapLayout.BLOCKS;
         }
         y += st.jumpHeight() * MapLayout.BLOCKS;
         if (Math.abs(ent.getX() - x) > 1e-3 || Math.abs(ent.getY() - y) > 1e-3 || Math.abs(ent.getZ() - z) > 1e-3) ent.setPos(x, y, z);
