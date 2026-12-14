@@ -97,6 +97,8 @@ public class Bs2Enemy extends Monster {
     private static final EntityDataAccessor<Float> ARENA_Y = SynchedEntityData.defineId(Bs2Enemy.class, EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Float> ARENA_Z = SynchedEntityData.defineId(Bs2Enemy.class, EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Float> ARENA_R = SynchedEntityData.defineId(Bs2Enemy.class, EntityDataSerializers.FLOAT);
+    private static final EntityDataAccessor<Byte> BLOWS = SynchedEntityData.defineId(Bs2Enemy.class, EntityDataSerializers.BYTE);
+    private static final EntityDataAccessor<Boolean> BRACED = SynchedEntityData.defineId(Bs2Enemy.class, EntityDataSerializers.BOOLEAN);
 
     /**
      * The VR mod's enemy states (combat/enemies.js): closing in, winding up a blow (its area on the floor), getting
@@ -203,6 +205,8 @@ public class Bs2Enemy extends Monster {
         builder.define(PICTURE_W, 1.0F * BLOCKS_PER_METER);
         builder.define(PICTURE_H, 1.8F * BLOCKS_PER_METER);
         builder.define(PHASE, (byte) 0);
+        builder.define(BLOWS, (byte) 0);
+        builder.define(BRACED, false);
         builder.define(BOSS, false);
         builder.define(TELEGRAPH, TelegraphData.NONE);
         builder.define(PARTS, java.util.List.of());
@@ -338,11 +342,17 @@ public class Bs2Enemy extends Monster {
         return i >= 0 && i < all.length ? all[i] : Phase.CHASE;
     }
 
+    public int blowsLeft() { return entityData.get(BLOWS); }
+    void showCombo() { entityData.set(BLOWS, (byte) Math.max(1, comboLen - comboStep)); }
+    public boolean braced() { return entityData.get(BRACED); }
+    void releasedBlow() { entityData.set(BRACED, false); }
+
     void setPhase(Phase p) {
         if (phase() == Phase.STAGGER && p != Phase.STAGGER) groggyRefill();     // up again: the gauge is full
         this.entityData.set(PHASE, (byte) p.ordinal());
         if (p != Phase.WINDUP && !telegraph().none()) this.entityData.set(TELEGRAPH, TelegraphData.NONE);
         if (p != Phase.WINDUP) {                     // (a Break, a stagger: the move's areas still to come go with it)
+            entityData.set(BLOWS, (byte) 0);
             move = null;
             moveParts.clear();
             if (!parts().isEmpty()) this.entityData.set(PARTS, java.util.List.of());
@@ -498,6 +508,7 @@ public class Bs2Enemy extends Monster {
     /** Enemy Transform (336): another of the game's enemies, the same share of its HP left. */
     public void transform(int enemyId) {
         if (setEnemy(enemyId, false)) {
+            releasedBlow();
             pending = null; // a queued skill belongs to the old form
             plan = null;
             zone = null;
@@ -517,6 +528,7 @@ public class Bs2Enemy extends Monster {
 
     /** A bonfire's rest (EnemyRoster): healed, the fight forgotten, back where it was placed. */
     public void backHome(Vec3 home, float yaw) {
+        releasedBlow();
         if (arenaRadius() > 0) {
             this.entityData.set(ARENA_R, 0.0F);
             inArena.clear();
@@ -603,7 +615,7 @@ public class Bs2Enemy extends Monster {
     /** Is it open to a Break now: guarding, or early in a wind-up? */
     public boolean breakOpen() {
         Phase p = phase();
-        if (!breakable() || unbreakableNow()) return false;
+        if (!breakable() || unbreakableNow() || (p == Phase.WINDUP && braced())) return false;
         return p == Phase.GUARD || (p == Phase.WINDUP && windupAge <= (isBoss() ? BREAK_WINDOW_BOSS : BREAK_WINDOW));
     }
 
@@ -683,6 +695,8 @@ public class Bs2Enemy extends Monster {
                 grogMult *= GUARDED_MULT;
                 if (strong && breakOpen()) breakEnemy();
             } else if (strong && breakOpen()) {
+                // Only a basic swing interrupt arms this protection. Guard, skills and groggy stay independent.
+                if (isBoss()) entityData.set(BRACED, true);
                 breakEnemy();
             }
             if (isBoss()) game = Math.min(game, maxHp() * (big ? BOSS_BIG_HIT_CAP : BOSS_HIT_CAP));

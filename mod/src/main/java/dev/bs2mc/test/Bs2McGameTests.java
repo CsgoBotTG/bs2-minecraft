@@ -116,6 +116,8 @@ public final class Bs2McGameTests {
 
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> GOD =
             FUNCTIONS.register("personal_god_mode", () -> Bs2McGameTests::personalGodMode);
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> COUNTER =
+            FUNCTIONS.register("boss_counter", () -> Bs2McGameTests::bossCounter);
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> GROGGY =
             FUNCTIONS.register("groggy_gauge_stuns", () -> Bs2McGameTests::groggyGaugeStuns);
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> PARTY_HITS =
@@ -167,6 +169,8 @@ public final class Bs2McGameTests {
         event.registerTest(id("party_hits_all_land"), new FunctionGameTestInstance(PARTY_HITS.getKey(),
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
         event.registerTest(id("personal_god_mode"), new FunctionGameTestInstance(GOD.getKey(),
+                new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
+        event.registerTest(id("boss_counter"), new FunctionGameTestInstance(COUNTER.getKey(),
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
         event.registerTest(id("groggy_gauge_stuns"), new FunctionGameTestInstance(GROGGY.getKey(),
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
@@ -735,6 +739,28 @@ public final class Bs2McGameTests {
     }
 
     // ---- the fight ------------------------------------------------------------------------------------------
+    private static void bossCounter(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        Bs2Enemy boss = helper.spawn(Bs2Mc.ENEMY.get(), new Vec3(0.5, 1, 0.5));
+        boss.setBoss(true);
+        tough(boss);
+        Player p = helper.makeMockPlayer(GameType.SURVIVAL);
+        p.setPos(boss.getX() + 2, boss.getY(), boss.getZ());
+        boss.forceAction(p, Moves.PLAIN_ATTACK);
+        helper.assertTrue(boss.blowsLeft() >= 1 && boss.blowsLeft() <= 3, "combo length before impact");
+        helper.assertTrue(boss.telegraph().covers(p.getX(), p.getZ(), 0.3), "near player warned");
+        helper.assertFalse(boss.telegraph().covers(p.getX() + 6, p.getZ(), 0.3), "retreat clears warning");
+        PlayerCombat.recordSwing(p, level.getGameTime(), 1);
+        boss.hurtServer(level, level.damageSources().playerAttack(p), 1);
+        helper.assertTrue(boss.braced() && boss.blowsLeft() == 0, "first interrupt clears combo and arms counter");
+        boss.forceAction(p, Moves.PLAIN_ATTACK);
+        Player guest = helper.makeMockPlayer(GameType.SURVIVAL);
+        PlayerCombat.recordSwing(guest, level.getGameTime(), 1);
+        boss.hurtServer(level, level.damageSources().playerAttack(guest), 1);
+        helper.assertTrue(boss.phase() == Bs2Enemy.Phase.WINDUP, "second player cannot chain basic interrupts");
+        helper.succeedWhen(() -> helper.assertFalse(boss.braced(), "released attack clears protection"));
+    }
+
     private static void personalGodMode(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         Player p = helper.makeMockPlayer(GameType.SURVIVAL);

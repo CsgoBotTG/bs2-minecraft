@@ -95,7 +95,7 @@ def stage(role):
     """
     target = "programArguments.addAll '--quickPlaySingleplayer', 'bs2shot'"
     edit(project / 'build.gradle', [
-        ("systemProperty 'bs2mc.gameDir', file('../gamedata').absolutePath\n            systemProperty 'bs2mc.mapsDir', file('../out/maps').absolutePath",
+        ("systemProperty 'bs2mc.gameDir', file('../gamedata').absolutePath\n            systemProperty 'bs2mc.mapsDir', file(project.findProperty('bs2MapsDir') ?: '../out/maps').absolutePath",
          "systemProperty 'bs2mc.gameDir', project.property('pairRepo') + '/gamedata'\n            systemProperty 'bs2mc.mapsDir', project.property('pairRepo') + '/out/maps'"),
         (target, (target if host else '') + extra)
     ])

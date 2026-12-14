@@ -128,8 +128,15 @@ public class EnemyCombatGoal extends Goal {
         }
         if (enemy.cooldown <= 0 && dist < strike + 0.3 * M && enemy.hasLineOfSight(target) && attackersOn(level, target) < MAX_ATTACKERS) {
             SkillData s = enemy.pending != null ? enemy.pending : chooseSkill(level);
-            begin(level, target, s);
-            return;
+            Moves.Style style = Moves.style(s);
+            Moves.Plan melee = style == Moves.Style.MELEE ? Moves.plan(s, style, enemy.isBoss(), body / M) : null;
+            if (melee == null || melee.shape() != AttackZone.Shape.SECTOR || dist <= melee.radius() * M) {
+                begin(level, target, s);
+                return;
+            }
+            // A ranged fighter may have picked a close swing. Close in instead of swinging at empty air.
+            enemy.pending = s;
+            reach = melee.radius() * M;
         }
         if (dist > reach - 0.2 * M) {
             if (--repath <= 0) {
@@ -231,6 +238,9 @@ public class EnemyCombatGoal extends Goal {
         double t = Moves.windupTime(s, enemy.style, agi) * Moves.beat(enemy.plan, false, rnd) * dev.bs2mc.combat.Tune.get("windup");
         if (enemy.bossPhase() > 0) t *= 0.85;                // its later phase: faster, never too fast to read
         enemy.timer0 = Math.max(execution ? Moves.EXECUTION_WINDUP : Moves.MIN_WINDUP, t);
+        // Roll before the first telegraph so the player can anticipate the follow-up.
+        enemy.comboLen = enemy.style == Moves.Style.MELEE && enemy.plan != null && !enemy.plan.certain() && !enemy.plan.heavy()
+                ? Moves.comboLength(agi, rnd) : 1;
         if (execution) level.playSound(null, enemy.getX(), enemy.getY(), enemy.getZ(), SoundEvents.WITHER_AMBIENT, SoundSource.HOSTILE, 1.2F, 0.6F);
         startWindup(level, target);
     }
@@ -243,6 +253,7 @@ public class EnemyCombatGoal extends Goal {
         enemy.windupStart = level.getGameTime();
         enemy.windupEnd = enemy.windupStart + Math.round(enemy.timer0 * 20);
         enemy.setPhase(Bs2Enemy.Phase.WINDUP);
+        enemy.showCombo();
         publish(true);
     }
 
@@ -291,6 +302,7 @@ public class EnemyCombatGoal extends Goal {
                 level.playSound(null, enemy.getX(), enemy.getY(), enemy.getZ(), SoundEvents.NOTE_BLOCK_HAT.value(), SoundSource.HOSTILE, 1.0F, 1.6F);
             return;
         }
+        enemy.releasedBlow();
         strike(level);
         if (enemy.phase() != Bs2Enemy.Phase.WINDUP) return;     // (something ended it)
         if (!chainNext(level, target)) {
@@ -308,7 +320,6 @@ public class EnemyCombatGoal extends Goal {
             enemy.comboStep = 0;
             return false;
         }
-        if (enemy.comboStep == 0) enemy.comboLen = Moves.comboLength(enemy.params()[6], rnd);
         if (++enemy.comboStep >= enemy.comboLen) {
             enemy.comboStep = 0;
             return false;
@@ -554,6 +565,7 @@ public class EnemyCombatGoal extends Goal {
             struck = true;
             if (enemy.enemyId() == 184 && part == enemy.moveParts.getFirst())
                 chargeEvents(enemy.skill, StoryState.get(level.getServer()));
+            enemy.releasedBlow();
             strikePart(level, plan, part);
             if (enemy.phase() != Bs2Enemy.Phase.WINDUP || enemy.move == null) return;   // (it fell, a Break...)
         }

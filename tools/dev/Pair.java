@@ -3,6 +3,7 @@ package dev.bs2mc.dev;
 import com.mojang.logging.LogUtils;
 import dev.bs2mc.client.ClientMaps;
 import dev.bs2mc.client.StoryScreen;
+import dev.bs2mc.combat.PlaytestMode;
 import dev.bs2mc.entity.Bs2Enemy;
 import dev.bs2mc.map.MapWorld;
 import dev.bs2mc.net.StoryInputPayload;
@@ -161,6 +162,8 @@ final class Pair {
             case 4 -> {
                 if (g == null || !seen("hostReady") || !seen("guestReady") || StoryRunner.busy()) return false;
                 check(!state.sw(56) && state.var(11) == 0 && state.count('i', 273) == 0, "fresh first boss");
+                server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withEntity(h), "bs2 god on");
+                check(PlaytestMode.active(h) && !PlaytestMode.active(g), "god mode belongs only to the host");
                 MapWorld.transfer(server, 52, 18, 27, 8);
                 var event = StoryData.event(52, 23);
                 check(StoryRunner.engage(h, 52, event, state.page(52, event)), "start 52/e23");
@@ -183,15 +186,16 @@ final class Pair {
                 }
                 check(g.isSpectator() && !PartyDeath.downed(g) && Hero.of(g).gold() == 0, "guest stain");
                 signal("ghost52");
-                beast.addGameHp(-(int) Math.ceil(beast.maxHp()), false);
+                beast.hurtServer(h.level(), h.damageSources().playerAttack(h), 1.0F);
+                check(beast.isAlive() && beast.hpPercent() <= 1, "god strike preserves the immortal form");
             }
             case 6 -> {
                 check(beast.isAlive(), "E185 must transform before death");
                 if (beast.enemyId() != 184 || beast.immortal()) return false;
-                // Accelerate the last hit, but let the normal player damage path and die() resolve the fight.
-                beast.setHealth(0.01F);
                 beast.hurtServer(h.level(), h.damageSources().playerAttack(h), 1.0F);
                 if (beast.isAlive()) return false;
+                server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withEntity(h), "bs2 god off");
+                check(!PlaytestMode.active(h), "god mode off");
                 beast = null;
                 signal("boss184");
             }

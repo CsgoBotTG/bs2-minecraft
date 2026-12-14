@@ -30,7 +30,8 @@ class MovesTest {
     void plainBlowHeavyBlowSureHit() {
         Moves.Plan plain = Moves.plan(Moves.PLAIN_ATTACK, Moves.Style.MELEE, false, 0.4);
         assertEquals(AttackZone.Shape.SECTOR, plain.shape());
-        assertEquals(5.9, plain.radius(), 1e-9);
+        assertEquals(2.8, plain.radius(), 1e-9);
+        assertEquals(4.0, Moves.plan(Moves.PLAIN_ATTACK, Moves.Style.MELEE, true, 0.4).radius(), 1e-9);
         assertTrue(plain.blockable());
         assertFalse(plain.heavy());
 

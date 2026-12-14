@@ -46,6 +46,16 @@ public record TelegraphData(int shape, double x, double z, double y, double aim,
     public static final EntityDataSerializer<java.util.List<TelegraphData>> LIST_SERIALIZER =
             EntityDataSerializer.forValueType(STREAM_CODEC.apply(net.minecraft.network.codec.ByteBufCodecs.list(64)));
 
+    public boolean covers(double px, double pz, double bodyRadius) {
+        AttackZone.Shape kind = switch (shape) {
+            case 1 -> AttackZone.Shape.SECTOR;
+            case 2 -> AttackZone.Shape.CIRCLE;
+            case 3 -> AttackZone.Shape.LINE;
+            default -> null;
+        };
+        return kind != null && new AttackZone(kind, x, z, aim, radius, half, width).contains(px, pz, bodyRadius);
+    }
+
     public boolean none() {
         return shape == 0;
     }

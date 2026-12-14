@@ -31,10 +31,58 @@ public final class ThreatHud {
         if (me == null || mc.level == null || mc.options.hideGui || mc.screen != null || me.isSpectator()) return;
         float pt = delta.getGameTimeDeltaPartialTick(false);
         long now = mc.level.getGameTime();
+        TelegraphData next = null;
+        int blows = 0;
+        boolean braced = false;
         for (Bs2Enemy e : mc.level.getEntitiesOfClass(Bs2Enemy.class, me.getBoundingBox().inflate(REACH))) {
             if (!e.isAlive()) continue;
             arrow(g, mc, e.telegraph(), now, pt);
-            for (TelegraphData t : e.parts()) arrow(g, mc, t, now, pt);
+            var t = e.telegraph();
+            if (threatens(t, me, now) && (next == null || t.end() < next.end())) {
+                next = t;
+                blows = e.blowsLeft();
+                braced = e.braced();
+            }
+            for (var part : e.parts()) {
+                arrow(g, mc, part, now, pt);
+                if (!threatens(part, me, now) || (next != null && part.end() >= next.end())) continue;
+                next = part;
+                blows = 1;
+                braced = e.braced();
+                // Crossing bands at the same tick are one warning, not a series.
+                long second = Long.MAX_VALUE;
+                for (var later : e.parts()) {
+                    if (later.end() <= part.end() || !threatens(later, me, now)) continue;
+                    if (second != Long.MAX_VALUE && second != later.end()) { blows = 3; break; }
+                    second = later.end();
+                    blows = 2;
+                }
+            }
+        }
+        if (next != null) countdown(g, next, now + pt, blows, braced);
+    }
+
+    private static boolean threatens(TelegraphData t, net.minecraft.world.entity.player.Player me, long now) {
+        return !t.none() && t.end() >= now && Math.abs(me.getY() - t.y()) <= 3
+                && t.covers(me.getX(), me.getZ(), me.getBbWidth() / 2);
+    }
+
+    /** A short, outlined meter above the crosshair. Dots are the remaining beats (three or more). */
+    private static void countdown(GuiGraphicsExtractor g, TelegraphData t, double now, int blows, boolean braced) {
+        int x = g.guiWidth() / 2, y = g.guiHeight() / 2 - 18;
+        double progress = Math.clamp((now - t.start()) / Math.max(1, t.end() - t.start()), 0, 1);
+        int color = t.end() - now <= Telegraph.FLASH_TICKS ? 0xFFFFF4DA : 0xFF000000 | t.color();
+        g.fill(x - 19, y - 1, x + 19, y + 4, 0xEB120C11);
+        g.fill(x - 18, y, x + 18, y + 3, 0xFF663941);
+        g.fill(x - 18, y, x - 18 + (int) Math.round(36 * progress), y + 3, color);
+        for (int i = 0; i < blows; i++) {
+            int cx = x + 6 * i - 3 * (blows - 1);
+            g.fill(cx - 2, y - 7, cx + 3, y - 2, 0xEB120C11);
+            g.fill(cx - 1, y - 6, cx + 2, y - 3, i == 0 ? color : 0xFFFFE5AB);
+        }
+        if (braced) {
+            g.fill(x - 21, y - 2, x - 19, y + 5, 0xFFFFD165);
+            g.fill(x + 19, y - 2, x + 21, y + 5, 0xFFFFD165);
         }
     }
 

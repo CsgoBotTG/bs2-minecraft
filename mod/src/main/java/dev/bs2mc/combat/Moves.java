@@ -186,8 +186,8 @@ public final class Moves {
         // a sure hit covers a wide circle around the enemy: run out of it while it charges, or take it on the guard
         if (certain) return new Plan(AttackZone.Shape.CIRCLE, (boss ? 14 : 8.0) + body, 0, 0, false, false, true, true, false, false, hits);
         boolean heavy = heavy(s);
-        // a plain blow reaches far in a long, narrow fan: backing away does not get out of it, stepping aside does
-        if (style == Style.MELEE && !heavy) return new Plan(AttackZone.Shape.SECTOR, body + (boss ? 10 : 5.5), boss ? 0.55 : 0.5, 0, false, false, false, true, false, false, hits);
+        // Use the close sweep's reach for ordinary swings too. Lunges have their own movement plans.
+        if (style == Style.MELEE && !heavy) return new Plan(AttackZone.Shape.SECTOR, body + (boss ? 3.6 : 2.4), boss ? 0.55 : 0.5, 0, false, false, false, true, false, false, hits);
         // a heavy blow: the wide sweep close in, no guard holds it
         if (style == Style.MELEE) return new Plan(AttackZone.Shape.SECTOR, body + (boss ? 3.6 : 2.4), boss ? 1.3 : 1.15, 0, false, false, false, false, true, false, hits);
         if (style == Style.AREA && !magic) return new Plan(AttackZone.Shape.CIRCLE, (boss ? 6.5 : 4.0) + body, 0, 0, false, false, false, !heavy, heavy, false, hits);
