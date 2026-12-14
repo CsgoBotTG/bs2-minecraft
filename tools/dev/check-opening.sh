@@ -345,7 +345,7 @@ require_value 'switch 27 = on'
 
 run_stage search -1 -PshotSideTick=460 -PshotCmdTick=410 \
   '-PshotCmd=bs2 story;bs2 var 38;bs2 item 68 0;bs2 switch 27' \
-  '-PshotPlay=map 1;look -65 8;wait 10;shot;walk 16;wait 12;look -65 15;shot;talk;reply 1;wait 10;talk;reply 0;reply 0;wait 25;shot;talk;reply 0;reply 0;wait 15;shot'
+  '-PshotPlay=map 1;look -65 8;wait 10;shot;walk 16;wait 12;look -65 60;wait 6;shot;talk;reply 1;wait 10;talk;reply 0;reply 0;wait 25;shot;talk;reply 0;reply 0;wait 15;shot'
 require_value 'BS2: item 68 x1'
 require_value 'variable 38 = 101'
 [[ $(grep -Fc 'BS2 story: map 1 event 9 ' "$log") == 3 ]] || { echo 'Expected three interactions with event 9' >&2; exit 1; }
@@ -370,7 +370,7 @@ if [[ $cheshire == true ]]; then
 
   run_stage gift -1 -PshotSideTick=715 -PshotCmdTick=650 \
     '-PshotCmd=bs2 story;bs2 hero;bs2 item 49 0;bs2 switch 107;bs2 switch 108;bs2 switch 109' \
-    '-PshotPlay=map 51;look 180 6;walk 12;wait 12;look 90 6;walk 145;wait 12;shot;look 180 6;walk 5;wait 20;shot;talk;reply 0;reply 0;reply 0;reply 0;reply 0;wait 45;shot;left 12;wait 25;shot;right 12;wait 16;shot;talk;reply 0;reply 5;wait 25;shot'
+    '-PshotPlay=map 51;look 180 6;walk 12;wait 12;look 90 6;walk 145;wait 12;shot;look 180 -22;walk 5;wait 20;shot;talk;reply 0;reply 0;reply 0;reply 0;reply 0;wait 45;shot;left 12;wait 25;shot;right 12;wait 16;shot;talk;reply 0;reply 5;wait 25;shot'
   require_line 'BS2 story: map 51 event 94 '
   require_line 'BS2 story: map 51 event 96 '
   [[ $(grep -Fc 'BS2 story: map 51 event 95 ' "$log") == 2 ]] || { echo 'Expected two conversations with Cheshire' >&2; exit 1; }
@@ -381,7 +381,7 @@ if [[ $cheshire == true ]]; then
 
   run_stage revisit -1 -PshotSideTick=330 -PshotCmdTick=270 \
     '-PshotCmd=bs2 story;bs2 hero;bs2 item 49 0;bs2 switch 7;bs2 switch 109' \
-    '-PshotPlay=map 51;look 180 -8;wait 10;shot;talk;wait 15;shot;reply 2;wait 28;shot'
+    '-PshotPlay=map 51;look 180 -22;wait 10;shot;talk;wait 15;shot;reply 2;wait 28;shot'
   require_line 'BS2 story: map 51 event 95 '
   require_value 'switch 7 = off'
   require_value 'switch 109 = on'

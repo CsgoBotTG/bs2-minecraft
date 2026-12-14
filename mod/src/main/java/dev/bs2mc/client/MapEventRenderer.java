@@ -66,6 +66,12 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
         // corpses (the rows of their sheets are different drawings), rows left empty, things lying, and someone below
         // the player who does not move (a fallen body drawn in 2D)
         s.note = e.note();
+        // Keep the entire drawing inside its own two-block cell, even next to a wall.
+        if (s.mode == MapEventEntity.LYING && e.corpse() && !e.note()) {
+            float factor = Math.min(1F, 1.94F / Math.max(s.w, s.h));
+            s.w *= factor;
+            s.h *= factor;
+        }
         s.corpse = s.mode == MapEventEntity.BILLBOARD && (e.corpse() || CORPSE.matcher(bare).find());
         s.rowsFixed = s.corpse || s.mode != MapEventEntity.BILLBOARD || sheet.matches("^[!$]*!.*") || CORPSE.matcher(bare).find()
                 || (info != null && !info.views()[ci]) || (e.priority() == 0 && !e.moving()) || e.posed();
@@ -181,6 +187,7 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
      */
     private static int layMode(MapEventEntity e, String bare) {
         if (e.mode() == MapEventEntity.PLANE) return MapEventEntity.PLANE;
+        if (e.mode() == MapEventEntity.LYING && e.corpse()) return MapEventEntity.LYING;
         boolean object = e.sheet().matches("^[!$]*!.*");
         if (e.priority() == 0 && (object || FLAT.matcher(bare).find()) && !e.moving()) return MapEventEntity.LYING;
         if (e.through() && object) return MapEventEntity.LYING;

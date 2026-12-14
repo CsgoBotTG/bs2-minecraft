@@ -297,7 +297,11 @@ public final class StoryRunner {
             // underfoot: only while looking down at one's feet (not when looking up, or ahead at the floor far off)
             if (own && p.priority() != 1) { if (under == null && look.y < -0.75) under = new Found(m.mapId(), e, p); continue; }
             // the box: where its picture stands (or the cell), from its floor to its top
-            var ent = MapEvents.live(m.mapId(), e.id());
+            // 51/e95 holds the conversation, but e59 supplies Cheshire's drawing on the ledge.
+            // Raycast the drawing at the front of the wall, then execute the original event.
+            boolean cheshire = m.mapId() == 51 && e.id() == 95;
+            var ent = MapEvents.live(m.mapId(), cheshire ? 59 : e.id());
+            if (cheshire && (ent == null || ent.sheet().isEmpty() || ent.opacity() == 0)) continue;
             double bx, bz, y0, y1, r;
             if (ent != null && !ent.sheet().isEmpty()) {
                 bx = ent.getX(); bz = ent.getZ();
@@ -306,6 +310,15 @@ public final class StoryRunner {
                 y0 = ent.getY() - 0.3;
                 y1 = ent.getY() + Math.max(1.2, Math.max(ent.getBbHeight(), 2.0 * ent.scale()));
                 r = 0.8;
+                if (cheshire) {
+                    // The drawing begins above the band's lower edge. Keep an approach from the path possible.
+                    r = 1.12;
+                    y0 = ent.getY() - 0.20;
+                    y1 = ent.getY() + 1.65;
+                } else if (ent.mode() == dev.bs2mc.entity.MapEventEntity.LYING && ent.corpse()) {
+                    y0 = ent.getY() - 0.1;
+                    y1 = ent.getY() + 0.35;
+                }
             } else {
                 bx = m.ox() + ex * MapLayout.BLOCKS + 1.0; bz = m.oz() + ey * MapLayout.BLOCKS + 1.0;
                 int top = m.top(ex, ey);

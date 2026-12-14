@@ -120,15 +120,26 @@ public final class MapEvents {
                 light(level, key, ent, !hidden && LIGHT_SHEET.matcher(sheet).find() && !(sheet.contains("Flame") && index >= 6));
                 if (hidden) ent.show("", 0, 2, 1, false);
                 else {
-                    ent.show(sheet, index, st.dir, page.pattern(), page.priority() == 1 && !st.through && page.trigger() == 0);
                     boolean moving = page.moveType() > 0 || st.cellX() != e.x() || st.cellY() != e.y();
+                    boolean body = !moving && floorBody(mapId, e.id(), sheet, index, pl.mode());
+                    if (body) ent.place(MapEventEntity.LYING, pl.scale());
+                    ent.show(sheet, index, st.dir, page.pattern(), !body && page.priority() == 1 && !st.through && page.trigger() == 0);
                     ent.look(page.priority(), st.through, moving, page.directionFix() && (!moving || drop != null) && st.graphic == null,
-                            !moving && (CORPSE_NAME.matcher(e.name()).find() || CORPSE_NAME.matcher(sheet).find()),
+                            body || !moving && (CORPSE_NAME.matcher(e.name()).find() || CORPSE_NAME.matcher(sheet).find()),
                             page.priority() == 0 && page.trigger() == 0 && NOTE_SHEET.matcher(sheet).find()
                                     && page.list().stream().anyMatch(c -> c.code() == 101));
                 }
             }
         }
+    }
+
+    // A mixed sheet: index 0 is a body, 1 blood and 2 a message. The feeding scenes have
+    // separate, solid actors (e.g. 51/e9 + e11). The falling soldier's e8 must also stay upright.
+    static boolean floorBody(int map, int id, String sheet, int index, int mode) {
+        if (mode == MapEventEntity.PLANE || (map != 1 && map != 51 && map != 52 && map != 2)) return false;
+        if (map == 1 && id == 9) return sheet.equals("Damage2") || sheet.equals("!Map1_a");
+        return sheet.equals("Damage2") || sheet.equals("Damage3")
+                || (index == 0 && sheet.equals("死体・血・サイン"));
     }
 
     /** A dead body by its event's name or its sheet's (死体 corpse, 遺体, 骸 bones, Damage sheets: the fallen). */
