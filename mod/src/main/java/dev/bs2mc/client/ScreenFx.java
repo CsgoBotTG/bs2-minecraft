@@ -114,6 +114,7 @@ public final class ScreenFx {
             }
             case "tone" -> { for (int k = 0; k < 4; k++) tone[k].go(p.arg(k), p.arg(4)); }
             case "flash" -> {
+                ClientDiagnostics.rabbitFlash();
                 flashColor = (p.arg(0) & 0xFF) << 16 | (p.arg(1) & 0xFF) << 8 | (p.arg(2) & 0xFF);
                 flash.now = p.arg(3);
                 flash.go(0, p.arg(4));

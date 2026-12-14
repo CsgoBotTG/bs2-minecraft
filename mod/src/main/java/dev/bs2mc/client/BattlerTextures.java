@@ -94,7 +94,18 @@ public final class BattlerTextures {
 
     public static Identifier get(String battler, int hue) {
         if (battler.isEmpty()) return MissingTextureAtlasSprite.getLocation();
-        return LOADED.computeIfAbsent(battler + "#" + hue, key -> load("Graphics/Battlers", "battler/", battler, hue));
+        return LOADED.computeIfAbsent(battler + "#" + hue, key -> loadBattler(battler, hue));
+    }
+
+    private static Identifier loadBattler(String battler, int hue) {
+        if (!ClientDiagnostics.ENABLED) return load("Graphics/Battlers", "battler/", battler, hue);
+        long started = System.nanoTime();
+        ClientDiagnostics.battlerLoadStarted(battler);
+        try {
+            return load("Graphics/Battlers", "battler/", battler, hue);
+        } finally {
+            ClientDiagnostics.battlerLoadFinished(battler, started);
+        }
     }
 
     /** A sheet of faces (Graphics/Faces: 4 x 2 faces of 96 x 96) for the story's messages. */
