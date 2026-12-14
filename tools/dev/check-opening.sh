@@ -3,6 +3,7 @@
 # Use --cheshire for the full meadow route, the stairs and the gift across seven launches.
 # Use --arena after --cheshire, then --boss (both resume the disposable save).
 # Use --lutwidge or --nod after winning on 52 or --library after a first loss (see prerequisites in CODEX-CLOUD.md).
+# Use --rematch for a diagnostic loss and immediate movement through the fog after rejoining.
 # Use --reload for three launches interrupted at two prologue rewards/transfers.
 # Keep screenshots, saves and logs local. See docs/CODEX-CLOUD.md.
 set -euo pipefail
@@ -14,12 +15,12 @@ resume=
 case ${1:-} in
   --meadow) meadow=true; shift ;;
   --cheshire) meadow=true; cheshire=true; shift ;;
-  --arena|--fog|--boss|--lutwidge|--nod|--library) resume=${1#--}; shift ;;
+  --arena|--fog|--rematch|--boss|--lutwidge|--nod|--library) resume=${1#--}; shift ;;
   --reload) reload=true; shift ;;
 esac
 verify=false
 if [[ ${1:-} == --verify ]]; then
-  [[ $# == 2 && -d $2 ]] || { echo "usage: $0 [--meadow|--cheshire|--arena|--fog|--boss|--lutwidge|--nod|--library|--reload] --verify LOG_DIR" >&2; exit 2; }
+  [[ $# == 2 && -d $2 ]] || { echo "usage: $0 [--meadow|--cheshire|--arena|--fog|--rematch|--boss|--lutwidge|--nod|--library|--reload] --verify LOG_DIR" >&2; exit 2; }
   logs=$2
   verify=true
 else
@@ -51,6 +52,28 @@ run_stage() {
   require_line 'devShot: done, closing'
   require_line 'BUILD SUCCESSFUL'
 }
+
+if [[ $resume == rematch ]]; then
+  # Use a fresh world and the original e22/e23. Stop on the battle, rejoin, force defeat and let CE11 complete.
+  run_stage first new -PshotCmdTick=60 '-PshotCmd=gamemode adventure;bs2 enter 52 18 29;bs2 story;bs2 hero' \
+    -PshotSideTick=535 '-PshotPlay=map 52;look 180 5;wait 15;walk 10;reply 0;wait 50;shot;walk 15;wait 120;shot'
+  require_line 'BS2 story: battle with troop 174 '
+  run_stage loss -1 -PshotCmdTick=200 '-PshotCmd=bs2 story;bs2 hero;damage @s 100 minecraft:generic' \
+    -PshotSideTick=680 '-PshotPlay=map 52;look 180 5;shot;reply 0;wait 195;shot;wait 48;shot'
+  require_line 'BS2 story: resuming troop 174 at map 52 event 23'
+  require_line 'BS2: party to map 101 cell 21,32'
+  # No pause after the choice. This used to cross the one-cell trigger during the fade of CE40.
+  run_stage repeat -1 -PshotCmdTick=60 '-PshotCmd=bs2 story;bs2 var 39;bs2 switch 56;bs2 enter 52 18 29' \
+    -PshotSideTick=530 '-PshotPlay=map 52;look 180 5;wait 15;shot;walk 10;reply 0;walk 55;wait 135;shot;wait 35;shot'
+  require_value 'BS2: no story event runs'
+  require_value 'variable 39 = 1'
+  require_value 'switch 56 = off'
+  for marker in 'map 52 event 22 ' 'map 52 event 23 ' 'battle with troop 174 '; do
+    [[ $(grep -Fc "BS2 story: $marker" "$log") == 1 ]] || { echo "Expected exactly one $marker" >&2; exit 1; }
+  done
+  echo 'Boss rematch passed'
+  exit 0
+fi
 
 # Continue only on a copy of the test save left by the preceding run.
 if [[ $resume == lutwidge || $resume == nod ]]; then

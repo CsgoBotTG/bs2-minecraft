@@ -119,7 +119,12 @@ public final class StoryRunner {
 
     /** The examine key: the event in front of the player (any start but autorun/parallel), or under them (action). */
     public static void talk(ServerPlayer player) {
-        if (busy() || player.isSpectator()) return;      // (a ghost: PartyDeath)
+        if (player.isSpectator()) return;
+        if (busy()) {
+            if (current != null && current.fighting() && facing(player) != null)
+                player.sendSystemMessage(net.minecraft.network.chat.Component.translatable("hud.bs2mc.in_combat"), true);
+            return;
+        }
         Found f = facing(player);
         if (f == null) return;
         if (Bonfires.is(f.event) && !canUseBonfire(player)) return;
@@ -128,6 +133,23 @@ public final class StoryRunner {
 
     private static long cellKey(MapLayout map, int x, int y) {
         return ((long) map.mapId() << 40) | ((long) x << 20) | y;
+    }
+
+    /** On 52 the party must first answer e22, then cross e23. CE40 fades the fog for 40 ticks.
+     * Minecraft restores walking as soon as the choice closes, long before the event interpreter is free.
+     * Keep the approach side of the threshold solid for everyone until e22 finishes, even during a jump.
+     * Afterward the normal touch path selects the first or rematch page, including its S56 empty page. */
+    public static boolean arenaThreshold(ServerPlayer player, MapLayout map, int x, int y) {
+        if (map.mapId() != 52) return false;
+        var fog = StoryData.event(52, 22);
+        var fight = StoryData.event(52, 23);
+        if (fog == null || fight == null || x != fog.x()) return false;
+        if (current != null && currentEvent == ((52L << 32) | fog.id()) && y == fight.y()) {
+            double z = map.oz() + (fog.y() + 0.5) * MapLayout.BLOCKS;
+            player.connection.teleport(player.getX(), player.getY(), z, player.getYRot(), player.getXRot());
+        }
+        // These are vertical thresholds, not floor switches. A jump still crosses them.
+        return y == fog.y() || y == fight.y();
     }
 
     /** Player {@code player} on cell (x, y) of a map: a touch event there starts. True when one did. */

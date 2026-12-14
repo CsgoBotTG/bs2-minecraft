@@ -179,6 +179,7 @@ public final class MapWorld {
             int cx = m.cellX(bx), cy = m.cellY(bz);
             boolean overPit = m.top(Math.clamp(cx, 0, m.width() - 1), Math.clamp(cy, 0, m.height() - 1)) == MapLayout.NO_TOP;
             if (player.onGround() && !overPit) SAFE.put(player.getUUID(), player.position());
+            boolean threshold = dev.bs2mc.story.StoryRunner.arenaThreshold(player, m, cx, cy);
             // walking into a door or someone that starts on touch (they stand in the way: one never steps on their cell)
             if (player.tickCount % 4 == 0 && player.onGround() && !dev.bs2mc.story.StoryRunner.busy() && dev.bs2mc.story.StoryRunner.bump(player, m)) return;
             Long was = ARRIVED.get(player.getUUID());
@@ -186,7 +187,7 @@ public final class MapWorld {
             if (was != null && was == here) return;
             ARRIVED.remove(player.getUUID());
             // (over a pit one is falling: its touch event - the game's fall - starts on the way down)
-            if ((!player.onGround() && !overPit) || dev.bs2mc.story.StoryRunner.busy()) return;
+            if ((!player.onGround() && !overPit && !threshold) || dev.bs2mc.story.StoryRunner.busy()) return;
             // the game's events: a touch event here starts (an exit is one: Transfer Player in its page)
             boolean touched = dev.bs2mc.story.StoryRunner.touch(player, m, cx, cy);
             // A closed door can push the player back during touch. Only count completed steps.
