@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.StringJoiner;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntConsumer;
@@ -32,6 +33,22 @@ public final class Menus {
     record Act(String what, int id, int slot, int worn) {
         Act(String what, int id) { this(what, id, -1, 0); }
         Act(Hero.Data d, int slot, int id) { this("equip", id, slot, d.equip(slot)); }
+
+        static Act putOn(Hero.Data d, char kind, int id, RObject o) {
+            int slot = kind == 'w' ? 0 : Math.clamp(o.i("etype_id"), 1, 4);
+            // A ring goes to the first free finger, or replaces ring 1 when all are occupied.
+            if (slot == 4) for (int k = 4; k < Hero.SLOTS; k++) if (d.equip(k) == 0) { slot = k; break; }
+            return new Act(d, slot, id);
+        }
+
+        /** Window_EquipItem#update_help: change just this slot on a copy, then compare the hero's totals. */
+        String preview(Hero.Data d, int[] before, RObject o) {
+            int[] projected = d.equips().clone();
+            projected[slot] = id;
+            String delta = changes(before, Hero.params(d, projected));
+            if (id != 0 && slot >= 4) delta = slotName(slot) + "  " + delta;
+            return delta + "\n" + description(o);
+        }
 
         private char kind() { return slot == 0 ? 'w' : 'a'; }
 
@@ -94,12 +111,15 @@ public final class Menus {
         List<Good> goods = SHOPS.get(p.getUUID());
         if (goods == null) return;
         StoryState s = StoryState.get(p.level().getServer());
-        int souls = Hero.of(p).gold();
+        Hero.Data d = Hero.of(p);
+        int souls = d.gold();
+        int[] ps = Hero.params(p);
         List<MenuPayload.Entry> e = new ArrayList<>();
         for (Good g : goods) {
             RObject o = Hero.dbItem(g.kind, g.id);
             String right = g.price + (s.count(g.kind, g.id) > 0 ? "  (" + s.count(g.kind, g.id) + ")" : "");
-            e.add(new MenuPayload.Entry(o.s("name"), about(g.kind, o), right, souls >= g.price, false));
+            String about = g.kind == 'i' ? description(o) : Act.putOn(d, g.kind, g.id, o).preview(d, ps, o);
+            e.add(new MenuPayload.Entry(o.s("name"), about, right, souls >= g.price, false));
         }
         PacketDistributor.sendToPlayer(p, new MenuPayload("shop", Component.translatable("screen.bs2mc.shop").getString(),
                 Component.translatable("hud.bs2mc.hero_souls", souls).getString(), e));
@@ -119,8 +139,12 @@ public final class Menus {
 
     // ---- the hero's menu -----------------------------------------------------------------------------------------
 
-    private static final String[] SLOTS = {"slot.bs2mc.weapon", "slot.bs2mc.shield", "slot.bs2mc.head", "slot.bs2mc.body",
-            "slot.bs2mc.accessory", "slot.bs2mc.accessory", "slot.bs2mc.accessory", "slot.bs2mc.accessory"};
+    private static final String[] SLOTS = {"slot.bs2mc.weapon", "slot.bs2mc.shield", "slot.bs2mc.head", "slot.bs2mc.body"};
+
+    private static String slotName(int slot) {
+        return slot >= 4 ? Component.translatable("slot.bs2mc.accessory", slot - 3).getString()
+                : Component.translatable(SLOTS[slot]).getString();
+    }
 
     private static boolean heroAllowed(ServerPlayer p) {
         return p.isAlive() && !p.isSpectator() && !PartyDeath.downed(p) && !StoryRunner.busy()
@@ -148,27 +172,25 @@ public final class Menus {
         if (!heroAllowed(p)) return;
         StoryState s = StoryState.get(p.level().getServer());
         Hero.Data d = Hero.of(p);
+        int[] ps = Hero.params(p);
         List<MenuPayload.Entry> e = new ArrayList<>();
         List<Act> acts = new ArrayList<>();
         e.add(header("screen.bs2mc.equipment")); acts.add(null);
         for (int k = 0; k < Hero.SLOTS; k++) {
             RObject o = Hero.dbItem(k == 0 ? 'w' : 'a', d.equip(k));
-            String slot = Component.translatable(SLOTS[k]).getString() + (k >= 4 ? " " + (k - 3) : "");
             Act off = new Act(d, k, 0);
             boolean enabled = o != null && off.canEquip(s, d);
-            e.add(new MenuPayload.Entry(slot + ": " + (o == null ? "—" : o.s("name")), o == null ? "" : about(k == 0 ? 'w' : 'a', o),
-                    "", enabled, false));
+            e.add(new MenuPayload.Entry(slotName(k) + ": " + (o == null ? "—" : o.s("name")),
+                    o == null ? "" : off.preview(d, ps, o), "", enabled, false));
             acts.add(enabled ? off : null);
         }
         e.add(header("screen.bs2mc.bag")); acts.add(null);
         for (char kind : new char[] {'w', 'a'}) for (int id : s.owned(kind)) {
             RObject o = Hero.dbItem(kind, id);
             if (o == null) continue;
-            int slot = kind == 'w' ? 0 : Math.clamp(o.i("etype_id"), 1, 4);
-            if (slot == 4) for (int k = 4; k < Hero.SLOTS; k++) if (d.equip(k) == 0) { slot = k; break; }   // a ring: the first free finger
-            Act on = new Act(d, slot, id);
+            Act on = Act.putOn(d, kind, id, o);
             boolean enabled = on.canEquip(s, d);
-            e.add(new MenuPayload.Entry(o.s("name"), about(kind, o), "×" + s.count(kind, id), enabled, false));
+            e.add(new MenuPayload.Entry(o.s("name"), on.preview(d, ps, o), "×" + s.count(kind, id), enabled, false));
             acts.add(enabled ? on : null);
         }
         e.add(header("screen.bs2mc.items")); acts.add(null);
@@ -176,7 +198,7 @@ public final class Menus {
             RObject o = Hero.dbItem('i', id);
             if (o == null) continue;
             boolean usable = canUseFromMenu(o);
-            e.add(new MenuPayload.Entry(o.s("name"), about('i', o), "×" + s.count('i', id), usable, false));
+            e.add(new MenuPayload.Entry(o.s("name"), description(o), "×" + s.count('i', id), usable, false));
             acts.add(new Act("use", id));
         }
         List<Integer> spirits = s.owned('s');
@@ -193,7 +215,6 @@ public final class Menus {
         }
         var view = View.create("hero", acts);
         HERO.put(p.getUUID(), view);
-        int[] ps = Hero.params(p);
         String footer = Component.translatable("screen.bs2mc.hero_line", d.level(), Hero.hp(p), ps[0], ps[2], ps[3], ps[6], d.gold()).getString();
         PacketDistributor.sendToPlayer(p, new MenuPayload(view.token(), Component.translatable("screen.bs2mc.hero").getString(), footer, e));
     }
@@ -313,16 +334,17 @@ public final class Menus {
         return did;
     }
 
-    /** A line about it: its description, and for gear what it adds (ATK +n DEF +n ...). */
-    private static String about(char kind, RObject o) {
-        String d = o.s("description").replace("\r", "").replace('\n', ' ');
-        if (kind == 'i') return d;
-        List<Object> ps = o.list("params");
-        String[] names = {"HP", "MP", "ATK", "DEF", "MAT", "MDF", "AGI", "LUK"};
-        StringBuilder b = new StringBuilder();
-        for (int q = 0; q < 8 && q < ps.size(); q++)
-            if (ps.get(q) instanceof Number n && n.intValue() != 0) b.append(names[q]).append(n.intValue() > 0 ? " +" : " ").append(n.intValue()).append("  ");
-        return b.isEmpty() ? d : b.toString().trim() + " — " + d;
+    private static String description(RObject o) {
+        return o.s("description").replace("\r", "").replace('\n', ' ');
+    }
+
+    private static final String[] PARAMS = {"HP", "MP", "ATK", "DEF", "MAT", "MDF", "AGI", "LUK"};
+
+    static String changes(int[] before, int[] after) {
+        StringJoiner line = new StringJoiner("  ");
+        for (int i = 0; i < PARAMS.length; i++)
+            if (before[i] != after[i]) line.add(PARAMS[i] + " " + before[i] + " → " + after[i]);
+        return line.length() == 0 ? Component.translatable("screen.bs2mc.stats_unchanged").getString() : line.toString();
     }
 
     // ---- picks from the client -------------------------------------------------------------------------------------

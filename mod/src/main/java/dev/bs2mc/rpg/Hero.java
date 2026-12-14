@@ -270,6 +270,11 @@ public final class Hero extends SavedData {
             return a;
         }
         Data d = of(sp);
+        return params(d, d.equips);
+    }
+
+    /** The menu can supply a projected loadout without briefly mutating the saved hero. */
+    static int[] params(Data d, int[] equips) {
         int[] out = Db.classParams(d.actor, d.level);
         if (out == null) {                               // (no game: the reference hero)
             out = Bs2Game.heroParams(Bs2Game.REFERENCE_LEVEL);
@@ -277,7 +282,7 @@ public final class Hero extends SavedData {
             return out;
         }
         for (int k = 0; k < SLOTS; k++) {
-            int[] e = Db.equipParams(k == 0, d.equips[k]);
+            int[] e = Db.equipParams(k == 0, equips[k]);
             if (e != null) for (int q = 0; q < 8; q++) out[q] += e[q];
         }
         for (int q = 0; q < 8; q++) out[q] += d.plus[q];
