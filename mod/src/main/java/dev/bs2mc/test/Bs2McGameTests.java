@@ -284,6 +284,19 @@ public final class Bs2McGameTests {
             position.restore(guest, level, maps, 0);
             helper.assertTrue(guest.getBlockZ() == next.oz() + 3 && leader.getBlockZ() == next.oz() + 1,
                     "same-map join moved a player");
+            // A spectator can save in mid-air. Only a newer rest or wipe invalidates that position.
+            var data = guest.getPersistentData();
+            data.putInt("bs2mc_ghost", net.minecraft.world.level.GameType.ADVENTURE.getId());
+            data.putLong("bs2mc_fallen_at", Long.MAX_VALUE);
+            guest.setGameMode(net.minecraft.world.level.GameType.SPECTATOR);
+            guest.teleportTo(next.ox() + 1, h + 9, next.oz() + 3);
+            position.restore(guest, level, maps, 0);
+            helper.assertTrue(guest.getY() == h + 9, "a ghost was grounded without a new rest");
+            data.putLong("bs2mc_fallen_at", -1L);
+            position.restore(guest, level, maps, 0);
+            helper.assertTrue(guest.position().equals(leader.position()), "reviving guest left in mid-air");
+            dev.bs2mc.story.PartyDeath.loggedIn(guest);
+            helper.assertTrue(!guest.isSpectator() && !dev.bs2mc.story.PartyDeath.ghost(guest), "rest did not revive guest");
             players.remove(leader);
             leader = null;
             guest.teleportTo(first.ox() + 1, h, first.oz() + 1);

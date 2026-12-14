@@ -16,7 +16,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.level.saveddata.SavedDataType;
 
-/** The party's last arrival, independent of its bonfire. A player's own position wins on the same map. */
+/** The party's last arrival, independent of its bonfire. A living player's own position wins on the same map. */
 public final class PartyPosition extends SavedData {
     private record Point(int map, int x, int y, float yaw) {
         static final Codec<Point> CODEC = RecordCodecBuilder.create(i -> i.group(
@@ -113,12 +113,21 @@ public final class PartyPosition extends SavedData {
         if (destination == 0) return;
         for (MapLayout m : maps) {
             if (m.mapId() != destination) continue;
-            if (player.level() == level && m.covers(player.getBlockX(), player.getBlockZ())) {
+            // Even on the same map, a returning ghost may have logged out above a pit or inside a wall.
+            boolean reviving = PartyDeath.revivalDue(player);
+            if (!reviving && player.level() == level && m.covers(player.getBlockX(), player.getBlockZ())) {
                 if (saved != null && saved.valid(m) && m.cellX(player.getBlockX()) == saved.x
                         && m.cellY(player.getBlockZ()) == saved.y) MapWorld.arrived(player, m, saved.x, saved.y);
                 return;
             }
             Point point = near != null ? near : saved;
+            if (reviving && near == null && level.dimension() == MapWorld.WONDERLAND && arena == 0) {
+                var rest = PartyDeath.Rest.get(level.getServer());
+                if (rest.on(level) && m.covers(rest.pos().getX(), rest.pos().getZ())) {
+                    var fire = new Point(destination, m.cellX(rest.pos().getX()), m.cellY(rest.pos().getZ()), player.getYRot());
+                    if (fire.valid(m)) point = fire;
+                }
+            }
             if (point == null || !point.valid(m)) point = entrance(m);
             if (point != null && MapWorld.moveOne(player, level, m, point.x, point.y, point.yaw)) {
                 if (saved == null || !saved.valid(m)) set(point);

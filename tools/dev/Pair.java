@@ -223,7 +223,20 @@ final class Pair {
                     check(p.level().dimension() == MapWorld.WONDERLAND && map.covers(p.getBlockX(), p.getBlockZ()), "map 2");
                 check(PartyDeath.ghost(g) && g.isSpectator(), "ghost after transfer");
                 check(state.var(11) == 1 && state.count('i', 273) == 1, "no duplicate progression or loot");
+                g.teleportTo(g.getX(), h.getY() + 8, g.getZ());
                 signal("victoryVerified");
+            }
+            case 11 -> {
+                if (g != null || !seen("leftAir")) return false;
+                PartyDeath.rested(h); // Isolate rest semantics without opening another travel menu.
+                signal("afterRest");
+            }
+            case 12 -> {
+                if (g == null) return false;
+                check(!PartyDeath.ghost(g) && !g.isSpectator(), "offline rest did not revive guest");
+                check(g.level() == h.level() && g.distanceToSqr(h) < 2.25, "revived at spectator coordinates");
+                check(state.var(11) == 1 && state.count('i', 273) == 1, "duplicate rewards on revival");
+                signal("revived");
             }
             default -> { return false; }
         }
@@ -289,7 +302,14 @@ final class Pair {
                 signal("guest2");
             }
             case 15 -> {
-                if (age < 20 || !seen("victoryVerified")) return false;
+                if (age < 25 || !seen("victoryVerified")) return false;
+                disconnect(mc);
+                signal("leftAir");
+            }
+            case 17 -> {
+                if (age < 40 || !seen("revived") || id != 2) return false;
+                check(!mc.player.isSpectator(), "client still a ghost after rest");
+                DevShotClient.shot(mc, "revived");
                 signal("guestDone");
                 mc.stop();
             }
@@ -303,8 +323,9 @@ final class Pair {
         age++;
         if (age % 200 == 0) LogUtils.getLogger().info("PAIR waiting phase {} screen {} message {}", phase,
                 mc.screen == null ? "-" : mc.screen.getClass().getSimpleName(), StoryPayload.received);
-        if (!host && (phase == 0 || phase == 6 || phase == 10)) {
-            String ready = phase == 0 ? "local" : phase == 6 ? "host52" : victory ? "returnVictory" : "death";
+        if (!host && (phase == 0 || phase == 6 || phase == 10 || (victory && phase == 16))) {
+            String ready = phase == 0 ? "local" : phase == 6 ? "host52"
+                    : phase == 16 ? "afterRest" : victory ? "returnVictory" : "death";
             if (!(mc.screen instanceof TitleScreen) || mc.getOverlay() != null || !seen(ready)) return;
             connect(mc);
             phase++; age = 0;

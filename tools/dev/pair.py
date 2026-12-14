@@ -160,11 +160,11 @@ try:
         frames['Host'].append('death')
         frames['Guest'].extend(['readDeath', 'answerDeath', 'library'])
     if options.victory:
-        for key in ['ghost52', 'boss184', 'leftVictory', 'ghostRejoined', 'victoryVerified']:
+        for key in ['ghost52', 'boss184', 'leftVictory', 'ghostRejoined', 'victoryVerified', 'leftAir', 'afterRest', 'revived']:
             if not (root / key).exists():
                 raise RuntimeError(f'Missing victory checkpoint: {key}')
         frames['Host'].append('victory')
-        frames['Guest'].extend(['ghostVictory', 'ghostRejoined', 'ghost2'])
+        frames['Guest'].extend(['ghostVictory', 'ghostRejoined', 'ghost2', 'revived'])
     for role, shots in frames.items():
         for shot in shots:
             png = root / role / 'run/screenshots' / ('bs2mc_' + shot + '.png')

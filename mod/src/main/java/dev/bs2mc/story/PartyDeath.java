@@ -175,6 +175,11 @@ public final class PartyDeath {
         }
     }
 
+    /** Check before PartyPosition accepts the saved coordinates of a flying spectator. */
+    public static boolean revivalDue(ServerPlayer p) {
+        return ghost(p) && Rest.get(p.level().getServer()).revival > p.getPersistentData().getLongOr(FALLEN_AT, 0);
+    }
+
     /** A disconnect is not a revival. A rest or wipe that happened while offline still counts. */
     public static void loggedIn(ServerPlayer player) {
         Rest rest = Rest.get(player.level().getServer());
@@ -183,7 +188,7 @@ public final class PartyDeath {
             StoryRunner.resumeWipe();
         if (ghost(player)) {
             if (downed(player)) standUp(player);
-            if (rest.revival > player.getPersistentData().getLongOr(FALLEN_AT, 0)) revive(player);
+            if (revivalDue(player)) revive(player);
             else if (!player.isSpectator()) player.setGameMode(GameType.SPECTATOR);
         } else if (downed(player)) crawl(player, true);
     }
@@ -464,6 +469,10 @@ public final class PartyDeath {
             this.pos = pos.immutable();
             this.yaw = yaw;
             revived();
+        }
+
+        public boolean on(ServerLevel level) {
+            return level.dimension().identifier().equals(dimension);
         }
 
         public BlockPos pos() {

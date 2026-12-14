@@ -884,22 +884,27 @@ public final class StoryRunner {
 
     private static boolean canAnswer(ServerPlayer p) {
         return p != null && p.level().dimension() == MapWorld.WONDERLAND && p.isAlive()
-                && !p.isSpectator() && !PartyDeath.downed(p);
+                && !p.isSpectator() && !PartyDeath.ghost(p) && !PartyDeath.downed(p);
+    }
+
+    // A fallen party member follows the story, but never owns input. Vanilla spectators stay outside it.
+    private static boolean readsStory(ServerPlayer p) {
+        return p.level().dimension() == MapWorld.WONDERLAND && (!p.isSpectator() || PartyDeath.ghost(p));
     }
 
     /** A new reader sees the unfinished message. With no owner the next tick assigns one and sends it once. */
     public static void joined(ServerPlayer p) {
-        if (shown == null || current == null || !current.awaiting() || p.isSpectator()) return;
-        if (p.level().dimension() == MapWorld.WONDERLAND && canAnswer(ownerPlayer(p.level().getServer()))) sendOne(p, shown);
+        if (shown == null || current == null || !current.awaiting() || !readsStory(p)) return;
+        if (canAnswer(ownerPlayer(p.level().getServer()))) sendOne(p, shown);
     }
 
     private static void sendOne(ServerPlayer p, StoryPayload base) {
         if (p.connection.hasChannel(StoryPayload.TYPE))
-            PacketDistributor.sendToPlayer(p, base.forReader(p.getUUID().equals(owner), base.prompt()));
+            PacketDistributor.sendToPlayer(p, base.forReader(p.getUUID().equals(owner) && canAnswer(p), base.prompt()));
     }
 
     private static void sendAll(MinecraftServer server, StoryPayload base) {
-        for (ServerPlayer p : party(server)) sendOne(p, base);
+        for (ServerPlayer p : server.getPlayerList().getPlayers()) if (readsStory(p)) sendOne(p, base);
     }
 
     // ---- the bonfires: the game's bonfire event, the travel list --------------------------------------------------
