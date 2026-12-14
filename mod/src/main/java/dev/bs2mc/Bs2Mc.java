@@ -6,6 +6,7 @@ import dev.bs2mc.combat.PlayerCombat;
 import dev.bs2mc.combat.TelegraphData;
 import dev.bs2mc.command.Bs2Commands;
 import dev.bs2mc.dev.DevShot;
+import dev.bs2mc.diagnostics.PerformanceLog;
 import dev.bs2mc.entity.Bs2Enemy;
 import dev.bs2mc.item.KnightSwordItem;
 import dev.bs2mc.net.EvadePayload;
@@ -113,6 +114,11 @@ public class Bs2Mc {
             }).build());
 
     public Bs2Mc(IEventBus modEventBus, ModContainer modContainer) {
+        if (PerformanceLog.ENABLED) {
+            var version = net.neoforged.fml.loading.FMLLoader.getCurrent().getVersionInfo();
+            PerformanceLog.start(net.neoforged.fml.loading.FMLPaths.GAMEDIR.get().resolve("logs"),
+                    modContainer.getModInfo().getVersion().toString(), version.mcVersion(), version.neoForgeVersion());
+        }
         modContainer.registerConfig(ModConfig.Type.COMMON, Bs2Config.SPEC);
         BLOCKS.register(modEventBus);
         ITEMS.register(modEventBus);

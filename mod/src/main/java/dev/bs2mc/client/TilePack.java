@@ -1,6 +1,7 @@
 package dev.bs2mc.client;
 
 import dev.bs2mc.Bs2Mc;
+import dev.bs2mc.diagnostics.PerformanceLog;
 import dev.bs2mc.data.Bs2Game;
 import dev.bs2mc.data.GameFiles;
 import dev.bs2mc.data.TilesetData;
@@ -42,13 +43,18 @@ public final class TilePack {
     /** The pack finder: called each time Minecraft looks for packs (start-up, F3+T). */
     public static void load(Consumer<Pack> out) {
         ClientVox.clear();                              // (F3+T: maps voxelized again are read again)
+        PerformanceLog.record("tile_pack_begin", "");
         Path root = write();
-        if (root == null) return;
+        if (root == null) {
+            PerformanceLog.record("tile_pack_end", "available=false");
+            return;
+        }
         Pack pack = Pack.readMetaAndCreate(
                 new PackLocationInfo("bs2mc_game_tiles", Component.literal("BLACK SOULS II tiles"), PackSource.BUILT_IN, Optional.empty()),
                 new PathPackResources.PathResourcesSupplier(root), PackType.CLIENT_RESOURCES,
                 new PackSelectionConfig(true, Pack.Position.TOP, false));
         if (pack != null) out.accept(pack);
+        PerformanceLog.record("tile_pack_end", "available=%s", pack != null);
     }
 
     /**
@@ -87,6 +93,11 @@ public final class TilePack {
         TileCache.Result result = cache.update(TilePack::copyHalf);
         LOGGER.info("BS2: tile pack wrote {} files with {} workers in {} ms, removed {}, cleanup/index={} ms, total={} ms",
                 result.written(), result.workers(), result.writeMs(), result.removed(), result.cleanupMs(), (System.nanoTime() - start) / 1_000_000);
+        PerformanceLog.record("tile_cache",
+                "maps=%d/%d source_pixels=%d detail=%s vox_ms=%d scan_ms=%d png_headers=%d/%d png_ms=%d written=%d workers=%d write_ms=%d removed=%d cleanup_ms=%d missing=%d total_ms=%d",
+                readable, found, cache.sourcePixels, cache.half ? "half" : "full", mapMs, cache.scanMs, cache.headersRead,
+                cache.pictures, cache.headersMs, result.written(), result.workers(), result.writeMs(), result.removed(),
+                result.cleanupMs(), Math.max(0, want.size() - cache.pictures), (System.nanoTime() - start) / 1_000_000);
         int n = cache.pictures;
         long pixels = result.pixels();
         LOGGER.info("BS2: {} pictures of voxelized maps in the pack ({} Mpx{})", n, pixels / 1_000_000, cache.half ? ", half detail: tileDetail in bs2mc-client.toml" : "");
@@ -213,6 +224,7 @@ public final class TilePack {
             return root;
         } catch (IOException | RuntimeException e) {
             LOGGER.error("Could not write the BS2 tiles pack", e);
+            PerformanceLog.record("resource_error", "stage=tile_pack type=%s", e.getClass().getSimpleName());
             return null;
         }
     }

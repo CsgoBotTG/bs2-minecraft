@@ -8,6 +8,7 @@ import dev.bs2mc.data.Bs2Game;
 import dev.bs2mc.data.EnemyData;
 import dev.bs2mc.data.GameFiles;
 import dev.bs2mc.data.Pictures;
+import dev.bs2mc.diagnostics.PerformanceLog;
 import java.io.IOException;
 import java.util.List;
 import net.minecraft.core.particles.ParticleTypes;
@@ -507,7 +508,9 @@ public class Bs2Enemy extends Monster {
 
     /** Enemy Transform (336): another of the game's enemies, the same share of its HP left. */
     public void transform(int enemyId) {
+        int oldId = enemyId();
         if (setEnemy(enemyId, false)) {
+            PerformanceLog.record("enemy_transform", "from=%d to=%d tick=%d", oldId, enemyId, level().getGameTime());
             releasedBlow();
             pending = null; // a queued skill belongs to the old form
             plan = null;

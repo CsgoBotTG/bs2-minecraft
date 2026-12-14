@@ -6,6 +6,7 @@ import com.mojang.blaze3d.textures.FilterMode;
 import com.mojang.logging.LogUtils;
 import dev.bs2mc.Bs2Mc;
 import dev.bs2mc.data.Bs2Game;
+import dev.bs2mc.diagnostics.PerformanceLog;
 import dev.bs2mc.data.GameFiles;
 import dev.bs2mc.data.Pictures;
 import java.io.IOException;
@@ -142,6 +143,7 @@ public final class BattlerTextures {
         String path = files == null ? null : files.find(folder, battler, ".png");
         if (path == null) {
             LOGGER.warn("Enemy picture {} not found ({})", battler, files == null ? Bs2Game.problem() : files.dir);
+            PerformanceLog.resourceIssue("missing_texture", folder, battler);
             return MissingTextureAtlasSprite.getLocation();
         }
         try {
@@ -159,6 +161,7 @@ public final class BattlerTextures {
             return id;
         } catch (IOException | RuntimeException e) {
             LOGGER.warn("Could not load enemy picture {}", path, e);
+            PerformanceLog.resourceIssue("texture_error", folder, battler);
             return MissingTextureAtlasSprite.getLocation();
         }
     }

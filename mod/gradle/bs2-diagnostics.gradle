@@ -1,0 +1,63 @@
+// Applied from settings only to diagnostic builds with the configuration cache disabled.
+def id = java.util.UUID.randomUUID().toString().replace('-', '').substring(0, 12)
+def logName = "bs2-performance-${System.currentTimeMillis()}-${id}.log"
+def file = new File(settingsDir, "run/logs/${logName}")
+gradle.ext.bs2PerformanceFile = logName
+
+def begin = System.nanoTime()
+def taskStarts = new java.util.concurrent.ConcurrentHashMap<String, Long>()
+def taskDurations = new java.util.concurrent.ConcurrentHashMap<String, Long>()
+def outputLock = new Object()
+def writeEvent = { String event, String details ->
+    synchronized (outputLock) {
+        try {
+            file.parentFile.mkdirs()
+            if (file.length() < 1024 * 1024 - 512) {
+                def ms = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - begin)
+                file.append("${java.time.Instant.now()} gradle_ms=${ms} ${event} ${details}\n", 'UTF-8')
+            }
+        } catch (IOException ignored) {
+            // Diagnostics must not prevent the build or game from running.
+        }
+    }
+}
+
+writeEvent('gradle_settings', "version=${gradle.gradleVersion}")
+gradle.beforeProject { project ->
+    project.configurations.configureEach { configuration ->
+        if (configuration.name in ['compileClasspath', 'runtimeClasspath', 'testRuntimeClasspath']) {
+            def dependencyStarted = 0L
+            configuration.incoming.beforeResolve {
+                dependencyStarted = System.nanoTime()
+                writeEvent('gradle_dependencies_begin', "configuration=${configuration.name}")
+            }
+            configuration.incoming.afterResolve {
+                def elapsed = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - dependencyStarted)
+                writeEvent('gradle_dependencies_end', "configuration=${configuration.name} elapsed_ms=${elapsed}")
+            }
+        }
+    }
+}
+gradle.taskGraph.whenReady {
+    writeEvent('gradle_tasks_ready', '')
+}
+gradle.taskGraph.beforeTask { task ->
+    taskStarts.put(task.path, System.nanoTime())
+    writeEvent('gradle_task_begin', "task=${task.name}")
+}
+gradle.taskGraph.afterTask { task, state ->
+    def started = taskStarts.remove(task.path)
+    def elapsed = started == null ? -1 : java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
+    def result = state.failure != null ? 'failed' : state.skipMessage == 'FROM-CACHE' ? 'from_cache' :
+            state.upToDate ? 'up_to_date' : state.skipped ? 'skipped' : 'completed'
+    if (elapsed >= 0 && result != 'skipped' && result != 'up_to_date') taskDurations.put(task.name, elapsed)
+    writeEvent('gradle_task_end', "task=${task.name} elapsed_ms=${elapsed} result=${result}")
+}
+
+gradle.buildFinished { result ->
+    // The run task includes time spent in the game and is not a build bottleneck.
+    def slowest = taskDurations.findAll { name, elapsed -> !name.startsWith('run') }
+            .entrySet().sort { first, second -> second.value <=> first.value }.take(3)
+            .collect { entry -> "${entry.key}:${entry.value}" }.join(',')
+    writeEvent('gradle_summary', "success=${result.failure == null} slow_tasks_ms=${slowest}")
+}

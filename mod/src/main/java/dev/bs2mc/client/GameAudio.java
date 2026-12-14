@@ -1,6 +1,7 @@
 package dev.bs2mc.client;
 
 import dev.bs2mc.data.Bs2Game;
+import dev.bs2mc.diagnostics.PerformanceLog;
 import dev.bs2mc.data.GameFiles;
 import dev.bs2mc.net.AudioPayload;
 import net.minecraft.client.Minecraft;
@@ -171,6 +172,7 @@ public final class GameAudio {
         if (ogg != null || wav != null) return true;
         if (missing.add(kind + "/" + name)) {
             String other = files == null ? null : files.find("Audio/" + folder(kind), name, ".mp3", ".m4a", ".mid", ".midi");
+            PerformanceLog.resourceIssue(other == null ? "missing_audio" : "unsupported_audio", folder(kind), name);
             if (other != null) LOGGER.warn("BS2 audio: {} is not played (only .ogg and .wav are)", other);
             else LOGGER.warn("BS2 audio: no Audio/{}/{} in the game or the RTP (.ogg or .wav; {})", folder(kind), name, files);
         }

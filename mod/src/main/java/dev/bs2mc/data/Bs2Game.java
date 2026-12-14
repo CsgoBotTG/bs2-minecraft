@@ -2,6 +2,7 @@ package dev.bs2mc.data;
 
 import com.mojang.logging.LogUtils;
 import dev.bs2mc.Bs2Config;
+import dev.bs2mc.diagnostics.PerformanceLog;
 import java.io.IOException;
 import java.util.List;
 import org.slf4j.Logger;
@@ -35,12 +36,18 @@ public final class Bs2Game {
     public static synchronized GameFiles files() {
         if (!tried) {
             tried = true;
+            long started = PerformanceLog.active() ? System.nanoTime() : 0;
+            PerformanceLog.record("game_data_begin", "");
             try {
                 files = GameFiles.open(Bs2Config.gameDir(), Bs2Config.rtpDir());
                 LOGGER.info("BLACK SOULS II found: {}", files);
             } catch (IOException e) {
                 problem = e.getMessage();
                 LOGGER.warn("BLACK SOULS II not available: {} (set gameDir in config/bs2mc-common.toml)", problem);
+                PerformanceLog.record("resource_error", "stage=game_data type=%s", e.getClass().getSimpleName());
+            } finally {
+                if (started != 0) PerformanceLog.record("game_data_end", "available=%s elapsed_ms=%d",
+                        files != null, (System.nanoTime() - started) / 1_000_000);
             }
         }
         return files;

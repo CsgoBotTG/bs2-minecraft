@@ -1,6 +1,7 @@
 package dev.bs2mc.map;
 
 import dev.bs2mc.Bs2Mc;
+import dev.bs2mc.diagnostics.PerformanceLog;
 import dev.bs2mc.story.StoryData;
 import dev.bs2mc.story.StoryState;
 import java.io.IOException;
@@ -42,7 +43,17 @@ public final class MapWorld {
     /** The map in Wonderland, built now if it is not there yet. */
     public static MapLayout ensure(ServerLevel level, int mapId) throws IOException {
         for (MapLayout m : MapPlacements.get(level).maps()) if (m.mapId() == mapId && MapBuilder.current(m)) return m;
-        return MapBuilder.build(level, mapId, corner(mapId));
+        long started = PerformanceLog.active() ? System.nanoTime() : 0;
+        PerformanceLog.record("map_build_begin", "map=%d", mapId);
+        boolean built = false;
+        try {
+            MapLayout layout = MapBuilder.build(level, mapId, corner(mapId));
+            built = true;
+            return layout;
+        } finally {
+            if (started != 0) PerformanceLog.record("map_build_end", "map=%d built=%s elapsed_ms=%d",
+                    mapId, built, (System.nanoTime() - started) / 1_000_000);
+        }
     }
 
     /** The opening map can be empty space: its autorun fades out and transfers to the real prologue. */
@@ -96,11 +107,14 @@ public final class MapWorld {
         };
         com.mojang.logging.LogUtils.getLogger().info("BS2: party to map {} cell {},{}", mapId, cx, cy);
         var players = level.getServer().getPlayerList().getPlayers();
+        long started = PerformanceLog.active() ? System.nanoTime() : 0;
         boolean all = !players.isEmpty();
         for (ServerPlayer p : players) {
             if (!moveOne(p, level, m, cx, cy, dir == 0 ? p.getYRot() : yaw, dir == 0 ? p.getXRot() : 0)) all = false;
         }
         if (all) PartyPosition.get(level.getServer()).remember(m, cx, cy, dir == 0 ? players.getFirst().getYRot() : yaw);
+        if (started != 0) PerformanceLog.record("map_transfer", "map=%d players=%d success=%s elapsed_ms=%d",
+                mapId, players.size(), all, (System.nanoTime() - started) / 1_000_000);
         return all;
     }
 

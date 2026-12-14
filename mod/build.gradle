@@ -102,7 +102,13 @@ neoForge {
             // Dev runs read the repository's own copy of the game (../gamedata); players set gameDir in the config instead.
             systemProperty 'bs2mc.gameDir', file('../gamedata').absolutePath
             systemProperty 'bs2mc.mapsDir', file(project.findProperty('bs2MapsDir') ?: '../out/maps').absolutePath
-            if (project.findProperty('bs2Diagnostics') == 'true') systemProperty 'bs2mc.clientDiagnostics', 'true'
+            if (project.findProperty('bs2Diagnostics') == 'true') {
+                systemProperty 'bs2mc.clientDiagnostics', 'true'
+                systemProperty 'bs2mc.diagnosticsFromGradle', 'true'
+                if (name in ['client', 'clientShot', 'server'] && gradle.ext.has('bs2PerformanceFile')) {
+                    systemProperty 'bs2mc.performanceFile', gradle.ext.bs2PerformanceFile
+                }
+            }
             // file names of the game are Japanese: without a UTF-8 locale (bare Linux containers) Java cannot open them
             environment 'LC_ALL', 'C.UTF-8'
             // Recommended logging data for a userdev environment

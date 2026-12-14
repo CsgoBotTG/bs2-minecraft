@@ -1,6 +1,7 @@
 package dev.bs2mc.story;
 
 import dev.bs2mc.Bs2Mc;
+import dev.bs2mc.diagnostics.PerformanceLog;
 import dev.bs2mc.entity.Bs2Enemy;
 import dev.bs2mc.map.MapLayout;
 import net.minecraft.server.level.ServerLevel;
@@ -195,6 +196,8 @@ final class StoryBattle implements Interpreter.Battle {
             if (saved != null) state.setBattle(saved.defeated(index, e.enemyId()));
         });
         if (!level.addFreshEntity(e)) return null;
+        PerformanceLog.record("story_enemy_spawn", "enemy=%d member=%d boss=%s tick=%d",
+                m.enemyId(), index, boss, level.getGameTime());
         if (host != null && m.hidden()) {
             BattleCheckpoint saved = host.state().battle();
             if (saved != null && !saved.revealed().contains(index)) host.state().setBattle(saved.revealed(index));

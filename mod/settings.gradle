@@ -7,3 +7,7 @@ pluginManagement {
 plugins {
     id 'org.gradle.toolchains.foojay-resolver-convention' version '1.0.0'
 }
+
+if (providers.gradleProperty('bs2Diagnostics').orNull == 'true' && !gradle.startParameter.configurationCacheRequested) {
+    apply from: 'gradle/bs2-diagnostics.gradle'
+}
