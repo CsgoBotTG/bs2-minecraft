@@ -6,8 +6,11 @@ import dev.bs2mc.data.Bs2Game;
 import dev.bs2mc.data.GameFiles;
 import dev.bs2mc.data.RObject;
 import dev.bs2mc.data.SkillData;
+import dev.bs2mc.data.StateData;
 import dev.bs2mc.entity.Bs2Enemy;
+import dev.bs2mc.item.KnightSwordItem;
 import dev.bs2mc.net.MenuPayload;
+import dev.bs2mc.story.PartyDeath;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
@@ -19,6 +22,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -52,9 +56,17 @@ public final class Skills {
     private static final Pattern COOL = Pattern.compile("<クールタイム:(\\d+)>");
 
     private static List<?> raw;
-    private static final Map<UUID, List<Integer>> OPEN = new HashMap<>();
+    private static final Map<UUID, Open> OPEN = new HashMap<>();
     private static final Map<UUID, Map<Integer, Long>> COOLING = new HashMap<>();
-    private record Armed(int skill, long until) {}
+    record Armed(int skill, long until, int main, int off) {
+        static Armed on(Hero.Data d, int id, long now) {
+            return new Armed(id, now + Math.round(ARMED_SECONDS * 20), d.weapon(), d.equip(1));
+        }
+
+        boolean valid(Hero.Data d, List<Integer> available, long now) {
+            return now < until && main == d.weapon() && off == d.equip(1) && available.contains(skill);
+        }
+    }
     private static final Map<UUID, Armed> ARMED = new HashMap<>();
 
     /** The game's skill {@code id} as it is in the database (mp_cost, stype_id, occasion...), or null. */
@@ -78,11 +90,15 @@ public final class Skills {
     /** The ids of the skills {@code p}'s hero has now, in id order. */
     public static List<Integer> known(ServerPlayer p) {
         Hero.Data d = Hero.of(p);
+        return known(d, sources(d));
+    }
+
+    private static List<Integer> known(Hero.Data d, List<RObject> sources) {
         TreeSet<Integer> out = new TreeSet<>();
         RObject cls = Hero.dbClass(d.actor());
         if (cls != null) for (Object o : cls.list("learnings"))
             if (o instanceof RObject l && l.i("level") <= d.level()) out.add(l.i("skill_id"));
-        for (RObject s : sources(p)) if (s != null) for (Object o : s.list("features"))
+        for (RObject s : sources) if (s != null) for (Object o : s.list("features"))
             if (o instanceof RObject f && f.i("code") == 43) out.add(f.i("data_id"));
         out.addAll(d.learned());
         out.removeAll(d.forgotten());
@@ -91,9 +107,35 @@ public final class Skills {
         return List.copyOf(out);
     }
 
+    /** A sealed skill is still learned, but must not be cast via either the menu or the quick key.
+     * E.g. the hunter's silver pistol grants 20 and seals 13 and 16. VX Ace features 42 (type) and 44 (skill). */
+    static List<Integer> available(Hero.Data d, Collection<StateData> states) {
+        var sources = sources(d);
+        var sealed = new TreeSet<Integer>();
+        var types = new TreeSet<Integer>();
+        for (RObject source : sources) if (source != null) for (Object o : source.list("features")) {
+            if (!(o instanceof RObject f)) continue;
+            if (f.i("code") == 44) sealed.add(f.i("data_id"));
+            if (f.i("code") == 42) types.add(f.i("data_id"));
+        }
+        for (var state : states) for (var f : state.features()) {
+            if (f.code() == 44) sealed.add(f.dataId());
+            if (f.code() == 42) types.add(f.dataId());
+        }
+        return known(d, sources).stream().filter(id -> !sealed.contains(id) && !types.contains(raw(id).i("stype_id"))
+                && raw(id).i("occasion") != 3).toList();
+    }
+
+    private static List<Integer> available(ServerPlayer p) {
+        return available(Hero.of(p), PlayerStates.states(p));
+    }
+
     /** What gives the hero features: actor, class, the equipment, the covenant's spirit (VX Ace feature_objects). */
     static List<RObject> sources(ServerPlayer p) {
-        Hero.Data d = Hero.of(p);
+        return sources(Hero.of(p));
+    }
+
+    private static List<RObject> sources(Hero.Data d) {
         List<RObject> sources = new ArrayList<>();
         sources.add(Hero.dbActor(d.actor()));
         sources.add(Hero.dbClass(d.actor()));
@@ -156,7 +198,7 @@ public final class Skills {
     }
 
     /** Is it a blow on one enemy that rides on the weapon (VR isWeaponArt), or Break (adds state 7 or 8)? */
-    static boolean weaponArt(RObject s) {
+    static boolean weaponArt(RObject s, Hero.Data d) {
         int scope = s.i("scope");
         if (scope != 1 && scope != 3) return false;
         for (Object o : s.list("effects"))
@@ -165,7 +207,19 @@ public final class Skills {
         int type = dmg == null ? 0 : dmg.i("type");
         if (type != 1 && type != 5) return false;
         if (s.i("hit_type") == 1) return true;
-        return s.i("hit_type") == 0 && dmg.s("formula").matches(".*\\b(a\\.atk|b\\.def)\\b.*");
+        // A sure hit may have a fixed value instead of an ATK formula (e.g. skills 343–345).
+        return s.i("hit_type") == 0 && (dmg.s("formula").matches(".*\\b(a\\.atk|b\\.def)\\b.*")
+                || grant(d, s.i("id")) != null);
+    }
+
+    /** VX Ace feature 43 on the currently equipped weapon or off hand. */
+    static RObject grant(Hero.Data d, int id) {
+        for (int k = 0; k < 2; k++) {
+            RObject item = Hero.dbItem(k == 0 ? 'w' : 'a', d.equip(k));
+            if (item != null) for (Object o : item.list("features"))
+                if (o instanceof RObject f && f.i("code") == 43 && f.i("data_id") == id) return item;
+        }
+        return null;
     }
 
     static boolean onEnemies(RObject s) {
@@ -175,92 +229,165 @@ public final class Skills {
 
     // ---- the menu ---------------------------------------------------------------------------------------------------
 
-    public static void open(ServerPlayer p) {
-        OPEN.put(p.getUUID(), known(p));
-        send(p);
+    private static final int EDIT = -1, SAVE = -2, AUTO = -3;
+    private record Open(Menus.View<Integer> view, List<Integer> available, List<Integer> draft) {}
+
+    private static boolean canAct(ServerPlayer p) {
+        return p.isAlive() && !p.isSpectator() && !PartyDeath.ghost(p) && !PartyDeath.downed(p);
     }
 
-    private static void send(ServerPlayer p) {
-        List<Integer> list = OPEN.get(p.getUUID());
-        if (list == null) return;
+    private static String text(String key) {
+        return Component.translatable("screen.bs2mc.skills_" + key).getString();
+    }
+
+    public static void open(ServerPlayer p) {
+        if (canAct(p)) send(p, available(p), null);
+    }
+
+    /** Null draft means normal casting. An editor only becomes persistent on Save or Default. */
+    private static void send(ServerPlayer p, List<Integer> available, List<Integer> draft) {
+        boolean edit = draft != null;
+        var data = p.getPersistentData();
+        List<Integer> order = edit ? draft : SkillOrder.choices(data, available);
+        List<MenuPayload.Entry> rows = new ArrayList<>();
+        List<Integer> actions = new ArrayList<>();
+        if (edit) {
+            rows.add(new MenuPayload.Entry(text("save"), text("edit_help"), Integer.toString(order.size()), !order.isEmpty(), false));
+            actions.add(order.isEmpty() ? null : SAVE);
+            rows.add(new MenuPayload.Entry(text("auto"), text("auto_help"), "", true, false));
+            actions.add(AUTO);
+        } else {
+            rows.add(new MenuPayload.Entry(text("edit"), text("edit_help"),
+                    SkillOrder.custom(data) ? Integer.toString(order.size()) : text("all"), true, false));
+            actions.add(EDIT);
+        }
         int mp = Hero.mp(p);
-        Armed armed = ARMED.get(p.getUUID());
-        List<MenuPayload.Entry> e = new ArrayList<>();
-        for (int id : list) {
+        Armed armed = currentArm(p, available);
+        for (int id : available) {
             RObject s = raw(id);
             double cd = cooling(p, id);
             int cost = s.i("mp_cost");
+            int slot = edit || SkillOrder.custom(data) ? order.indexOf(id) + 1 : 0;
+            String name = (slot > 0 ? slot + ". " : "") + s.s("name");
             String right = (cost > 0 ? cost + " MP" : "") + (cd > 0 ? String.format("  %.1fs", cd) : "")
                     + (armed != null && armed.skill == id ? "  ⚔" : "");
-            boolean ok = s.i("occasion") != 3 && mp >= cost && cd <= 0;
-            e.add(new MenuPayload.Entry(s.s("name"), s.s("description").replace("\r", "").replace('\n', ' '), right.trim(), ok, false));
+            RObject source = grant(Hero.of(p), id);
+            String about = (source == null ? "" : source.s("name") + " • ")
+                    + (weaponArt(s, Hero.of(p)) ? text("blade") + " • " : "")
+                    + s.s("description").replace("\r", "").replace('\n', ' ');
+            boolean ok = edit || (mp >= cost && cd <= 0);
+            rows.add(new MenuPayload.Entry(name, about, right.trim(), ok, false));
+            actions.add(ok ? id : null);
         }
-        if (e.isEmpty()) e.add(new MenuPayload.Entry(Component.translatable("screen.bs2mc.skills_none").getString(), "", "", false, false));
-        int[] ps = Hero.params(p);
-        PacketDistributor.sendToPlayer(p, new MenuPayload("skills", Component.translatable("screen.bs2mc.skills").getString(),
-                "MP " + mp + " / " + ps[1], e));
+        if (available.isEmpty()) {
+            rows.add(new MenuPayload.Entry(text("none"), "", "", false, false));
+            actions.add(null);
+        }
+        var view = Menus.View.create("skills", actions);
+        OPEN.put(p.getUUID(), new Open(view, available, draft));
+        String title = edit ? text("edit") : Component.translatable("screen.bs2mc.skills").getString();
+        String footer = edit ? text("edit_hint") : "MP " + mp + " / " + Hero.params(p)[1];
+        PacketDistributor.sendToPlayer(p, new MenuPayload(view.token(), title, footer, rows));
     }
 
-    /** A pick: index in the list, -2 opens, below 0 closes. Using a skill closes the menu (it is used in the world). */
-    public static void pick(ServerPlayer p, int index) {
-        if (index == -2) { open(p); return; }
-        List<Integer> list = OPEN.get(p.getUUID());
-        if (list == null) return;
-        if (index < 0 || index >= list.size()) { OPEN.remove(p.getUUID()); return; }
-        setQuick(p, list.get(index));                   // (the one picked is the quick spell from now on)
-        if (use(p, list.get(index))) {
+    static void leave(ServerPlayer p) {
+        OPEN.remove(p.getUUID());
+        ARMED.remove(p.getUUID());
+        SHOWN.remove(p.getUUID());
+    }
+
+    /** A replayed index must not apply a different skill, commit a draft or close a newer menu. */
+    static void pick(ServerPlayer p, String kind, int index) {
+        var menu = OPEN.get(p.getUUID());
+        if (menu == null || !menu.view.token().equals(kind)) return;
+        if (index < 0 || !canAct(p)) { OPEN.remove(p.getUUID()); return; }
+        Integer action = menu.view.pick(kind, index);
+        if (action == null) return;
+        var data = p.getPersistentData();
+        var available = available(p);
+        if (!menu.available.equals(available)) { send(p, available, null); return; }
+        if (action == EDIT) {
+            send(p, available, SkillOrder.custom(data) ? SkillOrder.choices(data, available) : List.of());
+            return;
+        }
+        if (menu.draft != null) {
+            if (action == AUTO) SkillOrder.automatic(data);
+            else if (action == SAVE) {
+                if (!SkillOrder.save(data, menu.draft, available)) return;
+            } else {
+                send(p, available, SkillOrder.toggle(menu.draft, action));
+                return;
+            }
+            sendQuick(p);
+            send(p, available, null);
+            return;
+        }
+        if (SkillOrder.choices(data, available).contains(action)) SkillOrder.select(data, action);
+        if (use(p, action)) {
             OPEN.remove(p.getUUID());
-            PacketDistributor.sendToPlayer(p, new MenuPayload("close", "", "", List.of()));
+            PacketDistributor.sendToPlayer(p, new MenuPayload("skills", "", "", List.of()));
         } else {
-            send(p);
+            open(p);
         }
-    }
-
-    // ---- the quick spell (keys Z: use, X: the next one) - as a souls game's attuned spell, no menu in a fight ----------
-
-    private static final String QUICK = "bs2mc_quick_skill";
-    private static final Map<UUID, String> SHOWN = new HashMap<>();
-
-    /** The quick spell: the one set, if still known; else the first known; 0 none. */
-    public static int quick(ServerPlayer p) {
-        List<Integer> k = known(p);
-        int id = p.getPersistentData().getIntOr(QUICK, 0);
-        return k.contains(id) ? id : k.isEmpty() ? 0 : k.get(0);
-    }
-
-    static void setQuick(ServerPlayer p, int id) {
-        p.getPersistentData().putInt(QUICK, id);
         sendQuick(p);
     }
 
-    /** Key X: the next known skill (dir +1) or the one before (-1). */
+    // ---- the quick spell (keys Z: use, X: next, Shift+X: previous) ---------------------------------------------------
+
+    private static final Map<UUID, String> SHOWN = new HashMap<>();
+
+    private static int quick(ServerPlayer p, List<Integer> available, int offset) {
+        var data = p.getPersistentData();
+        return SkillOrder.at(data, SkillOrder.choices(data, available), offset);
+    }
+
+    public static int quick(ServerPlayer p) {
+        return quick(p, available(p), 0);
+    }
+
+    private static void empty(ServerPlayer p) {
+        p.sendSystemMessage(Component.translatable(SkillOrder.custom(p.getPersistentData())
+                ? "screen.bs2mc.skills_unavailable" : "screen.bs2mc.skills_none"), true);
+    }
+
     public static void cycle(ServerPlayer p, int dir) {
-        List<Integer> k = known(p);
-        if (k.isEmpty()) { p.sendSystemMessage(Component.translatable("screen.bs2mc.skills_none"), true); return; }
-        int at = Math.max(0, k.indexOf(quick(p)));
-        setQuick(p, k.get(Math.floorMod(at + (dir < 0 ? -1 : 1), k.size())));
+        if (!canAct(p)) return;
+        int id = quick(p, available(p), dir < 0 ? -1 : 1);
+        if (id == 0) { empty(p); return; }
+        SkillOrder.select(p.getPersistentData(), id);
+        sendQuick(p);
         p.level().playSound(null, p.blockPosition(), SoundEvents.UI_BUTTON_CLICK.value(), SoundSource.PLAYERS, 0.3F, 1.6F);
     }
 
-    /** Key Z: the quick spell, now. */
     public static void castQuick(ServerPlayer p) {
+        if (!canAct(p)) return;
         int id = quick(p);
-        if (id == 0) { p.sendSystemMessage(Component.translatable("screen.bs2mc.skills_none"), true); return; }
+        if (id == 0) { empty(p); return; }
         use(p, id);
         sendQuick(p);
+    }
+
+    private static Armed currentArm(ServerPlayer p, List<Integer> available) {
+        Armed armed = ARMED.get(p.getUUID());
+        if (armed != null && (!canAct(p) || !armed.valid(Hero.of(p), available, p.level().getGameTime()))) {
+            ARMED.remove(p.getUUID());
+            return null;
+        }
+        return armed;
     }
 
     /** The quick spell on the HUD: name, MP cost, cool-down left (tenths of a second), usable now; sent when it changes. */
     public static void sendQuick(ServerPlayer p) {
         if (!p.connection.hasChannel(dev.bs2mc.net.ScreenPayload.TYPE)) return;
-        int id = quick(p);
+        var available = available(p);
+        int id = quick(p, available, 0);
         RObject s = id == 0 ? null : raw(id);
         String name = s == null ? "" : s.s("name");
         int cost = s == null ? 0 : s.i("mp_cost");
         int cd = s == null ? 0 : (int) Math.ceil(cooling(p, id) * 10);
-        boolean ok = s != null && s.i("occasion") != 3 && Hero.mp(p) >= cost && cd <= 0;
-        Armed armed = ARMED.get(p.getUUID());
-        boolean on = armed != null && armed.skill == id && armed.until > p.level().getGameTime();
+        boolean ok = s != null && canAct(p) && Hero.mp(p) >= cost && cd <= 0;
+        Armed armed = currentArm(p, available);
+        boolean on = armed != null && armed.skill == id;
         String key = name + "|" + cost + "|" + cd + "|" + ok + "|" + on;
         if (key.equals(SHOWN.get(p.getUUID()))) return;
         SHOWN.put(p.getUUID(), key);
@@ -293,14 +420,15 @@ public final class Skills {
     /** Use skill {@code id} now: arm it, cast it, or apply it to the hero. */
     public static boolean use(ServerPlayer p, int id) {
         RObject s = raw(id);
-        if (s == null || !known(p).contains(id)) return false;
+        if (s == null || !canAct(p)) return false;
         if (s.i("occasion") == 3) return fail(p, s, "message.bs2mc.skill_never");
+        if (!available(p).contains(id)) return false;
         if (Hero.mp(p) < s.i("mp_cost")) return fail(p, s, "message.bs2mc.skill_no_mp");
         double cd = cooling(p, id);
         if (cd > 0) return fail(p, s, "message.bs2mc.skill_cooling", String.format("%.1f", cd));
         ServerLevel level = (ServerLevel) p.level();
-        if (onEnemies(s) && weaponArt(s)) {
-            ARMED.put(p.getUUID(), new Armed(id, level.getGameTime() + Math.round(ARMED_SECONDS * 20)));
+        if (onEnemies(s) && weaponArt(s, Hero.of(p))) {
+            ARMED.put(p.getUUID(), Armed.on(Hero.of(p), id, level.getGameTime()));
             level.playSound(null, p.blockPosition(), SoundEvents.BEACON_POWER_SELECT, SoundSource.PLAYERS, 0.6F, 1.6F);
             p.sendSystemMessage(Component.translatable("message.bs2mc.skill_armed", s.s("name")), true);
             return true;
@@ -386,8 +514,11 @@ public final class Skills {
 
     /** The blow that lands with a weapon art armed: that skill, paid for now (or null: a plain blow). */
     public static RObject takeArmed(ServerPlayer p) {
+        // An empty-hand hit cannot spend the charge. The original three-second window still applies.
+        if (!(p.getMainHandItem().getItem() instanceof KnightSwordItem)) return null;
         Armed a = ARMED.remove(p.getUUID());
-        if (a == null || p.level().getGameTime() > a.until) return null;
+        if (a == null || !canAct(p) || !a.valid(Hero.of(p), available(p), p.level().getGameTime())
+                || cooling(p, a.skill) > 0) return null;
         RObject s = raw(a.skill);
         if (s == null || Hero.mp(p) < s.i("mp_cost")) return null;
         pay(p, s);

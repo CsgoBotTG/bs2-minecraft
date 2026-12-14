@@ -142,7 +142,7 @@ public final class Menus {
         HERO.remove(p.getUUID());
         SHOPS.remove(p.getUUID());
         Synthesis.pick(p, -1);
-        Skills.pick(p, -1);
+        Skills.leave(p);
     }
 
     static void openHero(ServerPlayer p) {
@@ -339,7 +339,7 @@ public final class Menus {
         }
         switch (kind) {
             case "synth" -> Synthesis.pick(p, index);
-            case "skills" -> Skills.pick(p, index);
+            case "skills" -> { if (index == -2) Skills.open(p); }
             case "skillcast" -> Skills.castQuick(p);
             case "skillnext" -> Skills.cycle(p, index);
             case "hero" -> {
@@ -347,6 +347,7 @@ public final class Menus {
             }
             default -> {
                 if (kind.startsWith("hero#")) heroPick(p, kind, index);
+                else if (kind.startsWith("skills#")) Skills.pick(p, kind, index);
             }
         }
     }

@@ -184,10 +184,10 @@ public final class DevShotClient {
                 if (item <= 0) throw new IllegalArgumentException("Expected a positive item id");
                 player.connection.sendCommand("bs2 item " + item + " 0");
             }
-            case "hero" -> {
+            case "hero", "skills" -> {
                 if (mc.screen != null) return;
                 net.neoforged.neoforge.client.network.ClientPacketDistributor.sendToServer(
-                        new dev.bs2mc.net.MenuPickPayload("hero", -2));
+                        new dev.bs2mc.net.MenuPickPayload(args[0], -2));
             }
             case "travel" -> {
                 if (!(mc.screen instanceof dev.bs2mc.client.TravelScreen screen)) return;

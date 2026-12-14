@@ -659,6 +659,20 @@ public final class Bs2McGameTests {
                 helper.assertTrue(dev.bs2mc.rpg.Skills.known(player).contains(13), "a learned skill should be known");
                 dev.bs2mc.rpg.Hero.learn(player, 13, false);
                 helper.assertTrue(!dev.bs2mc.rpg.Skills.known(player).contains(13), "a forgotten skill should not be known");
+
+                // The saw's art 117 costs 10 MP, unlike the free Break (13). A bare hand cannot claim it.
+                dev.bs2mc.rpg.Hero.learn(player, 117, true);
+                int mp = dev.bs2mc.rpg.Hero.mp(player);
+                player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+                helper.assertTrue(dev.bs2mc.rpg.Skills.use(player, 117), "failed to arm skill 117");
+                helper.assertTrue(dev.bs2mc.rpg.Skills.takeArmed(player) == null
+                        && dev.bs2mc.rpg.Hero.mp(player) == mp, "charged without a blade");
+                player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Bs2Mc.KNIGHT_SWORD.get()));
+                var art = dev.bs2mc.rpg.Skills.takeArmed(player);
+                helper.assertTrue(art != null && art.i("id") == 117 && dev.bs2mc.rpg.Skills.takeArmed(player) == null
+                        && dev.bs2mc.rpg.Hero.mp(player) == mp - art.i("mp_cost"), "a blade must spend the charge once");
+                player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+                dev.bs2mc.rpg.Hero.learn(player, 117, false);
             }
             helper.useBlock(bonfire, player);
             helper.assertTrue(dev.bs2mc.rpg.Hero.mp(player) == mmp, "bonfire should refill MP");
