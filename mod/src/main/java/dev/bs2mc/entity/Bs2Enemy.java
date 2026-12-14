@@ -406,6 +406,7 @@ public class Bs2Enemy extends Monster {
      * Force Action (the event command 339, and tests): wind up {@code skill} at {@code target} now, whatever it was doing.
      */
     public void forceAction(LivingEntity target, dev.bs2mc.data.SkillData skill) {
+        if (!isAlive()) return;
         if (this.level() instanceof ServerLevel level && combat != null) {
             this.setTarget(target);
             combat.begin(level, target, skill);
@@ -553,6 +554,12 @@ public class Bs2Enemy extends Monster {
     /** A placed field enemy falls: its roster remembers, so a bonfire's rest can bring it back. */
     @Override
     public void die(DamageSource source) {
+        // A corpse remains tracked during its death animation. Cancel all scheduled strikes now.
+        setPhase(Phase.CHASE);
+        plan = null;
+        zone = null;
+        pending = null;
+        comboStep = 0;
         super.die(source);
         if (this.level() instanceof ServerLevel level && arenaRadius() > 0) {
             for (java.util.UUID id : inArena) {

@@ -53,9 +53,9 @@ public class Bs2EnemyRenderer extends EntityRenderer<Bs2Enemy, Bs2EnemyRenderSta
             float age = (enemy.tickCount - p.tick() + partialTicks) / Bs2Enemy.POPUP_TICKS;
             if (age < 1F) state.popups.add(new Bs2EnemyRenderState.Popup(Integer.toString(p.amount()), age, p.big() ? 0xFFB030 : 0xFFE0A0));
         }
-        Telegraph.read(enemy.telegraph(), enemy.level().getGameTime(), partialTicks, state.telegraph);
+        Telegraph.read(enemy.isAlive() ? enemy.telegraph() : dev.bs2mc.combat.TelegraphData.NONE, enemy.level().getGameTime(), partialTicks, state.telegraph);
         state.parts.clear();
-        for (dev.bs2mc.combat.TelegraphData t : enemy.parts()) {
+        if (enemy.isAlive()) for (dev.bs2mc.combat.TelegraphData t : enemy.parts()) {
             Telegraph.State part = new Telegraph.State();
             Telegraph.read(t, enemy.level().getGameTime(), partialTicks, part);
             state.parts.add(part);

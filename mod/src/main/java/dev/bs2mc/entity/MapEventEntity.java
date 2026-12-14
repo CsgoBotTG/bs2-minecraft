@@ -119,6 +119,14 @@ public class MapEventEntity extends Entity {
     public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
         super.onSyncedDataUpdated(key);
         if (BALLOON.equals(key)) balloonStart = tickCount;
+        if (MODE.equals(key) || SOLID.equals(key) || SHEET.equals(key) || INDEX.equals(key)) refreshDimensions();
+    }
+
+    @Override
+    public net.minecraft.world.entity.EntityDimensions getDimensions(net.minecraft.world.entity.Pose pose) {
+        if (mode() == LYING && solid() && sheet().equals("死体・血・サイン") && index() == 0)
+            return net.minecraft.world.entity.EntityDimensions.fixed(1.0F, 0.75F);
+        return super.getDimensions(pose);
     }
 
     public void place(int mode, float scale) {

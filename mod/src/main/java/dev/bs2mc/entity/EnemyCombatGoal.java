@@ -84,6 +84,7 @@ public class EnemyCombatGoal extends Goal {
 
     @Override
     public void tick() {
+        if (!enemy.isAlive()) return;
         if (!(enemy.level() instanceof ServerLevel level)) return;
         LivingEntity target = targetOk() ? enemy.getTarget() : null;
         enemy.timer -= DT;

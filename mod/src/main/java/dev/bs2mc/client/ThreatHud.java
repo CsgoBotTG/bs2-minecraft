@@ -32,6 +32,7 @@ public final class ThreatHud {
         float pt = delta.getGameTimeDeltaPartialTick(false);
         long now = mc.level.getGameTime();
         for (Bs2Enemy e : mc.level.getEntitiesOfClass(Bs2Enemy.class, me.getBoundingBox().inflate(REACH))) {
+            if (!e.isAlive()) continue;
             arrow(g, mc, e.telegraph(), now, pt);
             for (TelegraphData t : e.parts()) arrow(g, mc, t, now, pt);
         }

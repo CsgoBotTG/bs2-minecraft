@@ -23,6 +23,17 @@ class MapBodyTest {
         assertTrue(flat(2, 36, 0));
     }
 
+    @Test void rabbitBodyStillBlocksOnlyOnVisiblePages() {
+        assertTrue(flat(51, 44, 0));
+        var pages = StoryData.event(51, 44).pages();
+        for (int i = 0; i < pages.size(); i++) {
+            var page = pages.get(i);
+            assertEquals(i < 2, MapEvents.blocksPassage(51, 44, true, page, page.through()));
+            assertFalse(MapEvents.blocksPassage(51, 44, true, page, true));
+            assertFalse(MapEvents.blocksPassage(51, 43, true, page, false));
+        }
+    }
+
     @Test void feedingScenesAndWritingKeepTheirOwnRules() {
         for (int id : new int[]{9, 10, 11, 12, 51, 52, 53}) assertFalse(flat(51, id, 0));
         assertFalse(flat(1, 14, 0));

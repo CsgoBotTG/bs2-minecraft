@@ -761,8 +761,13 @@ public final class Bs2McGameTests {
                 boss.setHealth(boss.getMaxHealth());
                 boss.forgetHits();
             }
+            boss.forceAction(p, Moves.PLAIN_ATTACK);
+            helper.assertFalse(boss.telegraph().none(), "visible attack before lethal hit");
             boss.hurtServer(level, level.damageSources().playerAttack(p), 1);
             helper.assertFalse(boss.isAlive(), "one legal hit kills the vulnerable form");
+            helper.assertTrue(boss.telegraph().none() && boss.parts().isEmpty(), "death clears all warnings");
+            boss.forceAction(p, Moves.PLAIN_ATTACK);
+            helper.assertTrue(boss.phase() != Bs2Enemy.Phase.WINDUP, "dead enemy cannot restart a strike");
         } finally {
             PlaytestMode.set(p, false);
         }

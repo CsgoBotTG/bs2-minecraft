@@ -123,7 +123,7 @@ public final class MapEvents {
                     boolean moving = page.moveType() > 0 || st.cellX() != e.x() || st.cellY() != e.y();
                     boolean body = !moving && floorBody(mapId, e.id(), sheet, index, pl.mode());
                     if (body) ent.place(MapEventEntity.LYING, pl.scale());
-                    ent.show(sheet, index, st.dir, page.pattern(), !body && page.priority() == 1 && !st.through && page.trigger() == 0);
+                    ent.show(sheet, index, st.dir, page.pattern(), blocksPassage(mapId, e.id(), body, page, st.through));
                     ent.look(page.priority(), st.through, moving, page.directionFix() && (!moving || drop != null) && st.graphic == null,
                             body || !moving && (CORPSE_NAME.matcher(e.name()).find() || CORPSE_NAME.matcher(sheet).find()),
                             page.priority() == 0 && page.trigger() == 0 && NOTE_SHEET.matcher(sheet).find()
@@ -131,6 +131,11 @@ public final class MapEvents {
                 }
             }
         }
+    }
+
+    static boolean blocksPassage(int map, int id, boolean floorBody, StoryData.Page page, boolean through) {
+        // 51/e44 is the obstacle beside the rabbit (e52). Other flat remains stay walkable.
+        return (!floorBody || (map == 51 && id == 44)) && page.priority() == 1 && !through && page.trigger() == 0;
     }
 
     // A mixed sheet: index 0 is a body, 1 blood and 2 a message. The feeding scenes have
