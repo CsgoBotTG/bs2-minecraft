@@ -101,19 +101,26 @@ public final class ThreatHud {
         float progress = (float) Math.clamp(1 - left / span, 0, 1);
         boolean last = left <= Telegraph.FLASH_TICKS;
         float pulse = 0.55F + 0.45F * (float) Math.sin((now + pt) * (0.5 + 1.5 * progress));
-        int alpha = Math.round(255 * Math.clamp(0.35F + 0.65F * progress * pulse, 0F, 1F));
+        int alpha = Math.round(255 * Math.clamp(0.75F + 0.25F * progress * pulse, 0F, 1F));
         int color = (alpha << 24) | (last ? 0xFFFFFF : t.color() & 0xFFFFFF);
         double r = Math.toRadians(a);
         float cx = g.guiWidth() / 2F, cy = g.guiHeight() / 2F;
         float x = cx + (float) Math.sin(r) * g.guiWidth() * 0.40F, y = cy - (float) Math.cos(r) * g.guiHeight() * (Math.cos(r) < 0 ? 0.28F : 0.40F);   // (behind: above the hotbar)
+        // The rotated chevron must fit even at a small GUI size.
+        int edge = Math.min(g.guiWidth(), g.guiHeight());
+        if (edge < 14) return;
+        int s = Math.min(4 + Math.round(4 * progress), (edge - 4) / 10);
+        float margin = 5 * s + 2;
+        x = Math.clamp(x, margin, g.guiWidth() - margin);
+        y = Math.clamp(y, margin, g.guiHeight() - margin);
         var pose = g.pose();
         pose.pushMatrix();
         pose.translate(x, y);
         pose.rotate((float) r);                                                  // the chevron points away from the middle
-        int s = 4 + Math.round(4 * progress);
+        int outline = Math.max(alpha, 220) << 24;
         for (int k = 0; k < 6; k++) {                                            // a dark edge, then a "^" of two slanted bars
-            g.fill(-k * s / 2 - s - 1, k * s / 2 - 1, -k * s / 2 + 1, k * s / 2 + s + 1, (alpha / 2) << 24);
-            g.fill(k * s / 2 - 1, k * s / 2 - 1, k * s / 2 + s + 1, k * s / 2 + s + 1, (alpha / 2) << 24);
+            g.fill(-k * s / 2 - s - 1, k * s / 2 - 1, -k * s / 2 + 1, k * s / 2 + s + 1, outline);
+            g.fill(k * s / 2 - 1, k * s / 2 - 1, k * s / 2 + s + 1, k * s / 2 + s + 1, outline);
         }
         for (int k = 0; k < 6; k++) {
             g.fill(-k * s / 2 - s, k * s / 2, -k * s / 2, k * s / 2 + s, color);
