@@ -39,7 +39,18 @@ public class MenuScreen extends Screen {
 
     private void show(MenuPayload m) {
         rows.clear();
+        int previousSlot = filteredSlot();
         this.menu = m;
+        if (inventory()) {
+            top = GEAR_END;
+            if (filteredSlot() > 0) {
+                selected = GEAR_END;
+                move(1);
+                return;
+            }
+            // Do not leave focus on a consumable after changing equipment.
+            if (previousSlot > 0) selected = previousSlot;
+        }
         if (selected < 0 || selected >= m.entries().size() || m.entries().get(selected).header()) {
             selected = -1;
             for (int k = 0; k < m.entries().size() && selected < 0; k++) if (!m.entries().get(k).header()) selected = k;
@@ -83,6 +94,14 @@ public class MenuScreen extends Screen {
     }
     private final java.util.List<Row> rows = new java.util.ArrayList<>();
 
+    private int filteredSlot() {
+        if (menu != null && inventory()) {
+            for (int i = 1; i < GEAR_END; i++)
+                if (!menu.entries().get(i).right().isEmpty()) return i;
+        }
+        return -1;
+    }
+
     private boolean inventory() {
         return menu.window().equals("hero") && menu.entries().size() > GEAR_END && menu.entries().get(GEAR_END).header();
     }
@@ -109,6 +128,17 @@ public class MenuScreen extends Screen {
         return e.enabled() ? PAPER : DIM;
     }
 
+    private static int icon(GuiGraphicsExtractor g, int index, int x, int y, int size) {
+        if (index <= 0) return 0;
+        var image = BattlerTextures.system("IconSet");
+        int[] dim = BattlerTextures.size(image);
+        int cols = dim[0] / 24;
+        if (cols == 0 || index >= cols * (dim[1] / 24)) return 0;
+        g.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, image, x, y,
+                (index % cols) * 24, (index / cols) * 24, size, size, 24, 24, dim[0], dim[1]);
+        return size + 3;
+    }
+
     private void equipment(GuiGraphicsExtractor g, int x, int y, int w, int h) {
         frame(g, x, y, w, h);
         g.centeredText(font, fit(menu.entries().getFirst().name(), w - 10), x + w / 2, y + 5, GOLD);
@@ -117,13 +147,15 @@ public class MenuScreen extends Screen {
             var entry = menu.entries().get(k + 1);
             int sx = x + 4 + k % 2 * (cell + 2), sy = y + 17 + k / 2 * slot;
             int color = row(g, k + 1, sx, sy, cell, slot);
+            if (!entry.right().isEmpty()) g.fill(sx, sy + slot - 2, sx + cell, sy + slot - 1, GOLD);
+            int pad = icon(g, entry.icon(), sx + 4, sy + (slot - 16) / 2, 16);
             String name = entry.name();
             int split = name.indexOf(": ");
             if (split > 0) {
-                g.text(font, fit(name.substring(0, split), cell - 8), sx + 5, sy + 2, GOLD, false);
+                g.text(font, fit(name.substring(0, split), cell - 8 - pad), sx + 5 + pad, sy + 2, GOLD, false);
                 name = name.substring(split + 2);
             }
-            g.text(font, fit(name, cell - 8), sx + 5, sy + slot - 11, color, false);
+            g.text(font, fit(name, cell - 8 - pad), sx + 5 + pad, sy + slot - 11, color, false);
         }
     }
 
@@ -143,7 +175,8 @@ public class MenuScreen extends Screen {
             }
             int color = row(g, k, x + 4, ry, w - 10, ROW);
             int right = font.width(e.right());
-            g.text(font, fit(e.name(), w - 25 - right), x + 9, ry + 2, color, true);
+            int pad = icon(g, e.icon(), x + 8, ry + 1, ROW - 3);
+            g.text(font, fit(e.name(), w - 25 - right - pad), x + 9 + pad, ry + 2, color, true);
             if (right > 0) g.text(font, e.right(), x + w - 10 - right, ry + 2, e.enabled() ? GOLD : DIM, false);
         }
         int count = entries.size() - first;
@@ -220,7 +253,7 @@ public class MenuScreen extends Screen {
         int w = Math.min(width - 18, 492), h = Math.min(height - 12, 309);
         int x = (width - w) / 2, y = (height - h) / 2;
         frame(g, x, y, w, 20);
-        g.centeredText(font, Component.literal(menu.title()), width / 2, y + 6, GOLD);
+        g.centeredText(font, fit(menu.title(), w - 12), width / 2, y + 6, GOLD);
         int footer = 0;
         if (!menu.footer().isEmpty()) {
             var lines = font.split(Component.literal(menu.footer()), w - 12);
@@ -266,7 +299,7 @@ public class MenuScreen extends Screen {
             return true;
         }
         if (inventory() && e.isLeft()) {
-            if (selected >= GEAR_END) selected = 1;
+            if (selected >= GEAR_END) selected = Math.max(1, filteredSlot());
             else if (selected > 0 && selected % 2 == 0) selected--;
             return true;
         }
@@ -294,6 +327,7 @@ public class MenuScreen extends Screen {
                 default -> 10;
             });
             else if (quantity() && row.index == menu.entries().size() - 1) close();
+            else if (inventory() && row.index > 0 && row.index < GEAR_END) pick(row.index);
             else if (row.index == selected) pick(selected); else selected = row.index;
             return true;
         }

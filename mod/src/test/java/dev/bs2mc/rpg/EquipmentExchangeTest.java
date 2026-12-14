@@ -6,6 +6,17 @@ import dev.bs2mc.story.StoryState;
 import org.junit.jupiter.api.Test;
 
 class EquipmentExchangeTest {
+    @Test void slotFilterPreservesEveryRingPosition() {
+        assertTrue(Menus.fitsSlot(0, 'w', 0));
+        assertFalse(Menus.fitsSlot(0, 'a', 1));
+        for (int slot = 1; slot < Hero.SLOTS; slot++) {
+            assertFalse(Menus.fitsSlot(slot, 'w', 0));
+            for (int type = 1; type <= 4; type++)
+                assertEquals(Math.min(slot, 4) == type, Menus.fitsSlot(slot, 'a', type));
+        }
+        assertFalse(Menus.fitsSlot(8, 'a', 4));
+    }
+
     private final StoryState bag = new StoryState();
     private final Hero.Data hero = new Hero.Data();
 

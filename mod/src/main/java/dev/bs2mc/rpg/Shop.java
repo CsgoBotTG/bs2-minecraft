@@ -97,7 +97,11 @@ final class Shop {
         final List<Choice> actions = new ArrayList<>();
 
         void add(String name, String about, String right, Choice choice) {
-            rows.add(new MenuPayload.Entry(name, about, right, choice != null, false));
+            add(name, about, right, choice, 0);
+        }
+
+        void add(String name, String about, String right, Choice choice, int icon) {
+            rows.add(new MenuPayload.Entry(name, about, right, choice != null, false, icon));
             actions.add(choice);
         }
     }
@@ -153,7 +157,7 @@ final class Shop {
             else if (offer.candy > 0 && !personal) about = text("trade_shared");
             else if (!sell && owned >= 99) about = text("trade_stack_full");
             panel.add(o.s("name"), about, offer.cost(1) + "  [×" + owned + "]",
-                    max > 0 ? new Choice(mode, page, offer, 0) : null);
+                    max > 0 ? new Choice(mode, page, offer, 0) : null, o.i("icon_index"));
         }
         if (panel.rows.isEmpty()) panel.add(text("trade_empty"), "", "", null);
         if (page > 0) panel.add(text("trade_prev"), "", "", new Choice(mode, page - 1));

@@ -22,10 +22,14 @@ public record MenuPayload(String kind, String title, String footer, List<Entry> 
         return hash < 0 ? kind : kind.substring(0, hash);
     }
 
-    public record Entry(String name, String about, String right, boolean enabled, boolean header) {
+    public record Entry(String name, String about, String right, boolean enabled, boolean header, int icon) {
+        public Entry(String name, String about, String right, boolean enabled, boolean header) {
+            this(name, about, right, enabled, header, 0);
+        }
         static final StreamCodec<RegistryFriendlyByteBuf, Entry> CODEC = StreamCodec.composite(
                 ByteBufCodecs.STRING_UTF8, Entry::name, ByteBufCodecs.STRING_UTF8, Entry::about, ByteBufCodecs.STRING_UTF8, Entry::right,
-                ByteBufCodecs.BOOL, Entry::enabled, ByteBufCodecs.BOOL, Entry::header, Entry::new);
+                ByteBufCodecs.BOOL, Entry::enabled, ByteBufCodecs.BOOL, Entry::header,
+                ByteBufCodecs.VAR_INT, Entry::icon, Entry::new);
     }
 
     public static final Type<MenuPayload> TYPE = new Type<>(Identifier.fromNamespaceAndPath(Bs2Mc.MODID, "menu"));

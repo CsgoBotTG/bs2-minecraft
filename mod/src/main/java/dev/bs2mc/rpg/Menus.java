@@ -146,6 +146,15 @@ public final class Menus {
     }
 
     static void openHero(ServerPlayer p) {
+        openHero(p, -1);
+    }
+
+    static boolean fitsSlot(int slot, char kind, int equipmentType) {
+        return slot >= 0 && slot < Hero.SLOTS && (slot == 0 ? kind == 'w'
+                : kind == 'a' && equipmentType == Hero.SLOT_ETYPE[slot]);
+    }
+
+    private static void openHero(ServerPlayer p, int filter) {
         if (!heroAllowed(p)) return;
         StoryState s = StoryState.get(p.level().getServer());
         Hero.Data d = Hero.of(p);
@@ -155,27 +164,53 @@ public final class Menus {
         e.add(header("screen.bs2mc.equipment")); acts.add(null);
         for (int k = 0; k < Hero.SLOTS; k++) {
             RObject o = Hero.dbItem(k == 0 ? 'w' : 'a', d.equip(k));
-            Act off = new Act(d, k, 0);
-            boolean enabled = o != null && off.canEquip(s, d);
             e.add(new MenuPayload.Entry(slotName(k) + ": " + (o == null ? "—" : o.s("name")),
-                    o == null ? "" : off.preview(d, ps, o), "", enabled, false));
-            acts.add(enabled ? off : null);
+                    o == null ? "" : description(o), k == filter ? "▶" : "", true, false, o == null ? 0 : o.i("icon_index")));
+            acts.add(new Act("slot", k == filter ? -1 : k));
         }
-        e.add(header("screen.bs2mc.bag")); acts.add(null);
-        for (char kind : new char[] {'w', 'a'}) for (int id : s.owned(kind)) {
-            RObject o = Hero.dbItem(kind, id);
-            if (o == null) continue;
-            Act on = Act.putOn(d, kind, id, o);
-            boolean enabled = on.canEquip(s, d);
-            e.add(new MenuPayload.Entry(o.s("name"), on.preview(d, ps, o), "×" + s.count(kind, id), enabled, false));
-            acts.add(enabled ? on : null);
+        if (filter >= 0) {
+            char kind = filter == 0 ? 'w' : 'a';
+            e.add(new MenuPayload.Entry(slotName(filter), "", "", false, true));
+            acts.add(null);
+            for (int id : s.owned(kind)) {
+                RObject o = Hero.dbItem(kind, id);
+                if (o == null || !fitsSlot(filter, kind, o.i("etype_id"))) continue;
+                Act on = new Act(d, filter, id);
+                boolean enabled = on.canEquip(s, d);
+                e.add(new MenuPayload.Entry(o.s("name"), on.preview(d, ps, o), "×" + s.count(kind, id),
+                        enabled, false, o.i("icon_index")));
+                acts.add(enabled ? on : null);
+            }
+            RObject old = Hero.dbItem(kind, d.equip(filter));
+            if (old != null) {
+                Act off = new Act(d, filter, 0);
+                boolean enabled = off.canEquip(s, d);
+                e.add(new MenuPayload.Entry(Component.translatable("screen.bs2mc.unequip").getString(),
+                        off.preview(d, ps, old), "", enabled, false));
+                acts.add(enabled ? off : null);
+            }
+            e.add(new MenuPayload.Entry(Component.translatable("screen.bs2mc.bag").getString(), "", "", true, false));
+            acts.add(new Act("slot", -1));
+        } else {
+            bag(s, d, e, acts);
         }
+        var view = View.create("hero", acts);
+        HERO.put(p.getUUID(), view);
+        String footer = Component.translatable("screen.bs2mc.hero_line", d.level(), Hero.hp(p), ps[0], ps[2], ps[3], ps[6], d.gold()).getString()
+                + "   SEN " + s.var(38);
+        String title = Component.translatable("screen.bs2mc.hero").getString() + "   ·   "
+                + Component.translatable("screen.bs2mc.covenant").getString() + "  "
+                + (d.partner() > 0 ? Hero.spiritName(d.partner()) : "—");
+        PacketDistributor.sendToPlayer(p, new MenuPayload(view.token(), title, footer, e));
+    }
+
+    private static void bag(StoryState s, Hero.Data d, List<MenuPayload.Entry> e, List<Act> acts) {
         e.add(header("screen.bs2mc.items")); acts.add(null);
         for (int id : s.owned('i')) {
             RObject o = Hero.dbItem('i', id);
             if (o == null) continue;
             boolean usable = canUseFromMenu(o);
-            e.add(new MenuPayload.Entry(o.s("name"), description(o), "×" + s.count('i', id), usable, false));
+            e.add(new MenuPayload.Entry(o.s("name"), description(o), "×" + s.count('i', id), usable, false, o.i("icon_index")));
             acts.add(new Act("use", id));
         }
         List<Integer> spirits = s.owned('s');
@@ -190,10 +225,6 @@ public final class Menus {
                 acts.add(new Act("pledge", n));
             }
         }
-        var view = View.create("hero", acts);
-        HERO.put(p.getUUID(), view);
-        String footer = Component.translatable("screen.bs2mc.hero_line", d.level(), Hero.hp(p), ps[0], ps[2], ps[3], ps[6], d.gold()).getString();
-        PacketDistributor.sendToPlayer(p, new MenuPayload(view.token(), Component.translatable("screen.bs2mc.hero").getString(), footer, e));
     }
 
     private static MenuPayload.Entry header(String key) {
@@ -213,6 +244,7 @@ public final class Menus {
         StoryState s = StoryState.get(p.level().getServer());
         Hero.Data d = Hero.of(p);
         switch (a.what) {
+            case "slot" -> { openHero(p, a.id); return; }
             case "equip" -> {
                 if (a.exchange(s, d, id -> Hero.equip(p, a.slot, id)) && a.id != 0)
                     p.level().playSound(null, p.blockPosition(), SoundEvents.ARMOR_EQUIP_IRON.value(), SoundSource.PLAYERS, 0.8F, 1.0F);
