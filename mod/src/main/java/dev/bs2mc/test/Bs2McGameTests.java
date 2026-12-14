@@ -276,6 +276,19 @@ public final class Bs2McGameTests {
         try {
             leader = survivalPlayerInLevel(helper, new Vec3(7, 2, 1));
             guest = survivalPlayerInLevel(helper, new Vec3(1, 1, 1));
+            var food = guest.getFoodData();
+            food.setFoodLevel(4);
+            food.setSaturation(2f);
+            dev.bs2mc.map.MapWorld.adventureFood(guest, true);
+            guest.setHealth(10f);
+            for (int i = 0; i < 100; i++) {
+                food.addExhaustion(1.0f);
+                food.tick(guest);
+                dev.bs2mc.map.MapWorld.adventureFood(guest, true);
+                helper.assertTrue(food.hasEnoughFood() && guest.getHealth() == 10f, "vanilla hunger or healing in Wonderland");
+            }
+            dev.bs2mc.map.MapWorld.adventureFood(guest, false);
+            helper.assertTrue(food.getFoodLevel() == 4 && food.getSaturationLevel() == 2f, "lost overworld food");
             position.remember(next, 1, 0, 180);
             var encoded = codec.encodeStart(NbtOps.INSTANCE, position).getOrThrow();
             position.restore(guest, level, maps, 0);
@@ -827,6 +840,7 @@ public final class Bs2McGameTests {
         Vec3 at = helper.absoluteVec(new Vec3(x, 1, 0.5));
         p.snapTo(at.x, at.y, at.z, yaw, 0.0F);
         p.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Bs2Mc.KNIGHT_SWORD.get()));
+        helper.assertFalse(p.getMainHandItem().isDamageableItem(), "BS2 sword takes vanilla durability damage");
         return p;
     }
 

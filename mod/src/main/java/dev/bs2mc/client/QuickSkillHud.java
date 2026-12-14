@@ -51,13 +51,13 @@ public final class QuickSkillHud {
 
     private static void render(GuiGraphicsExtractor g, net.minecraft.client.DeltaTracker delta) {
         Minecraft mc = Minecraft.getInstance();
-        if (name.isEmpty() || mc.player == null || mc.options.hideGui || mc.level == null
+        if (name.isEmpty() || mc.screen != null || mc.player == null || mc.player.isSpectator() || mc.options.hideGui || mc.level == null
                 || mc.level.dimension() != dev.bs2mc.map.MapWorld.WONDERLAND) return;
         var font = mc.font;
         int w = 104, h = 24;
-        int x = g.guiWidth() / 2 + 91 + 8, y = g.guiHeight() - h - 2;     // (right of the hotbar: the hero panel is left)
-        g.fill(x, y, x + w, y + h, 0xB0100808);
-        g.fill(x, y, x + w, y + 1, armed ? 0xFFE0B040 : 0xFF6A1010);
+        int x = g.guiWidth() - w - 5, y = g.guiHeight() - h - 5 - StatesHud.lift(g.guiWidth());
+        g.fill(x, y, x + w, y + h, 0xD7100D14);
+        g.fill(x, y, x + w, y + 1, armed ? 0xFFE0B040 : 0xFF96774E);
         g.fill(x, y + h - 1, x + w, y + h, 0xFF3A0808);
         int color = ok ? (armed ? 0xFFF0D070 : 0xFFE8DCC8) : 0xFF807870;
         g.text(font, Component.literal(font.plainSubstrByWidth(name, w - 8)), x + 4, y + 3, color, true);

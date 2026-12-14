@@ -165,7 +165,30 @@ public final class MapWorld {
         }
     }
 
+    /** Adventure uses BS2 stamina and healing. Vanilla food levels 7..17 allow sprinting without natural healing.
+     * Preserve the outside world's food on entry, even across a save or a spell as a spectator. */
+    public static void adventureFood(ServerPlayer player, boolean active) {
+        var data = player.getPersistentData();
+        var food = player.getFoodData();
+        String key = "bs2mc_before_food", saturation = "bs2mc_before_saturation";
+        if (active) {
+            if (!data.contains(key)) {
+                data.putInt(key, food.getFoodLevel());
+                data.putFloat(saturation, food.getSaturationLevel());
+            }
+            food.setFoodLevel(17);
+            food.setSaturation(0);
+        } else if (data.contains(key)) {
+            food.setFoodLevel(data.getIntOr(key, 17));
+            food.setSaturation(data.getFloatOr(saturation, 0));
+            data.remove(key);
+            data.remove(saturation);
+        }
+    }
+
     public static void tick(ServerPlayer player) {
+        if (!player.isSpectator() || player.level().dimension() != WONDERLAND)
+            adventureFood(player, player.level().dimension() == WONDERLAND && !player.isCreative());
         proportions(player, player.level().dimension() == WONDERLAND);
         // (every tick: at a run a cell is crossed in a few, and a touch must start on the cell itself)
         if (player.level().dimension() != WONDERLAND || player.isSpectator()) return;

@@ -9,6 +9,8 @@ import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.event.CustomizeGuiOverlayEvent;
 import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.client.event.RenderGuiLayerEvent;
+import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
 
 /**
  * The game's states on the player (poison 54 s, bleeding...), listed in the top left corner of the screen. A GUI layer
@@ -22,6 +24,7 @@ public final class StatesHud {
 
     public static void register(IEventBus modEventBus) {
         NeoForge.EVENT_BUS.addListener(StatesHud::chat);
+        NeoForge.EVENT_BUS.addListener(StatesHud::replaceVanilla);
         modEventBus.addListener((RegisterGuiLayersEvent event) ->
                 event.registerAboveAll(Identifier.fromNamespaceAndPath(Bs2Mc.MODID, "states"), StatesHud::render));
     }
@@ -31,11 +34,73 @@ public final class StatesHud {
                 && mc.level.dimension() == dev.bs2mc.map.MapWorld.WONDERLAND;
     }
 
+    static boolean customBar(Minecraft mc) {
+        return mc.player != null && !mc.player.isCreative() && !mc.player.isSpectator()
+                && mc.level != null && mc.level.dimension() == dev.bs2mc.map.MapWorld.WONDERLAND
+                && dev.bs2mc.net.HeroPayload.shown != null;
+    }
+
+    private static void replaceVanilla(RenderGuiLayerEvent.Pre event) {
+        if (!customBar(Minecraft.getInstance())) return;
+        Identifier name = event.getName();
+        if (name.equals(VanillaGuiLayers.HOTBAR) || name.equals(VanillaGuiLayers.PLAYER_HEALTH)
+                || name.equals(VanillaGuiLayers.ARMOR_LEVEL) || name.equals(VanillaGuiLayers.FOOD_LEVEL)
+                || name.equals(VanillaGuiLayers.EXPERIENCE_LEVEL)
+                || name.equals(VanillaGuiLayers.CONTEXTUAL_INFO_BAR_BACKGROUND)
+                || name.equals(VanillaGuiLayers.CONTEXTUAL_INFO_BAR)) event.setCanceled(true);
+    }
+
+    // At a high GUI scale move both text panels above the item row.
+    static int lift(int width) { return width < 448 ? 26 : 0; }
+
+    /** Keep the actual nine inventory positions. Offhand equipment gets a separate, smaller frame. */
+    private static void hotbar(GuiGraphicsExtractor g, Minecraft mc) {
+        var inv = mc.player.getInventory();
+        int left = g.guiWidth() / 2 - 90, y = g.guiHeight() - 23;
+        g.fill(left - 2, y - 2, left + 182, y + 22, 0xDE0B090E);
+        for (int i = 0; i < 9; i++) {
+            int x = left + i * 20;
+            var stack = inv.getItem(i);
+            boolean selected = i == inv.getSelectedSlot();
+            int edge = selected ? 0xFFDEC38B : (stack.isEmpty() ? 0xFF453A35 : 0xFF816B52);
+            g.fill(x, y, x + 19, y + 19, edge);
+            g.fill(x + 1, y + 1, x + 18, y + 18, selected ? 0xFF482428 : 0xFF17131A);
+            if (selected) {
+                g.fill(x + 4, y - 2, x + 15, y, 0xFF8A3036);
+                g.fill(x + 8, y - 3, x + 11, y, 0xFFFFECC2);
+                int ready = Math.round(mc.player.getAttackStrengthScale(0) * 17);
+                if (ready < 17) {
+                    g.fill(x + 1, y + 18, x + 18, y + 19, 0xFF46202A);
+                    g.fill(x + 1, y + 18, x + 1 + ready, y + 19, 0xFFF1B765);
+                }
+            }
+            if (!stack.isEmpty()) {
+                g.item(stack, x + 2, y + 2, i + 1);
+                g.itemDecorations(mc.font, stack, x + 2, y + 2);
+            } else {
+                String label = mc.options.keyHotbarSlots[i].getTranslatedKeyMessage().getString();
+                if (mc.font.width(label) <= 15)
+                    g.text(mc.font, label, x + (20 - mc.font.width(label)) / 2, y + 6,
+                            selected ? 0xFFEACD96 : 0xFF806F62, false);
+            }
+        }
+        var off = mc.player.getOffhandItem();
+        if (!off.isEmpty()) {
+            int x = left + 185;
+            g.fill(x, y, x + 19, y + 19, 0xFF80694B);
+            g.fill(x + 1, y + 1, x + 18, y + 18, 0xFF17131A);
+            g.item(off, x + 2, y + 2);
+            g.itemDecorations(mc.font, off, x + 2, y + 2);
+        }
+    }
+
     private static void chat(CustomizeGuiOverlayEvent.Chat event) {
         Minecraft mc = Minecraft.getInstance();
         if (!showHero(mc) || mc.options.hideGui || dev.bs2mc.net.HeroPayload.shown == null) return;
         // Gui.extractChat divides the event offset by chat scale before translating the background chat.
-        event.setPosY(chatY(event.getGuiGraphics().guiHeight(), event.getPosY(), mc.gui.getChat().getScale()));
+        double scale = mc.gui.getChat().getScale();
+        event.setPosY(chatY(event.getGuiGraphics().guiHeight(), event.getPosY(), scale)
+                - (int) Math.ceil(lift(event.getGuiGraphics().guiWidth()) * scale));
     }
 
     static int chatY(int height, int current, double scale) {
@@ -58,6 +123,7 @@ public final class StatesHud {
             g.fill(5, 5, 5 + fillW, 10, st.winded() ? 0xFFC04030 : 0xFF50C050);
             y = 16;
         }
+        if (mc.screen == null && customBar(mc)) hotbar(g, mc);
         hero(g, mc);
         for (StatesPayload.Entry e : list) {
             var line = e.seconds() >= 0
@@ -79,8 +145,9 @@ public final class StatesHud {
         if (h == null || !showHero(mc)) return;
         var font = mc.font;
         int hp = Math.round(mc.player.getHealth() / Math.max(1, mc.player.getMaxHealth()) * h.mhp());
-        int w = Math.clamp((g.guiWidth() - 182) / 2 - 14, 70, 120), x = 6, y = g.guiHeight() - PANEL_TOP_FROM_BOTTOM;   // (beside the hotbar)
-        g.fill(x - 2, y - 2, x + w + 2, y + 34, 0x90000000);
+        int w = 120, x = 6, y = g.guiHeight() - PANEL_TOP_FROM_BOTTOM - lift(g.guiWidth());
+        g.fill(x - 2, y - 2, x + w + 2, y + 34, 0xD7100D14);
+        g.fill(x - 2, y - 3, x + w + 2, y - 2, 0xFF96774E);
         g.text(font, net.minecraft.network.chat.Component.translatable("hud.bs2mc.hero_level", h.level()), x, y, 0xFFE8D8B0, true);
         // the flasks above the panel: [G] x3
         var fl = net.minecraft.network.chat.Component.translatable("hud.bs2mc.flasks", FlaskKey.KEY.getTranslatedKeyMessage(), h.flasks());

@@ -100,7 +100,8 @@ public class Bs2Mc {
      * use button is held. sword(material, damage, speed): attack damage and speed on top of the material's (iron: +2).
      */
     public static final DeferredItem<KnightSwordItem> KNIGHT_SWORD = ITEMS.registerItem("knight_sword", KnightSwordItem::new,
-            p -> p.sword(ToolMaterial.IRON, 3.0F, -2.4F));
+            p -> p.sword(ToolMaterial.IRON, 3.0F, -2.4F)
+                    .component(net.minecraft.core.component.DataComponents.UNBREAKABLE, net.minecraft.util.Unit.INSTANCE));
 
     public static final DeferredHolder<CreativeModeTab, CreativeModeTab> TAB = TABS.register("main", () -> CreativeModeTab.builder()
             .title(Component.translatable("itemGroup.bs2mc"))
