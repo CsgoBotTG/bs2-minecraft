@@ -2,10 +2,14 @@ package dev.bs2mc.dev;
 
 import com.mojang.logging.LogUtils;
 import dev.bs2mc.client.ClientMaps;
+import dev.bs2mc.client.MenuScreen;
 import dev.bs2mc.client.StoryScreen;
 import dev.bs2mc.combat.PlaytestMode;
+import dev.bs2mc.combat.PlayerStates;
+import dev.bs2mc.data.Bs2Game;
 import dev.bs2mc.entity.Bs2Enemy;
 import dev.bs2mc.map.MapWorld;
+import dev.bs2mc.net.MenuPickPayload;
 import dev.bs2mc.net.StoryInputPayload;
 import dev.bs2mc.net.StoryPayload;
 import dev.bs2mc.rpg.Hero;
@@ -27,6 +31,7 @@ import net.minecraft.client.multiplayer.resolver.ServerAddress;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
@@ -42,6 +47,9 @@ final class Pair {
     private static long first, second;
     private static UUID guestId;
     private static Bs2Enemy beast;
+    private static Vec3 restingPoint;
+    private static float healthBeforeBag;
+    private static int firstBagClick = -1, bagReading;
 
     static void register() {
         if (host) NeoForge.EVENT_BUS.addListener((ServerTickEvent.Post e) -> server(e.getServer()));
@@ -179,6 +187,7 @@ final class Pair {
                     check(found.size() == 1, "one immortal E185");
                     beast = found.getFirst();
                 }
+                if (!seen("combatBagVerified") && !checkCombatBag(server, h, state)) return false;
                 // A lethal hit, then additional hits on the downed player until the normal ghost transition.
                 if (!PartyDeath.ghost(g)) {
                     check(PartyDeath.died(g), "guest death");
@@ -232,18 +241,59 @@ final class Pair {
             }
             case 11 -> {
                 if (g != null || !seen("leftAir")) return false;
+                var map = MapWorld.ensure(h.level(), 2);
+                var origin = h.blockPosition();
+                check(MapWorld.hasStandingRoom(h, h.level(), Vec3.atBottomCenterOf(origin)), "standing room at test camp");
                 PartyDeath.rested(h); // Isolate rest semantics without opening another travel menu.
+                restingPoint = Vec3.atBottomCenterOf(origin);
+                for (int[] offset : new int[][] {{0, 3}, {0, -3}, {3, 0}, {-3, 0}, {2, 2}, {-2, -2}}) {
+                    var step = origin.offset(offset[0], 0, offset[1]);
+                    Vec3 at = Vec3.atBottomCenterOf(step);
+                    if (map.covers(step.getX(), step.getZ()) && MapWorld.hasStandingRoom(h, h.level(), at)) {
+                        h.teleportTo(at.x, at.y, at.z);
+                        break;
+                    }
+                }
+                check(h.position().distanceToSqr(restingPoint) > 4, "host left the test camp");
                 signal("afterRest");
             }
             case 12 -> {
                 if (g == null) return false;
                 check(!PartyDeath.ghost(g) && !g.isSpectator(), "offline rest did not revive guest");
-                check(g.level() == h.level() && g.distanceToSqr(h) < 2.25, "revived at spectator coordinates");
+                check(g.level() == h.level() && g.position().distanceToSqr(restingPoint) < 0.01,
+                        "returned to a point other than the recorded camp");
+                check(g.distanceToSqr(h) > 4, "revived beside the host after they left the camp");
                 check(state.var(11) == 1 && state.count('i', 273) == 1, "duplicate rewards on revival");
                 signal("revived");
             }
             default -> { return false; }
         }
+        return true;
+    }
+
+    private static boolean checkCombatBag(MinecraftServer server, ServerPlayer h, StoryState state) {
+        if (!seen("combatBag")) {
+            state.add('i', 3, 2);
+            state.add('i', 30, 1);
+            h.setHealth(h.getMaxHealth() * 0.5F);
+            healthBeforeBag = h.getHealth();
+            var bleed = Bs2Game.state(61);
+            check(bleed != null, "blood loss data");
+            PlayerStates.add(h.level(), h, bleed, h.getRandom());
+            signal("combatBag");
+            return false;
+        }
+        if (!seen("combatBagClicked")) return false;
+        if (firstBagClick < 0) firstBagClick = server.getTickCount();
+        // The marker is written by the client before the two packets are necessarily handled.
+        int elapsed = server.getTickCount() - firstBagClick;
+        if (elapsed < 10 || (state.count('i', 3) == 2 && elapsed < 100)) return false;
+        float expected = Math.min(h.getMaxHealth(), healthBeforeBag + (float) (0.3 * Hero.pharmacology(h) * h.getMaxHealth()));
+        LogUtils.getLogger().info("PAIR blood vial: expected HP {}, actual {}, blood loss {}, vials {}",
+                expected, h.getHealth(), PlayerStates.has(h, 61), state.count('i', 3));
+        check(Math.abs(h.getHealth() - expected) < 0.01 && !PlayerStates.has(h, 61), "blood vial healed and removed blood loss");
+        check(state.count('i', 3) == 1 && state.count('i', 30) == 1, "combat bag consumed exactly one vial despite duplicate input");
+        signal("combatBagVerified");
         return true;
     }
 
@@ -335,7 +385,25 @@ final class Pair {
             phase++; age = 0;
             return;
         }
-        if (mc.player == null || mc.level == null || (mc.screen != null && !(mc.screen instanceof StoryScreen))) return;
+        if (mc.player == null || mc.level == null) return;
+        if (host && victory && seen("combatBag") && !seen("combatBagClicked")) {
+            if (mc.screen instanceof MenuScreen screen) {
+                var menu = screen.displayed();
+                check(menu.window().equals("combat_items") && menu.entries().size() == 1
+                        && menu.entries().getFirst().icon() == 649 && menu.entries().getFirst().enabled(), "combat recovery rows");
+                if (++bagReading < 10) return;
+                DevShotClient.shot(mc, "combatBag");
+                var pick = new MenuPickPayload(menu.kind(), 0);
+                ClientPacketDistributor.sendToServer(pick);
+                ClientPacketDistributor.sendToServer(pick);
+                signal("combatBagClicked");
+            } else if (mc.screen == null && !seen("combatBagOpened")) {
+                ClientPacketDistributor.sendToServer(new MenuPickPayload("hero", -2));
+                signal("combatBagOpened");
+            }
+            return;
+        }
+        if (mc.screen != null && !(mc.screen instanceof StoryScreen)) return;
         var map = ClientMaps.at(mc.player.getBlockX(), mc.player.getBlockZ());
         int id = map == null ? 0 : map.mapId();
         var msg = StoryPayload.latest;

@@ -66,6 +66,11 @@ final class StoryBattle implements Interpreter.Battle {
         return !ACTIVE.isEmpty();
     }
 
+    static boolean hasLiveEnemies(ServerLevel level) {
+        return ACTIVE.stream().anyMatch(b -> b.level == level && b.result < 0
+                && b.enemies.stream().anyMatch(e -> e.isAlive() && !e.isRemoved()));
+    }
+
     /** The wipe goes to the game's death event: every battle under way is over (its enemies go; it counts as lost). */
     static void abandonAll() {
         for (StoryBattle b : List.copyOf(ACTIVE)) { b.result = 3; b.end(); }

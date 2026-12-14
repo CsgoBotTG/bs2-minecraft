@@ -61,6 +61,14 @@ public final class StoryRunner {
         return current != null || !pendingCommons.isEmpty() || PartyDeath.wipePending();
     }
 
+    /** Recovery items may be used during a fight on its own map, between story prompts and wipes. */
+    public static boolean combatItemsAllowed(ServerPlayer player) {
+        if (current == null || windowOpen || current.awaiting() || PartyDeath.wipePending()) return false;
+        BattleCheckpoint fight = StoryState.get(player.level().getServer()).battle();
+        MapLayout map = fight == null ? null : mapOf(player);
+        return map != null && map.mapId() == fight.arena() && StoryBattle.hasLiveEnemies(player.level());
+    }
+
     /** What story runs now and where it stands (/bs2 story). */
     public static String where() {
         return current == null ? "no story event runs" : current.where() + (owner == null ? "" : ", answered by " + owner);

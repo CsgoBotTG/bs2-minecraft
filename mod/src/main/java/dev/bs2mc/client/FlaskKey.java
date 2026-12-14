@@ -11,7 +11,7 @@ import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 import net.neoforged.neoforge.common.NeoForge;
 import org.lwjgl.glfw.GLFW;
 
-/** The flask key (G): a sip of the herbal flask (50% HP, refilled at bonfires) - the hero's only healing in a fight. */
+/** The flask key (G): a sip of the herbal flask (50% HP, refilled at bonfires). */
 public final class FlaskKey {
     public static final KeyMapping KEY = new KeyMapping("key.bs2mc.flask", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_G, EvadeKey.CATEGORY);
 

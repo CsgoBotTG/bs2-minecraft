@@ -123,19 +123,30 @@ public final class Menus {
                 : Component.translatable(SLOTS[slot]).getString();
     }
 
-    private static boolean heroAllowed(ServerPlayer p) {
-        return p.isAlive() && !p.isSpectator() && !PartyDeath.downed(p) && !StoryRunner.busy()
+    private static boolean menusAllowed(ServerPlayer p) {
+        return p.isAlive() && !p.isSpectator() && !PartyDeath.ghost(p) && !PartyDeath.downed(p)
                 && StoryState.get(p.level().getServer()).flag("noMenu") == null;
+    }
+
+    private static boolean heroAllowed(ServerPlayer p) {
+        return menusAllowed(p) && !StoryRunner.busy();
+    }
+
+    private static boolean combatItemsAllowed(ServerPlayer p) {
+        return menusAllowed(p) && StoryRunner.combatItemsAllowed(p);
     }
 
     /** A selection made before the party started an event must not outlive that event. */
     public static void closeHeroes(net.minecraft.server.MinecraftServer server) {
         if (HERO.isEmpty()) return;
-        for (ServerPlayer p : server.getPlayerList().getPlayers()) {
-            if (HERO.containsKey(p.getUUID()) && p.connection != null && p.connection.hasChannel(MenuPayload.TYPE))
-                PacketDistributor.sendToPlayer(p, new MenuPayload("hero", "", "", List.of()));
-        }
+        for (ServerPlayer p : server.getPlayerList().getPlayers()) closeHero(p);
         HERO.clear();
+    }
+
+    private static void closeHero(ServerPlayer p) {
+        View<Act> view = HERO.remove(p.getUUID());
+        if (view != null && p.connection != null && p.connection.hasChannel(MenuPayload.TYPE))
+            PacketDistributor.sendToPlayer(p, new MenuPayload(view.token(), "", "", List.of()));
     }
 
     public static void leave(ServerPlayer p) {
@@ -146,7 +157,44 @@ public final class Menus {
     }
 
     static void openHero(ServerPlayer p) {
-        openHero(p, -1);
+        if (combatItemsAllowed(p)) openCombatItems(p);
+        else openHero(p, -1);
+    }
+
+    private static void openCombatItems(ServerPlayer p) {
+        StoryState bag = StoryState.get(p.level().getServer());
+        List<MenuPayload.Entry> entries = new ArrayList<>();
+        List<Act> actions = new ArrayList<>();
+        for (int id : bag.owned('i')) {
+            RObject item = Hero.dbItem('i', id);
+            if (!canUseInBattle(item)) continue;
+            boolean usable = combatItemWouldHelp(p, item);
+            entries.add(new MenuPayload.Entry(item.s("name"), description(item), "×" + bag.count('i', id),
+                    usable, false, item.i("icon_index")));
+            actions.add(usable ? new Act("use", id) : null);
+        }
+        if (entries.isEmpty()) {
+            entries.add(header("screen.bs2mc.no_combat_items"));
+            actions.add(null);
+        }
+        var view = View.create("combat_items", actions);
+        HERO.put(p.getUUID(), view);
+        String title = Component.translatable("screen.bs2mc.combat_items").getString();
+        PacketDistributor.sendToPlayer(p, new MenuPayload(view.token(), title, "", entries));
+    }
+
+    private static void combatItemPick(ServerPlayer p, String token, int index) {
+        var view = HERO.get(p.getUUID());
+        if (view == null || !view.token().equals(token)) return;
+        if (index == -1 || !combatItemsAllowed(p)) {
+            closeHero(p);
+            return;
+        }
+        Act action = view.pick(token, index);
+        if (action == null) return;
+        if (useInBattle(p, action.id)) closeHero(p);
+        else if (combatItemsAllowed(p)) openCombatItems(p);
+        else closeHero(p);
     }
 
     static boolean fitsSlot(int slot, char kind, int equipmentType) {
@@ -269,9 +317,51 @@ public final class Menus {
         return (occasion == 0 || occasion == 2) && (scope < 1 || scope > 6);
     }
 
+    /** The combat bag exposes consumable recovery for the player holding it. */
+    static boolean canUseInBattle(RObject item) {
+        if (item == null || !item.b("consumable") || item.list("effects").isEmpty()) return false;
+        int occasion = item.i("occasion"), scope = item.i("scope");
+        if ((occasion != 0 && occasion != 1) || (scope != 7 && scope != 11)) return false;
+        if (item.get("damage") instanceof RObject damage && damage.i("type") != 0) return false;
+        for (Object effect : item.list("effects")) {
+            if (!(effect instanceof RObject e) || (e.i("code") != 11 && e.i("code") != 12 && e.i("code") != 22)) return false;
+        }
+        return true;
+    }
+
+    private static boolean combatItemWouldHelp(ServerPlayer p, RObject item) {
+        for (Object effect : item.list("effects")) {
+            if (!(effect instanceof RObject e)) continue;
+            switch (e.i("code")) {
+                case 11 -> {
+                    if (p.getHealth() < p.getMaxHealth() && e.d("value1") * Hero.params(p)[0] + e.d("value2") > 0) return true;
+                }
+                case 12 -> {
+                    int cap = Hero.params(p)[1];
+                    if (Hero.mp(p) < cap && Math.round(e.d("value1") * cap + e.d("value2")) > 0) return true;
+                }
+                case 22 -> {
+                    if (dev.bs2mc.combat.PlayerStates.has(p, e.i("data_id"))) return true;
+                }
+                default -> { }
+            }
+        }
+        return false;
+    }
+
+    private static boolean useInBattle(ServerPlayer p, int id) {
+        if (!combatItemsAllowed(p)) return false;
+        StoryState bag = StoryState.get(p.level().getServer());
+        RObject item = Hero.dbItem('i', id);
+        if (bag.count('i', id) <= 0 || !canUseInBattle(item) || !combatItemWouldHelp(p, item) || !applyEffects(p, item, true))
+            return false;
+        bag.add('i', id, -1);
+        return true;
+    }
+
     /** The hero of {@code p} uses item {@code id} from the party's bag, as from the menu. */
     public static boolean useItem(ServerPlayer p, int id) {
-        if (!heroAllowed(p)) return false;
+        if (!heroAllowed(p)) return useInBattle(p, id);
         StoryState s = StoryState.get(p.level().getServer());
         RObject o = Hero.dbItem('i', id);
         if (!canUseFromMenu(o) || s.count('i', id) <= 0 || !reserveEvents(p, o) || !applyEffects(p, o)) return false;
@@ -293,6 +383,10 @@ public final class Menus {
      * common event of the game (the coloured souls: how many to use, then the parameter up; the dead men's souls).
      */
     static boolean applyEffects(ServerPlayer p, RObject item) {
+        return applyEffects(p, item, false);
+    }
+
+    private static boolean applyEffects(ServerPlayer p, RObject item, boolean actualRecovery) {
         if (item == null) return false;
         boolean did = false;
         int mhp = Hero.params(p)[0];
@@ -301,11 +395,19 @@ public final class Menus {
             switch (ef.i("code")) {
                 case 11 -> {
                     double hp = ef.d("value1") * mhp + ef.d("value2");
-                    if (hp > 0) { p.heal((float) (hp * Hero.pharmacology(p) / mhp * p.getMaxHealth())); did = true; }
+                    if (hp > 0) {
+                        float before = p.getHealth();
+                        p.heal((float) (hp * Hero.pharmacology(p) / mhp * p.getMaxHealth()));
+                        did |= !actualRecovery || p.getHealth() > before;
+                    }
                 }
                 case 12 -> {
                     int mp = (int) Math.round(ef.d("value1") * Hero.params(p)[1] + ef.d("value2"));
-                    if (mp > 0) { Hero.addMp(p, mp); did = true; }
+                    if (mp > 0) {
+                        int before = Hero.mp(p);
+                        Hero.addMp(p, mp);
+                        did |= !actualRecovery || Hero.mp(p) > before;
+                    }
                 }
                 case 21 -> {
                     var st = dev.bs2mc.data.Bs2Game.state(ef.i("data_id"));
@@ -379,6 +481,7 @@ public final class Menus {
             }
             default -> {
                 if (kind.startsWith("hero#")) heroPick(p, kind, index);
+                else if (kind.startsWith("combat_items#")) combatItemPick(p, kind, index);
                 else if (kind.startsWith("skills#")) Skills.pick(p, kind, index);
             }
         }

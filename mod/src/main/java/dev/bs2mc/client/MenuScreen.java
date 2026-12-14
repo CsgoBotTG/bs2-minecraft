@@ -84,7 +84,7 @@ public class MenuScreen extends Screen {
 
     @Override
     public void extractBackground(GuiGraphicsExtractor g, int mouseX, int mouseY, float a) {
-        g.fill(0, 0, width, height, 0x80000000);
+        g.fill(0, 0, width, height, combatItems() ? 0x30000000 : 0x80000000);
     }
 
     private static final int GOLD = 0xFFD9B778, INK = 0xF3110E15, PAPER = 0xFFF4E7CF, DIM = 0xFF93887F;
@@ -104,6 +104,10 @@ public class MenuScreen extends Screen {
 
     private boolean inventory() {
         return menu.window().equals("hero") && menu.entries().size() > GEAR_END && menu.entries().get(GEAR_END).header();
+    }
+
+    private boolean combatItems() {
+        return menu.window().equals("combat_items");
     }
 
     private void frame(GuiGraphicsExtractor g, int x, int y, int w, int h) {
@@ -250,10 +254,13 @@ public class MenuScreen extends Screen {
     @Override
     public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float a) {
         rows.clear();
-        int w = Math.min(width - 18, 492), h = Math.min(height - 12, 309);
-        int x = (width - w) / 2, y = (height - h) / 2;
+        boolean combat = combatItems();
+        int w = Math.min(width - 18, combat ? Math.clamp(width / 2 - 12, 132, 215) : 492);
+        int h = Math.min(height - 12, combat ? 88 + Math.min(5, menu.entries().size()) * ROW : 309);
+        int x = combat ? 9 : (width - w) / 2;
+        int y = (height - h) / 2;
         frame(g, x, y, w, 20);
-        g.centeredText(font, fit(menu.title(), w - 12), width / 2, y + 6, GOLD);
+        g.centeredText(font, fit(menu.title(), w - 12), x + w / 2, y + 6, GOLD);
         int footer = 0;
         if (!menu.footer().isEmpty()) {
             var lines = font.split(Component.literal(menu.footer()), w - 12);
@@ -265,7 +272,7 @@ public class MenuScreen extends Screen {
                 bottom += 10;
             }
         }
-        int detail = Math.clamp(h / 3, 60, 85);
+        int detail = combat ? Math.min(h / 3 + 6, 48) : Math.clamp(h / 3, 60, 85);
         if (inventory()) detail = Math.clamp(h - footer - 137, 54, detail);
         int body = h - footer - detail - 25;
         if (quantity()) quantity(g, x, y + 22, w, body);

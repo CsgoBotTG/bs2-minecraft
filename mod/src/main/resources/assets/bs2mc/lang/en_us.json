@@ -56,6 +56,8 @@
   "screen.bs2mc.equipment": "Equipment",
   "screen.bs2mc.bag": "Back to items and covenants",
   "screen.bs2mc.unequip": "Unequip",
+  "screen.bs2mc.combat_items": "Combat consumables",
+  "screen.bs2mc.no_combat_items": "No self-use consumables in the bag",
   "screen.bs2mc.items": "Items (pick: use)",
   "screen.bs2mc.hero_line": "Lv %s   HP %s/%s   ATK %s  DEF %s  AGI %s   Souls %s",
   "slot.bs2mc.weapon": "Weapon",

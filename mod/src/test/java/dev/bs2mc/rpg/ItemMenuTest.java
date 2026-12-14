@@ -11,6 +11,37 @@ import org.junit.jupiter.api.Test;
 
 class ItemMenuTest {
     @Test
+    void combatBagAcceptsOnlyConsumableRecoveryForTheUser() {
+        RObject item = new RObject("RPG::Item");
+        RObject effect = new RObject("RPG::UsableItem::Effect");
+        item.fields.put("effects", List.of(effect));
+        item.fields.put("scope", 7);
+        item.fields.put("occasion", 0);
+        item.fields.put("consumable", true);
+        for (int recovery : List.of(11, 12, 22)) {
+            effect.fields.put("code", recovery);
+            assertTrue(Menus.canUseInBattle(item));
+        }
+        effect.fields.put("code", 44);
+        assertFalse(Menus.canUseInBattle(item));
+        effect.fields.put("code", 11);
+        RObject event = new RObject("RPG::UsableItem::Effect");
+        event.fields.put("code", 44);
+        item.fields.put("effects", List.of(effect, event));
+        assertFalse(Menus.canUseInBattle(item));
+        item.fields.put("effects", List.of(effect));
+        item.fields.put("scope", 1);
+        assertFalse(Menus.canUseInBattle(item));
+        item.fields.put("scope", 11);
+        item.fields.put("occasion", 2);
+        assertFalse(Menus.canUseInBattle(item));
+        item.fields.put("occasion", 1);
+        assertTrue(Menus.canUseInBattle(item));
+        item.fields.put("consumable", false);
+        assertFalse(Menus.canUseInBattle(item));
+    }
+
+    @Test
     void keyCategoryDoesNotOverrideOccasionOrTarget() {
         RObject item = new RObject("RPG::Item");
         item.fields.put("itype_id", 2);
@@ -43,5 +74,7 @@ class ItemMenuTest {
         assertEquals(36, effect.i("data_id"));
         for (int id : List.of(1, 3, 17)) assertTrue(Menus.canUseFromMenu(Hero.dbItem('i', id)), "I" + id);
         for (int id : List.of(30, 49, 68)) assertFalse(Menus.canUseFromMenu(Hero.dbItem('i', id)), "I" + id);
+        assertTrue(Menus.canUseInBattle(Hero.dbItem('i', 3)));
+        for (int id : List.of(30, 49, 67, 68)) assertFalse(Menus.canUseInBattle(Hero.dbItem('i', id)), "I" + id);
     }
 }

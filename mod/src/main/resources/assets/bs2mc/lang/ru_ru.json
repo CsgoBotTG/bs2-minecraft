@@ -56,6 +56,8 @@
   "screen.bs2mc.equipment": "Снаряжение",
   "screen.bs2mc.bag": "К предметам и клятвам",
   "screen.bs2mc.unequip": "Снять",
+  "screen.bs2mc.combat_items": "Боевые расходники",
+  "screen.bs2mc.no_combat_items": "В сумке нет расходников для применения на себя",
   "screen.bs2mc.items": "Предметы (выбрать — использовать)",
   "screen.bs2mc.hero_line": "Ур. %s   HP %s/%s   ATK %s  DEF %s  AGI %s   Души %s",
   "slot.bs2mc.weapon": "Оружие",
