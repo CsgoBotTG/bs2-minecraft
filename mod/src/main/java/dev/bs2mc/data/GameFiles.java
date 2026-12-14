@@ -5,9 +5,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Stream;
 
 /**
@@ -114,6 +116,19 @@ public final class GameFiles {
         byte[] b = read(path);
         if (b == null) throw new IOException("Game file not found: " + path);
         return RubyMarshal.load(b);
+    }
+
+    /** Paths for Minecraft's sound cache. List only names, leaving audio bytes in the original files. */
+    public synchronized Set<String> audioOggPaths() {
+        if (loose == null) loose = indexLoose();
+        Set<String> names = new HashSet<>();
+        for (String path : loose.keySet())
+            if (path.startsWith("audio/") && path.endsWith(".ogg")) names.add(path);
+        if (archive != null) for (String path : archive.names()) {
+            String lower = path.toLowerCase(Locale.ROOT);
+            if (lower.startsWith("audio/") && lower.endsWith(".ogg")) names.add(lower);
+        }
+        return names;
     }
 
     private synchronized Path looseFile(String path) {

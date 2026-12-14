@@ -174,7 +174,7 @@
 | `TilePack` (детализация) | `tileDetail` (`Bs2ClientConfig`): при большой игре картинки карт уменьшаются вдвое при копировании в пак (`copyHalf`), метка `detail.txt`. |
 | `Atmosphere` | Пыль и пепел в воздухе Wonderland вокруг игрока (клиентские частицы). |
 | `AnimRenderer` | Анимации игры (Data/Animations) на сущности `AnimEntity`: ячейки кадров лицом к камере, обычное/аддитивное смешивание. |
-| `GameAudio` | Музыка/звуки из файлов игры (глушит музыку MC: `SelectMusicEvent` в Wonderland, сброс громкости категории MUSIC после её затухания); `.ogg` — через MC, `.wav` — свой `WavStream` (Java Sound → PCM16). |
+| `GameAudio` | AudioPack перечисляет OGG из распакованного каталога, RTP и архива через listResources для кэша SoundManager. Запись playing появляется после начала воспроизведения канала, включая потоковые звуки. Музыка/звуки из файлов игры (глушит музыку MC: `SelectMusicEvent` в Wonderland, сброс громкости категории MUSIC после её затухания); `.ogg` — через MC, `.wav` — свой `WavStream` (Java Sound → PCM16). |
 | `StatesHud` | Состояния + панель героя (слева снизу). |
 | `Bs2EnemyRenderer`, `BattlerTextures`, `MapEventRenderer` | Враги и события как билборды. `BattlerTextures.CharInfo` — по пикселям листа: пустые строки под рисунком (стоять на нижнем пикселе) и «4 ряда = один персонаж»; `MapEventRenderer.layMode` — стоять/лежать по текущей странице (`MapEventEntity.look`: биты priority/through/moving/posed/corpse/note); `corpse` — откинут на пол, `note` (надпись на полу с текстом) светится. |
 | `Telegraph`, `FogWall` | Зоны ударов на полу, туман арены. |

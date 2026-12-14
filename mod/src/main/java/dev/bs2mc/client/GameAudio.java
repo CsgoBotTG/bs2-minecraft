@@ -22,14 +22,20 @@ import net.minecraft.server.packs.repository.PackSource;
 import net.minecraft.server.packs.resources.IoSupplier;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
+import net.neoforged.neoforge.client.event.sound.PlaySoundSourceEvent;
+import net.neoforged.neoforge.client.event.sound.PlayStreamingSourceEvent;
+import net.neoforged.neoforge.client.event.sound.SoundEvent.SoundSourceEvent;
+import net.neoforged.neoforge.common.NeoForge;
 import org.slf4j.Logger;
 
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
@@ -49,17 +55,20 @@ public final class GameAudio {
 
     private static Track bgm, bgs;
     private static final Set<Track> effects = new HashSet<>();
-    private static final Set<String> missing = new HashSet<>(), played = new HashSet<>();
+    private static final Set<String> missing = new HashSet<>();
+    private static final Set<String> played = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     private GameAudio() {}
 
     /** Hooked up from Bs2McClient: the pack, the payloads, the tick that keeps Minecraft's music quiet. */
     public static void register() {
         AudioPayload.receiver = p -> Minecraft.getInstance().execute(() -> play(p));
-        net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.ClientTickEvent.Post e) -> tick());
-        net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent.LoggingOut e) -> stopAll());
+        NeoForge.EVENT_BUS.addListener((PlaySoundSourceEvent e) -> started(e));
+        NeoForge.EVENT_BUS.addListener((PlayStreamingSourceEvent e) -> started(e));
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.ClientTickEvent.Post e) -> tick());
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent.LoggingOut e) -> stopAll());
         // in Wonderland: no Minecraft music at all (the game's own plays there)
-        net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.SelectMusicEvent e) -> {
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.SelectMusicEvent e) -> {
             var mc = Minecraft.getInstance();
             if (mc.level != null && mc.level.dimension() == dev.bs2mc.map.MapWorld.WONDERLAND) e.setMusic(null);
         });
@@ -67,17 +76,18 @@ public final class GameAudio {
 
     /** The pack finder (client resources). */
     public static void load(Consumer<Pack> out) {
-        if (Bs2Game.files() == null) return;
+        GameFiles files = Bs2Game.files();
+        if (files == null) return;
         PackLocationInfo info = new PackLocationInfo("bs2mc_game_audio", Component.literal("BLACK SOULS II music and sounds"), PackSource.BUILT_IN, Optional.empty());
         Pack.ResourcesSupplier supplier = new Pack.ResourcesSupplier() {
             @Override
             public PackResources openPrimary(PackLocationInfo location) {
-                return new AudioPack(location);
+                return new AudioPack(location, files);
             }
 
             @Override
             public PackResources openFull(PackLocationInfo location, Pack.Metadata metadata) {
-                return new AudioPack(location);
+                return new AudioPack(location, files);
             }
         };
         Pack pack = Pack.readMetaAndCreate(info, supplier, PackType.CLIENT_RESOURCES, new PackSelectionConfig(true, Pack.Position.TOP, false));
@@ -85,6 +95,14 @@ public final class GameAudio {
     }
 
     // ---- playing ---------------------------------------------------------------------------------------------------
+
+    // Called on the sound thread, after decoding and channel.play(). A successful file lookup is not playback.
+    private static void started(SoundSourceEvent event) {
+        if (!(event.getSound() instanceof Track t)) return;
+        String file = "Audio/" + folder(t.kind) + "/" + t.name;
+        if (event.getChannel().playing() && played.add(file))
+            LOGGER.info("BS2 audio: playing {} on {} (volume {}, pitch {})", file, t.getSource(), t.getVolume(), t.getPitch());
+    }
 
     private static void play(AudioPayload p) {
         SoundManager sm = Minecraft.getInstance().getSoundManager();
@@ -150,10 +168,7 @@ public final class GameAudio {
         GameFiles files = Bs2Game.files();
         String ogg = files == null ? null : files.find("Audio/" + folder(kind), name, ".ogg");
         String wav = ogg == null ? wavOf(kind, name) : null;
-        if (ogg != null || wav != null) {
-            if (played.add(kind + "/" + name)) LOGGER.info("BS2 audio: playing {}", ogg != null ? ogg : wav);
-            return true;
-        }
+        if (ogg != null || wav != null) return true;
         if (missing.add(kind + "/" + name)) {
             String other = files == null ? null : files.find("Audio/" + folder(kind), name, ".mp3", ".m4a", ".mid", ".midi");
             if (other != null) LOGGER.warn("BS2 audio: {} is not played (only .ogg and .wav are)", other);
@@ -228,7 +243,7 @@ public final class GameAudio {
 
     /** One playing sound of the game's: its own Sound (no sounds.json needed), looping or not, fading out when asked. */
     static final class Track extends AbstractSoundInstance implements TickableSoundInstance {
-        final String name;
+        final String kind, name;
         private final boolean stream;
         private boolean stopped;
         private int fadeTicks, fadeLeft;
@@ -239,6 +254,7 @@ public final class GameAudio {
 
         Track(String kind, String name, SoundSource source, float volume, float pitch, boolean loop) {
             super(id(kind, name), source, RandomSource.create());
+            this.kind = kind;
             this.name = name;
             this.wav = wavOf(kind, name);
             this.volume = this.full = volume;
@@ -307,8 +323,29 @@ public final class GameAudio {
 
     /** The pack: {@code assets/bs2mc_audio/sounds/<kind>/<hex name>.ogg} read from the game when asked for. */
     static final class AudioPack extends AbstractPackResources {
-        AudioPack(PackLocationInfo location) {
+        private final GameFiles files;
+        private Map<Identifier, String> index;
+
+        AudioPack(PackLocationInfo location, GameFiles files) {
             super(location);
+            this.files = files;
+        }
+
+        // SoundManager builds its own ResourceProvider exclusively from listResources("sounds").
+        // Index lazily so merely reading pack.mcmeta need not scan the game.
+        private synchronized Map<Identifier, String> sounds() {
+            if (index != null) return index;
+            Map<Identifier, String> found = new HashMap<>();
+            for (String path : files.audioOggPaths()) {
+                String[] parts = path.split("/", 3);
+                if (parts.length != 3 || parts[2].length() <= 4) continue;
+                String kind = parts[1];
+                if (!kind.equals("bgm") && !kind.equals("bgs") && !kind.equals("me") && !kind.equals("se")) continue;
+                String name = parts[2].substring(0, parts[2].length() - 4);
+                found.put(Sound.SOUND_LISTER.idToFile(id(kind, name)), path);
+            }
+            index = Map.copyOf(found);
+            return index;
         }
 
         @Override
@@ -324,19 +361,11 @@ public final class GameAudio {
         @Override
         public IoSupplier<InputStream> getResource(PackType type, Identifier location) {
             if (type != PackType.CLIENT_RESOURCES || !location.getNamespace().equals(NS)) return null;
-            String p = location.getPath();                                  // sounds/<kind>/<hex>.ogg
-            if (!p.startsWith("sounds/") || !p.endsWith(".ogg")) return null;
-            String[] parts = p.substring(7, p.length() - 4).split("/");
-            if (parts.length != 2) return null;
-            String name;
-            try {
-                name = new String(HexFormat.of().parseHex(parts[1]), StandardCharsets.UTF_8);
-            } catch (IllegalArgumentException e) {
-                return null;
-            }
-            GameFiles files = Bs2Game.files();
-            String file = files == null ? null : files.find("Audio/" + folder(parts[0]), name, ".ogg");
-            if (file == null) return null;
+            String file = sounds().get(location);
+            return file == null ? null : source(file);
+        }
+
+        private IoSupplier<InputStream> source(String file) {
             return () -> {
                 byte[] b = files.read(file);
                 if (b == null) throw new java.io.FileNotFoundException(file);
@@ -345,7 +374,14 @@ public final class GameAudio {
         }
 
         @Override
-        public void listResources(PackType type, String namespace, String directory, ResourceOutput output) {}
+        public void listResources(PackType type, String namespace, String directory, ResourceOutput output) {
+            if (type != PackType.CLIENT_RESOURCES || !namespace.equals(NS)) return;
+            String prefix = directory.isEmpty() || directory.endsWith("/") ? directory : directory + "/";
+            if (!"sounds/".startsWith(prefix) && !prefix.startsWith("sounds/")) return;
+            sounds().forEach((key, file) -> {
+                if (key.getPath().startsWith(prefix)) output.accept(key, source(file));
+            });
+        }
 
         @Override
         public Set<String> getNamespaces(PackType type) {
