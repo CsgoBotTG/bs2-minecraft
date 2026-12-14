@@ -11,6 +11,9 @@ template=mod/run/gametestserver/gametestworld
 world=mod/run/saves/bs2shot
 printf 'user data' > "$world/level.dat"
 printf 'template' > "$template/level.dat"
+heroes=dimensions/minecraft/overworld/data/bs2mc
+mkdir -p "$template/$heroes"
+printf 'mock' > "$template/$heroes/heroes.dat"
 base64 -d > pixel.png <<'EOF'
 iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aAx0AAAAASUVORK5CYII=
 EOF
@@ -36,6 +39,8 @@ check() {
 }
 
 check 0 ok 52
+grep -Fxq mock "$template/$heroes/heroes.dat"
+test ! -e "$world/$heroes/heroes.dat"
 grep -Fxq -- '-PshotMap=52' mod/called
 grep -Fxq 'user data' mod/run/saves/bs2shot-backup.*/level.dat
 grep -Fxq template "$world/level.dat"
@@ -45,8 +50,10 @@ grep -Fxq -- '-PshotMap=-1' mod/called
 grep -Fxq previous mod/run/saves/bs2shot-backup.*/level.dat
 grep -Fxq template "$world/level.dat"
 printf 'in battle' > "$world/level.dat"
+printf 'player' > "$world/$heroes/heroes.dat"
 mv "$template" saved-template
 check 0 ok -1
+grep -Fxq player "$world/$heroes/heroes.dat"
 grep -Fxq -- '-PshotMap=-1' mod/called
 grep -Fxq 'in battle' "$world/level.dat"
 # Neither stale output from a previous run nor the log filter may hide a failure.

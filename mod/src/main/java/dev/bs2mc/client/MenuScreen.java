@@ -26,9 +26,9 @@ public class MenuScreen extends Screen {
     public static final KeyMapping KEY = new KeyMapping("key.bs2mc.hero", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_B, EvadeKey.CATEGORY);
     /** The hero's skills (dev.bs2mc.rpg.Skills): V. */
     public static final KeyMapping SKILLS = new KeyMapping("key.bs2mc.skills", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_V, EvadeKey.CATEGORY);
-    private static final int ROW = 12, PAD = 8;
+    private static final int ROW = 14, PAD = 8;
     private MenuPayload menu;
-    private int selected = -1, top, listTop = -1, visible;
+    private int selected = -1, top;
 
     public MenuScreen(MenuPayload menu) {
         super(Component.literal("BS2 menu"));
@@ -38,6 +38,7 @@ public class MenuScreen extends Screen {
     public MenuPayload displayed() { return menu; }
 
     private void show(MenuPayload m) {
+        rows.clear();
         this.menu = m;
         if (selected < 0 || selected >= m.entries().size() || m.entries().get(selected).header()) {
             selected = -1;
@@ -75,45 +76,176 @@ public class MenuScreen extends Screen {
         g.fill(0, 0, width, height, 0x80000000);
     }
 
-    @Override
-    public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float a) {
-        var entries = menu.entries();
-        int w = Math.min(width - 20, 380);
-        visible = Math.max(3, (height - 110) / ROW);
-        int x = (width - w) / 2, y = 14;
-        int h = PAD * 2 + 14 + Math.min(visible, entries.size()) * ROW + (menu.footer().isEmpty() ? 0 : ROW + 2);
-        g.fill(x, y, x + w, y + h, 0xE0101018);
-        g.fill(x, y, x + w, y + 1, 0xFF8C7A5A);
-        g.fill(x, y + h - 1, x + w, y + h, 0xFF8C7A5A);
-        g.centeredText(font, Component.literal(menu.title()), x + w / 2, y + PAD, 0xFFE0C890);
-        if (selected >= 0 && selected < top) top = selected;
-        if (selected >= top + visible) top = selected - visible + 1;
-        listTop = y + PAD + 14;
-        for (int k = top; k < Math.min(entries.size(), top + visible); k++) {
-            MenuPayload.Entry e = entries.get(k);
-            int ry = listTop + (k - top) * ROW;
-            if (e.header()) {
-                g.text(font, Component.literal(e.name()), x + PAD, ry, 0xFFC8A860, true);
-                continue;
-            }
-            if (k == selected) g.fill(x + PAD - 2, ry - 2, x + w - PAD + 2, ry + ROW - 2, 0x60C8B070);
-            int color = e.enabled() ? 0xFFF0E8D8 : 0xFF808080;
-            g.text(font, Component.literal(font.plainSubstrByWidth(e.name(), w - PAD * 3 - 70)), x + PAD + 8, ry, color, true);
-            if (!e.right().isEmpty()) g.text(font, Component.literal(e.right()), x + w - PAD - font.width(e.right()), ry, color, true);
-        }
-        if (!menu.footer().isEmpty())
-            g.text(font, Component.literal(menu.footer()), x + PAD, y + h - PAD - font.lineHeight + 1, 0xFFB8D8F0, true);
-        // the one chosen: what it is
-        if (selected >= 0 && !entries.get(selected).about().isEmpty()) {
-            var lines = font.split(Component.literal(entries.get(selected).about()), w - PAD * 2);
-            int dy = y + h + 4, dh = PAD * 2 + Math.min(4, lines.size()) * (font.lineHeight + 1);
-            g.fill(x, dy, x + w, dy + dh, 0xE0101018);
-            for (int k = 0; k < Math.min(4, lines.size()); k++)
-                g.text(font, lines.get(k), x + PAD, dy + PAD + k * (font.lineHeight + 1), 0xFFD8D0C0, true);
+    private static final int GOLD = 0xFFD9B778, INK = 0xF3110E15, PAPER = 0xFFF4E7CF, DIM = 0xFF93887F;
+    private static final int GEAR_END = 9; // header, eight equipment slots, then the bag header
+    private record Row(int index, int left, int top, int right, int bottom) {
+        boolean contains(double x, double y) { return x >= left && x < right && y >= top && y < bottom; }
+    }
+    private final java.util.List<Row> rows = new java.util.ArrayList<>();
+
+    private boolean inventory() {
+        return menu.window().equals("hero") && menu.entries().size() > GEAR_END && menu.entries().get(GEAR_END).header();
+    }
+
+    private void frame(GuiGraphicsExtractor g, int x, int y, int w, int h) {
+        g.fill(x, y, x + w, y + h, 0xFF776047);
+        g.fill(x + 1, y + 1, x + w - 1, y + h - 1, INK);
+        for (int l : new int[]{x, x + w - 6}) {
+            g.fill(l, y, l + 6, y + 1, GOLD);
+            g.fill(l, y + h - 1, l + 6, y + h, GOLD);
         }
     }
 
+    private String fit(String text, int w) {
+        if (font.width(text) <= w) return text;
+        return font.plainSubstrByWidth(text, Math.max(0, w - font.width("…"))) + "…";
+    }
+
+    private int row(GuiGraphicsExtractor g, int i, int x, int y, int w, int h) {
+        var e = menu.entries().get(i);
+        rows.add(new Row(i, x, y, x + w, y + h));
+        g.fill(x, y, x + w, y + h - 1, selected == i ? 0xFF52242B : 0xFF211A22);
+        if (selected == i) g.fill(x, y, x + 2, y + h - 1, GOLD);
+        return e.enabled() ? PAPER : DIM;
+    }
+
+    private void equipment(GuiGraphicsExtractor g, int x, int y, int w, int h) {
+        frame(g, x, y, w, h);
+        g.centeredText(font, fit(menu.entries().getFirst().name(), w - 10), x + w / 2, y + 5, GOLD);
+        int cell = (w - 10) / 2, slot = (h - 20) / 4;
+        for (int k = 0; k < 8; k++) {
+            var entry = menu.entries().get(k + 1);
+            int sx = x + 4 + k % 2 * (cell + 2), sy = y + 17 + k / 2 * slot;
+            int color = row(g, k + 1, sx, sy, cell, slot);
+            String name = entry.name();
+            int split = name.indexOf(": ");
+            if (split > 0) {
+                g.text(font, fit(name.substring(0, split), cell - 8), sx + 5, sy + 2, GOLD, false);
+                name = name.substring(split + 2);
+            }
+            g.text(font, fit(name, cell - 8), sx + 5, sy + slot - 11, color, false);
+        }
+    }
+
+    private void list(GuiGraphicsExtractor g, int first, int x, int y, int w, int h) {
+        frame(g, x, y, w, h);
+        int visible = Math.max(1, (h - 8) / ROW);
+        var entries = menu.entries();
+        top = Math.clamp(top, first, Math.max(first, entries.size() - visible));
+        if (selected >= first && selected < top) top = selected;
+        if (selected >= top + visible) top = selected - visible + 1;
+        for (int k = top; k < Math.min(entries.size(), top + visible); k++) {
+            var e = entries.get(k);
+            int ry = y + 4 + (k - top) * ROW;
+            if (e.header()) {
+                g.text(font, fit(e.name(), w - 14), x + 6, ry + 2, GOLD, false);
+                continue;
+            }
+            int color = row(g, k, x + 4, ry, w - 10, ROW);
+            int right = font.width(e.right());
+            g.text(font, fit(e.name(), w - 25 - right), x + 9, ry + 2, color, true);
+            if (right > 0) g.text(font, e.right(), x + w - 10 - right, ry + 2, e.enabled() ? GOLD : DIM, false);
+        }
+        int count = entries.size() - first;
+        if (count > visible) {
+            int thumb = Math.max(5, (h - 8) * visible / count);
+            int pos = y + 4 + (h - 8 - thumb) * (top - first) / (count - visible);
+            g.fill(x + w - 4, pos, x + w - 2, pos + thumb, GOLD);
+        }
+    }
+
+    private boolean quantity() {
+        return menu.window().equals("shop_buy_count") || menu.window().equals("shop_sell_count");
+    }
+
+    private void adjust(int amount) {
+        selected = Math.clamp(selected + amount, 0, menu.entries().size() - 2);
+    }
+
+    private void quantity(GuiGraphicsExtractor g, int x, int y, int w, int h) {
+        frame(g, x, y, w, h);
+        int last = menu.entries().size() - 1, cx = x + w / 2, cy = y + h / 2;
+        var item = menu.entries().get(selected);
+        int cell = Math.min(42, w / 8);
+        String[] steps = {"−10", "−1", "+1", "+10"};
+        for (int i = 0; i < 4; i++) {
+            int sx = cx + (i < 2 ? i - 3 : i - 1) * cell;
+            rows.add(new Row(-i - 1, sx, cy - 10, sx + cell - 1, cy + 10));
+            g.fill(sx, cy - 10, sx + cell - 1, cy + 10, 0xFF2C1F27);
+            boolean enabled = i < 2 ? selected > 0 : selected < last - 1;
+            g.centeredText(font, steps[i], sx + cell / 2, cy - 4, enabled ? GOLD : DIM);
+        }
+        g.centeredText(font, fit(item.name(), w - 12), cx, cy - 27, PAPER);
+        row(g, selected, cx - cell, cy - 10, 2 * cell - 1, 21);
+        g.centeredText(font, (selected + 1) + " / " + last, cx, cy - 4, PAPER);
+        g.centeredText(font, "◆  " + item.right(), cx, cy + 16, GOLD);
+        row(g, last, x + 5, y + h - 19, w - 10, 15);
+        g.centeredText(font, menu.entries().get(last).name(), cx, y + h - 16, GOLD);
+    }
+
+    private void details(GuiGraphicsExtractor g, int x, int y, int w, int h) {
+        frame(g, x, y, w, h);
+        if (selected < 0) return;
+        var item = menu.entries().get(selected);
+        int tx = x + PAD, ty = y + 6;
+        g.text(font, fit(item.name(), w - PAD * 2), tx, ty, GOLD, true);
+        ty += 13;
+        String body = item.about();
+        // Equipment comparisons are totals after replacing the current slot, not the item's raw bonus.
+        int newline = body.indexOf('\n');
+        if (newline >= 0 && CHANGE.matcher(body.substring(0, newline)).find() && (inventory() || menu.window().startsWith("shop"))) {
+            int at = tx;
+            for (String part : body.substring(0, newline).split("  ")) {
+                if (at + font.width(part) > x + w - PAD) { at = tx; ty += 10; }
+                int color = 0xFFB8D5E5;
+                var m = CHANGE.matcher(part);
+                if (m.matches()) color = Integer.parseInt(m.group(1)) < Integer.parseInt(m.group(2)) ? 0xFF98D4A2 : 0xFFFF9284;
+                g.text(font, part, at, ty, color, true);
+                at += font.width(part) + 10;
+            }
+            ty += 12;
+            body = body.substring(newline + 1);
+        }
+        for (var line : font.split(Component.literal(body), w - PAD * 2)) {
+            if (ty + font.lineHeight > y + h - 2) break;
+            g.text(font, line, tx, ty, 0xFFDBD0C2, true);
+            ty += font.lineHeight + 1;
+        }
+    }
+    private static final java.util.regex.Pattern CHANGE = java.util.regex.Pattern.compile("[A-Z]+ (-?[0-9]+) → (-?[0-9]+)");
+
+    @Override
+    public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float a) {
+        rows.clear();
+        int w = Math.min(width - 18, 492), h = Math.min(height - 12, 309);
+        int x = (width - w) / 2, y = (height - h) / 2;
+        frame(g, x, y, w, 20);
+        g.centeredText(font, Component.literal(menu.title()), width / 2, y + 6, GOLD);
+        int footer = 0;
+        if (!menu.footer().isEmpty()) {
+            var lines = font.split(Component.literal(menu.footer()), w - 12);
+            footer = 10 + lines.size() * 10;
+            int bottom = y + h - footer + 2;
+            frame(g, x, bottom, w, footer - 2);
+            for (var line : lines) {
+                g.text(font, line, x + 6, bottom + 5, 0xFFB8D8F0, true);
+                bottom += 10;
+            }
+        }
+        int detail = Math.clamp(h / 3, 60, 85);
+        if (inventory()) detail = Math.clamp(h - footer - 137, 54, detail);
+        int body = h - footer - detail - 25;
+        if (quantity()) quantity(g, x, y + 22, w, body);
+        else if (inventory() && body >= 108) {
+            int gear = w / 2;
+            equipment(g, x, y + 22, gear, body);
+            list(g, GEAR_END, x + gear + 3, y + 22, w - gear - 3, body);
+        } else list(g, 0, x, y + 22, w, body);
+        details(g, x, y + 25 + body, w, detail);
+    }
+
     private void move(int d) {
+        if (quantity()) { adjust(d); return; }
         var entries = menu.entries();
         int n = entries.size(), k = selected;
         for (int i = 0; i < n; i++) {
@@ -124,10 +256,28 @@ public class MenuScreen extends Screen {
 
     @Override
     public boolean keyPressed(KeyEvent e) {
+        if (quantity() && (e.isLeft() || e.isRight() || e.isUp() || e.isDown())) {
+            adjust(e.isLeft() ? -1 : e.isRight() ? 1 : e.isUp() ? 10 : -10);
+            return true;
+        }
+        if (inventory() && e.isRight() && selected > 0 && selected < GEAR_END) {
+            if (selected % 2 == 1) selected++;
+            else { selected = GEAR_END; move(1); }
+            return true;
+        }
+        if (inventory() && e.isLeft()) {
+            if (selected >= GEAR_END) selected = 1;
+            else if (selected > 0 && selected % 2 == 0) selected--;
+            return true;
+        }
+        if (inventory() && selected > 0 && selected < GEAR_END && (e.isUp() || e.isDown())) {
+            selected = 1 + Math.floorMod(selected - 1 + (e.isUp() ? -2 : 2), 8);
+            return true;
+        }
         if (e.isUp()) { move(-1); return true; }
         if (e.isDown()) { move(1); return true; }
         if (e.isSelection() || TalkKey.KEY.matches(e)) { pick(selected); return true; }
-        if (e.isEscape() || (KEY.matches(e) && menu.window().equals("hero")) || (SKILLS.matches(e) && menu.kind().equals("skills"))) { close(); return true; }
+        if (e.isEscape() || (KEY.matches(e) && menu.window().equals("hero")) || (SKILLS.matches(e) && menu.window().equals("skills"))) { close(); return true; }
         return super.keyPressed(e);
     }
 
@@ -135,10 +285,25 @@ public class MenuScreen extends Screen {
     public boolean mouseClicked(MouseButtonEvent e, boolean doubleClick) {
         // A bound side button activates the highlighted row, wherever the pointer last rested.
         if (e.button() != 0 && TalkKey.KEY.matchesMouse(e)) { pick(selected); return true; }
-        if (e.button() != 0 || listTop < 0) return false;
-        int k = top + (int) Math.floor((e.y() - listTop + 2) / ROW);
-        if (k < 0 || k >= menu.entries().size() || k >= top + visible || menu.entries().get(k).header()) return false;
-        if (k == selected) pick(k); else selected = k;
+        if (e.button() != 0) return false;
+        for (Row row : rows) if (row.contains(e.x(), e.y())) {
+            if (quantity() && row.index < 0) adjust(switch (row.index) {
+                case -1 -> -10;
+                case -2 -> -1;
+                case -3 -> 1;
+                default -> 10;
+            });
+            else if (quantity() && row.index == menu.entries().size() - 1) close();
+            else if (row.index == selected) pick(selected); else selected = row.index;
+            return true;
+        }
+        return false;
+    }
+
+    @Override
+    public boolean mouseScrolled(double x, double y, double scrollX, double scrollY) {
+        if (scrollY == 0) return false;
+        move(scrollY < 0 ? 1 : -1);
         return true;
     }
 
@@ -154,6 +319,6 @@ public class MenuScreen extends Screen {
 
     private void close() {
         ClientPacketDistributor.sendToServer(new MenuPickPayload(menu.kind(), -1));
-        onClose();
+        if (!menu.window().startsWith("shop")) onClose();
     }
 }

@@ -164,12 +164,17 @@ if [[ $resume == library ]]; then
   require_value 'switch 51 = on'
   require_value 'switch 236 = on'
   require_line '[CHAT] Hero: actor 3, Lv 1 (EXP 0), souls 500;'
-  run_stage rest -1 -PshotSideTick=725 -PshotCmdTick=645 \
+  run_stage rest -1 -PshotSideTick=835 -PshotCmdTick=750 \
     '-PshotCmd=bs2 story;bs2 hero;bs2 item 3 0;bs2 item 30 0;bs2 switch 236;bs2 var 29;bs2 var 30;bs2 var 31;bs2 switch 127;bs2 switch 128' \
-    '-PshotPlay=map 101;look 180 10;wait 12;shot;talk;reply 0;menu shop;wait 10;pick 0;wait 10;shot;pick 1;wait 10;shot;close;wait 32;shot;right 35;wait 12;shot;walk 23;wait 12;shot;right 12;wait 12;shot;talk;wait 28;shot;reply 0;wait 34;shot;talk;wait 30;shot;reply 1;wait 45;shot'
+    '-PshotPlay=map 101;look 180 10;count 3;count 30;wait 12;shot;talk;reply 0;menu shop;wait 10;pick 0;menu shop_buy;wait 10;shot;pick 0;menu shop_buy_count;wait 12;shot;pick 0;menu shop_buy;pick 1;menu shop_buy_count;wait 12;shot;pick 0;menu shop_buy;wait 10;shot;close;menu shop;pick 1;menu shop_sell;wait 12;shot;close;menu shop;close;wait 32;shot;right 35;wait 12;shot;walk 23;wait 12;shot;right 12;wait 12;shot;talk;wait 28;shot;reply 0;wait 34;shot;talk;wait 30;shot;reply 1;wait 45;shot'
   require_line '[CHAT] Hero: actor 3, Lv 1 (EXP 0), souls 0;'
-  require_value 'BS2: item 3 x1'
-  require_value 'BS2: item 30 x1'
+  # e16 can already have dropped a vial. Assert the change, not a particular initial bag.
+  for id in 3 30; do
+    awk -v id="$id" -F'\[CHAT\] BS2: item ' '
+      $2 ~ ("^" id " x[0-9]+$") {split($2, a, "x"); count[++n] = a[2] + 0}
+      END {exit !(n == 2 && count[2] == count[1] + 1)}
+    ' "$log" || { echo "Expected one additional item $id in $log" >&2; exit 1; }
+  done
   require_value 'switch 236 = on'
   require_line 'BS2 story: map 101 event 2 '
   require_value 'variable 29 = 21'

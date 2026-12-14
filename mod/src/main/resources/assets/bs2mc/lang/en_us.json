@@ -110,5 +110,18 @@
   "message.bs2mc.grow.7": "Luck +%s",
   "key.bs2mc.cast": "Use skill",
   "key.bs2mc.next_skill": "Next skill",
-  "help.bs2mc.skills": "%s - use the chosen skill (shown right of the hotbar), %s - the next one (with Shift - the one before). Picking one in the skills menu chooses it too."
+  "help.bs2mc.skills": "%s - use the chosen skill (shown right of the hotbar), %s - the next one (with Shift - the one before). Picking one in the skills menu chooses it too.",
+  "screen.bs2mc.trade_buy": "Buy",
+  "screen.bs2mc.trade_sell": "Sell",
+  "screen.bs2mc.trade_back": "Back",
+  "screen.bs2mc.trade_exit": "Leave",
+  "screen.bs2mc.trade_shared": "Items in the shared bag have no recorded owner. Selling them or trading them for goods is disabled in this world.",
+  "screen.bs2mc.trade_unsellable": "The merchant will not buy this item.",
+  "screen.bs2mc.trade_key": "Key item. Sale is final.",
+  "screen.bs2mc.trade_wallet_full": "You cannot carry that many souls.",
+  "screen.bs2mc.trade_stack_full": "You already have the maximum number of these.",
+  "screen.bs2mc.trade_empty": "No items available",
+  "screen.bs2mc.trade_prev": "Previous page",
+  "screen.bs2mc.trade_next": "Next page",
+  "screen.bs2mc.trade_total": "In bag %s → %s    Souls %s → %s"
 }

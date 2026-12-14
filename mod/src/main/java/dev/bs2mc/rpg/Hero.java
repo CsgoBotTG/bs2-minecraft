@@ -31,6 +31,8 @@ import net.neoforged.neoforge.network.PacketDistributor;
  * Kept with the world (SavedData), by player.
  */
 public final class Hero extends SavedData {
+    static final int MAX_GOLD = 99_999_999;
+
     /** What one player's hero is. */
     /** Equipment slots, and the equipment type (etype) each takes: weapon, shield/gun, head, body, ring x4. */
     public static final int SLOTS = 8;
@@ -200,6 +202,14 @@ public final class Hero extends SavedData {
         return server.overworld().getDataStorage().computeIfAbsent(TYPE);
     }
 
+    /** Shared bag stacks have no owner. An offline companion's equipment must not become saleable. */
+    static boolean ownsBag(ServerPlayer player) {
+        MinecraftServer server = player.level().getServer();
+        var heroes = get(server).heroes;
+        return server.getPlayerList().getPlayerCount() == 1 && heroes.size() == 1
+                && heroes.containsKey(player.getUUID().toString());
+    }
+
     /** The hero the game starts with before the prologue chooses one (actor 2: the first statue). */
     static final int DEFAULT_ACTOR = 2;
 
@@ -309,7 +319,7 @@ public final class Hero extends SavedData {
     /** Souls (the game's gold) gained or lost (negative). */
     public static void addGold(ServerPlayer p, int n) {
         Data d = of(p);
-        d.gold = Math.clamp((long) d.gold + n, 0, 99_999_999);
+        d.gold = Math.clamp((long) d.gold + n, 0, MAX_GOLD);
         get(p.level().getServer()).setDirty();
         sync(p);
     }

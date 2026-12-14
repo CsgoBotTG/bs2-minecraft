@@ -54,6 +54,10 @@ if [[ "$map" != -1 ]]; then
   cp -a -- "$template" "$stage/bs2shot" || fail "could not copy world: $template"
   [[ -s "$stage/bs2shot/level.dat" ]] || fail "copied world has no level.dat"
 
+  # GameTests write mock heroes to the template. A solo run would look like a party
+  # even on its first launch. Only clean the fresh staging copy, never a resumed world.
+  find "$stage/bs2shot" -path "$stage/bs2shot/dimensions/minecraft/overworld/data/bs2mc/heroes.dat" -type f -delete
+
   backup=
   if [[ -d "$world" ]]; then
     backup=$(mktemp -d "$saves/bs2shot-backup.XXXXXX")

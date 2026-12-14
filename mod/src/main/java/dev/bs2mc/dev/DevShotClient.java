@@ -179,6 +179,11 @@ public final class DevShotClient {
                 }
                 duel = null;
             }
+            case "count" -> {
+                int item = Integer.parseInt(args[1]);
+                if (item <= 0) throw new IllegalArgumentException("Expected a positive item id");
+                player.connection.sendCommand("bs2 item " + item + " 0");
+            }
             case "hero" -> {
                 if (mc.screen != null) return;
                 net.neoforged.neoforge.client.network.ClientPacketDistributor.sendToServer(

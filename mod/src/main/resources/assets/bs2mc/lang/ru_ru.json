@@ -110,5 +110,18 @@
   "message.bs2mc.grow.7": "Удача +%s",
   "key.bs2mc.cast": "Применить навык",
   "key.bs2mc.next_skill": "Следующий навык",
-  "help.bs2mc.skills": "%s — применить выбранный навык (он справа от панели предметов), %s — следующий (с Shift — предыдущий). Выбор в меню навыков тоже делает навык выбранным."
+  "help.bs2mc.skills": "%s — применить выбранный навык (он справа от панели предметов), %s — следующий (с Shift — предыдущий). Выбор в меню навыков тоже делает навык выбранным.",
+  "screen.bs2mc.trade_buy": "Купить",
+  "screen.bs2mc.trade_sell": "Продать",
+  "screen.bs2mc.trade_back": "Назад",
+  "screen.bs2mc.trade_exit": "Уйти",
+  "screen.bs2mc.trade_shared": "У вещей в общей сумке не записан владелец. В этом мире нельзя продавать или обменивать общие вещи.",
+  "screen.bs2mc.trade_unsellable": "Торговец не покупает этот предмет.",
+  "screen.bs2mc.trade_key": "Важный предмет. Продажа необратима.",
+  "screen.bs2mc.trade_wallet_full": "Столько душ не поместится.",
+  "screen.bs2mc.trade_stack_full": "Больше таких предметов не унести.",
+  "screen.bs2mc.trade_empty": "Нет доступных предметов",
+  "screen.bs2mc.trade_prev": "Предыдущая страница",
+  "screen.bs2mc.trade_next": "Следующая страница",
+  "screen.bs2mc.trade_total": "В сумке %s → %s    Души %s → %s"
 }

@@ -50,7 +50,8 @@ class HubEventsTest implements Interpreter.Host {
         }
     }
 
-    @Override public BooleanSupplier shop(List<int[]> entries) {
+    @Override public BooleanSupplier shop(List<int[]> entries, boolean purchaseOnly) {
+        assertFalse(purchaseOnly, "A Dream Library shop must allow selling");
         for (int[] entry : entries) goods.add(entry[1]);
         return null;
     }

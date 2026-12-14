@@ -1391,12 +1391,14 @@ public final class StoryRunner {
         }
 
         @Override
-        public java.util.function.BooleanSupplier shop(List<int[]> goods) {
+        public java.util.function.BooleanSupplier shop(List<int[]> goods, boolean purchaseOnly) {
             ServerPlayer who = heroPlayer(server);
             if (who == null) return null;
             windowOpen = false;                              // (the message window would stand over the shop)
             sendAll(server, StoryPayload.closed());
-            return dev.bs2mc.rpg.Menus.openShop(who, goods);
+            Interpreter event = current;
+            return Menus.openShop(who, goods, purchaseOnly,
+                    () -> event == current && canAnswer(who) && who == heroPlayer(server));
         }
 
         @Override

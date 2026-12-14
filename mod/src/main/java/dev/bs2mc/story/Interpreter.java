@@ -92,8 +92,8 @@ public final class Interpreter {
         /** Show Animation (212) on a character (-1 the player, 0 this event, else the event): how long it plays (ticks). */
         default int animation(int target, int animationId, int mapId, int eventId) { return 0; }
 
-        /** Shop Processing (302): goods {type, id, price type, price}; what the event waits on (null: nothing). */
-        default java.util.function.BooleanSupplier shop(List<int[]> goods) { return null; }
+        /** Shop Processing (302): the first line also controls selling. The shop owns its entire wait. */
+        default java.util.function.BooleanSupplier shop(List<int[]> goods, boolean purchaseOnly) { return null; }
 
         /** Souls (gold) of the hero running the story; the party's count where there are no heroes (tests). */
         default int gold() { return state().count('g', 0); }
@@ -734,7 +734,7 @@ public final class Interpreter {
                     Cmd g = f.list.get(k);
                     goods.add(new int[] {g.i(0), g.i(1), g.i(2), g.i(3)});
                 }
-                var done = host.shop(goods);
+                var done = host.shop(goods, c.b(4));
                 if (done != null) { routeDone = done; screenWait = true; }      // (the event waits for the shop to close)
             }
             case 303 -> {                                   // name input: [actor, max characters] - typed by the player

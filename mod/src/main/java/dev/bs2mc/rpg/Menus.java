@@ -20,14 +20,12 @@ import net.minecraft.sounds.SoundSource;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
- * The list menus: the game's shop (Shop Processing 302 - buy for souls; what is bought goes to the party's bag, as the
+ * The list menus: the game's shop (Shop Processing 302 - the event can forbid selling; purchases go to the bag, as the
  * story counts items) and the hero's menu (B: the equipment, the bag's weapons and armour to put on, its items to use).
  * The bag is the party's (the story's item counts: keys, flags), the equipment and the souls each player's own.
  */
 public final class Menus {
     private Menus() {}
-
-    record Good(char kind, int id, int price) {}
 
     /** One line of the hero's menu and what picking it does. */
     record Act(String what, int id, int slot, int worn) {
@@ -68,7 +66,8 @@ public final class Menus {
         }
     }
 
-    private static final Map<UUID, List<Good>> SHOPS = new HashMap<>();
+    private record Session(Shop shop, BooleanSupplier active) {}
+    private static final Map<UUID, Session> SHOPS = new HashMap<>();
     private static final Map<UUID, View<Act>> HERO = new HashMap<>();
     private static long revision;
 
@@ -87,54 +86,32 @@ public final class Menus {
 
     // ---- the shop ------------------------------------------------------------------------------------------------
 
-    /**
-     * Shop Processing for {@code p}: goods as the command gives them (type 0 item / 1 weapon / 2 armour, id, price type
-     * 0 the database's / 1 its own, price). What the event waits on: the shop closed.
-     */
-    public static BooleanSupplier openShop(ServerPlayer p, List<int[]> goods) {
-        List<Good> list = new ArrayList<>();
-        for (int[] g : goods) {
-            char kind = g[0] == 1 ? 'w' : g[0] == 2 ? 'a' : 'i';
-            RObject o = Hero.dbItem(kind, g[1]);
-            if (o == null) continue;
-            list.add(new Good(kind, g[1], g[2] == 0 ? o.i("price") : g[3]));
-        }
-        if (list.isEmpty()) return null;
+    /** Hold 302 until this player's entire shop closes, including nested quantity and list screens. */
+    public static BooleanSupplier openShop(ServerPlayer p, List<int[]> goods, boolean purchaseOnly, BooleanSupplier active) {
+        StoryState bag = StoryState.get(p.level().getServer());
+        Shop shop = new Shop(goods, purchaseOnly, bag);
+        Session session = new Session(shop, active);
         UUID id = p.getUUID();
-        SHOPS.put(id, list);
-        sendShop(p);
-        var server = p.level().getServer();
-        return () -> !SHOPS.containsKey(id) || server.getPlayerList().getPlayer(id) == null;
+        SHOPS.put(id, session);
+        PacketDistributor.sendToPlayer(p, shop.open(bag, Hero.of(p), Hero.ownsBag(p)));
+        return () -> {
+            if (SHOPS.get(id) != session) return true;
+            if (active.getAsBoolean()) return false;
+            SHOPS.remove(id);
+            PacketDistributor.sendToPlayer(p, Shop.closed());
+            return true;
+        };
     }
 
-    private static void sendShop(ServerPlayer p) {
-        List<Good> goods = SHOPS.get(p.getUUID());
-        if (goods == null) return;
-        StoryState s = StoryState.get(p.level().getServer());
-        Hero.Data d = Hero.of(p);
-        int souls = d.gold();
-        int[] ps = Hero.params(p);
-        List<MenuPayload.Entry> e = new ArrayList<>();
-        for (Good g : goods) {
-            RObject o = Hero.dbItem(g.kind, g.id);
-            String right = g.price + (s.count(g.kind, g.id) > 0 ? "  (" + s.count(g.kind, g.id) + ")" : "");
-            String about = g.kind == 'i' ? description(o) : Act.putOn(d, g.kind, g.id, o).preview(d, ps, o);
-            e.add(new MenuPayload.Entry(o.s("name"), about, right, souls >= g.price, false));
-        }
-        PacketDistributor.sendToPlayer(p, new MenuPayload("shop", Component.translatable("screen.bs2mc.shop").getString(),
-                Component.translatable("hud.bs2mc.hero_souls", souls).getString(), e));
-    }
-
-    private static void buy(ServerPlayer p, int index) {
-        List<Good> goods = SHOPS.get(p.getUUID());
-        if (goods == null || index < 0 || index >= goods.size()) return;
-        Good g = goods.get(index);
-        StoryState s = StoryState.get(p.level().getServer());
-        if (Hero.of(p).gold() < g.price || s.count(g.kind, g.id) >= 99) return;
-        Hero.addGold(p, -g.price);
-        s.add(g.kind, g.id, 1);
-        p.level().playSound(null, p.blockPosition(), SoundEvents.EXPERIENCE_ORB_PICKUP, SoundSource.PLAYERS, 0.6F, 0.8F);
-        sendShop(p);
+    private static void shopPick(ServerPlayer p, Session session, String token, int index) {
+        MenuPayload next = session.shop.pick(token, index, StoryState.get(p.level().getServer()),
+                Hero.of(p), Hero.ownsBag(p), amount -> {
+                    Hero.addGold(p, amount);
+                    p.level().playSound(null, p.blockPosition(), SoundEvents.EXPERIENCE_ORB_PICKUP, SoundSource.PLAYERS, 0.6F, 1.0F);
+                });
+        if (next == null) return;
+        if (next.entries().isEmpty()) SHOPS.remove(p.getUUID());
+        PacketDistributor.sendToPlayer(p, next);
     }
 
     // ---- the hero's menu -----------------------------------------------------------------------------------------
@@ -334,7 +311,7 @@ public final class Menus {
         return did;
     }
 
-    private static String description(RObject o) {
+    static String description(RObject o) {
         return o.s("description").replace("\r", "").replace('\n', ' ');
     }
 
@@ -350,11 +327,17 @@ public final class Menus {
     // ---- picks from the client -------------------------------------------------------------------------------------
 
     public static void pick(ServerPlayer p, String kind, int index) {
-        switch (kind) {
-            case "shop" -> {
-                if (index < 0) SHOPS.remove(p.getUUID());
-                else buy(p, index);
+        Session session = SHOPS.get(p.getUUID());
+        if (session != null) {
+            // Other menus must not cover an active shop and strand the interpreter.
+            if (session.active.getAsBoolean()) {
+                shopPick(p, session, kind, index);
+                return;
             }
+            SHOPS.remove(p.getUUID());
+            PacketDistributor.sendToPlayer(p, Shop.closed());
+        }
+        switch (kind) {
             case "synth" -> Synthesis.pick(p, index);
             case "skills" -> Skills.pick(p, index);
             case "skillcast" -> Skills.castQuick(p);
