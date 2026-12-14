@@ -47,6 +47,8 @@ public final class MapBuilder {
 
     /** Whether map layout {@code m} was built the way maps are built now. */
     public static boolean current(MapLayout m) {
+        if (DreamMeadow.isMeadow(m.mapId()))
+            return !m.vox() && m.tilesetId() == DreamMeadow.TILESET && m.standees().length == 0;
         return !m.vox() || m.tilesetId() >= BUILD;
     }
 
@@ -207,6 +209,12 @@ public final class MapBuilder {
      * @return the layout built
      */
     public static MapLayout build(ServerLevel level, int mapId, BlockPos corner) throws IOException {
+        if (DreamMeadow.isMeadow(mapId)) {
+            MapLayout layout = DreamMeadow.build(level, mapId, corner);
+            MapPlacements.get(level).add(layout);
+            for (ServerPlayer pl : level.players()) added(pl, layout);
+            return layout;
+        }
         Path vox = VoxMap.fileOf(mapsDir(), mapId);
         if (Files.exists(vox)) return buildVox(level, mapId, corner, VoxMap.load(vox));
         JsonObject json = JsonParser.parseString(Files.readString(jsonOf(mapId), StandardCharsets.UTF_8)).getAsJsonObject();
@@ -437,6 +445,7 @@ public final class MapBuilder {
 
     /** A cell to arrive on when nothing says where: the first place a Transfer Player in the game leads to, or the middle. */
     public static int[] entrance(int mapId) throws IOException {
+        if (DreamMeadow.isMeadow(mapId)) return new int[] {15, mapId == 110 ? 12 : 13};
         JsonObject json = JsonParser.parseString(Files.readString(jsonOf(mapId), StandardCharsets.UTF_8)).getAsJsonObject();
         if (json.has("seeds") && !json.getAsJsonArray("seeds").isEmpty()) {
             JsonArray s = json.getAsJsonArray("seeds").get(0).getAsJsonArray();

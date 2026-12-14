@@ -3,6 +3,7 @@ package dev.bs2mc.client;
 import com.mojang.serialization.MapCodec;
 import dev.bs2mc.data.Bs2Game;
 import dev.bs2mc.data.TilesetData;
+import dev.bs2mc.map.DreamMeadow;
 import dev.bs2mc.map.MapLayout;
 import dev.bs2mc.map.TilePieces;
 import dev.bs2mc.map.VoxMap;
@@ -77,6 +78,20 @@ public final class TileModel implements DynamicBlockStateModel {
             return;
         }
         int x = pos.getX(), y = pos.getY(), z = pos.getZ();
+        if (DreamMeadow.isMeadow(m.mapId()) && y >= m.oy()) {
+            int patch = DreamMeadow.treePatch(x - m.ox(), y - m.oy(), z - m.oz());
+            if (patch >= 0) {
+                TextureAtlasSprite s = sheet(ts.sheets().get(DreamMeadow.TREE_SHEET));
+                if (s == null) { parts.add(stone); return; }
+                float u = (patch % 16) * 16, v = (patch / 16) * 16;
+                float w = s.contents().width(), h = s.contents().height();
+                Map<Direction, List<BakedQuad>> faces = new EnumMap<>(Direction.class);
+                for (Direction d : Direction.values())
+                    faces.put(d, List.of(quad(d, s, u / w, v / h, (u + 16) / w, (v + 16) / h, 0)));
+                parts.add(new Part(faces, List.of(), fallback));
+                return;
+            }
+        }
         int cx = m.cellX(x), cy = m.cellY(z);
         int xq = Math.floorMod(x - m.ox(), MapLayout.BLOCKS), zq = Math.floorMod(z - m.oz(), MapLayout.BLOCKS);
         Map<Direction, List<BakedQuad>> quads = new EnumMap<>(Direction.class);

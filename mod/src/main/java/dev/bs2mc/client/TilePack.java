@@ -4,6 +4,7 @@ import dev.bs2mc.Bs2Mc;
 import dev.bs2mc.data.Bs2Game;
 import dev.bs2mc.data.GameFiles;
 import dev.bs2mc.data.TilesetData;
+import dev.bs2mc.map.DreamMeadow;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -124,7 +125,9 @@ public final class TilePack {
         try (var list = Files.list(maps)) {
             for (Path json : (Iterable<Path>) list::iterator) {
                 String name = json.getFileName().toString();
-                if (!name.matches("Map\\d{3}\\.json") || Files.exists(json.resolveSibling(name.replace(".json", ".vox")))) continue;
+                if (!name.matches("Map\\d{3}\\.json")) continue;
+                if (DreamMeadow.isMeadow(Integer.parseInt(name.substring(3, 6)))
+                        || Files.exists(json.resolveSibling(name.replace(".json", ".vox")))) continue;
                 byte[] head;
                 try (var in = Files.newInputStream(json)) { head = in.readNBytes(4096); }
                 var m = tileset.matcher(new String(head, StandardCharsets.UTF_8));
@@ -171,18 +174,26 @@ public final class TilePack {
             String format = "{\"pack\":{\"description\":\"BLACK SOULS II tiles from your copy of the game\","
                     + "\"min_format\":[" + FORMAT + ",0],\"max_format\":[" + FORMAT + ",0]}}";
             if (!Files.exists(pack) || !Files.readString(pack).equals(format)) Files.writeString(pack, format);
-            Set<String> done = new HashSet<>();
+            Set<String> keys = new HashSet<>();
             int n = 0;
             Set<Integer> cellMaps = cellTilesets();
             for (TilesetData ts : Bs2Game.tilesets()) {
-                if (ts == null || !cellMaps.contains(ts.id())) continue;
-                for (String sheet : ts.sheets()) {
-                    if (sheet.isEmpty() || !done.add(sheet)) continue;
+                if (ts == null) continue;
+                // The handmade meadow needs A1/A2 and C directly, even with no exported Map110.vox.
+                var sheets = ts.sheets();
+                if (!cellMaps.contains(ts.id())) {
+                    if (ts.id() != DreamMeadow.TILESET) continue;
+                    sheets = java.util.List.of(sheets.get(0), sheets.get(1), sheets.get(DreamMeadow.TREE_SHEET));
+                }
+                for (String sheet : sheets) {
+                    if (sheet.isEmpty()) continue;
+                    String key = TilesetData.sheetKey(sheet);
+                    if (!keys.add(key)) continue;
                     String path = files.find("Graphics/Tilesets", sheet, ".png");
                     if (path == null) continue;                 // an RTP sheet without the RTP
-                    Path png = dir.resolve(TilesetData.sheetKey(sheet) + ".png");
+                    Path png = dir.resolve(key + ".png");
                     byte[] bytes = files.read(path);
-                    Path stamp = dir.resolve(TilesetData.sheetKey(sheet) + ".len");
+                    Path stamp = dir.resolve(key + ".len");
                     String len = String.valueOf(bytes.length);
                     if (!Files.exists(png) || !Files.exists(stamp) || !Files.readString(stamp).equals(len)) {
                         writePadded(bytes, png);
@@ -194,8 +205,7 @@ public final class TilePack {
             try (var old = Files.list(dir)) {             // (sheets no map built by cells draws with: out of the atlas)
                 for (Path f : (Iterable<Path>) old::iterator) {
                     String key = f.getFileName().toString().replaceAll("\\.(png|len)$", "");
-                    if (Bs2Game.tilesets().stream().noneMatch(ts -> ts != null && cellMaps.contains(ts.id())
-                            && ts.sheets().stream().anyMatch(sh -> !sh.isEmpty() && TilesetData.sheetKey(sh).equals(key)))) Files.delete(f);
+                    if (!keys.contains(key)) Files.delete(f);
                 }
             }
             n += voxPictures(root);
