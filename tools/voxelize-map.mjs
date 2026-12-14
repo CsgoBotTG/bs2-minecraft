@@ -449,7 +449,9 @@ async function eventPictures(map, view, quads, living) {
     }
     // it moves or animates (a door opening by its own move route, a walking guard): it lives too
     const moves = ev.pages.some(p => p.move_type > 0 || p.list.some(c => c.code === 205 && (c.parameters[0] === 0 || c.parameters[0] === ev.id)));
-    if (sg?.character_name && !sg.tile_id && !/篝火/.test(sg.character_name)) {
+    // The Library's wall torches share the bonfire sheet, but their event pages switch the flame on.
+    const changingTorch = sg?.character_index === 0 && looks.size > 1;
+    if (sg?.character_name && !sg.tile_id && (!/篝火/.test(sg.character_name) || changingTorch)) {
       const door0 = /door|ドア|扉|門|gate/i.test(sg.character_name);
       const someone = !/^!/.test(sg.character_name) && !door0;
       if (looks.size > 1 || !page || conditional(page.condition) || someone || moves) {

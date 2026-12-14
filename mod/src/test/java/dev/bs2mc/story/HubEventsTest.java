@@ -207,6 +207,31 @@ class HubEventsTest implements Interpreter.Host {
     }
 
     @Test
+    void libraryTorchPagesKeepTheirBasesAndLightInProgressOrder() {
+        for (int progress = 0; progress <= 10; progress++) {
+            state.setVar(11, progress);
+            for (int id = 21; id <= 30; id++) {
+                var torch = StoryData.event(101, id);
+                assertEquals(id - 4, torch.x());
+                assertEquals(8, torch.y());
+                assertFalse(Bonfires.is(torch));
+                var page = page(101, id);
+                assertEquals("!_篝火", page.characterName());
+                assertEquals(0, page.characterIndex());
+                assertTrue(page.list().stream().allMatch(command -> command.code() == 0));
+                var motion = EventMotion.of(101, torch, page);
+                assertEquals(progress >= id - 20, MapEvents.emitsLight(page.characterName(), page.characterIndex(), motion.dir));
+            }
+        }
+        EventMotion.forget(101);
+        for (int id = 21; id <= 30; id++) {
+            var torch = StoryData.event(101, id);
+            var page = page(101, id);
+            assertTrue(MapEvents.emitsLight(page.characterName(), page.characterIndex(), EventMotion.of(101, torch, page).dir));
+        }
+    }
+
+    @Test
     void covenantFirstUpgradeAndSleepPagePriority() {
         state.setVar(11, 1);
         state.setSelf(101, 9, "A", true);

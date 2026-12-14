@@ -117,7 +117,7 @@ public final class MapEvents {
                 // was standing twice, as an event and as the enemy; doors stay)
                 boolean arena = StoryBattle.bossOn(mapId) && !sheet.isEmpty() && !DOOR.matcher(sheet).find();
                 boolean hidden = page == null || arena || StoryRunner.battling(mapId, pl.id()) || Symbols.beaten(e, page) || st.transparent || (st.graphic == null && page.tileId() > 0) || sheet.isEmpty();
-                light(level, key, ent, !hidden && LIGHT_SHEET.matcher(sheet).find() && !(sheet.contains("Flame") && index >= 6));
+                light(level, key, ent, !hidden && emitsLight(sheet, index, st.dir));
                 if (hidden) ent.show("", 0, 2, 1, false);
                 else {
                     boolean moving = page.moveType() > 0 || st.cellX() != e.x() || st.cellY() != e.y();
@@ -149,6 +149,12 @@ public final class MapEvents {
     private static final java.util.regex.Pattern LIGHT_SHEET = java.util.regex.Pattern.compile("篝火|Flame|灯|燭|fireplace|[Tt]orch|[Cc]andle");
     private static final Map<Long, net.minecraft.core.BlockPos> LIGHTS = new HashMap<>();
     private static final int LIGHT_LEVEL = 13;
+
+    static boolean emitsLight(String sheet, int index, int direction) {
+        // The torch on the bonfire sheet has alternate lit and unlit rows.
+        if (sheet.contains("篝火") && index == 0) return direction == 2 || direction == 6;
+        return LIGHT_SHEET.matcher(sheet).find() && !(sheet.contains("Flame") && index >= 6);
+    }
 
     /** A light block (invisible, no collision) where a fire of the game burns; taken away when it goes out. */
     private static void light(ServerLevel level, long key, MapEventEntity ent, boolean on) {

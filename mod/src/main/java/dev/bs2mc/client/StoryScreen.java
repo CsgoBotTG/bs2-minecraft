@@ -196,6 +196,13 @@ public class StoryScreen extends Screen {
             return true;
         }
         int n = msg.choices().size();
+        // Minecraft movement bindings are configurable; read their current keys so WASD and
+        // remapped layouts navigate the same way as the arrow keys.
+        var options = net.minecraft.client.Minecraft.getInstance().options;
+        if (n > 0 && options.keyUp.matches(e)) { selected = (selected + n - 1) % n; return true; }
+        if (n > 0 && options.keyDown.matches(e)) { selected = (selected + 1) % n; return true; }
+        if (n > 1 && options.keyLeft.matches(e)) { selected = (selected + n - 1) % n; return true; }
+        if (n > 1 && options.keyRight.matches(e)) { selected = (selected + 1) % n; return true; }
         if (n > 0 && e.isUp()) { selected = (selected + n - 1) % n; return true; }
         if (n > 0 && e.isDown()) { selected = (selected + 1) % n; return true; }
         if (e.isSelection() || TalkKey.KEY.matches(e)) { send(n > 0 ? selected : 0); return true; }
