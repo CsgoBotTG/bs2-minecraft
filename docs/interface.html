@@ -10,7 +10,7 @@ body{margin:0;background:#090709;color:#fff4ea;font:15px/1.3 sans-serif}
 main{width:min(1440px,98vw,calc((100vh - 106px)*1.7857));min-width:min(100vw,780px);margin:auto}
 header,footer,nav,label,#controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 header,footer{padding:7px 0;justify-content:space-between}
-input{accent-color:#c46284;width:clamp(74px,10vw,148px);cursor:pointer}
+
 output{min-width:42px}
 button{color:inherit;font:inherit;cursor:pointer;background:none;border:0;padding:0}
 main>header button,footer button{padding:6px 10px;border-bottom:1px solid #9f6678}
@@ -24,145 +24,176 @@ canvas{image-rendering:pixelated;filter:saturate(.76) brightness(.84)}
 #scene button{text-shadow:inherit}
 em{font-style:normal;color:var(--blue)}
 .icon{width:28px;height:28px;display:inline-block;vertical-align:middle;shape-rendering:crispEdges;filter:drop-shadow(1px 1px 1px #000);flex:none}
-.lace{border:9px solid transparent;border-image:var(--lace) 12 repeat;background:linear-gradient(#0b000469,#0c0005a3),var(--cloth);background-size:auto,54px 54px}
 #hud{pointer-events:none}
 #hud>div{position:absolute;transform-origin:top left}
 #hud.edit>div{outline:1px dashed #ecc2ae;outline-offset:3px;cursor:move;pointer-events:auto;touch-action:none;background-color:#100711bf}
 #hud.edit>div:active{outline:2px solid white}
-.bar{display:flex;justify-content:space-between}
-.bar i,.bar:before{content:'';position:absolute;bottom:-2px;height:5px;left:0;z-index:-1;background:linear-gradient(90deg,#9b0009,#ef303b)}
-.bar:before{width:100%;background:#080508;box-shadow:0 0 0 1px #15010a}
-.bar.mp i{background:linear-gradient(90deg,#153376,#377edb)}
-.stamina{position:absolute;height:2px;bottom:-1px;left:0;width:100%;background:linear-gradient(90deg,#92ac69 83%,#100709 83%)}
-#enemy i{display:block;width:64%;height:100%;background:linear-gradient(#e8534b,#b90916)}
+/* Reference measurements from StatesHud, drawn at two pixels per GUI unit. */
+#vitals{width:248px;height:74px;padding:4px;background:#100d14d7;border-top:2px solid #96774e;line-height:18px;font-size:18px}
+#vitals div{display:flex;justify-content:space-between;color:#e8d8b0}
+#vitals span{color:#b8d8f0}
+#vitals i{display:block;text-align:center;font-style:normal;height:18px;margin-top:4px;background:linear-gradient(90deg,#b02828 71%,#301010 71%)}
+#vitals i.mp{height:6px;background:linear-gradient(90deg,#3070d0 60%,#101830 60%)}
+#vitals i.exp{height:6px;background:linear-gradient(90deg,#d0b040 31%,#202020 31%);margin-top:6px}
+#stamina{width:204px;height:14px;background:#0009;padding:2px}
+#stamina:before{content:'';display:block;width:83%;height:100%;background:#50c050}
+.hotbar{display:flex;gap:2px;padding:4px 6px 6px 4px;background:#0b090ede}
+.hotbar .cell{width:38px;height:38px;border:2px solid #453a35;background:#17131a;display:grid;place-items:center;color:#806f62;text-shadow:none;font-size:18px;position:relative}
+.hotbar .cell:has(svg){border-color:#816b52}
+.hotbar .icon{width:32px;height:32px}
+.hotbar .cell.selected{background:#482428;color:#eacd96;border-color:#dec38b}
+.hotbar .selected:before,.hotbar .selected:after{content:'';position:absolute;top:-6px;background:#8a3036;width:22px;height:4px}
+.hotbar .selected:after{background:#ffecc2;top:-8px;height:6px;width:6px}
+#quick{display:flex;align-items:center;font-size:15px;gap:4px;color:#e1e6f4;white-space:nowrap}
+#quick .icon{width:23px;height:23px}
+#enemy{width:113px;text-align:center;color:#c5bec1;font-size:15px}
+#enemy i{display:block;margin-top:3px;height:5px;background:linear-gradient(90deg,#a6a2a3 64%,#322c30 64%);box-shadow:0 1px 3px #000,0 -1px 2px #000}
+#enemy hr{border:0;height:2px;margin:3px 0 0;background:linear-gradient(90deg,#948875 37%,#241f23a8 37%)}
 #rear{width:28px;height:20px}
-#aim{position:absolute;left:495px;top:275px;width:10px;height:10px;background:linear-gradient(#fffe,#fffe) center/2px 100% no-repeat,linear-gradient(#fffe,#fffe) center/100% 2px no-repeat;filter:drop-shadow(1px 1px #000)}
-#flask,#quick,#souls{display:flex;align-items:center;gap:5px;font-size:20px;white-space:nowrap}
-#notice{position:absolute;bottom:95px;left:50%;transform:translateX(-50%);padding:4px 30px;background:linear-gradient(90deg,transparent,#040306de 20% 80%,transparent)}
+#aim{position:absolute;left:494px;top:274px;width:12px;height:12px;background:linear-gradient(#fffe,#fffe) center/2px 100% no-repeat,linear-gradient(#fffe,#fffe) center/100% 2px no-repeat;filter:drop-shadow(1px 1px #000)}
+#notice{position:absolute;bottom:140px;left:50%;transform:translateX(-50%);padding:4px 30px;background:linear-gradient(90deg,transparent,#040306de 20% 80%,transparent)}
 #wheel,#preview{width:230px;height:230px;position:relative}
-.orbit{position:absolute;inset:24px;border-radius:50%;border:1px solid #bd496b9c;box-shadow:inset 0 0 24px #45021c80;background:radial-gradient(#0b0108cd,transparent 71%)}
-.sector{width:46px;height:46px;position:absolute;display:grid;place-items:center;background:radial-gradient(#10020bf0 41%,transparent 71%)}
-.sector.chosen:before,.sector.over:before{content:'';width:30px;height:30px;position:absolute;background:#910c2c9c;border:1px solid #f3c7d4;transform:rotate(45deg);box-shadow:0 0 8px #f41b65}
+.orbit{position:absolute;inset:24px;border-radius:50%;border:1px solid #d25a8a99;background:radial-gradient(#060106eb,#13040e92 57%,transparent 73%)}
+.sector{width:46px;height:46px;position:absolute;display:grid;place-items:center;background:radial-gradient(#0b030bfb 38%,transparent 71%)}
+.sector.chosen:before,.sector.over:before{content:'';width:32px;height:32px;position:absolute;background:#83122ac9;border:1px solid #d8ab9d;transform:rotate(45deg);box-shadow:0 0 10px #df1454a8}
 .hub{position:absolute;inset:0;display:grid;place-content:center;text-align:center;pointer-events:none;gap:3px}
-#book{background:#06010578;display:grid;place-items:center}
-#paper{width:814px;height:448px;position:relative;transform:scale(var(--bookZoom,1));box-shadow:0 4px 20px #000a}
-#paper button:hover,#paper button:focus-visible,#paper button.on,.over{background:linear-gradient(90deg,#66697b80,#8e868590,#66697b60);box-shadow:inset 0 0 0 1px #bdbbc184;color:#fff}
-#summary{height:65px;display:flex;align-items:center;justify-content:space-between;border-bottom:7px solid transparent;border-image:var(--lace) 12 repeat;padding:0 8px 0 15px;background:#0b000592}
-#summary button{font-size:26px;width:34px;height:34px}
-#desc{display:flex;align-items:center;gap:14px}
-#desc .icon{width:41px;height:41px}
-#desc strong{font-weight:normal;font-size:21px}
-#desc p{margin:2px 0 0;color:#e3cfd0;font-size:18px}
-#cols{display:grid;grid-template-columns:230px 1fr;grid-template-rows:193px 172px}
-#hero{padding:9px 14px;border-right:7px solid transparent;border-image:var(--lace) 12 repeat;background:#09000866}
-#identity{display:flex;align-items:center;gap:15px}
-#portrait{height:61px;shape-rendering:crispEdges}
-#stats{margin-top:5px}
-#stats div,#wealth{display:flex;justify-content:space-between;align-items:center;height:26px}
-#stats em{width:85px}
-#wealth{border-top:var(--edge);margin-top:4px}
-#stats b{font-weight:400;min-width:67px;text-align:right}
-.up{color:#9ff4b3}.down{color:#ff998b}
-.tabs,#filters,.actions{display:flex;align-items:center;padding:5px 10px;gap:6px;border-bottom:var(--edge);height:44px;background:#0b000763}
-.tabs button,#filters button,.actions button{padding:3px 14px}
-#pocket{margin-left:auto;display:flex;gap:6px;align-items:center}
-#gear,#bag{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-flow:column;grid-template-rows:repeat(4,35px);gap:0 12px;padding:4px 10px}
-#gear>div{display:flex;align-items:center}
-#gear button,#bag button,#orderList button{display:flex;align-items:center;gap:6px;text-align:left;white-space:nowrap;padding:1px 6px;height:100%}
-#gear [data-gear]{flex:1}
-#gear .off{width:27px;color:#dc9da9;justify-content:center}
-#gear em{min-width:66px}
-#gear>div{min-width:0}
-#gear [data-gear]{min-width:0;font-size:18px}
-#gear .off{flex:none}
-#bag .delta b{font-weight:normal}
-#gear .icon{width:25px;height:25px}
-#pack{grid-column:1/-1;border-top:7px solid transparent;border-image:var(--lace) 12 repeat}
-#filters{height:35px;padding:2px 10px;font-size:18px}
-#bag{grid-auto-flow:row;grid-template-rows:none;grid-auto-rows:31px;height:130px;overflow-y:auto;scrollbar-color:#b24767 #150510;padding:2px 10px;background:#0b00063b}
-#bag .icon{width:26px;height:26px}
-#bag button span,#orderList button em{margin-left:auto}
-#bag .delta{font-size:16px}
+/* A single compact reading area. The section chooser exists only on the first screen. */
+#book{background:#09040b57;display:grid;place-items:center}
+#paper,#speech{position:relative;transform:scale(var(--bookZoom,1));background:radial-gradient(ellipse at 9% 0,#4815295e,transparent 58%),linear-gradient(115deg,#100910f5,#0e080eea 55%,#180a11f7);box-shadow:0 12px 40px #000b;font-size:16px;color:#f6e8d8;--line:1px solid #d5aaa030;--blue:#8eb1d8}
+#paper{width:620px;height:340px;top:-25px;display:grid;grid-template-columns:172px 1fr;grid-template-rows:55px 1fr}
+#paper:before,#speech:before{content:'';position:absolute;inset:0 0 auto;height:2px;background:linear-gradient(90deg,transparent,#ac4761 10%,#cb879466 70%,transparent)}
+#paper button:hover,#paper button:focus-visible,#paper button.over,#paper .active{background:linear-gradient(90deg,#cbbac347,#b8aeb327);color:#fff}
+#paper button.on{background:#b4adbb42;color:#fff4e5}
 #paper [data-drag]{touch-action:none;cursor:grab}
-#paper .active{color:#fff4df;box-shadow:inset 3px 0 #f99dbc;background:#9f304559}
-#paper [data-gear].possible{background-color:#87375257}
-#order{display:grid;grid-template-columns:340px 1fr;grid-template-rows:44px 273px 48px;background:#08010747}
-#order .tabs,#order .actions{grid-column:1/-1;justify-content:center}
-#order .actions{border-top:var(--edge)}
-#preview{margin:auto;transform:scale(1.09)}
-#preview .sector{border:1px solid #a35471;background:#12060bd1}
-#preview .sector.chosen{border-color:#fff}
+#paper .icon{width:19px;height:19px}
+#paper .briar{height:67px;width:169px;position:absolute;top:-9px;left:-9px;pointer-events:none}
+#paper .sprig{left:auto;top:auto;bottom:-9px;right:-9px;transform:rotate(180deg);opacity:.62}
+#summary{grid-column:1/-1;grid-row:1;display:flex;align-items:center;margin:0 14px;padding-left:4px;border-bottom:var(--line)}
+#summary button{margin-left:auto;font-size:20px;padding:2px 9px;color:#d4a0aa}
+#desc{display:flex;align-items:center;gap:12px}
+#desc .icon{width:27px;height:27px}
+#desc strong{font-weight:normal;font-size:17px}
+#desc p{margin:2px 0 0;color:#d3c5bf;font-size:15px}
+#hero{grid-column:1;grid-row:2;padding:11px 13px 10px 16px;display:flex;flex-direction:column;justify-content:space-between;background:linear-gradient(90deg,#390e1e33,#30051b2e);border-right:var(--line)}
+#identity{display:flex;align-items:center;gap:14px;font-size:18px}
+.portrait{height:58px;width:56px;flex:none;shape-rendering:crispEdges;filter:drop-shadow(0 3px 6px #0008)}
+#identity small{display:block;white-space:nowrap;font-size:15px;margin-top:3px;color:var(--blue)}
+#hero .row,#stats div,#wealth{display:flex;justify-content:space-between;align-items:center;height:21px}
+#hero .gauge{padding:0 3px;position:relative;z-index:0}
+.gauge:before{content:'';height:4px;position:absolute;bottom:1px;left:0;right:0;z-index:-1;background:linear-gradient(90deg,#aa2338 71%,#34121b 71%)}
+.gauge.mana:before{background:linear-gradient(90deg,#325ba6 60%,#1b2034 60%)}
+#stats{border-block:var(--line);padding:4px 0}
+#stats em{width:69px}
+#stats b{font-weight:400;min-width:45px;text-align:right}
+.up{color:#a7dcb8}.down{color:#fea795}
+#paper.home{width:500px;height:302px;top:0;grid-template-columns:180px 1fr;grid-template-rows:1fr}
+#sections{grid-column:1;grid-row:1;display:flex;flex-direction:column;padding:30px 12px 18px 18px;gap:3px}
+#sections button{display:flex;justify-content:space-between;text-align:left;padding:6px 9px;font-size:17px}
+#sections button:last-child{margin-top:auto;color:#cfbdb6}
+#sections small{color:#c79ea8}
+#paper.home #hero{grid-column:2;grid-row:1;border:0;border-left:var(--line);padding:20px 34px 18px 26px;display:grid;grid-template-columns:89px 1fr;grid-template-rows:75px 55px 84px 30px;column-gap:12px;align-items:center;font-size:17px}
+.home #identity{display:contents}
+.home .portrait{width:88px;height:91px;grid-row:1/3;align-self:start;margin-top:8px}
+.home #identity>div{font-size:23px}
+.home #identity small{font-size:17px}
+.home #stats,.home #stats+div,.home .note{grid-column:1/-1}
+.home #stats b:empty{display:none}
+.home #stats+div{display:flex;justify-content:space-between;gap:22px}
+.home #stats+div em{margin-right:8px}
+.home .note{display:none}
+#cols{min-width:0;grid-column:2;grid-row:2;display:flex;flex-direction:column;padding:8px 13px 10px}
+#cols.full{grid-column:1/-1;padding:3px 16px 13px}
+#gear,#bag{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:16px}
+#gear{grid-template-columns:1fr auto;grid-template-rows:repeat(5,24px);padding:0 0 7px;border-bottom:var(--line)}
+#gear>div{display:flex;align-items:center;min-width:0;grid-column:1/-1}
+#gear button,#bag button,#orderList button{display:flex;align-items:center;gap:6px;text-align:left;white-space:nowrap;padding:0 5px;height:100%;font-size:16px}
+#gear [data-gear]{flex:1;min-width:0}
+#gear em{min-width:82px}
+#gear .off{width:25px;justify-content:center;flex:none;color:#b7848a}
+#gear .rings{gap:4px;padding-left:5px}
+#gear .rings button{position:relative;flex:0 0 42px;justify-content:center;color:#997c87}
+#gear .rings small{color:#ac9498;font-size:12px}
+#gear [data-gear].possible,#gear button.on{background:#9e4b602e;box-shadow:inset 2px 0 #b2616c}
+#pack{flex:1;display:flex;flex-direction:column;min-height:0}
+#filters{display:flex;align-items:center;height:25px;font-size:14px;color:#c7b2b4;gap:4px}
+#filters button{padding:3px 7px}
+#filters em{margin-left:auto}
+#filters:empty{height:6px}
+#bag{flex:1 1 0;grid-auto-rows:25px;overflow-y:auto;scrollbar-color:#95606a #0000;scrollbar-width:thin;align-content:start}
+#bag button span,#orderList button em{margin-left:auto}
+#bag button{gap:4px;font-size:15px}
+#cols.full #bag{grid-auto-rows:26px}
+#cols.full #bag button{font-size:16px;gap:6px}
+#cols.full #filters{height:35px;font-size:16px;gap:11px}
+#bag .delta{font-size:14px;color:#d6c6b7}
+#bag .delta b{font-size:13px;font-weight:400}
+#order{grid-row:2;grid-column:1/-1;display:grid;grid-template-columns:262px 1fr;grid-template-rows:238px 47px}
+#preview{margin:auto}
+#preview .sector{background-color:#32152572}
+#preview .sector.chosen{box-shadow:inset 0 -2px #bb6980}
 #preview .sector:before{display:none}
-#preview .sector small{position:absolute;left:0;top:0;font-size:13px;color:#fbe2d9}
-#orderList{padding:8px 18px;display:grid;grid-auto-rows:32px;border-left:7px solid transparent;border-image:var(--lace) 12 repeat}
-#orderList button{gap:12px}
-#orderList b{width:25px;color:#f0a8bc;text-align:center;font-weight:400}
-#applyOrder{color:#ffe7c0}
+#preview .sector .icon{width:27px;height:27px}
+.move3{transform:rotate(45deg)}.move5{transform:rotate(70deg)}.move6{transform:scaleX(-1)}.move7{transform:rotate(180deg)}
+#preview .sector small{position:absolute;left:1px;top:0;font-size:12px;color:#fbe2d9}
+#orderList{padding:7px 17px 7px 0;display:grid;grid-auto-rows:28px}
+#orderList button{gap:10px}
+#orderList b{width:22px;color:#d7899a;text-align:center;font-weight:400}
+#orderList button:after{content:'Выкл';color:#b39ba2;width:40px;text-align:right;font-size:14px}
+#orderList button[aria-pressed=true]:after{content:'Вкл';color:#b2d8b8}
+.actions{grid-column:1/-1;display:flex;align-items:center;justify-content:flex-end;gap:12px;margin:0 17px;border-top:var(--line)}
+.actions button{padding:4px 9px}
+.actions output{margin-right:auto;color:#c7b2b4}
+.actions button:disabled{opacity:.42}
+#applyOrder{color:#ffe0b6}
+#speech{position:absolute;width:420px;bottom:18px;left:290px;transform-origin:bottom center;padding:11px 22px 14px;font-size:17px;line-height:1.35}
+#hud.danger>div:not(#vitals):not(#rear){display:none}
+#hud.danger #vitals{height:auto;border:0;background:none;padding:0;width:180px}
+#hud.danger #vitals :is(div,.mp,.exp){display:none}
+#speech em{display:block;font-size:15px;margin-bottom:3px;color:#e3a6ae}
+#speech button{float:right;color:#c2a491;padding:0 6px}
 #ghost{position:fixed;pointer-events:none;z-index:10;transform:translate(-50%,-50%);filter:drop-shadow(0 1px 3px black)}
 #ghost .icon{width:36px;height:36px}
-@media(max-width:900px){main{width:100%}header,footer{padding:5px;gap:4px}nav,label{gap:3px}main>header button,footer button{padding:5px;font-size:14px}header label,footer,small{font-size:12px}output{min-width:33px}}
-@media(max-width:780px){header{justify-content:center;gap:4px 14px}nav{width:100%;justify-content:center}}
-.portrait{height:80px;width:78px;flex:none;shape-rendering:crispEdges}
-#vitals{height:93px;width:312px;border:none;white-space:nowrap}
-#vitals .portrait{position:absolute;left:4px;bottom:6px;filter:drop-shadow(1px 1px 2px black)}
-#vitals .ribbon{position:absolute;left:0;bottom:0;width:100%;height:89px;z-index:-1;mask-image:linear-gradient(90deg,black 65%,transparent)}
-#vitals .identity{position:absolute;left:85px;top:11px;display:flex;justify-content:space-between;width:200px;font-size:19px}
-#vitals .bar{position:absolute;top:33px;left:85px;width:197px;height:24px;padding:0 6px;align-items:center;font-size:18px}
-#vitals .mp{top:56px;width:164px}
-#vitals .bar i,#vitals .bar:before{bottom:2px;height:8px;box-shadow:0 0 0 1px #050205}
-#vitals .stamina{left:85px;bottom:7px;width:182px;height:3px;box-shadow:0 0 0 1px black}
-#vitals .ribbon,.mini{border-width:5px}
-#vitals .identity em{font-size:16px}
-#enemy{width:128px;padding:1px;background:#1f0608cc;height:7px;border-radius:4px;box-shadow:0 0 0 2px #0f030a,0 0 0 3px #a6687488}
-#enemy i{border-radius:3px}
-#enemy span{position:absolute;width:100%;text-align:center;bottom:10px;font-size:17px}
-#enemy:before,#enemy:after{content:'♦';position:absolute;color:#e3bac3;left:-9px;top:-9px;font-size:20px}
-#enemy:after{left:auto;right:-9px}
-#enemy:after,#enemy:before{filter:drop-shadow(0 1px 1px black)}
-#enemy hr{margin:4px 3px;border:0;height:2px;background:linear-gradient(90deg,#e4cb93 37%,#2c131c 37%)}
-#hot{display:flex;padding:2px 6px;border:5px solid transparent;border-image:var(--lace) 12 repeat;background:linear-gradient(#05020766,#0b0009a6),var(--cloth);background-size:auto,44px 44px}
-#hot span{width:35px;height:35px;display:grid;place-items:center;border-right:1px solid #d5afb74a;color:#c7a6aebf;font-size:15px}
-#hot span:last-child{border:0}
-#hot span.selected{background:#9e8d9d64;outline:1px solid #eee3d7}
-#hot .icon{width:30px;height:30px}
-#quick,#flask{gap:8px;font-size:18px}
-.mini{width:48px;height:48px;display:grid;place-items:center;position:relative}
-.mini .icon{height:34px;width:34px}
-.mini em{position:absolute;left:-5px;bottom:-6px;color:#ffe4d5;font-size:16px}
-#souls{padding:1px 14px;justify-content:space-between;width:146px;border-bottom:1px solid #b9667caa;background:linear-gradient(90deg,transparent,#10080b9c 17% 83%,transparent)}
-#hud.band #vitals .ribbon{mask-image:none}
-#hud.band #hot{border-left:0;border-right:0}
-#hud.band #quick,#hud.band #flask{flex-direction:column-reverse;gap:1px;font-size:16px}
-#hud.band .mini{width:58px;height:58px}
-#hud.band .mini .icon{width:44px;height:44px}
-#hud.band #hot span{height:44px;width:37px}
-#hud.band #souls{font-size:17px}
-#hud.band #hot:before,#hud.band #hot:after{content:'♠';align-self:center;color:#e988ac;padding:0 4px}
-#hud.band #hot:after{content:'♣'}
-#hud.band #vitals{width:299px}
-#hud.band #flask{width:70px}
-#hud.band #quick{width:80px}
-#hud.band .ribbon{background-size:auto,46px 46px}
-#hud.band #vitals .portrait{bottom:5px}
-#scene .sector.chosen:before{background:linear-gradient(#30031388,#47061880),var(--cloth);background-size:auto,36px 36px;border:4px solid transparent;border-image:var(--lace) 12 repeat}
-#scene #wheel .orbit{background:radial-gradient(#060106eb,#13040e92 57%,transparent 73%);border-color:#d25a8a99}
-#scene #wheel .sector:not(.chosen){background:radial-gradient(#0b030bfb 38%,transparent 71%)}
-#portrait{height:64px;width:62px}
-header select{font:inherit;background:#160e12;border:1px solid #875168;color:inherit;padding:5px}
+#scales{display:flex;gap:18px}
+.adjust{display:flex;align-items:center;gap:4px;font-size:14px;color:#cebdbe}
+.adjust output{min-width:40px;text-align:center;color:#f9e3cd}
+header .adjust button{padding:4px 6px;border:0;color:#e5bac1;font-size:18px}
+@media(max-width:900px){main{width:100%}header,footer{padding:5px;gap:4px}nav{gap:3px}main>header button,footer button{padding:5px;font-size:14px}footer,small{font-size:12px}#scales{gap:6px}.adjust{font-size:13px;gap:1px}}
+@media(max-width:725px){header{justify-content:center}nav{width:100%;justify-content:center}}
+
+#belt{position:absolute;bottom:7px;left:50%;transform:translateX(-50%);pointer-events:auto}
+#belt .cell.over{border-color:#ffdaa0}
+#scene .cell sub{position:absolute;right:0;bottom:-2px;font-size:15px;text-shadow:1px 1px 2px black;color:white}
+#hero .note{font-size:15px;color:#c1a8ae;text-align:center}
+.adjust button:disabled{opacity:.3;cursor:default}
+
 </style>
 <main>
 <header>
-<nav><button data-page="fight">Бой</button><button data-page="hero">Вещи</button><button data-page="skills">Навыки</button><button data-page="edit">Настроить HUD</button></nav>
-<select id="layout" aria-label="Композиция"><option value="edges">По краям</option><option value="band" selected>Снизу</option></select>
-<label>Бой <input type="range" min="55" max="120" step="5" value="90" id="hudSize"><output for="hudSize"></output></label>
-<label>Меню <input type="range" min="65" max="120" step="5" value="105" id="menuSize"><output for="menuSize"></output></label>
+<nav><button data-page="fight">Бой</button><button data-page="home">Герой</button><button data-page="talk">Диалог</button><button data-page="edit">Настроить HUD</button></nav>
+<div id="scales"></div>
 </header>
 <div id="window"><div id="scene">
 <canvas id="view" width="500" height="280"></canvas>
 <div id="aim"></div>
 <div id="hud">
 <div id="vitals">
-<div class="ribbon lace"></div><svg viewBox="0 0 80 82" aria-hidden="true" class="portrait"><g id="thief">
+<div>Ур. 1<span>Души 1386</span></div>
+<i>382 / 538</i><i class="mp"></i><i class="exp"></i>
+</div>
+<div id="stamina"></div>
+<div id="enemy">Страж<i></i><hr></div>
+<div id="hot" class="hotbar"></div>
+<div id="rear" hidden><svg viewBox="0 0 24 16"><path stroke="#120410" stroke-width="2" fill="#ca244b" d="M2 3L12 8L22 3L12 15Z"/><path fill="#fff6de" d="M8 4L12 1L16 4L12 9Z"/></svg></div>
+
+<div id="quick"></div>
+<div id="wheel" hidden></div>
+</div>
+<div id="notice" hidden></div>
+<div id="speech" hidden><em>Страж</em><button data-page="fight" aria-label="Закрыть диалог">▾</button>Дальше начинается сад. Ты идёшь туда?</div>
+<div id="book" hidden>
+<section id="paper">
+<div id="hero">
+<div id="identity"><svg viewBox="0 0 80 82" aria-hidden="true" class="portrait"><g id="thief">
 <path fill="#0d0710" d="M1 82V68L8 61L5 29L15 10L32 2L58 0L74 17L77 54L71 67L80 76V82Z"/>
 <path fill="#291c37" d="M3 62L6 27L17 9L34 1L58 0L71 15L76 46L68 62L64 25L50 17L30 21L21 36L12 60L5 66Z"/>
 <path fill="#493956" d="M4 52L10 22L17 10L35 2L55 1L30 8L20 16L42 11L17 23ZM48 5L56 2L67 12L71 23L58 10L39 10Z"/>
@@ -185,42 +216,39 @@ header select{font:inherit;background:#160e12;border:1px solid #875168;color:inh
 <path fill="#440627" d="M16 21L23 18L26 21L24 26L19 28L15 25L22 25L20 22Z"/>
 <path fill="#fd9bb0" d="M13 23L16 20L23 19L16 22L16 25ZM20 23L24 22L23 25Z"/>
 <path fill="#edc8a9" d="M18 31H20V36H18ZM16 36H22L19 42ZM40 74L44 70L48 74L44 79Z"/>
-</g></svg>
-
-<div class="identity">Вор<span><em>SEN</em> 100</span></div>
-<span class="bar"><i style="width:71%"></i><em>ХП</em>382 / 538</span>
-<span class="bar mp"><i style="width:60%"></i><em>МП</em>24 / 40</span>
-<div class="stamina"></div>
-</div>
-<div id="enemy"><span>Страж</span><i></i><hr></div>
-<div id="hot"></div>
-<div id="rear" hidden><svg viewBox="0 0 24 16"><path stroke="#120410" stroke-width="2" fill="#ca244b" d="M2 3L12 8L22 3L12 15Z"/><path fill="#fff6de" d="M8 4L12 1L16 4L12 9Z"/></svg></div>
-<div id="flask"></div><div id="quick"></div>
-<div id="souls"><em>Души</em> 1 386</div>
-<div id="wheel" hidden></div>
-</div>
-<div id="notice" hidden></div>
-<div id="book" hidden>
-<section id="paper" class="lace">
-<div id="summary"><div id="desc"></div><button data-page="fight" aria-label="Закрыть">×</button></div>
-<div id="cols">
-<div id="hero">
-<div id="identity"><svg id="portrait" id="portrait" class="portrait" viewBox="0 0 80 82"><use href="#thief"/></svg><div>Вор　<em>Ур.</em> 1<br><em>SEN</em> 100</div></div>
+</g></svg><div>Вор<small>Ур. 1</small></div></div>
+<div><div class="row gauge"><em>ХП</em>382 / 538</div><div class="row gauge mana"><em>МП</em>24 / 40</div></div>
 <div id="stats"></div>
-<div id="wealth"><em>Души</em> 1 386</div>
+<div><div class="row"><em>SEN</em>100</div><div id="wealth"><em>Души</em>1 386</div></div>
+<span class="note">Клятва　—</span>
 </div>
-<div id="loadout">
-<div class="tabs"><button class="on" data-page="hero">Экипировка</button><button data-page="skills">Навыки</button><button id="pocket"></button></div>
+<svg class="briar" viewBox="0 0 169 67" aria-hidden="true">
+<g id="vine">
+<path fill="none" stroke="#975668" d="M10 61Q7 49 12 38T12 15Q22 6 46 10T83 10T128 9L162 10M5 45Q6 29 19 25T20 13L12 12M28 20Q42 1 61 6T104 7"/>
+<path fill="#944659" d="M10 41L4 33L9 35L8 22L14 30L23 24L19 34L14 33ZM27 15Q33 10 38 13L32 16L25 17ZM39 9L35 2L50 8ZM62 11L76 15L70 10ZM4 52L10 47L9 55ZM90 10L98 6L105 10Z"/>
+<path fill="#4a1228" stroke="#9e425b" d="M5 18L1 11L7 9L10 3L16 5L22 4L24 12L19 19L13 18L8 23Z"/>
+<path fill="#ae4359" d="M5 13L9 8L14 11L16 7L22 8L20 12L15 10L18 15L13 17L10 13L12 15L15 14L11 10L7 14L9 19Z"/>
+<path fill="#d8918a" d="M6 9L10 6L15 8L10 7L7 11ZM12 12L15 11L15 13Z"/>
+</g></svg>
+<svg class="briar sprig" viewBox="0 0 169 67" aria-hidden="true"><use href="#vine"/></svg>
+<div id="sections">
+<button data-page="bag">Инвентарь<small>I</small></button>
+<button data-page="hero">Снаряжение</button>
+<button data-page="skills">Приёмы<small>V</small></button>
+<button id="magic">Магия</button>
+<button data-page="fight">Вернуться</button>
+</div>
+<div id="cols">
 <div id="gear"></div>
-</div>
 <div id="pack"><div id="filters"></div><div id="bag"></div></div>
 </div>
 <div id="order" hidden>
-<div class="tabs"><button data-page="hero">Экипировка</button><button class="on" data-page="skills">Навыки</button></div>
 <div id="preview"></div><div id="orderList"></div>
-<div class="actions"><button id="undoOrder">Отмена</button><button id="applyOrder">Сохранить</button></div>
+<div class="actions"><output id="used"></output><button id="reverse">Шаг назад</button><button id="empty">Снять все</button><button id="undoOrder">Отмена</button><button id="applyOrder">Сохранить</button></div>
 </div>
+<div id="summary"><div id="desc"></div><button id="return" aria-label="Назад">←</button></div>
 </section>
+<div class="hotbar" id="belt"></div>
 </div>
 </div></div>
 <footer><span id="help"></span><span id="controls" hidden><button id="reset">Сбросить</button> <button id="cancel">Отмена</button> <button id="save">Готово</button></span><button id="rearTest">Удар сзади</button><button id="try">Удерживать Z</button></footer>
@@ -369,35 +397,6 @@ for(let i=0;i<stone.data.length;i+=4){
 g.putImageData(stone,0,0)
 </script>
 <script>
-// Repeated suit fabric and a separate seamless border. No textures are loaded.
-function textile(name,size,drawing){
-  const svg='<svg xmlns="http://www.w3.org/2000/svg" width="'+size+'" height="'+size+'" viewBox="0 0 '+size+' '+size+'">'+drawing+'</svg>'
-  document.documentElement.style.setProperty('--'+name,'url("data:image/svg+xml,'+encodeURIComponent(svg)+'")')
-}
-textile('cloth',60,`
-  <path fill="#400306" d="M0 0h60v60H0z"/>
-  <path fill="#730a0f" d="M0 0h30v30H0zM30 30h30v30H30z"/>
-  <path fill="#2b0208" d="M15 0l15 15L15 30 0 15zM45 30l15 15-15 15-15-15z"/>
-  <g fill="#090206">
-  <path id="spade" d="M15 1C13 7 2 9 2 16C2 23 10 25 14 19Q14 24 10 28H20Q16 24 16 19C21 25 28 22 28 16C28 10 19 7 15 1"/>
-  <use href="#spade" x="30" y="30"/>
-  <g id="club"><circle cx="45" cy="8" r="7"/><circle cx="38" cy="17" r="7"/><circle cx="52" cy="17" r="7"/><path d="M42 13h6q-3 9 3 15H39q6-5 3-15"/></g>
-  <use href="#club" x="-30" y="30"/></g>`)
-textile('lace',48,`
-  <path fill="#340318" d="M0 0h48v48H0z"/>
-  <defs>
-    <g id="rose" transform="translate(6 6)">
-      <path d="M0-6L2-3L5-4L4-1L6 0L3 2L4 5L1 4L0 6L-2 3L-5 4L-4 0L-6-1L-3-2L-4-5L-1-4Z" fill="#932751"/>
-      <path d="M0-4L4 0L0 4L-4 0Z" fill="#4a0627" stroke="#de629b"/>
-      <path d="M0-2L2 0L0 2L-2 0Z" fill="#ffb5ce"/>
-    </g>
-    <g id="edge">
-      <path d="M0 1H48M0 11H48M0 6Q6-4 12 6T24 6T36 6T48 6M0 6Q6 16 12 6T24 6T36 6T48 6" fill="none" stroke="#a13266"/>
-      <use href="#rose"/><use href="#rose" x="12"/><use href="#rose" x="24"/><use href="#rose" x="36"/>
-    </g>
-  </defs>
-  <use href="#edge"/><use href="#edge" y="36"/><use href="#edge" transform="translate(12 0)rotate(90)"/><use href="#edge" transform="translate(48 0)rotate(90)"/>`)
-
 const symbols=[
  '<path fill="currentColor" d="M6 22L22 4L30 1L28 9L10 25Z"/><path fill="#fff5dc" d="M8 23L24 5L30 1L10 24Z"/><path fill="#46546a" d="M12 21L27 6L25 11Z"/><path fill="#b99455" d="M3 16H6L16 26V30H13V27L6 21H3ZM7 23L10 26L4 31H1V28Z"/><path fill="#fae293" d="M4 17L15 28H13L4 19ZM1 28H5V31H1Z"/>',
  '<path fill="#a28758" d="M2 5L16 1L30 5L27 21L16 31L5 21Z"/><path fill="currentColor" d="M4 7L16 3L28 7L25 20L16 28L7 20Z"/><path fill="#0008" d="M16 3L28 7L25 20L16 28ZM6 10L13 14V23L9 19Z"/><path fill="#ffdf91" d="M15 6H17V11H24V13H17V24H15V13H8V11H15Z"/>',
@@ -414,11 +413,44 @@ const symbols=[
  '<path fill="#527139" stroke="#cec18c" d="M13 21L3 15L1 5L10 8L14 17L15 7L22 1L23 10L18 17L26 12L31 12L27 21L17 23L13 28Z"/><path fill="#b9cf6c" d="M3 7L10 10L12 16ZM16 10L21 3L18 14ZM17 21L29 14L26 19Z"/><path fill="#faeeb6" d="M11 31L14 22L5 10L15 19L19 7L17 19L26 16L16 22L13 31Z"/><path fill="#ad3132" d="M8 19H13V24H8ZM16 23H21V28H16Z"/><path fill="#ffb28d" d="M8 19H10V21H8ZM16 23H18V25H16Z"/>'
 ]
 function icon(i,color){return '<svg class="icon" viewBox="0 0 32 32" style="color:'+color+'" aria-hidden="true">'+symbols[i]+'</svg>'}
-const skills=[['Рассечение',0,'#ffb295',6],['Искра',6,'#a5cbff',8],['Заслон',1,'#e1c798',5],['Пламя',8,'#ff8560',12],['Рывок',9,'#b8e4cf',4],['Печать',10,'#c7ade8',9],['Иней',6,'#82dedc',10],['Излом',0,'#ff7180',9]]
+// Weapon techniques only. Spells are separate inventory entries.
+const skills=[['Рассечение',0,'#ffb295',6],['Парирование',10,'#a5cbff',8],['Заслон',1,'#e1c798',5],
+  ['Выпад',0,'#ff8560',12],['Рывок',9,'#b8e4cf',4],['Подсечка',9,'#c7ade8',9],
+  ['Отскок',9,'#82dedc',10],['Излом',0,'#ff7180',9]]
 let current=0,pick=0,mode='fight',held=false,opened=false,pressTimer,noticeTimer,last=-Infinity,delta=0,hot=0
+// The nine assignments refer to inventory entries. They never own an extra copy.
+const bar=[0,15,12,17,18,null,null,null,null]
 function drawBar(){
-  $('hot').innerHTML=Array.from({length:9},(_,i)=>'<span class="cell '+(i===hot?'selected':'')+'">'+
-    (i===0?icon(0,'#ebe2cd'):i===1?icon(6,'#a5cbff'):i+1)+'</span>').join('')
+  const cell=(id,i)=>{
+    const text=id===null?i+1:artwork(id)+(id in stock?'<sub>'+stock[id]+'</sub>':'')
+    const name=id===null?'Пусто':items[id][0]
+    const cls='class="cell '+(i===hot?'selected':'')+'"'
+    return ['<span '+cls+'>'+text+'</span>','<button '+cls+' data-key="'+i+'" '+(id===null?'':'data-drag="key"')+' aria-label="'+(i+1)+' · '+name+'">'+text+'</button>']
+  }
+  const slots=bar.map(cell)
+  $('hot').innerHTML=slots.map(x=>x[0]).join('')
+  $('belt').innerHTML=slots.map(x=>x[1]).join('')
+}
+function bindItem(id,index){
+  const before=bar.indexOf(id)
+  if(id!==null&&before>=0)bar[before]=bar[index]
+  bar[index]=id
+  drawBar()
+}
+function useSelected(){
+  const id=bar[hot]
+  if(mode!=='fight'||held||id===null)return
+  let text=items[id][0]
+  if(id in stock){
+    if(stock[id]>0){stock[id]--;text+='　−1'}
+    else text+=' · запас исчерпан'
+  }else if(items[id][1]===8)text+=' · '+items[id][5]
+  else text+=' · выбрано'
+  clearTimeout(noticeTimer)
+  $('notice').textContent=text
+  $('notice').hidden=false
+  noticeTimer=setTimeout(()=>$('notice').hidden=true,1200)
+  drawBar()
 }
 // Fixture data. Hover previews, only a deliberate click commits an exchange.
 const slots=['Оружие','Щит','Голова','Тело','Кольцо 1','Кольцо 2','Кольцо 3','Кольцо 4']
@@ -430,78 +462,70 @@ const items=[
  ['Кольцо ветра',4,0,0,4],['Кольцо пепла',4,3,0,-1],
  ['Пузырёк крови',5,0,0,0,'Восстанавливает 30% ХП. Из общей сумки.'],['Осколок',6,0,0,0,'Материал.'],['Старый ключ',7,0,0,0,'Ключевой предмет.'],
  ['Травяная фляга',5,0,0,0,'50% ХП. Личные заряды, пополняются у костра.'],
- ['Растение от яда',5,0,0,0,'Исцеляет яд. Из общей сумки.']
+ ['Растение от яда',5,0,0,0,'Исцеляет яд. Из общей сумки.'],
+ ['Искра',8,0,0,0,'8 МП'],['Пламя',8,0,0,0,'12 МП'],['Иней',8,0,0,0,'10 МП']
 ]
 let gear=[0,1,2,3,4,null,null,null],slot=null,filter=0
 const type=i=>Math.min(i,4)
 function artwork(id){
+  if(id===17)return icon(6,'#a5cbff')
+  if(id===18)return icon(8,'#ff8560')
+  if(id===19)return icon(6,'#82dedc')
   const k=items[id][1]
   const shades={15:'#f2a32e',5:'#9dbed0',6:'#efa674',7:'#aebacc',8:'#967f70',9:'#b0604c',10:'#a8dcca',11:'#ff8361'}
   return icon(id===12?11:id===16?12:k,shades[id]||colors[k])
 }
-const supplies=[
-  {id:15,short:'Фляга',count:2},
-  {id:12,short:'Пузырёк',count:3},
-  {id:16,short:'От яда',count:1}
-]
-const stock=Object.fromEntries(supplies.map(x=>[x.id,x.count]))
-let supply=15
-function takeSupply(){
-  clearTimeout(noticeTimer)
-  const name=items[supply][0]
-  if(stock[supply]>0){
-    stock[supply]--
-    $('notice').textContent=name+'　−1'
-  }else $('notice').textContent=name+' · запас исчерпан'
-  drawPocket()
-  $('notice').hidden=false
-  noticeTimer=setTimeout(()=>$('notice').hidden=true,1200)
-}
+const stock={12:3,15:2,16:1}
 function totals(set){
   return [10,5,50].map((n,k)=>n+set.reduce((s,id)=>s+(id===null?0:items[id][k+2]),0))
 }
 const labels=['Атака','Защита','Ловкость']
 // Each point anchors a moving or fixed part of the HUD inside the preview.
-const edges={vitals:[15,14],hot:[500,542],flask:[20,542],souls:[980,540],quick:[20,487],wheel:[274,278],enemy:[500,174],rear:[500,447]}
-const band={...edges,vitals:[18,542],hot:[538,542],quick:[789,542],flask:[899,542],souls:[980,442]}
-const anchors={vitals:[0,0],souls:[1,1],flask:[0,1],hot:[.5,1],enemy:[.5,1],rear:[.5,.5],quick:[0,1],wheel:[.5,.5]}
+const points={vitals:[10,548],stamina:[10,10],hot:[500,556],quick:[533,307],wheel:[274,278],enemy:[500,176],rear:[500,442]}
+const anchors={vitals:[0,1],stamina:[0,0],hot:[.5,1],enemy:[.5,1],rear:[.5,.5],quick:[0,.5],wheel:[.5,.5]}
 function fresh(){
-  return Object.fromEntries(Object.entries(banded()?band:edges).map(([id,[x,y]])=>[id,{x,y,size:1}]))
+  return Object.fromEntries(Object.entries(points).map(([id,[x,y]])=>[id,{x,y,size:1}]))
 }
-function banded(){return $('layout').value==='band'}
-const layouts={}
-let saved,draft,drag,rearTimer
-let layout
-$('layout').onchange=()=>{
-  if(layout)layouts[layout]=saved
-  layout=$('layout').value
-  anchors.vitals[1]=Number(banded())
-  hud.classList.toggle('band',banded())
-  saved=layouts[layout]||fresh()
-  $('hudSize').max=banded()?100:120
-  sizes()
-}
+let saved=fresh(),draft,drag,rearTimer
 const clamp=(n,max)=>Math.round(Math.max(6,Math.min(max-6,n)))
 function position(){
-  for(const [id,{x,y,size}] of Object.entries(draft||saved)){
-    const el=$(id),[ax,ay]=anchors[id]
-    const z=zoom*size
+  const layout=draft||saved
+  for(const [id,{x,y,size}] of Object.entries(layout)){
+    const el=$(id),[ax,ay]=anchors[id],z=zoom*size
     const w=el.offsetWidth*z,h=el.offsetHeight*z
     el.style.transform='scale('+z+')'
-    const margin=id==='enemy'?10:6
-    el.style.left=Math.max(margin,Math.min(1000-w-margin,Math.round(x-ax*w)))+'px'
-    const shift=id==='quick'&&!banded()&&y===edges.quick[1]?55*(zoom-1):0
-    el.style.top=Math.max(id==='enemy'?33*z:6,clamp(y-ay*h-shift,560-h))+'px'
+    // StatesHud lifts the default panel by 26 GUI units on narrow layouts.
+    const atDefault=x===points[id][0]&&y===points[id][1]
+    const lift=atDefault&&1000/(2*zoom)<448?({vitals:52,wheel:27}[id]||0)*zoom:0
+    el.style.left=clamp(x-ax*w,1000-w)+'px'
+    el.style.top=clamp(y-ay*h-lift,560-h)+'px'
   }
 }
+function adjust(id,name,min,max,value){
+  const group=document.createElement('span')
+  group.className='adjust'
+  group.innerHTML=name+' <button aria-label="Уменьшить — '+name+'">−</button><output id="'+id+'"></output><button aria-label="Увеличить — '+name+'">+</button>'
+  $('scales').append(group)
+  const buttons=group.querySelectorAll('button')
+  function set(n){
+    value=Math.min(max,Math.max(min,n))
+    $(id).value=value+'%'
+    buttons[0].disabled=value===min
+    buttons[1].disabled=value===max
+  }
+  set(value)
+  buttons.forEach((b,i)=>b.onclick=()=>{set(value+(i?5:-5));sizes()})
+}
+adjust('hudSize','Бой',55,120,100)
+adjust('menuSize','Меню',75,140,100)
 function sizes(){
   resize()
-  zoom=Number($('hudSize').value)/100
-  scene.style.setProperty('--bookZoom',Number($('menuSize').value)/100)
-  for(const o of document.querySelectorAll('output'))o.value=$(o.htmlFor[0]).value+'%'
+  zoom=parseInt($('hudSize').value)/100
+  const bookSize=parseInt($('menuSize').value)/100
+  scene.style.setProperty('--bookZoom',bookSize)
+  $('speech').style.transform='scale('+Math.min(bookSize,1.15)+')'
   position()
 }
-$('hudSize').oninput=$('menuSize').oninput=sizes
 addEventListener('resize',sizes)
 hud.onpointerdown=e=>{
   const el=e.target.closest('#hud>div')
@@ -532,17 +556,24 @@ $('reset').onclick=()=>{draft=fresh();position()}
 $('cancel').onclick=()=>page('fight')
 $('rearTest').onclick=()=>{
   clearTimeout(rearTimer)
-  $('rear').hidden=false;position()
-  rearTimer=setTimeout(()=>$('rear').hidden=mode!=='edit',1600)
-}
-function drawPocket(){
-  const item=artwork(supply),count=stock[supply]
-  $('flask').innerHTML='<span class="lace mini"><em>G</em>'+item+'</span>× '+count
-  $('pocket').innerHTML='<em>G</em>'+item+supplies.find(x=>x.id===supply).short+' ×'+count
+  const talk=mode==='talk'
+  if(talk){hud.hidden=false;hud.classList.add('danger')}
+  $('rear').hidden=false
   position()
+  if(talk){
+    // Leave the line of dialogue stationary even with an enlarged or moved panel.
+    const hp=$('vitals'),arrow=$('rear')
+    hp.style.left='10px'
+    hp.style.top=448-hp.offsetHeight*zoom*saved.vitals.size+'px'
+    arrow.style.left=500-arrow.offsetWidth*zoom*saved.rear.size/2+'px'
+    arrow.style.top='403px'
+  }
+  rearTimer=setTimeout(()=>{
+    $('rear').hidden=true
+    if(talk){hud.hidden=true;hud.classList.remove('danger')}
+  },1600)
 }
-// IDs in this file are indices into the mock inventory only.
-let bag=items.map((_,i)=>i).filter(i=>!gear.includes(i)),choosingSupply=false,picked=null
+let bag=items.map((_,i)=>i).filter(i=>!gear.includes(i)),picked=null
 const summary=(pic,name,line)=>$('desc').innerHTML=pic+'<div><strong>'+name+'</strong><p>'+line+'</p></div>'
 const nextSlot=id=>items[id][1]===4?(slot>=4?slot:Math.max(4,gear.indexOf(null,4))):items[id][1]
 function stats(id,index){
@@ -568,32 +599,45 @@ function inspect(id,index,removing=false){
 }
 function displayBag(){
   const y=$('bag').scrollTop
-  const list=bag.filter(id=>choosingSupply?id in stock:slot!==null?items[id][1]===type(slot):
-    filter===0||filter===1&&items[id][1]<5||filter===2&&items[id][1]>=5)
+  const list=bag.filter(id=>{
+    const kind=items[id][1]
+    if(mode==='hero')return slot===null?kind<5:kind===type(slot)
+    return [true,kind===5||kind===6,kind===0,kind>=1&&kind<=4,kind===8,kind===7][filter]
+  })
   $('bag').innerHTML=list.map(id=>{
-    const row=items[id],count=id in stock?(id===supply?'<em>G</em>　':'')+'× '+stock[id]:''
+    const row=items[id],count=id in stock?'× '+stock[id]:row[1]===8?row[5]:mode==='bag'?'× 1':''
     return '<button data-bag="'+id+'" data-drag="bag" class="'+(picked===id?'active':'')+'">'+artwork(id)+row[0]+'<span class="delta">'+count+'</span></button>'
   }).join('')||'<em>Нет подходящих вещей</em>'
   $('bag').scrollTop=y
 }
 function drawBook(){
-  drawPocket()
-  $('gear').innerHTML=gear.map((id,i)=>
+  $('gear').hidden=mode==='bag'
+  $('cols').classList.toggle('full',mode==='bag')
+  $('gear').innerHTML=gear.slice(0,4).map((id,i)=>
     '<div><button data-gear="'+i+'" '+(id===null?'':'data-drag="gear"')+' class="'+(slot===i?'on':'')+'"><em>'+slots[i]+'</em>'+
     (id===null?'—':artwork(id)+items[id][0])+'</button>'+(id===null?'':'<button class="off" data-off="'+i+'" aria-label="Снять '+items[id][0]+'">×</button>')+'</div>'
   ).join('')
-  $('pocket').classList.toggle('on',choosingSupply)
-  $('filters').innerHTML=slot!==null||choosingSupply?'<button data-filter="0">← Все вещи</button> <em>'+(choosingSupply?'Назначить на G':slots[slot])+'</em>':
-    ['Все','Снаряжение','Прочее'].map((x,i)=>'<button data-filter="'+i+'" class="'+(filter===i?'on':'')+'">'+x+'</button>').join('')
+  const fingers=gear.slice(4).map((id,n)=>{
+    const i=n+4
+    const name=slots[i]+' · '+(id===null?'Пусто':items[id][0])
+    return '<button data-gear="'+i+'" '+(id===null?'':'data-drag="gear"')+' aria-label="'+name+'" class="'+(slot===i?'on':'')+'"><small>'+ (n+1)+'</small>'+(id===null?'—':artwork(id))+'</button>'
+  }).join('')
+  $('gear').insertAdjacentHTML('beforeend','<div class="rings"><em>Кольца</em>'+fingers+'</div>')
+  $('filters').innerHTML=mode==='hero'?
+    (slot===null?'':'<button data-filter="0">← Всё снаряжение</button><em>'+slots[slot]+'</em>'):
+    ['Все','Вещи','Оружие','Броня','Магия','Ключи'].map((x,i)=>'<button data-filter="'+i+'" class="'+(filter===i?'on':'')+'">'+x+'</button>').join('')
   displayBag()
-  if(choosingSupply)inspect(supply)
-  else if(picked!==null)inspect(picked,nextSlot(picked))
+  if(mode==='bag'){
+    const first=$('bag').querySelector('[data-bag]')
+    if(first)inspect(+first.dataset.bag)
+    else{stats();summary('','Нет вещей','')}
+  }else if(picked!==null)inspect(picked,nextSlot(picked))
   else if(slot!==null)inspect(gear[slot],slot)
-  else inspect(gear.find(x=>x!==null)??supply)
+  else inspect(gear.find(x=>x!==null)??15)
 }
-function inventory(index=null,category=0,pocket=false){
+function inventory(index=null,category=0){
   help()
-  slot=index;filter=category;choosingSupply=pocket;picked=null
+  slot=index;filter=category;picked=null
   $('bag').scrollTop=0;drawBook()
 }
 function exchange(i,id){
@@ -610,10 +654,6 @@ function exchange(i,id){
   inventory()
   if(id===null)summary(artwork(old),items[old][0],'Снято')
   else inspect(id)
-}
-function assign(id){
-  if(!(id in stock))return
-  supply=id;inventory();inspect(id)
 }
 function hoverItem(el){
   if(el.dataset.off!=null){
@@ -632,10 +672,10 @@ function hoverItem(el){
       const mini=el.querySelector('.delta')
       mini.innerHTML=items[id].slice(2,5).map((v,i)=>{
         const d=v-(items[gear[index]]?.[i+2]||0)
-        return d?'<b class="'+(d>0?'up':'down')+'">'+['АТК','ЗЩТ','ЛВК'][i]+' '+(d>0?'+':'')+d+'</b>':''
+        return d?'<b class="'+(d>0?'up':'down')+'">'+['А','З','Л'][i]+(d>0?'+':'')+d+'</b>':''
       }).join(' ')
     }else inspect(id)
-  }else if(el.id==='pocket')inspect(supply)
+  }
 }
 function clickItem(el){
   const d=el.dataset
@@ -647,18 +687,24 @@ function clickItem(el){
   }else if(d.bag!=null){
     const id=+d.bag
     if(slot!==null)exchange(slot,id)
-    else if(choosingSupply)assign(id)
-    else if(id in stock){inventory(null,0,true);inspect(id)}
     else if(items[id][1]<5){
+      if(mode==='bag')page('hero')
       picked=picked===id?null:id
       drawBook()
       if(picked!=null)$('help').textContent='Выбери место для предмета или перетащи его на героя.'
     }
+    else{
+      picked=picked===id?null:id
+      displayBag();inspect(id)
+      $('help').textContent=picked===null?'Выбери предмет.':'Щёлкни по ячейке хотбара для назначения.'
+    }
   }else if(d.filter!=null)inventory(null,+d.filter)
-  else if(el.id==='pocket')inventory(null,0,!choosingSupply)
 }
-let ring=[0,1,2,3,4,5],selection,sequence
-function skillIcon(id){return icon(skills[id][1],skills[id][2])}
+let ring=[0,1,2,3,4,5],selection,sequence,pending,undo,previous
+function skillIcon(id){
+  const symbol=icon(skills[id][1],skills[id][2])
+  return symbol.replace('class="icon"', 'class="icon move'+id+'"')
+}
 function dial(el,rows,active){
   const key=rows[active],edit=el===$('preview')
   el.innerHTML='<div class="orbit"></div><div class="hub">'+(key==null?'—':skills[key][0]+'<em>'+skills[key][3]+' МП</em>')+'</div>'
@@ -681,26 +727,49 @@ function dial(el,rows,active){
 function drawRing(){
   dial(wheel,ring,pick)
   const id=ring[pick]
-  $('quick').innerHTML='<span class="lace mini"><em>Z</em>'+(id==null?'—':skillIcon(id))+'</span>'+(id==null?'':skills[id][3]+' МП')
+  $('quick').innerHTML=id==null?'':skillIcon(id)+skills[id][3]+' МП'
   position()
 }
 function editRing(){
-  sequence=[...ring];selection=null;showOrder()
+  sequence=[...ring];selection=pending=null;undo=[]
+  previous=new Map()
+  showOrder()
 }
 function inspectSkill(key){
+  if(pending!==null)return summary(skillIcon(pending),skills[pending][0],'Выбери место в круге для замены. Esc отменяет выбор.')
   if(key==null)return summary('','Пустое место','Выбери приём справа или перетащи его сюда.')
   const [name,,,cost]=skills[key],at=sequence.indexOf(key)
   summary(skillIcon(key),name+'　<em>'+cost+' МП</em>',at<0?'Вне кольца':'Позиция '+(at+1))
 }
 function showOrder(){
+  $('used').value='В кольце　'+sequence.filter(id=>id!==null).length+' / '+sequence.length
+  $('reverse').disabled=undo.length===0
+  $('empty').disabled=sequence.every(id=>id===null)
   dial($('preview'),sequence,selection??sequence.indexOf(ring[current]))
   $('orderList').innerHTML=skills.map(([name,,,cost],id)=>{
     const i=sequence.indexOf(id)
-    return '<button data-drag="skill" data-skill="'+id+'"><b>'+(i<0?'＋':i+1)+'</b>'+skillIcon(id)+name+'<em>'+cost+' МП</em></button>'
+    return '<button data-drag="skill" data-skill="'+id+'" class="'+(pending===id?'on':'')+'" aria-pressed="'+(i>=0)+'"><b>'+(i<0?'–':i+1)+'</b>'+skillIcon(id)+name+'<em>'+cost+' МП</em></button>'
   }).join('')
   inspectSkill(selection===null?sequence.find(v=>v!==null):sequence[selection])
 }
+function remember(){
+  undo.push({rows:sequence.slice(),places:new Map(previous)})
+  pending=selection=null
+}
+$('reverse').onclick=()=>{
+  if(!undo.length)return
+  const last=undo.pop()
+  sequence=last.rows;previous=last.places;selection=pending=null;showOrder()
+}
+$('empty').onclick=()=>{
+  remember()
+  sequence.forEach((v,i)=>{if(v!==null)previous.set(v,i)})
+  sequence.fill(null);showOrder()
+}
 function setSector(i,id){
+  if(sequence[i]===id){pending=selection=null;showOrder();return}
+  remember()
+  if(sequence[i]!==null)previous.set(sequence[i],i)
   const old=sequence.indexOf(id)
   if(id!==null&&old>=0)sequence[old]=sequence[i]
   sequence[i]=id;selection=null;showOrder()
@@ -709,33 +778,41 @@ function clickSkill(el){
   const d=el.dataset
   if(d.sector!=null){
     const i=+d.sector
-    if(selection===null||selection===i){selection=selection===i?null:i;showOrder()}
+    if(pending!==null)setSector(i,pending)
+    else if(selection===null||selection===i){selection=selection===i?null:i;showOrder()}
     else if(sequence[selection]===null)setSector(selection,sequence[i])
     else setSector(i,sequence[selection])
   }else if(d.skill!=null){
     const key=+d.skill,i=sequence.indexOf(key)
     if(selection!==null)setSector(selection,key)
     else if(i>=0)setSector(i,null)
-    else if(sequence.includes(null))setSector(sequence.indexOf(null),key)
-    else summary(skillIcon(key),skills[key][0],'Кольцо заполнено. Перетащи приём на место другого или выбери место слева.')
+    else if(sequence.includes(null)){
+      const former=previous.get(key)
+      setSector(sequence[former]===null?former:sequence.indexOf(null),key)
+    }else{
+      pending=key===pending?null:key
+      showOrder()
+    }
   }
 }
 $('applyOrder').onclick=()=>{
   const active=ring[current]
   ring=sequence.slice()
   current=pick=ring.includes(active)&&active!=null?ring.indexOf(active):Math.max(0,ring.findIndex(v=>v!==null))
-  drawRing();page('hero')
+  drawRing();page('home')
 }
-$('undoOrder').onclick=()=>page('hero')
+$('undoOrder').onclick=()=>page('home')
 // A short click selects. Only a drop on a compatible destination changes anything.
 let moving=null
 const book=$('book')
 function drop({kind,key},el){
   if(!el)return
   const d=el.closest('button')?.dataset||{}
-  if(kind==='bag'){
-    if(el.closest('#pocket'))assign(key)
-    else if(d.gear!=null)exchange(+d.gear,key)
+  if(d.key!=null){
+    const id=kind==='bag'?key:kind==='gear'?gear[key]:kind==='key'?bar[key]:null
+    if(id!==null){bindItem(id,+d.key);picked=null;help();displayBag()}
+  }else if(kind==='bag'){
+    if(d.gear!=null)exchange(+d.gear,key)
     else if(d.bag!=null){
       const a=bag.indexOf(key),b=bag.indexOf(+d.bag)
       ;[bag[a],bag[b]]=[bag[b],bag[a]]
@@ -760,7 +837,10 @@ book.onpointerdown=e=>{
 function hover(el){
   if(!el)return
   const d=el.dataset
-  if(mode==='hero')hoverItem(el)
+  if(el.dataset.key!=null){
+    const key=bar[+el.dataset.key]
+    if(key!==null)inspect(key)
+  }else if(mode==='hero'||mode==='bag')hoverItem(el)
   else if(d.sector!=null)inspectSkill(sequence[+d.sector])
   else if(d.skill!=null)inspectSkill(+d.skill)
 }
@@ -780,7 +860,7 @@ addEventListener('pointermove',e=>{
   }
   m.ghost.style.left=e.clientX+'px';m.ghost.style.top=e.clientY+'px'
   m.target?.classList.remove('over')
-  m.target=document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-gear],[data-bag],#pocket,[data-sector],#orderList')
+  m.target=document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-gear],[data-bag],[data-key],[data-sector],#orderList')
   m.target?.classList.add('over')
 })
 function release(){
@@ -801,8 +881,11 @@ addEventListener('pointerup',e=>{
 })
 book.onclick=e=>{
   const el=e.target.closest('button')
-  if(!el||el.dataset.page||el.id==='applyOrder'||el.id==='undoOrder')return
-  if(mode==='hero')clickItem(el)
+  if(!el||el.dataset.page||el.closest('.actions,#sections,#summary'))return
+  if(el.dataset.key!=null){
+    if(picked!==null){bindItem(picked,+el.dataset.key);picked=null;drawBook();help()}
+    else {hot=+el.dataset.key;drawBar()}
+  }else if(mode==='hero'||mode==='bag')clickItem(el)
   else clickSkill(el)
 }
 function reveal(){
@@ -814,7 +897,7 @@ function reveal(){
 function begin(){
   if(held||mode!=='fight')return
   if(ring.every(v=>v===null)){
-    $('help').textContent='Кольцо пусто. Выбери приёмы в навыках (V).'
+    $('help').textContent='Кольцо пусто. Выбери приёмы во вкладке «Приёмы» (V).'
     return
   }
   held=true; opened=false; pick=current; delta=0; last=-Infinity
@@ -858,35 +941,50 @@ addEventListener('blur',()=>{release();drag=null;end(true)})
 function back(){
   if(moving){release();return}
   if(held)end(true)
-  else if(mode==='hero'&&(slot!==null||picked!==null||choosingSupply||filter))inventory()
-  else if(mode==='skills')page('hero')
+  else if((mode==='hero'||mode==='bag')&&(slot!==null||picked!==null||filter))inventory()
+  else if(mode==='skills'&&(pending!==null||selection!==null)){selection=pending=null;showOrder()}
+  else if(['hero','skills','bag'].includes(mode))page('home')
   else page('fight')
 }
 scene.oncontextmenu=e=>{
-  if(mode==='fight'&&!held)return
+  if(mode==='fight'&&!held){e.preventDefault();useSelected();return}
   e.preventDefault()
   const b=e.target.closest('button')
-  if(mode==='hero'&&b?.dataset.gear!=null)exchange(+b.dataset.gear,null)
+  if(b?.dataset.key!=null)bindItem(null,+b.dataset.key)
+  else if(mode==='hero'&&b?.dataset.gear!=null)exchange(+b.dataset.gear,null)
   else if(mode==='skills'&&b?.dataset.sector!=null)setSector(+b.dataset.sector,null)
   else back()
 }
 addEventListener('keydown',e=>{
+  if(mode==='skills'&&e.ctrlKey&&e.code==='KeyZ'){e.preventDefault();$('reverse').click();return}
   if(e.repeat||e.ctrlKey||e.altKey||e.metaKey)return
-  if(e.code==='Escape')back()
+  if(e.code==='Escape'){back();return}
   if(moving)return
   if(e.code==='KeyZ')begin()
-  if(e.code==='KeyG'){
-    if(mode==='fight'&&!held)takeSupply()
-    else if(mode==='hero')inventory(null,0,!choosingSupply)
+  if(!held&&/^Digit[1-9]$/.test(e.code)){
+    const index=Number(e.code.slice(-1))-1
+    if(mode==='fight'){hot=index;drawBar()}
+    else if(mode==='hero'||mode==='bag'){
+      const d=book.querySelector('button[data-bag]:hover,button[data-gear]:hover')?.dataset
+      const id=d?.bag!=null?+d.bag:d?.gear!=null?gear[+d.gear]:picked
+      if(id!=null){
+        bindItem(id,index)
+        if(picked!==null){picked=null;help();displayBag()}
+      }
+    }
   }
-  if(e.code==='KeyB'&&!held&&mode!=='edit')page(mode==='hero'?'fight':'hero')
-  if(e.code==='KeyV'&&!held&&mode!=='edit')page(mode==='skills'?'hero':'skills')
+  if(e.code==='KeyI'&&!held&&mode!=='edit')page(mode==='bag'?'fight':'bag')
+  if(e.code==='KeyB'&&!held&&mode!=='edit')page(mode==='home'?'fight':'home')
+  if(e.code==='KeyV'&&!held&&mode!=='edit')page(mode==='skills'?'home':'skills')
 })
 addEventListener('keyup',e=>{if(e.code==='KeyZ')end()})
 function help(){
   $('help').textContent={
-    fight:'Зажми Z и крути колесо. Короткое Z применяет навык. G — расходник.',
-    hero:'Перетащи вещь на героя или обратно. Снять — ПКМ или ×. Выбрать расходник — G.',
+    home:'Выбери раздел. Esc или ПКМ возвращает на шаг.',
+    talk:'Пример спокойного разговора. Esc — вернуться к бою.',
+    fight:'Z — приём оружия. Удерживай Z для круга. 1–9 или колесо — выбор. ПКМ — проба.',
+    bag:'Наведи и нажми 1–9 или перетащи на панель. ПКМ по ячейке убирает назначение.',
+    hero:'Перетащи вещь на героя или обратно. Снять — ПКМ или ×. Инвентарь — I.',
     skills:'Перетащи приём в круг. Щелчок в списке добавляет или убирает его. ПКМ освобождает место.',
     edit:'Перетащи элемент. Колесо над ним меняет размер.'
   }[mode]
@@ -895,20 +993,33 @@ function page(next){
   release();end(true);mode=next;drag=null
   const edit=mode==='edit',fight=mode==='fight'
   draft=edit?structuredClone(saved):null
-  book.hidden=edit||fight
-  $('order').hidden=mode!=='skills';$('cols').hidden=mode!=='hero'
-  $('controls').hidden=!edit;$('layout').disabled=edit
-  $('try').hidden=$('rearTest').hidden=!fight
+  const home=next==='home',talk=next==='talk'
+  $('speech').hidden=!talk
+  $('aim').hidden=talk
+  book.hidden=edit||fight||talk
+  $('paper').classList.toggle('home',home)
+  $('hero').hidden=!home&&next!=='hero'
+  $('sections').hidden=!home
+  $('summary').hidden=home
+  if(home)stats()
+  $('order').hidden=mode!=='skills';$('cols').hidden=mode==='skills'||home
+  $('belt').hidden=mode==='skills'||home
+  $('controls').hidden=!edit
+  $('try').hidden=!fight
+  $('rearTest').hidden=!fight&&!talk
+  hud.classList.remove('danger')
   $('notice').hidden=true
-  hud.hidden=!book.hidden;hud.classList.toggle('edit',edit)
+  hud.hidden=!book.hidden||talk;hud.classList.toggle('edit',edit)
   clearTimeout(rearTimer)
   wheel.hidden=$('rear').hidden=!edit
-  if(mode==='hero')inventory()
-  if(mode==='skills')editRing()
+  if(mode==='hero'||mode==='bag')inventory()
+  if(mode==='skills'){stats();editRing()}
   for(const b of document.querySelectorAll('nav button'))b.classList.toggle('on',b.dataset.page===next)
   help();position()
 }
 for(const b of document.querySelectorAll('[data-page]'))b.onclick=()=>page(b.dataset.page)
-drawBar();$('layout').onchange();drawRing();drawPocket();page('fight')
+$('return').onclick=back
+$('magic').onclick=()=>{page('bag');inventory(null,4)}
+drawBar();sizes();drawRing();page('fight')
 </script>
 </html>
