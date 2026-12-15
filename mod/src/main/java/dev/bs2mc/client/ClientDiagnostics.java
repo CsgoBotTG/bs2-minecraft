@@ -86,11 +86,18 @@ final class ClientDiagnostics {
             int id = ++screenshotNumber;
             int x = map.cellX(player.getBlockX()), y = map.cellY(player.getBlockZ());
             var server = mc.getSingleplayerServer();
+            // The render camera includes cutscene angles and interpolation. Keep the interaction ray on the player.
+            var camera = mc.gameRenderer.getMainCamera();
+            var pos = camera.position();
+            String view = camera.isInitialized() && camera.entity() != null && camera.entity().level() == mc.level
+                    ? String.format(java.util.Locale.ROOT, "camera=%.2f,%.2f,%.2f camera_yaw=%.1f camera_pitch=%.1f",
+                            pos.x - map.ox(), pos.y - map.oy(), pos.z - map.oz(), camera.yRot(), camera.xRot())
+                    : "camera=unknown";
             PerformanceLog.record("shot", "id=%d tag=%s size=%dx%d stage=%s fps=%d map=%d cell=%d,%d "
-                            + "pos=%.2f,%.2f,%.2f yaw=%.1f pitch=%.1f host=%s",
+                            + "pos=%.2f,%.2f,%.2f yaw=%.1f pitch=%.1f host=%s %s",
                     id, tag, width, height, stage, mc.getFps(), map.mapId(), x, y,
                     player.getX() - map.ox(), player.getY() - map.oy(), player.getZ() - map.oz(),
-                    player.getYRot(), player.getXRot(), server != null);
+                    player.getYRot(), player.getXRot(), server != null, view);
             if (server == null) return;
             var uuid = player.getUUID();
             var eye = player.getEyePosition();

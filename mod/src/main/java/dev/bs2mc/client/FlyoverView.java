@@ -1,12 +1,13 @@
 package dev.bs2mc.client;
 
 import dev.bs2mc.entity.MapEventEntity;
+import dev.bs2mc.map.MapLayout;
 import dev.bs2mc.map.MapWorld;
 import net.minecraft.client.Minecraft;
 import net.minecraft.util.Mth;
 import net.neoforged.neoforge.client.event.ViewportEvent;
 
-/** Lutwidge 2/e87. Follow the actual synchronized drawing, without changing body yaw or movement. */
+/** Lutwidge 2/e87. Frame the crossing between the roofs, without changing body yaw or movement. */
 final class FlyoverView {
     private MapEventEntity bird;
     private float yaw, pitch, turn, tilt, previousTurn, previousTilt;
@@ -56,8 +57,11 @@ final class FlyoverView {
         }
         previousTurn = turn;
         previousTilt = tilt;
-        double dx = bird.getX() - p.getX(), dz = bird.getZ() - p.getZ();
-        double dy = bird.getY() + 2.0 - p.getEyeY();
+        // Let the bird cross the skyline. A slight pan leaves the street in view as it recedes.
+        double center = map.ox() + 70.5 * MapLayout.BLOCKS;
+        double dx = center + 0.18 * (bird.getX() - center) - p.getX();
+        double dz = map.oz() + 20.5 * MapLayout.BLOCKS - p.getZ();
+        double dy = map.oy() + 13.0 - p.getEyeY();
         turn += Mth.wrapDegrees((float) Math.toDegrees(Math.atan2(-dx, dz)) - yaw - turn);
         tilt = (float) Math.toDegrees(Math.atan2(-dy, Math.hypot(dx, dz))) - pitch;
         if (age == 1) { previousTurn = turn; previousTilt = tilt; }

@@ -1,0 +1,97 @@
+package dev.bs2mc.story;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Only the Rabbit Hole's verified CE49 → direct 301 → D/B/CE11 encounters can overlap.
+ * The latest contact gets the foreground for its initial backstab check. Older troops
+ * keep ticking their own event pages, but never start a second story or death dialogue.
+ */
+final class PatrolGroup {
+    private final Map<Integer, Interpreter> others = new LinkedHashMap<>();
+
+    static boolean accepts(int map, int event, StoryData.Page page) {
+        if (map != 51 || !EscapeDoor.ordinary(page) || (event != 15 && Symbols.symbolId(page) < 0)) return false;
+        int expected = switch (event) {
+            case 13, 14 -> 1;
+            case 15 -> 3;
+            case 16 -> 4;
+            default -> 0;
+        };
+        return expected != 0 && page.list().get(1).i(1) == expected;
+    }
+
+    static boolean valid(StoryState state, BattleCheckpoint saved) {
+        if (saved == null || saved.map() != 51 || saved.arena() != 51
+                || saved.frames().size() != 1 || saved.frames().getFirst().index() != 1) return false;
+        var source = StoryData.event(51, saved.event());
+        var page = source == null ? null : state.page(51, source);
+        return accepts(51, saved.event(), page) && source.pages().indexOf(page) == saved.source()
+                && saved.troop() == page.list().get(1).i(1);
+    }
+
+    boolean contains(int map, int event) { return map == 51 && others.containsKey(event); }
+    boolean empty() { return others.isEmpty(); }
+    void clear() { others.clear(); }
+    void add(Interpreter event) { others.put(event.eventId, event); }
+
+    void demote(StoryState state, Interpreter event) {
+        var previous = state.battle();
+        state.setBattle(null);
+        state.putAdditional(previous);
+        add(event);
+    }
+
+    Interpreter promote(StoryState state) {
+        if (others.isEmpty()) return null;
+        var it = others.values().iterator();
+        var event = it.next();
+        it.remove();
+        state.setBattle(state.battleFor(event.mapId, event.eventId));
+        return event;
+    }
+
+    /** Other troops were admitted only after the foreground's one-shot opening page ended. */
+    void tick() {
+        var it = others.values().iterator();
+        while (it.hasNext()) {
+            var event = it.next();
+            event.tick();
+            if (!event.running()) {
+                EventMotion.unlock(event.mapId, event.eventId);
+                it.remove();
+            }
+        }
+    }
+
+    boolean restored(StoryState state) {
+        return state.additionalBattles().size() == others.size();
+    }
+
+    boolean canEscape(StoryState state) {
+        if (!restored(state)) return false;
+        for (var event : others.values()) if (event.fieldBattle() == null) return false;
+        return true;
+    }
+
+    /** Preflight every battle first, then let each original 602 set its own local B. */
+    void escape() {
+        for (var event : others.values()) event.fieldBattle().leaveThroughDoor();
+        tick();
+    }
+
+    /** A single 603 owns the shared CE11. Never run one party wipe per patrol. */
+    void abandon(StoryState state) {
+        for (var event : others.values()) event.abandonPatrol();
+        state.clearAdditional();
+        clear();
+    }
+
+    static List<Integer> finish(StoryState state, int map, int event, int result) {
+        var checkpoint = state.battleFor(map, event);
+        if (checkpoint == null || !state.removeAdditional(map, event)) return List.of();
+        return result == 0 ? checkpoint.dropForms() : List.of();
+    }
+}

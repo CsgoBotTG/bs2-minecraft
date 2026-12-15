@@ -497,6 +497,9 @@ public class Bs2Enemy extends Monster {
         if (!this.isAlive()) return;
         float hp = (float) (this.getHealth() + n * hpScale());
         this.setHealth(allowDeath ? hp : Math.max(hp, minHealth()));
+        // 331 changes HP directly. Unlike hurtServer, setHealth does not run the death callback.
+        // Check the final value: an immortal phase holds at minHealth until its event releases it.
+        if (getHealth() <= 0 && level() instanceof ServerLevel) die(damageSources().generic());
     }
 
     /** Recover All (334): full HP, its states gone. */

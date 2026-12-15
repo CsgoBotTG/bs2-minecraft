@@ -157,6 +157,7 @@ public final class MapWorld {
     public static void arrived(ServerPlayer p, MapLayout m, int cx, int cy) {
         SAFE.put(p.getUUID(), p.position());
         ARRIVED.put(p.getUUID(), key(m.mapId(), cx, cy));
+        dev.bs2mc.story.StoryRunner.arrived(p, m, cx, cy);
         WALKED.put(p.getUUID(), key(m.mapId(), cx, cy));
     }
 

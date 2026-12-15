@@ -6,6 +6,7 @@
 #                                                   mod/run/screenshots/bs2mc_side.png  (from where the party stands)
 #   tools/dev/shot.sh new [gradle options]   starts a fresh template without staging (use -PshotCmd for /bs2 newgame)
 #   tools/dev/shot.sh -1 [gradle -P options]    reopens the existing bs2shot save without copying the template
+#   tools/dev/shot.sh -1 --from-save /absolute/path [gradle -P options] installs a copy of a closed save
 # A fresh run moves any existing bs2shot to a backup under mod/run/saves/ before installing the template.
 # Options (mod/build.gradle, runClientShot; read by dev/DevShotClient):
 #   -PshotSize=640x480                           request a window size for layout checks (verify the PNG dimensions)
@@ -27,8 +28,17 @@ fail() {
 }
 
 map="${1:-}"
-[[ "$map" == new || "$map" == -1 || "$map" =~ ^[0-9]+$ ]] || fail "usage: $0 MAP [gradle options] (new for a clean template, -1 to resume bs2shot)"
+[[ "$map" == new || "$map" == -1 || "$map" =~ ^[0-9]+$ ]] || fail "usage: $0 MAP [--from-save /absolute/path] [gradle options] (new for a clean template, -1 to resume bs2shot)"
 shift
+from_save=
+if [[ ${1:-} == --from-save ]]; then
+  [[ "$map" == -1 && ${2:-} == /* ]] || fail 'use -1 --from-save /absolute/path'
+  from_save=$2
+  shift 2
+fi
+for arg in "$@"; do
+  [[ "$arg" != --from-save ]] || fail 'put --from-save once, immediately after -1'
+done
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 LOG="${SHOT_LOG:-/tmp/bs2mc-shot.log}"
 JAVA_HOME="${JAVA_HOME:-/opt/jdk-25}"
@@ -39,26 +49,48 @@ template=run/gametestserver/gametestworld
 shots=run/screenshots
 [[ -d run ]] || fail "missing run directory: $ROOT/mod/run"
 
+if [[ -n "$from_save" ]]; then
+  [[ ! -L run && ! -L "$saves" && ! -L "$world" && ! -L run/.bs2shot.lock ]] ||
+    fail 'symlinks are unsupported in the destination save path'
+  [[ "$from_save" != */../* && "$from_save" != */.. ]] || fail 'use a save path without .. components'
+  source_real=$(realpath -e -- "$from_save") || fail 'cannot resolve source save'
+  source_path=$(realpath -es -- "$from_save") || fail 'cannot resolve source save path'
+  [[ "$source_real" == "$source_path" ]] || fail 'symlinks are unsupported in the source save path'
+  world_path=$(realpath -m -- "$world") || fail 'cannot resolve destination save path'
+  [[ "${source_real%/}/" != "$world_path/"* && "$world_path/" != "${source_real%/}/"* && ! "$source_real" -ef "$world" ]] ||
+    fail 'source and destination save paths overlap'
+  from_save=$source_real
+fi
+
 # Keep concurrent runs of this script from replacing each other's save or screenshots.
 exec 9>run/.bs2shot.lock
 flock -n 9 || fail "another shot is running in $ROOT/mod/run"
 
 world_source="$template"
 if [[ "$map" == -1 ]]; then world_source="$world"; fi
+if [[ -n "$from_save" ]]; then world_source="$from_save"; fi
 [[ ! -L "$world_source" && -d "$world_source" && -s "$world_source/level.dat" ]] ||
   fail "missing or invalid world: $world_source"
 
-if [[ "$map" != -1 ]]; then
+if [[ -n "$from_save" ]]; then
+  [[ -f "$world_source/level.dat" ]] || fail 'source level.dat must be a regular file'
+  links=$(find "$world_source" -type l -printf . -quit) || fail 'cannot inspect source save'
+  [[ -z "$links" ]] || fail 'symlinks are unsupported inside the source save'
+fi
+
+if [[ "$map" != -1 || -n "$from_save" ]]; then
   [[ ! -L "$world" && ( ! -e "$world" || -d "$world" ) ]] || fail "unexpected path: $world"
   mkdir -p -- "$saves"
   stage=$(mktemp -d "$saves/.bs2shot.XXXXXX")
   trap 'rm -rf -- "$stage"' EXIT
-  cp -a -- "$template" "$stage/bs2shot" || fail "could not copy world: $template"
+  cp -a -- "$world_source" "$stage/bs2shot" || fail "could not copy world: $world_source"
   [[ -s "$stage/bs2shot/level.dat" ]] || fail "copied world has no level.dat"
 
-  # GameTests write mock heroes to the template. A solo run would look like a party
-  # even on its first launch. Only clean the fresh staging copy, never a resumed world.
-  find "$stage/bs2shot" -path "$stage/bs2shot/dimensions/minecraft/overworld/data/bs2mc/heroes.dat" -type f -delete
+  if [[ -z "$from_save" ]]; then
+    # GameTests write mock heroes to the template. A solo run would look like a party
+    # even on its first launch. Only clean the fresh copy of the GameTest template.
+    find "$stage/bs2shot" -path "$stage/bs2shot/dimensions/minecraft/overworld/data/bs2mc/heroes.dat" -type f -delete
+  fi
 
   backup=
   if [[ -d "$world" ]]; then

@@ -10,7 +10,7 @@ public class Bs2EnemyRenderState extends EntityRenderState {
     public float width = 1.0F;
     public float height = 2.0F;
     public boolean hurt;
-    /** The fight's phase (Bs2Enemy.Phase): a wind-up glows red, a Break reels it in gold, a guard is blue. */
+    /** The fight's phase (Bs2Enemy.Phase): a wind-up shows a warning above the sprite, a Break reels it in gold, a guard is blue. */
     public dev.bs2mc.entity.Bs2Enemy.Phase phase = dev.bs2mc.entity.Bs2Enemy.Phase.CHASE;
     /** The blow's area on the floor (shape 0: none). */
     public final Telegraph.State telegraph = new Telegraph.State();

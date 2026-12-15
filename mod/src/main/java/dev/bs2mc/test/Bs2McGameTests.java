@@ -143,6 +143,9 @@ public final class Bs2McGameTests {
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> UNBREAKABLE =
             FUNCTIONS.register("unbreakable_charge", () -> Bs2McGameTests::unbreakableCharge);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> EVENT_KILL =
+            FUNCTIONS.register("troop_event_lethal_hp", () -> Bs2McGameTests::troopEventKill);
+
     private Bs2McGameTests() {}
 
     public static void register(IEventBus modEventBus) {
@@ -223,6 +226,8 @@ public final class Bs2McGameTests {
                     new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
             event.registerTest(id("enemy_from_game"), new FunctionGameTestInstance(ENEMY_FROM_GAME.getKey(),
                     new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
+            event.registerTest(id("troop_event_lethal_hp"), new FunctionGameTestInstance(EVENT_KILL.getKey(),
+                    new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 20, 0, true)));
             event.registerTest(id("unbreakable_charge"), new FunctionGameTestInstance(UNBREAKABLE.getKey(),
                     new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 20, 0, true)));
             event.registerTest(id("settings_from_scripts"), new FunctionGameTestInstance(SCRIPT_SETTINGS.getKey(),
@@ -488,6 +493,21 @@ public final class Bs2McGameTests {
         } catch (IOException ex) {
             helper.fail(ex.toString());
         }
+        helper.succeed();
+    }
+
+    /** A lethal command 331 must follow the same death callback as a player's attack. */
+    private static void troopEventKill(GameTestHelper helper) {
+        helper.setBlock(BlockPos.ZERO, Blocks.STONE);
+        var enemy = helper.spawnWithNoFreeWill(Bs2Mc.ENEMY.get(), new Vec3(0.5, 1, 0.5));
+        enemy.setEnemy(1, true);
+        int[] callbacks = {0};
+        enemy.onStoryDeath(() -> callbacks[0]++);
+        enemy.addGameHp(-99999, false);
+        helper.assertTrue(enemy.isAlive() && callbacks[0] == 0, "nonlethal 331 defeated a member");
+        enemy.addGameHp(-99999, true);
+        enemy.addGameHp(-99999, true);
+        helper.assertTrue(!enemy.isAlive() && callbacks[0] == 1, "lethal 331 must record one defeat");
         helper.succeed();
     }
 

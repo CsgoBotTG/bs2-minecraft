@@ -87,7 +87,8 @@ public final class MapEvents {
                 EventMotion.State st = EventMotion.of(mapId, e, page);
                 // 7/e1 reveals a figure every two ticks. A periodic refresh alone would group them together.
                 boolean falling = mapId == 1 && e.id() == 8 && st.cellY() > e.y() && !state.sw(27);
-                if (!refresh && !st.appearanceDirty && !falling) {
+                boolean flying = flyover(mapId, e.id()) && page != null && page.priority() == 2;
+                if (!refresh && !st.appearanceDirty && !falling && !flying) {
                     if (ent == null || ent.isRemoved()) continue;
                     ent.opacity(st.transparent ? 0 : st.opacity);
                     if (st.moving() || st.jumpPeak > 0 || st.cellX() != e.x() || st.cellY() != e.y()) moveTo(ent, m, pl, e, st);
@@ -107,12 +108,13 @@ public final class MapEvents {
                 Place drop = falling ? soldier(pl, e, st.y) : null;
                 if (drop != null) ent.setPos(m.ox() + drop.x(), m.oy() + drop.y(), m.oz() + drop.z());
                 else moveTo(ent, m, pl, e, st);
-                ent.opacity(st.transparent ? 0 : st.opacity);
+                // Keep 2/e87 hidden while the parallel page waits for the transfer fade.
+                ent.opacity(st.transparent || (flying && st.route == null) ? 0 : st.opacity);
                 // (off its own cell - the beast stepping out of Lutwidge's mirror - it stands as a figure, not flat on the
                 // wall it was drawn on)
                 boolean away = st.cellX() != e.x() || st.cellY() != e.y();
                 ent.place(away && pl.mode() == MapEventEntity.PLANE && !DOOR.matcher(page == null ? "" : page.characterName()).find()
-                        ? MapEventEntity.BILLBOARD : pl.mode(), pl.scale());
+                        ? MapEventEntity.BILLBOARD : pl.mode(), flying ? pl.scale() * 1.35F : pl.scale());
                 String sheet = st.graphic != null ? st.graphic : page == null ? "" : page.characterName();
                 int index = st.graphic != null ? st.graphicIndex : page == null ? 0 : page.characterIndex();
                 if (StoryRunner.battling(mapId, pl.id())) ent.setCustomName(null);   // (in its fight: the enemies stand for it)
@@ -126,6 +128,12 @@ public final class MapEvents {
                     boolean moving = page.moveType() > 0 || st.cellX() != e.x() || st.cellY() != e.y();
                     boolean body = !moving && floorBody(mapId, e.id(), sheet, index, pl.mode());
                     if (body) ent.place(MapEventEntity.LYING, pl.scale());
+                    if (flying) {
+                        // Left-facing white wing against the night sky, including the first frame.
+                        ent.show(sheet, index, 4, wingPattern(flightSteps(e, st)), false);
+                        ent.look(page.priority(), st.through, true, true);
+                        continue;
+                    }
                     ent.show(sheet, index, st.dir, page.pattern(), blocksPassage(mapId, e.id(), body, page, st.through));
                     ent.look(page.priority(), st.through, moving, page.directionFix() && (!moving || drop != null) && st.graphic == null,
                             body || !moving && (CORPSE_NAME.matcher(e.name()).find() || CORPSE_NAME.matcher(sheet).find()),
@@ -137,8 +145,12 @@ public final class MapEvents {
     }
 
     static boolean blocksPassage(int map, int id, boolean floorBody, StoryData.Page page, boolean through) {
-        // 51/e44 is the obstacle beside the rabbit (e52). Other flat remains stay walkable.
-        return (!floorBody || (map == 51 && id == 44)) && page.priority() == 1 && !through && page.trigger() == 0;
+        if (page == null || through || page.priority() != 1 || page.trigger() != 0) return false;
+        String sheet = page.characterName();
+        int index = page.characterIndex();
+        if (sheet.equals("死体・血・サイン") && (index == 1 || index == 2)) return false;
+        if (!floorBody) return true;
+        return (map == 1 && id == 9) || (map == 51 && id == 44);
     }
 
     // A mixed sheet: index 0 is a body, 1 blood and 2 a message. The feeding scenes have
@@ -240,13 +252,14 @@ public final class MapEvents {
                 NOTICED.remove(key);
                 ent.setCustomName(null);
                 ServerPlayer who = level.getServer().getPlayerList().getPlayer(n.player());
-                if (who != null && who.isAlive() && who.level() == level) StoryRunner.engage(who, mapId, e, page);
+                if (who == null || !who.isAlive() || who.level() != level || !m.covers(who.getBlockX(), who.getBlockZ())
+                        || !StoryRunner.engage(who, mapId, e, page)) EventMotion.unlock(mapId, e.id());
                 continue;
             }
             EventMotion.wander(mapId, e.id(), set.speedBefore(), set.idleMode() == 0 ? Math.max(1, set.freqBefore()) : 0);
-            boolean busy = StoryRunner.busy();
+            boolean busy = StoryRunner.busy() && !StoryRunner.canJoin(state, mapId, e, page);
             if (busy && (active == null || active.arena() != mapId || active.map() != mapId
-                    || active.event() == e.id() || blockedSymbols.contains(key))) continue;
+                    || state.battleFor(mapId, e.id()) != null || blockedSymbols.contains(key))) continue;
             for (ServerPlayer p : level.players()) {
                 if (p.isSpectator() || !p.isAlive() || !m.covers(p.getBlockX(), p.getBlockZ())) continue;
                 int px = m.cellX(p.getBlockX()), py = m.cellY(p.getBlockZ());
@@ -295,33 +308,41 @@ public final class MapEvents {
         return map == 2 && event == 87;
     }
 
-    // Fit the crossing into the sky visible through the narrow exit at 70,26.
-    static double flightX(double steps) {
-        return 70.5 * MapLayout.BLOCKS + (steps - 8) * 0.6;
+    // 2/e88 command 4 is north. The route runs from (55,31) to (55,15), at constant X.
+    static double flightSteps(StoryData.Event e, EventMotion.State st) {
+        return Math.clamp(e.y() - st.y, 0, 16);
+    }
+
+    // One beat per four steps between the original wing sounds, VX patterns 0,1,2,1.
+    static int wingPattern(double steps) {
+        int phase = (int) steps % 4;
+        return phase == 3 ? 1 : phase;
+    }
+
+    // Seen from 70,26: emerge from behind the right wall, crest the street, sink behind the left roof.
+    static Place flightAt(Place pl, double steps) {
+        double t = steps / 16;
+        double x = 70.5 * MapLayout.BLOCKS + 8 - steps;
+        double z = 22.75 * MapLayout.BLOCKS - 9 * t;
+        double y = pl.y() + 4 * Math.sin(Math.PI * t) - 3 * (1 - t) * (1 - t);
+        return new Place(pl.id(), x, y, z, MapEventEntity.BILLBOARD, pl.yaw(), pl.scale());
     }
 
     /** The entity where the event is now: its place, moved by as many cells as the event went (on that cell's floor). */
     private static void moveTo(MapEventEntity ent, MapLayout m, Place pl, StoryData.Event e, EventMotion.State st) {
         double x = m.ox() + pl.x() + (st.x - e.x()) * MapLayout.BLOCKS, z = m.oz() + pl.z() + (st.y - e.y()) * MapLayout.BLOCKS;
         double y = m.oy() + pl.y();
-        if (st.cellX() != e.x() || st.cellY() != e.y()) {
+        if (flyover(m.mapId(), e.id())) {
+            Place flight = flightAt(pl, flightSteps(e, st));
+            x = m.ox() + flight.x();
+            y = m.oy() + flight.y();
+            z = m.oz() + flight.z();
+        } else if (st.cellX() != e.x() || st.cellY() != e.y()) {
             // (off its own cell: in the middle of where it is now, not as far off it as its place on a wall was)
             x = m.ox() + (st.x + 0.5) * MapLayout.BLOCKS;
             z = m.oz() + (st.y + 0.5) * MapLayout.BLOCKS;
-            // 2/e88 moves the bird 16 cells due east. Its original priority is above the
-            // hero: keep its placed altitude over the bridge, roofs and void alike.
-            if (!flyover(m.mapId(), e.id())) {
-                int top = m.top(Math.clamp(st.cellX(), 0, m.width() - 1), Math.clamp(st.cellY(), 0, m.height() - 1));
-                if (top != MapLayout.NO_TOP) y = top + 1.0;
-            }
-        }
-        // The original overhead drawing passes behind the 3D entrance wall from 2:70,26.
-        // Project only this non-interactive actor over the open side of the street. The
-        // route, position used by scripts, 16 eastward steps, wing beats and S458 are unchanged.
-        if (flyover(m.mapId(), e.id())) {
-            x = m.ox() + flightX(st.x - e.x());
-            z = m.oz() + 20.5 * MapLayout.BLOCKS;
-            y = m.oy() + pl.y() + 2 * MapLayout.BLOCKS;
+            int top = m.top(Math.clamp(st.cellX(), 0, m.width() - 1), Math.clamp(st.cellY(), 0, m.height() - 1));
+            if (top != MapLayout.NO_TOP) y = top + 1.0;
         }
         y += st.jumpHeight() * MapLayout.BLOCKS;
         if (Math.abs(ent.getX() - x) > 1e-3 || Math.abs(ent.getY() - y) > 1e-3 || Math.abs(ent.getZ() - z) > 1e-3) ent.setPos(x, y, z);

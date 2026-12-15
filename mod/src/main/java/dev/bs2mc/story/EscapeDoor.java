@@ -32,7 +32,11 @@ final class EscapeDoor {
         var cond = page.cond();
         if (cond == null || cond.item() || cond.actor() || cond.switch1() || cond.switch2() || cond.variable()
                 || (cond.selfSwitch() && !"C".equals(cond.selfSwitchCh()))) return 0;
-        var list = page.list();
+        return directTransfer(page.list());
+    }
+
+    /** Also check the route after a verified playtest lock's two opening commands. */
+    static int directTransfer(List<StoryData.Cmd> list) {
         if (list.size() != DOOR.length) return 0;
         for (int i = 0; i < DOOR.length; i++)
             if (list.get(i).code() != DOOR[i] || list.get(i).indent() != 0) return 0;

@@ -1,0 +1,44 @@
+package dev.bs2mc.entity;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import dev.bs2mc.story.StoryData;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import net.minecraft.world.phys.Vec3;
+import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.Test;
+
+class BodyFootprintTest {
+    @Test void placedYawTurnsTheBoxWhileTheSheetDirectionSelectsThePose() {
+        var feet = new Vec3(47, 80, 111);
+        var body = BodyFootprint.frame("!Map1_a", 2, 8, 1);
+        assertSame(BodyFootprint.REMAINS, body);
+        assertNull(BodyFootprint.frame("!Map1_a", 2, 6, 1));
+        assertNull(BodyFootprint.frame("Damage2", 3, 6, 0));
+        assertNull(BodyFootprint.frame("死体・血・サイン", 1, 8, 0));
+        var straight = body.bounds(feet, 1.25F, 0);
+        var turned = body.bounds(feet, 1.25F, -90);
+        assertEquals(0.97, straight.getXsize(), 0.001);
+        assertEquals(1.455, straight.getZsize(), 0.001);
+        assertEquals(straight.getZsize(), turned.getXsize(), 0.001);
+        assertEquals(straight.getXsize(), turned.getZsize(), 0.001);
+        assertEquals(80, straight.minY);
+        assertEquals(80.375, straight.maxY);
+        assertFalse(straight.contains(feet.add(0.8, 0.1, 0)));
+        assertEquals(0.5, body.bounds(feet, 0.5F, 0).getXsize(), 0.001);
+    }
+
+    @Test void allThreeOriginalSoldierPagesFitInsideTheDrawing() {
+        Assumptions.assumeTrue(Files.isDirectory(Path.of(System.getProperty("bs2mc.gameDir", ""), "Data")));
+        var pages = StoryData.event(1, 9).pages();
+        for (int i = 0; i < pages.size(); i++) {
+            var p = pages.get(i);
+            var shape = BodyFootprint.frame(p.characterName(), p.characterIndex(), p.direction(), p.pattern());
+            assertSame(i < 2 ? BodyFootprint.SOLDIER : BodyFootprint.REMAINS, shape);
+            var bounds = shape.bounds(Vec3.ZERO, 1.25F, 0);
+            assertTrue(bounds.getXsize() < 1.94 && bounds.getZsize() < 1.94);
+            assertTrue(bounds.contains(0, 0.1, 0));
+        }
+    }
+}

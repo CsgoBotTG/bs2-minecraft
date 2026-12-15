@@ -167,6 +167,11 @@ public final class EventMotion {
         s.wanderFreq = freq;
     }
 
+    static void unlock(int mapId, int eventId) {
+        State state = STATES.get(key(mapId, eventId));
+        if (state != null) state.locked = false;
+    }
+
     /** The event it ran is over: every event wanders again. */
     public static void unlockAll() {
         for (State s : STATES.values()) s.locked = false;

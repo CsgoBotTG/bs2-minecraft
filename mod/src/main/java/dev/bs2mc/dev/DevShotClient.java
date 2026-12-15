@@ -192,11 +192,23 @@ public final class DevShotClient {
             case "map" -> {
                 if (map == null || map.mapId() != Integer.parseInt(args[1])) return;
             }
-            case "enemy" -> {
-                int id = Integer.parseInt(args[1]);
-                if (id <= 0) throw new IllegalArgumentException("Expected a positive enemy id");
-                if (mc.level.getEntitiesOfClass(dev.bs2mc.entity.Bs2Enemy.class, player.getBoundingBox().inflate(12),
-                        e -> e.isAlive() && e.enemyId() == id).isEmpty()) return;
+            case "cell" -> {
+                String[] target = args[1].split(" +");
+                if (target.length != 3) throw playFailure(mc, "expected cell MAP X Y");
+                int id = Integer.parseInt(target[0]), x = Integer.parseInt(target[1]), y = Integer.parseInt(target[2]);
+                if (mc.level.dimension() != dev.bs2mc.map.MapWorld.WONDERLAND || map == null || map.mapId() != id
+                        || map.cellX(player.getBlockX()) != x || map.cellY(player.getBlockZ()) != y) return;
+            }
+            case "enemy", "enemies" -> {
+                var missing = new java.util.HashSet<Integer>();
+                for (String token : args[1].split(",", -1)) {
+                    int id = Integer.parseInt(token);
+                    if (id <= 0 || !missing.add(id)) throw playFailure(mc, "expected distinct positive enemy ids");
+                }
+                // Sample all ids on one tick. Sequential waits could pass after the first enemy died.
+                for (var enemy : mc.level.getEntitiesOfClass(dev.bs2mc.entity.Bs2Enemy.class, player.getBoundingBox().inflate(12)))
+                    if (enemy.isAlive()) missing.remove(enemy.enemyId());
+                if (!missing.isEmpty()) return;
             }
             case "duel" -> {
                 if (duel == null) duel = new DevShotDuel(Integer.parseInt(args[1]));

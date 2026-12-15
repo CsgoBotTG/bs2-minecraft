@@ -199,6 +199,7 @@ public final class PartyDeath {
         if (StoryBattle.takeLostOnPurpose() || StoryRunner.resumeDefeat(server)) {          // a battle the story lets one lose: up again where they fell
             for (ServerPlayer p : server.getPlayerList().getPlayers()) if (ghost(p)) revive(p);
             screen(server, "fade", List.of(255, 30));
+            StoryRunner.settlePatrolWipe(server);
             return;
         }
         // the game's own death: its common event 11 (全滅処理) - the first one takes the party to the Library of Dreams

@@ -10,6 +10,8 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -119,12 +121,29 @@ public class MapEventEntity extends Entity {
     public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
         super.onSyncedDataUpdated(key);
         if (BALLOON.equals(key)) balloonStart = tickCount;
-        if (MODE.equals(key) || SOLID.equals(key) || SHEET.equals(key) || INDEX.equals(key)) refreshDimensions();
+        if (MODE.equals(key) || SOLID.equals(key) || SHEET.equals(key) || INDEX.equals(key)
+                || mode() == LYING && (DIR.equals(key) || PATTERN.equals(key) || SCALE.equals(key))) refreshDimensions();
+    }
+
+    private BodyFootprint footprint() {
+        return mode() == LYING && solid() ? BodyFootprint.frame(sheet(), index(), dir(), pattern()) : null;
+    }
+
+    private boolean rabbitBody() {
+        return sheet().equals("死体・血・サイン") && index() == 0;
+    }
+
+    @Override
+    protected AABB makeBoundingBox(Vec3 position) {
+        var body = footprint();
+        return body == null ? super.makeBoundingBox(position) : body.bounds(position, scale(), getYRot());
     }
 
     @Override
     public net.minecraft.world.entity.EntityDimensions getDimensions(net.minecraft.world.entity.Pose pose) {
-        if (mode() == LYING && solid() && sheet().equals("死体・血・サイン") && index() == 0)
+        var body = footprint();
+        if (body != null) return net.minecraft.world.entity.EntityDimensions.fixed(body.span(scale()), BodyFootprint.HEIGHT);
+        if (mode() == LYING && solid() && rabbitBody())
             return net.minecraft.world.entity.EntityDimensions.fixed(1.0F, 0.75F);
         return super.getDimensions(pose);
     }
@@ -144,7 +163,9 @@ public class MapEventEntity extends Entity {
 
     @Override
     public boolean canBeCollidedWith(@Nullable Entity other) {
-        return solid();
+        if (!solid()) return false;
+        // Never give an unrecognised floor drawing the default upright collision box.
+        return mode() != LYING || opacity() > 0 && (footprint() != null || rabbitBody());
     }
 
     @Override

@@ -18,18 +18,26 @@ args.add_argument('--repo', type=Path, default=here.parents[1], help='checkout r
 scenario = args.add_mutually_exclusive_group()
 scenario.add_argument('--loss', action='store_true', help='also rejoin a death prompt with personal souls')
 scenario.add_argument('--victory', action='store_true', help='also rejoin the first boss victory as a ghost')
+scenario.add_argument('--patrols', action='store_true', help='trigger two independent patrols and one shared defeat')
+scenario.add_argument('--escape', action='store_true', help='guest takes both players through a door during combat')
+scenario.add_argument('--escape-both', action='store_true', help='guest escapes with two separate patrols active')
 options = args.parse_args()
+options.escape = options.escape or options.escape_both
 repo = options.repo.resolve()
 mod = repo / 'mod'
 template = mod / 'run/gametestserver/gametestworld'
 artifacts = Path('build/moddev/artifacts')
 assets = Path('build/moddev/minecraft_assets.properties')
 for path in (template / 'level.dat', mod / assets, repo / 'out/maps/Map051.vox',
-             repo / 'out/maps/Map052.vox', repo / 'gamedata/Data/Map051.rvdata2'):
+             repo / 'gamedata/Data/Map051.rvdata2'):
     if not path.is_file():
         raise SystemExit(f'Missing {path}')
-if options.loss and not (repo / 'out/maps/Map101.vox').is_file():
-    raise SystemExit('The loss scenario needs the Library map (101)')
+if options.escape and not (repo / 'out/maps/Map054.vox').is_file():
+    raise SystemExit('The escape scenario needs map 54')
+if not (options.patrols or options.escape) and not (repo / 'out/maps/Map052.vox').is_file():
+    raise SystemExit('The rejoin scenario needs map 52')
+if (options.loss or options.patrols) and not (repo / 'out/maps/Map101.vox').is_file():
+    raise SystemExit('Defeat scenarios need the Library map (101)')
 if options.victory and not (repo / 'out/maps/Map002.vox').is_file():
     raise SystemExit('The victory scenario needs Lutwidge (2)')
 if template.is_symlink() or any(f.is_symlink() for f in template.rglob('*')):
@@ -90,6 +98,9 @@ def stage(role):
             systemProperty 'pair.host', '{str(host).lower()}'
             systemProperty 'pair.loss', '{str(options.loss).lower()}'
             systemProperty 'pair.victory', '{str(options.victory).lower()}'
+            systemProperty 'pair.patrols', '{str(options.patrols).lower()}'
+            systemProperty 'pair.escapeBoth', '{str(options.escape_both).lower()}'
+            systemProperty 'pair.escape', '{str(options.escape).lower()}'
             systemProperty 'pair.port', '{port}'
             jvmArguments.addAll '-Xmx3G', '-XX:ActiveProcessorCount=2'
     """
@@ -150,10 +161,20 @@ try:
         time.sleep(1)
     else:
         raise TimeoutError(root)
-    for key in ['both', 'guest51', 'left', 'handoff', 'reward', 'moved', 'guest52', 'host52', 'verified', 'guestDone', 'hostDone']:
+    if options.escape:
+        required = ['troop3', 'hostCombat', 'guestCombat', 'guestExamine', 'guestDoor', 'host54', 'guest54', 'escapeVerified']
+        if options.escape_both:
+            required.append('twoPatrols')
+        frames = {role: ['combat', 'escape'] for role in ('Host', 'Guest')}
+    elif options.patrols:
+        required = ['firstPatrol', 'hostPatrols', 'guestPatrols', 'patrolWipe', 'hostLibrary', 'guestLibrary', 'patrolVerified']
+        frames = {role: ['patrols', 'defeat', 'library'] for role in ('Host', 'Guest')}
+    else:
+        required = ['both', 'guest51', 'left', 'handoff', 'reward', 'moved', 'guest52', 'host52', 'verified']
+        frames = {'Host': ['reader', 'handoff', 'host52'], 'Guest': ['owner', 'guest52']}
+    for key in [*required, 'guestDone', 'hostDone']:
         if not (root / key).exists():
             raise RuntimeError(key)
-    frames = {'Host': ['reader', 'handoff', 'host52'], 'Guest': ['owner', 'guest52']}
     if options.loss:
         if not (root / 'lossVerified').exists():
             raise RuntimeError('Missing loss verification')

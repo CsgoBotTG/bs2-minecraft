@@ -34,6 +34,7 @@ import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
 /** Transient DevShot scenario. Marker files synchronize independent client and server ticks. */
@@ -42,6 +43,10 @@ final class Pair {
     private static final boolean host = Boolean.getBoolean("pair.host");
     private static final boolean loss = Boolean.getBoolean("pair.loss");
     private static final boolean victory = Boolean.getBoolean("pair.victory");
+    private static final boolean patrols = Boolean.getBoolean("pair.patrols");
+    private static final boolean escapeBoth = Boolean.getBoolean("pair.escapeBoth");
+    private static final boolean escape = Boolean.getBoolean("pair.escape");
+    private static int spawnedOne, spawnedFive, hostExp, guestExp, guestMovedAt;
     private static final int port = Integer.getInteger("pair.port");
     private static int phase, age, serverPhase, reading;
     private static long first, second;
@@ -52,6 +57,12 @@ final class Pair {
     private static int firstBagClick = -1, bagReading;
 
     static void register() {
+        if (host && patrols) NeoForge.EVENT_BUS.addListener((EntityJoinLevelEvent e) -> {
+            if (e.getLevel().isClientSide() || e.getLevel().dimension() != MapWorld.WONDERLAND
+                    || !(e.getEntity() instanceof Bs2Enemy enemy)) return;
+            if (enemy.enemyId() == 1) spawnedOne++;
+            if (enemy.enemyId() == 5) spawnedFive++;
+        });
         if (host) NeoForge.EVENT_BUS.addListener((ServerTickEvent.Post e) -> server(e.getServer()));
     }
 
@@ -77,6 +88,10 @@ final class Pair {
         }
         if (h == null) return;
         try {
+            if ((patrols || escape) && serverPhase >= 1) {
+                if (encounterTick(server, h, g)) serverPhase++;
+                return;
+            }
             if (victory && serverPhase >= 4) {
                 if (victoryTick(server, h, g)) serverPhase++;
                 return;
@@ -161,6 +176,197 @@ final class Pair {
             }
             serverPhase++;
         } catch (IOException ex) { throw new IllegalStateException(ex); }
+    }
+
+    // Direct positioning only. Real patrols must notice different players and start their own events.
+    private static void placeGuest(ServerPlayer guest, int x, int y) throws IOException {
+        var map = MapWorld.ensure(guest.level(), 51);
+        var at = new Vec3(map.ox() + x * 2 + 1, map.top(x, y) + 1, map.oz() + y * 2 + 1);
+        check(MapWorld.hasStandingRoom(guest, guest.level(), at), "guest placement " + y);
+        guest.teleportTo(at.x, at.y, at.z);
+    }
+
+    private static boolean encounterTick(MinecraftServer server, ServerPlayer h, ServerPlayer g) throws IOException {
+        if (serverPhase == 1 && (g == null || !seen("guestWorld"))) return false;
+        if (serverPhase > 4) return false;
+        check(g != null && !h.getUUID().equals(g.getUUID()), "two connected players");
+        var state = StoryState.get(server);
+        if (escape && serverPhase > 1) return escapeTick(server, h, g, state);
+        switch (serverPhase) {
+            case 1 -> {
+                check(!StoryRunner.busy() && !state.sw(28) && state.var(39) == 0, "fresh patrol world");
+                h.setGameMode(GameType.ADVENTURE);
+                g.setGameMode(GameType.ADVENTURE);
+                Hero.addGold(h, 41 - Hero.of(h).gold());
+                Hero.addGold(g, 73 - Hero.of(g).gold());
+                if (escape) {
+                    hostExp = Hero.of(h).exp();
+                    guestExp = Hero.of(g).exp();
+                    if (escapeBoth) {
+                        MapWorld.transfer(server, 51, 18, 33, 8);
+                        placeGuest(g, 38, 30);
+                    } else {
+                        MapWorld.transfer(server, 51, 38, 34, 8);
+                        placeGuest(g, 38, 30);
+                    }
+                } else {
+                    MapWorld.transfer(server, 51, 18, 33, 8);
+                    placeGuest(g, 18, 38);
+                }
+            }
+            case 2 -> {
+                if (!StoryRunner.battling(51, 14)) return false;
+                check(state.battleFor(51, 14).troop() == 1 && state.additionalBattles().isEmpty()
+                        && StoryRunner.where().endsWith(h.getUUID().toString()), "host triggered 51/e14");
+                signal("firstPatrol");
+                placeGuest(g, 18, 28);
+            }
+            case 3 -> {
+                if (!seen("hostPatrols") || !seen("guestPatrols")) return false;
+                check(StoryRunner.battling(51, 14) && StoryRunner.battling(51, 16)
+                        && state.battleFor(51, 14).troop() == 1 && state.battleFor(51, 16).troop() == 4
+                        && state.additionalBattles().size() == 1 && StoryRunner.where().endsWith(g.getUUID().toString()),
+                        "guest triggered 51/e16 while host patrol active");
+                check(!PartyDeath.downed(g) && !PartyDeath.downed(h) && !PartyDeath.ghost(g) && !PartyDeath.ghost(h),
+                        "both alive before simulated defeat");
+                for (var player : new ServerPlayer[] {h, g}) {
+                    for (int hit = 0; hit < 20 && !PartyDeath.ghost(player); hit++)
+                        check(PartyDeath.died(player), "simulated lethal hit");
+                    check(PartyDeath.ghost(player) && Hero.of(player).gold() == 0, "personal stain");
+                }
+                signal("patrolWipe");
+            }
+            case 4 -> {
+                if (!seen("hostLibrary") || !seen("guestLibrary") || StoryRunner.busy()) return false;
+                check(state.battle() == null && state.additionalBattles().isEmpty(), "no surviving battles");
+                check(state.sw(28) && state.var(39) == 1 && state.var(31) == 101, "one CE11");
+                var map = MapWorld.ensure(server.getLevel(MapWorld.WONDERLAND), 101);
+                for (var p : server.getPlayerList().getPlayers())
+                    check(!p.isSpectator() && !PartyDeath.ghost(p) && p.level().dimension() == MapWorld.WONDERLAND
+                            && map.covers(p.getBlockX(), p.getBlockZ()), "revived in Library");
+                check(spawnedOne == 1 && spawnedFive == 1, "server spawns E1=" + spawnedOne + " E5=" + spawnedFive);
+                signal("patrolVerified");
+            }
+        }
+        return true;
+    }
+
+    private static boolean escapeTick(MinecraftServer server, ServerPlayer h, ServerPlayer g, StoryState state) throws IOException {
+        switch (serverPhase) {
+            case 2 -> {
+                if (escapeBoth && !seen("firstPatrol")) {
+                    if (!StoryRunner.battling(51, 14)) return false;
+                    check(StoryRunner.where().endsWith(h.getUUID().toString()), "host owns e14");
+                    // Do not move 40 blocks in one tick. The guest starts outside e15's sight at the door.
+                    placeGuest(g, 38, 34);
+                    guestMovedAt = server.getTickCount();
+                    signal("firstPatrol");
+                    return false;
+                }
+                if (escapeBoth) check(server.getTickCount() - guestMovedAt < 160,
+                        "e15 did not engage, guest at " + g.blockPosition() + ", story " + StoryRunner.where());
+                if (!StoryRunner.battling(51, 15) || state.battleFor(51, 15) == null) return false;
+                check(state.battleFor(51, 15).troop() == 3 && !state.self(51, 15, "B"), "51/e15 started");
+                if (escapeBoth) {
+                    check(StoryRunner.battling(51, 14) && state.battleFor(51, 14).troop() == 1
+                            && state.additionalBattles().size() == 1
+                            && StoryRunner.where().endsWith(g.getUUID().toString()), "two live patrols before door");
+                    placeGuest(g, 38, 30);
+                    signal("twoPatrols");
+                }
+                signal("troop3");
+            }
+            case 3 -> {
+                if (!seen("guestExamine") || !StoryRunner.where().startsWith("map 51 event 20 ")) return false;
+                check(StoryRunner.where().endsWith(g.getUUID().toString()) && state.self(51, 15, "B")
+                        && !state.self(51, 15, "D"), "guest owns e20 after escape branch");
+                if (escapeBoth) check(state.self(51, 14, "B") && !state.self(51, 14, "D")
+                        && state.additionalBattles().isEmpty(), "other patrol escaped before transfer");
+                signal("guestDoor");
+            }
+            case 4 -> {
+                if (!seen("host54") || !seen("guest54") || StoryRunner.busy()) return false;
+                var map = MapWorld.ensure(server.getLevel(MapWorld.WONDERLAND), 54);
+                for (var p : server.getPlayerList().getPlayers()) {
+                    check(p.level().dimension() == MapWorld.WONDERLAND && !p.isSpectator() && !PartyDeath.downed(p)
+                            && map.cellX(p.getBlockX()) == 10 && map.cellY(p.getBlockZ()) == 19, "server arrival 54");
+                }
+                check(state.battle() == null && state.additionalBattles().isEmpty() && !state.self(51, 15, "D"),
+                        "no surviving fight or victory");
+                check(Hero.of(h).gold() == 41 && Hero.of(g).gold() == 73
+                        && Hero.of(h).exp() == hostExp && Hero.of(g).exp() == guestExp, "no escape rewards");
+                signal("escapeVerified");
+            }
+        }
+        return true;
+    }
+
+    private static void escapeClient(Minecraft mc, int id) {
+        String role = host ? "host" : "guest";
+        if (!seen(role + "Combat")) {
+            int expected = escapeBoth && host ? 1 : 3;
+            if (id != 51 || !seen("troop3") || mc.level.getEntitiesOfClass(Bs2Enemy.class,
+                    mc.player.getBoundingBox().inflate(24), e -> e.isAlive() && e.enemyId() == expected).isEmpty()) return;
+            if (!host) {
+                var map = ClientMaps.find(51);
+                if (map.cellX(mc.player.getBlockX()) != 38 || map.cellY(mc.player.getBlockZ()) != 30) return;
+                mc.player.setYRot(180);
+                mc.player.setXRot(40);
+            }
+            if (++reading < 6) return;
+            DevShotClient.shot(mc, "combat");
+            signal(role + "Combat");
+        } else if (!host && !seen("guestExamine")) {
+            if (!seen("hostCombat") || mc.screen != null) return;
+            check(id == 51, "guest still on 51");
+            signal("guestExamine");
+            ClientPacketDistributor.sendToServer(StoryInputPayload.examine());
+        } else if (!seen(role + "54")) {
+            if (id != 54 || !seen("guestDoor")) return;
+            var map = ClientMaps.find(54);
+            if (map.cellX(mc.player.getBlockX()) != 10 || map.cellY(mc.player.getBlockZ()) != 19) return;
+            DevShotClient.shot(mc, "escape");
+            signal(role + "54");
+            age = 0;
+        } else finishEncounter(mc, role, "escapeVerified");
+    }
+
+    private static void patrolClient(Minecraft mc, int id, boolean story, StoryPayload msg) {
+        String role = host ? "host" : "guest";
+        if (!seen(role + "Patrols")) {
+            if (id != 51 || !seen("firstPatrol")) return;
+            int one = 0, five = 0;
+            for (var e : mc.level.getEntitiesOfClass(Bs2Enemy.class, mc.player.getBoundingBox().inflate(32))) {
+                if (!e.isAlive()) continue;
+                if (e.enemyId() == 1) one++;
+                if (e.enemyId() == 5) five++;
+            }
+            check(one <= 1 && five <= 1, "duplicate patrol on client");
+            if (one != 1 || five != 1 || ++reading < 4) return;
+            DevShotClient.shot(mc, "patrols");
+            signal(role + "Patrols");
+        } else if (!seen(role + "Defeat")) {
+            if (!seen("patrolWipe") || !story) return;
+            check(id == 51 && msg.choices().isEmpty() && msg.text().equals(StoryData.common(11).list().get(27).s(0)),
+                    "CE11 death message");
+            if (msg.canAnswer() && !seen("readerCE11-" + msg.prompt())) return;
+            DevShotClient.shot(mc, "defeat");
+            if (msg.canAnswer()) answer(msg);
+            else signal("readerCE11-" + msg.prompt());
+            signal(role + "Defeat");
+        } else if (!seen(role + "Library")) {
+            if (id != 101 || story || mc.player.isSpectator()) return;
+            DevShotClient.shot(mc, "library");
+            signal(role + "Library");
+            age = 0;
+        } else finishEncounter(mc, role, "patrolVerified");
+    }
+
+    private static void finishEncounter(Minecraft mc, String role, String verified) {
+        if (age >= 25 && seen(verified) && (!host || seen("guestDone")) && !seen(role + "Done")) {
+            signal(role + "Done");
+            mc.stop();
+        }
     }
 
     /** Keep the troop interpreter, transformation, death callback, loot and exit event in the loop. */
@@ -408,6 +614,11 @@ final class Pair {
         int id = map == null ? 0 : map.mapId();
         var msg = StoryPayload.latest;
         boolean story = mc.screen instanceof StoryScreen && msg != null && !msg.close();
+        if ((patrols || escape) && phase >= (host ? 1 : 2)) {
+            if (escape) escapeClient(mc, id);
+            else patrolClient(mc, id, story, msg);
+            return;
+        }
         if (victory && !host && phase >= 9) {
             if (ghostTick(mc, id, msg, story)) { phase++; age = 0; }
             return;

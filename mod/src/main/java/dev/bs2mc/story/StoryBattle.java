@@ -31,6 +31,11 @@ final class StoryBattle implements Interpreter.Battle {
     /** The troop's members by their index (as its battle events name them); null: hidden, not out yet. */
     private final List<Bs2Enemy> byMember = new ArrayList<>();
     private StoryData.Troop troop;
+    private int encounterMap, encounterEvent;
+
+    private BattleCheckpoint savedEncounter() {
+        return host == null ? null : host.state().battleFor(encounterMap, encounterEvent);
+    }
     private Interpreter.Host host;
     private Vec3 ahead = Vec3.ZERO;
     private float yaw;
@@ -156,7 +161,12 @@ final class StoryBattle implements Interpreter.Battle {
         b.boss = boss || troop.ownMusic();
         if (b.boss) { bossFight = b; bossMap = m.mapId(); }
         // Equal members can occupy different slots. Only their original indices are stable across reloads.
-        BattleCheckpoint saved = host == null ? null : host.state().battle();
+        BattleCheckpoint saved = host == null || event == null ? null : host.state().battleFor(m.mapId(), event.id());
+        if (saved == null && host != null) saved = host.state().battle();
+        if (saved != null) {
+            b.encounterMap = saved.map();
+            b.encounterEvent = saved.event();
+        }
         List<Integer> members = new ArrayList<>();
         for (int index = 0; index < troop.members().size(); index++) {
             b.byMember.add(null);
@@ -181,7 +191,8 @@ final class StoryBattle implements Interpreter.Battle {
 
     /** Member {@code index} comes out {@code lateral} blocks to the side of the anchor (to the player's left: minus). */
     private Bs2Enemy spawn(int index, double lateral) {
-        if (host != null && host.state().battle() != null && host.state().battle().defeated().contains(index)) return null;
+        var checkpoint = savedEncounter();
+        if (checkpoint != null && checkpoint.defeated().contains(index)) return null;
         StoryData.Member m = troop.members().get(index);
         Bs2Enemy e = Bs2Mc.ENEMY.get().create(level, EntitySpawnReason.EVENT);
         if (e == null) return null;
@@ -197,15 +208,15 @@ final class StoryBattle implements Interpreter.Battle {
         e.onStoryDeath(() -> {
             if (host == null || result >= 0 || !ACTIVE.contains(this)) return;
             StoryState state = host.state();
-            BattleCheckpoint saved = state.battle();
-            if (saved != null) state.setBattle(saved.defeated(index, e.enemyId()));
+            BattleCheckpoint saved = savedEncounter();
+            if (saved != null) state.updateBattle(saved.defeated(index, e.enemyId()));
         });
         if (!level.addFreshEntity(e)) return null;
-        PerformanceLog.record("story_enemy_spawn", "enemy=%d member=%d boss=%s tick=%d",
-                m.enemyId(), index, boss, level.getGameTime());
+        PerformanceLog.record("story_enemy_spawn", "enemy=%d member=%d boss=%s tick=%d map=%d event=%d troop=%d",
+                m.enemyId(), index, boss, level.getGameTime(), encounterMap, encounterEvent, troop.id());
         if (host != null && m.hidden()) {
-            BattleCheckpoint saved = host.state().battle();
-            if (saved != null && !saved.revealed().contains(index)) host.state().setBattle(saved.revealed(index));
+            BattleCheckpoint saved = savedEncounter();
+            if (saved != null && !saved.revealed().contains(index)) host.state().updateBattle(saved.revealed(index));
         }
         enemies.add(e);
         return e;
@@ -367,6 +378,11 @@ final class StoryBattle implements Interpreter.Battle {
     }
 
     /** The enemies still standing leave (lost or escaped: the event's branch says what happens next). */
+    void abandon() {
+        result = 3;
+        end();
+    }
+
     private void end() {
         ACTIVE.remove(this);
         hold(false);

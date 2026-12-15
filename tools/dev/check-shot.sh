@@ -25,6 +25,14 @@ mkdir -p run/screenshots
 cp ../pixel.png run/screenshots/bs2mc_front.png
 case "$MODE" in
   ok) cp ../pixel.png run/screenshots/bs2mc_side.png ;;
+  save)
+    grep -Fxq 'reference world' run/saves/bs2shot/level.dat
+    grep -Fxq 'reference hero' run/saves/bs2shot/dimensions/minecraft/overworld/data/bs2mc/heroes.dat
+    cp ../pixel.png run/screenshots/bs2mc_side.png
+    printf 'client wrote here' > run/saves/bs2shot/level.dat
+    printf 'launch\n' >> launches
+    if [[ -n ${OPENING_LOG:-} ]]; then cat "$OPENING_LOG"; fi
+    ;;
   bad) echo text > run/screenshots/bs2mc_side.png ;;
   partial) ;;
   *) exit "$MODE" ;;
@@ -99,6 +107,7 @@ verify_room() {
   tools/dev/check-opening.sh --room-fast --verify . >result 2>&1
 }
 cp baseline room.log
+cp baseline good-room
 verify_room || { cat result; exit 1; }
 for change in '/action 40/d' '/event 9 (repeat)/d' 's/x1/x2/' '/item 68 x1/d; /item 68 x0/a [CHAT] BS2: item 68 x1' '/item 68 x1/p' '/party to map 1/p' '/switch 515/d' '/BUILD SUCCESSFUL/d'; do
   sed "$change" baseline >room.log
@@ -128,6 +137,7 @@ verify_escape() {
   tools/dev/check-opening.sh --escape --verify . >result 2>&1
 }
 cp baseline escape.log
+cp baseline good-escape
 verify_escape || { cat result; exit 1; }
 for change in '/event 15 (/d' '/troop 3/p' '/escaped map/d' '/event 20 (/p' '/map 54 cell/p' '/event 3 (/d' \
               '/38,30/d' '/no story/p' '8s/1000/1048/' '12s/EXP 0/EXP 1/' '4{h;d;};5G'; do
@@ -135,3 +145,186 @@ for change in '/event 15 (/d' '/troop 3/p' '/escaped map/d' '/event 20 (/p' '/ma
   if verify_escape; then echo "Accepted broken escape log: $change" >&2; exit 1; fi
 done
 echo 'Escape log checks passed'
+
+# Both runs need exactly two encounters in order and a client check for live enemies.
+cat > baseline <<'LOG'
+BS2: party to map 51 cell 18,33
+BS2 story: battle with troop 1 (Headless Hollow)
+BS2 story: battle with troop 4 (Werewolf)
+BS2 story: patrols active map 51 events 14,16
+devShot: action 8/12 enemies at tick 263 map 51 cell 18,29
+devShot: action 10/12 shot at tick 267 map 51 cell 18,29
+devShot: done, closing
+devShot: action 12/12 stop at tick 274 map 51 cell 18,29
+BUILD SUCCESSFUL
+LOG
+cp baseline overlap.log
+sed 's/18,33$/18,28/; 2{h;d;}; 3G; s/events 14,16/events 16,14/' baseline >overlap-reverse.log
+cp overlap.log good-overlap-forward
+verify_overlap() {
+  tools/dev/check-opening.sh "--$1" --verify . >result 2>&1
+}
+for mode in overlap overlap-reverse; do
+  verify_overlap "$mode" || { cat result; exit 1; }
+  cp "$mode.log" good-overlap
+  for change in '1d' '2p' '3p' '3d' '2{h;d;}; 3G' 's/events 14,16$/events 16,14/; t; s/events 16,14$/events 14,16/' \
+                '/patrols active/d' '/patrols active/p' '/enemies at tick/d' '/enemies at tick/s/map 51/map 52/' \
+                '/enemies at tick/{h;d;}; /shot at tick/G' '/shot at tick/d' '/stop at tick/d' '/BUILD SUCCESSFUL/d'; do
+    sed "$change" good-overlap >"$mode.log"
+    if verify_overlap "$mode"; then echo "Accepted broken $mode log: $change" >&2; exit 1; fi
+  done
+done
+echo 'Patrol overlap log checks passed'
+
+make_rewards_log() {
+  cat <<LOG
+BS2: party to map 51 cell 18,33
+BS2 story: map 51 event 14 (敵) starts
+BS2 story: battle with troop 1 (Headless Hollow)
+BS2 story: map 51 event 16 (敵) starts
+BS2 story: battle with troop 4 (Werewolf)
+BS2 story: patrols active map 51 events 14,16
+devShot: action 8/25 enemies at tick 270 map 51 cell 18,30
+[CHAT] Нанесено 999.0 урона $4
+[CHAT] BS2: map 51 event $1 command #1 (301) depth 1, in a battle, answered by player
+[CHAT] Герой: актёр 3, ур. 1 (опыт 0), души $2;
+[CHAT] BS2: item 3 x$3
+[CHAT] Нанесено 999.0 урона $5
+[CHAT] BS2: no story event runs
+[CHAT] Герой: актёр 3, ур. 1 (опыт 0), души 1386;
+[CHAT] BS2: item 3 x1
+[CHAT] variable 39 = 0
+[CHAT] switch 28 = off
+devShot: action 24/25 shot at tick 331 map 51 cell 18,30
+devShot: done, closing
+devShot: action 25/25 stop at tick 332 map 51 cell 18,30
+BUILD SUCCESSFUL
+LOG
+}
+make_rewards_log 14 1338 1 'Оборотень' 'Безголовый полый' >good-patrol-rewards
+make_rewards_log 16 1048 0 'Безголовый полый' 'Оборотень' >good-patrol-rewards-hollow-first
+verify_rewards() {
+  tools/dev/check-opening.sh "--$1" --verify . >result 2>&1
+}
+for mode in patrol-rewards patrol-rewards-hollow-first; do
+  cp "good-$mode" "$mode.log"
+  verify_rewards "$mode" || { cat result; exit 1; }
+  sed -e 's/Нанесено 999.0 урона /Applied 999.0 damage to /' -e 's/Безголовый полый/Headless Hollow/' \
+      -e 's/Оборотень/Werewolf/' -e 's/Герой: актёр 3, ур. 1 (опыт 0), души/Hero: actor 3, Lv 1 (EXP 0), souls/' \
+      "good-$mode" >"$mode.log"
+  verify_rewards "$mode" || { cat result; exit 1; }
+  for change in '1p' '3p' '5p' '6d' '7d' '8d' '8{h;d;}; 12G' '9s/(301)/(302)/' \
+                '9s/event 1[46]/event 15/' '10s/1338\|1048/1386/' '11s/x[01]/x2/' \
+                '13d' '14s/1386/1434/' '15s/x1/x2/' '15p' '16s/= 0/= 1/' '17s/off/on/' '19d' '21d'; do
+    sed "$change" "good-$mode" >"$mode.log"
+    if verify_rewards "$mode"; then echo "Accepted broken $mode log: $change" >&2; exit 1; fi
+  done
+done
+echo 'Patrol reward log checks passed'
+
+# Copy a closed reference save even when the GameTest template is unavailable.
+reference="$root/reference save"
+mkdir -p "$reference/$heroes" "$world"
+printf 'reference world' > "$reference/level.dat"
+printf 'reference hero' > "$reference/$heroes/heroes.dat"
+printf 'active world' > "$world/level.dat"
+MODE=save tools/dev/shot.sh -1 --from-save "$reference/" -PshotSize=640x480 >result 2>&1 || { cat result; exit 1; }
+grep -Fxq -- '-PshotMap=-1' mod/called
+grep -Fxq -- '-PshotSize=640x480' mod/called
+grep -Fxq 'active world' mod/run/saves/bs2shot-backup.*/level.dat
+grep -Fxq 'client wrote here' "$world/level.dat"
+grep -Fxq 'reference hero' "$world/$heroes/heroes.dat"
+grep -Fxq 'reference world' "$reference/level.dat"
+grep -Fxq 'reference hero' "$reference/$heroes/heroes.dat"
+
+reject_save() {
+  if MODE=save tools/dev/shot.sh "$@" >result 2>&1; then
+    echo "Accepted invalid save input: $*" >&2
+    exit 1
+  fi
+}
+mkdir -p "$world/child"
+printf 'child save' > "$world/child/level.dat"
+ln -s -- "$reference" linked-save
+ln -s -- "$root" linked-parent
+ln -s -- "$reference/level.dat" "$reference/link"
+reject_save -1 --from-save "$reference"
+rm -- "$reference/link"
+reject_save -1 --from-save "$root/linked-save/"
+reject_save -1 --from-save "$root/linked-parent/reference save"
+reject_save -1 --from-save "$root/$world"
+reject_save -1 --from-save "$root/$world/child"
+reject_save -1 --from-save "$root/mod/run/saves"
+reject_save -1 --from-save "$root/absent"
+mkdir -- empty-save
+touch -- empty-save/level.dat
+reject_save -1 --from-save "$root/empty-save"
+reject_save -1 --from-save ''
+reject_save -1 --from-save
+reject_save -1 --from-save 'reference save'
+reject_save -1 --from-save "$root/linked-parent/../reference save"
+reject_save new --from-save "$reference"
+reject_save -1 --from-save "$reference" --from-save "$reference"
+reject_save -1 -PshotSize=640x480 --from-save "$reference"
+mv "$world" held-world
+ln -s -- "$reference" "$world"
+reject_save -1 --from-save "$reference"
+test -L "$world"
+rm -- "$world"
+mv held-world "$world"
+cat > bin/cp <<'MOCK'
+#!/bin/bash
+if [[ $1 == -a ]]; then
+  mkdir -- "$4"
+  echo partial > "$4/level.dat"
+  exit 1
+fi
+exec /bin/cp "$@"
+MOCK
+chmod +x bin/cp
+reject_save -1 --from-save "$reference"
+rm -- bin/cp
+test -z "$(find mod/run/saves -maxdepth 1 -name '.bs2shot.*' -print -quit)"
+[[ $(wc -l < mod/launches) == 1 ]]
+grep -Fxq 'client wrote here' "$world/level.dat"
+grep -Fxq 'reference world' "$reference/level.dat"
+
+{
+  echo '[CHAT] switch 457 = on'
+  echo '[CHAT] switch 458 = off'
+  echo 'BS2: party to map 52 cell 18,7'
+  echo 'BS2 story: map 52 event 18 (EV018) starts'
+  echo 'BS2: party to map 2 cell 70,26'
+  for ((i=1; i<=17; i++)); do echo "devShot: action $i/48 shot at tick $i map 2 cell 70,26"; done
+  echo '[CHAT] switch 458 = on'
+  echo 'devShot: done, closing'
+  echo 'BUILD SUCCESSFUL'
+} >good-flyover
+for edit in '/event 18/d' '/action 16/d' 's/70,26/70,27/' '/458 = on/d' '/map 2 cell 70,26$/p'; do
+  sed "$edit" good-flyover > flyover.log
+  if tools/dev/check-opening.sh --flyover --verify . >result 2>&1; then
+    echo "Accepted bad flight log for $edit" >&2
+    exit 1
+  fi
+done
+echo 'Flyover log checks passed'
+
+# Each eligible opening mode consumes just one pristine copy.
+for spec in flyover:good-flyover room-fast:good-room escape:good-escape overlap:good-overlap-forward overlap-reverse:good-overlap \
+            patrol-rewards:good-patrol-rewards patrol-rewards-hollow-first:good-patrol-rewards-hollow-first; do
+  MODE=save OPENING_LOG="$root/${spec#*:}" tools/dev/check-opening.sh "--${spec%:*}" --from-save "$reference" >result 2>&1 || { cat result; exit 1; }
+done
+for mode in room rematch intro; do
+  if MODE=save tools/dev/check-opening.sh "--$mode" --from-save "$reference" >result 2>&1; then
+    echo "Accepted --from-save with --$mode" >&2
+    exit 1
+  fi
+done
+if MODE=save tools/dev/check-opening.sh --overlap --from-save "$reference" --verify . >result 2>&1; then
+  echo 'Accepted --from-save with --verify' >&2
+  exit 1
+fi
+[[ $(wc -l < mod/launches) == 8 ]]
+grep -Fxq 'reference world' "$reference/level.dat"
+grep -Fxq 'reference hero' "$reference/$heroes/heroes.dat"
+echo 'Reference save checks passed'

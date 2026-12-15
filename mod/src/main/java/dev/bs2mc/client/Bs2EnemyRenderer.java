@@ -45,14 +45,12 @@ public class Bs2EnemyRenderer extends EntityRenderer<Bs2Enemy, Bs2EnemyRenderSta
         }
         state.groggy = enemy.groggyLeft();
         state.boss = enemy.isBoss();
-        // a wounded enemy shows its health; one whose groggy gauge has been hit shows that too (a boss: only that)
-        boolean wounded = !state.boss && state.health < 1F, dazed = state.groggy >= 0F && state.groggy < 1F;
-        state.showBar = (wounded || dazed) && enemy.deathTime == 0;
         state.popups.clear();
         for (Bs2Enemy.DamagePopup p : enemy.popups()) {
             float age = (enemy.tickCount - p.tick() + partialTicks) / Bs2Enemy.POPUP_TICKS;
             if (age < 1F) state.popups.add(new Bs2EnemyRenderState.Popup(Integer.toString(p.amount()), age, p.big() ? 0xFFB030 : 0xFFE0A0));
         }
+        state.showBar = enemy.isAlive() && showBar(state);
         Telegraph.read(enemy.isAlive() ? enemy.telegraph() : dev.bs2mc.combat.TelegraphData.NONE, enemy.level().getGameTime(), partialTicks, state.telegraph);
         state.parts.clear();
         if (enemy.isAlive()) for (dev.bs2mc.combat.TelegraphData t : enemy.parts()) {
@@ -94,36 +92,89 @@ public class Bs2EnemyRenderer extends EntityRenderer<Bs2Enemy, Bs2EnemyRenderSta
             vertex(buffer, pose, -0.5F, 1.0F, 0.0F, vTop, color, overlay, light);
         });
         poseStack.popPose();
-        if (state.showBar) submitBar(state, poseStack, collector, camera);
+        Telegraph.State warning = nextWarning(state);
+        if (state.showBar || warning != null) submitIndicators(state, warning, poseStack, collector, camera);
         if (!state.popups.isEmpty()) submitPopups(state, poseStack, collector, camera);
-        super.submit(state, poseStack, collector, camera);   // name tag
-    }
-
-    /**
-     * The bars over the picture (VR: e.drawBar): dark back, red health - gold while staggered by a Break - and under it,
-     * thin and pale, what is left of the groggy gauge. A boss has its health at the top of the screen: only the gauge.
-     */
-    private static void submitBar(Bs2EnemyRenderState state, PoseStack poseStack, SubmitNodeCollector collector, CameraRenderState camera) {
+        // Vanilla names extend down from half a block above the head. Leave room for the warning.
         poseStack.pushPose();
-        poseStack.translate(0.0F, state.height * (1.0F - state.dying) + 0.35F, 0.0F);
-        poseStack.mulPose(Axis.YP.rotationDegrees(180.0F - camera.yRot));
-        float w = Math.max(0.8F, Math.min(1.6F, state.width * 0.6F)), h = 0.09F, left = -w / 2;
-        int back = 0xC0101010, front = state.phase == Bs2Enemy.Phase.STAGGER ? 0xFFFFC030 : 0xFFD02020;
-        boolean hp = !state.boss, grog = state.groggy >= 0F;
-        float gh = 0.04F, gy = hp ? -0.03F - gh : 0.0F;   // the gauge: under the health bar, or alone
-        collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(Telegraph.white()), (pose, buffer) -> {
-            float bottom = grog ? gy - 0.03F : -0.03F, top = hp ? h + 0.03F : gh + 0.03F;
-            quad(buffer, pose, left - 0.03F, bottom, w + 0.06F, top - bottom, 0.0F, back);
-            if (hp) quad(buffer, pose, left, 0.0F, w * state.health, h, 0.01F, front);
-            if (grog) quad(buffer, pose, left, gy, w * state.groggy, gh, 0.01F, 0xFFECE0B4);
-        });
+        if (warning != null) poseStack.translate(0F, 0.35F, 0F);
+        super.submit(state, poseStack, collector, camera);
         poseStack.popPose();
     }
 
+    /** A wound alone must not leave a permanent marker on a distant patrol. */
+    static boolean showBar(Bs2EnemyRenderState state) {
+        if (state.groggy >= 0F && state.groggy < 1F) return true;
+        return !state.boss && state.health < 1F && (state.nameTag != null || state.hurt
+                || !state.popups.isEmpty() || state.phase != Bs2Enemy.Phase.CHASE);
+    }
+
+    /** Parts of a boss move share their start tick. Most advanced = next to land, even with crossing areas. */
+    static Telegraph.State nextWarning(Bs2EnemyRenderState state) {
+        if (state.phase != Bs2Enemy.Phase.WINDUP || state.dying > 0) return null;
+        Telegraph.State next = state.telegraph.shape == 0 ? null : state.telegraph;
+        for (Telegraph.State part : state.parts)
+            if (part.shape != 0 && (next == null || part.progress > next.progress)) next = part;
+        return next;
+    }
+
+    private static void submitIndicators(Bs2EnemyRenderState state, Telegraph.State warning, PoseStack stack,
+                                         SubmitNodeCollector collector, CameraRenderState camera) {
+        stack.pushPose();
+        stack.translate(0F, state.height, 0F);
+        stack.mulPose(Axis.YP.rotationDegrees(180F - camera.yRot));
+        // Opaque, depth-tested layers keep a farther enemy's warning from bleeding through a nearer one.
+        collector.submitCustomGeometry(stack, RenderTypes.entityCutout(Telegraph.white()), (pose, buffer) -> {
+            if (state.showBar) {
+                float width = Math.clamp(state.width * 0.48F, 0.56F, 1.04F);
+                float left = -width / 2;
+                boolean groggy = state.groggy >= 0F && state.groggy < 1F;
+                float bottom = groggy ? 0.05F : 0.10F;
+                float top = state.boss ? 0.115F : 0.19F;
+                quad(buffer, pose, left - 0.018F, bottom, width + 0.036F, top - bottom, 0F, 0xFF100D10);
+                if (!state.boss) {
+                    boolean broken = state.phase == Bs2Enemy.Phase.STAGGER;
+                    float fill = width * Math.min(1F, state.health);
+                    quad(buffer, pose, left, 0.117F, width, 0.056F, 0.002F, 0xFF41373A);
+                    quad(buffer, pose, left, 0.117F, fill, 0.056F, 0.004F, broken ? 0xFFEDAE3D : 0xFFC84540);
+                    quad(buffer, pose, left, 0.157F, fill, 0.016F, 0.006F, broken ? 0xFFFFE799 : 0xFFF08365);
+                }
+                if (groggy) {
+                    quad(buffer, pose, left, 0.067F, width, 0.032F, 0.002F, 0xFF41373A);
+                    quad(buffer, pose, left, 0.067F, width * state.groggy, 0.032F, 0.004F, 0xFFECE0B4);
+                }
+            }
+            if (warning != null) {
+                // One outlined diamond per attacker, with the same final flash as the floor.
+                float radius = 0.135F + 0.035F * warning.progress;
+                int edge = warning.flash ? 0xFFFFF4E0 : 0xFF000000 | warning.color;
+                diamond(buffer, pose, radius + 0.016F, 0F, 0xFF100D10);
+                diamond(buffer, pose, radius, 0.002F, edge);
+                diamond(buffer, pose, radius - 0.032F, 0.004F, 0xFF24141A);
+                quad(buffer, pose, -0.019F, 0.386F, 0.038F, 0.084F, 0.006F, 0xFFFFF4E0);
+                quad(buffer, pose, -0.019F, 0.324F, 0.038F, 0.038F, 0.006F, 0xFFFFF4E0);
+            }
+        });
+        stack.popPose();
+    }
+
+    private static void diamond(VertexConsumer b, PoseStack.Pose pose, float radius, float z, int color) {
+        point(b, pose, 0, 0.40F - radius, z, color);
+        point(b, pose, radius, 0.40F, z, color);
+        point(b, pose, 0, 0.40F + radius, z, color);
+        point(b, pose, -radius, 0.40F, z, color);
+    }
+
     private static void quad(VertexConsumer b, PoseStack.Pose pose, float x, float y, float w, float h, float z, int color) {
-        for (float[] v : new float[][] {{x, y}, {x + w, y}, {x + w, y + h}, {x, y + h}})
-            b.addVertex(pose, v[0], v[1], z).setColor(color).setUv(0.5F, 0.5F).setOverlay(OverlayTexture.NO_OVERLAY)
-                    .setLight(0xF000F0).setNormal(pose, 0.0F, 1.0F, 0.0F);
+        point(b, pose, x, y, z, color);
+        point(b, pose, x + w, y, z, color);
+        point(b, pose, x + w, y + h, z, color);
+        point(b, pose, x, y + h, z, color);
+    }
+
+    private static void point(VertexConsumer b, PoseStack.Pose pose, float x, float y, float z, int color) {
+        b.addVertex(pose, x, y, z).setColor(color).setUv(0.5F, 0.5F).setOverlay(OverlayTexture.NO_OVERLAY)
+                .setLight(0xF000F0).setNormal(pose, 0.0F, 1.0F, 0.0F);
     }
 
     /** Damage numbers: they jump up from the enemy's middle and fade (VR: popup), in the game's units. */
@@ -133,7 +184,7 @@ public class Bs2EnemyRenderer extends EntityRenderer<Bs2Enemy, Bs2EnemyRenderSta
         for (Bs2EnemyRenderState.Popup p : state.popups) {
             poseStack.pushPose();
             float rise = 1.0F - (1.0F - p.age()) * (1.0F - p.age());          // fast, then slowing
-            poseStack.translate((i % 3 - 1) * 0.25F, state.height * 0.6F + rise * 0.9F, 0.0F);
+            poseStack.translate((i % 3 - 1) * 0.25F, state.height * 0.6F + rise * Math.min(0.9F, state.height * 0.38F), 0.0F);
             poseStack.mulPose(camera.orientation);
             float scale = 0.035F * (p.age() < 0.15F ? 1.0F + (0.15F - p.age()) * 3F : 1.0F);
             poseStack.scale(scale, -scale, scale);
@@ -146,11 +197,9 @@ public class Bs2EnemyRenderer extends EntityRenderer<Bs2Enemy, Bs2EnemyRenderSta
         }
     }
 
-    /** The picture's colour (multiplied in, ARGB): a wind-up pulses red, a stagger is gold, a guard blue. */
+    /** The picture's colour (multiplied in, ARGB): a stagger is gold, a guard blue. */
     static int tint(Bs2EnemyRenderState state) {
-        float k = 0.5F + 0.5F * (float) Math.sin(state.time * 12.0F);
         return switch (state.phase) {
-            case WINDUP -> rgb(1.0F, 0.75F - 0.25F * k, 0.75F - 0.25F * k);
             case STAGGER -> rgb(1.0F, 0.9F, 0.45F);
             case GUARD -> rgb(0.7F, 0.8F, 1.0F);
             default -> -1;

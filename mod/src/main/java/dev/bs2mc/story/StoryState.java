@@ -11,6 +11,7 @@ import net.minecraft.world.level.saveddata.SavedDataType;
 import java.io.IOException;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -33,7 +34,9 @@ public class StoryState extends SavedData {
             BattleCheckpoint.CODEC.lenientOptionalFieldOf("after_battle").forGetter(s -> Optional.ofNullable(s.afterBattle)),
             PrologueCheckpoint.CODEC.lenientOptionalFieldOf("prologue").forGetter(s -> Optional.ofNullable(s.prologue)),
             Codec.BOOL.optionalFieldOf("sen_synced", false).forGetter(s -> true),
-            Codec.INT.optionalFieldOf("steps", 0).forGetter(StoryState::steps)
+            Codec.INT.optionalFieldOf("steps", 0).forGetter(StoryState::steps),
+            BattleCheckpoint.CODEC.listOf().lenientOptionalFieldOf("additional_battles", List.of())
+                    .forGetter(StoryState::additionalBattles)
     ).apply(i, StoryState::new));
     public static final SavedDataType<StoryState> TYPE = new SavedDataType<>(
             Identifier.fromNamespaceAndPath(Bs2Mc.MODID, "story"), StoryState::new, CODEC);
@@ -49,6 +52,11 @@ public class StoryState extends SavedData {
     private int steps;
     private PrologueCheckpoint prologue;
     private BattleCheckpoint battle;
+    // Member indices are local to a troop. Even two patrols of the same troop have independent progress.
+    private record Encounter(int map, int event) {
+        Encounter(BattleCheckpoint checkpoint) { this(checkpoint.map(), checkpoint.event()); }
+    }
+    private final Map<Encounter, BattleCheckpoint> additional = new LinkedHashMap<>();
     // Once a result is known the arena must no longer pull returning players back from the Library.
     private BattleCheckpoint afterBattle;
 
@@ -71,7 +79,7 @@ public class StoryState extends SavedData {
     }
 
     BattleCheckpoint afterBattle() { return afterBattle; }
-    boolean pendingEncounter() { return battle != null || afterBattle != null; }
+    boolean pendingEncounter() { return battle != null || afterBattle != null || !additional.isEmpty(); }
 
     /** Consume the active encounter once. A saved outcome may resume its text, never its loot. */
     List<Integer> finishBattle(int result) {
@@ -102,19 +110,65 @@ public class StoryState extends SavedData {
 
     // Saving the interpreter position must not retrigger autoruns that watch the story version.
     public void setBattle(BattleCheckpoint battle) {
+        if (battle != null) additional.remove(new Encounter(battle));
         this.battle = battle;
         afterBattle = null;
         setDirty();
+    }
+
+    /** Stable join order. Completing the primary battle never promotes another interpreter implicitly. */
+    public List<BattleCheckpoint> additionalBattles() {
+        return List.copyOf(additional.values());
+    }
+
+    public BattleCheckpoint battleFor(int map, int event) {
+        if (battle != null && battle.map() == map && battle.event() == event) return battle;
+        return additional.get(new Encounter(map, event));
+    }
+
+    /** Repeated contact must not reset defeated members. */
+    public boolean putAdditional(BattleCheckpoint checkpoint) {
+        if (battleFor(checkpoint.map(), checkpoint.event()) != null) return false;
+        additional.put(new Encounter(checkpoint), checkpoint);
+        setDirty();
+        return true;
+    }
+
+    public boolean removeAdditional(int map, int event) {
+        if (additional.remove(new Encounter(map, event)) == null) return false;
+        setDirty();
+        return true;
+    }
+
+    public void clearAdditional() {
+        if (additional.isEmpty()) return;
+        additional.clear();
+        setDirty();
+    }
+
+    /** Late callbacks cannot recreate a finished encounter. */
+    public boolean updateBattle(BattleCheckpoint checkpoint) {
+        var current = battleFor(checkpoint.map(), checkpoint.event());
+        if (current == null || current.equals(checkpoint)) return false;
+        if (current == battle) battle = checkpoint;
+        else additional.put(new Encounter(checkpoint), checkpoint);
+        setDirty();
+        return true;
     }
 
     public StoryState() {}
 
     private StoryState(List<Integer> sw, Map<String, Integer> vars, List<String> self, Map<String, Integer> items,
                        Map<String, String> names, Optional<BattleCheckpoint> battle, Optional<BattleCheckpoint> afterBattle,
-                       Optional<PrologueCheckpoint> prologue, boolean senSynced, int steps) {
+                       Optional<PrologueCheckpoint> prologue, boolean senSynced, int steps,
+                       List<BattleCheckpoint> additionalBattles) {
         this.steps = steps;
         this.battle = battle.orElse(null);
         this.afterBattle = this.battle == null ? afterBattle.orElse(null) : null;
+        for (var checkpoint : additionalBattles) {
+            if (battleFor(checkpoint.map(), checkpoint.event()) == null)
+                additional.put(new Encounter(checkpoint), checkpoint);
+        }
         if (!pendingEncounter()) this.prologue = prologue.orElse(null);
         this.names.putAll(names);
         switches.addAll(sw);
@@ -273,6 +327,7 @@ public class StoryState extends SavedData {
             return false;
         transfer.move();
         battle = afterBattle = null;
+        additional.clear();
         prologue = null;
         steps = 0;
         names.clear();

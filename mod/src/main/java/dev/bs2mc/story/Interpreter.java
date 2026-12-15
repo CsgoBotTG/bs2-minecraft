@@ -79,6 +79,7 @@ public final class Interpreter {
 
         /** A fight of the event's is over (0 won, 1 escaped, 2 lost): the music before it comes back. */
         default void battleOver(int result) {}
+        default void battleOver(int result, int map, int event) { battleOver(result); }
 
         /** Recover All (314): actor {@code actorId}, 0 the whole party - the players heal, their states go. */
         default void recover(int actorId) {}
@@ -198,6 +199,10 @@ public final class Interpreter {
         return !awaiting() && routeDone == null && battle instanceof StoryBattle b && b.doorAllowed() ? b : null;
     }
 
+    void abandonPatrol() {
+        if (battle instanceof StoryBattle active) active.abandon();
+    }
+
     private Battle battle;
     private java.util.function.BooleanSupplier routeDone;
     /** What {@link #routeDone} waits for is a screen the player answers (a shop, the travel list): never cut short. */
@@ -285,6 +290,16 @@ public final class Interpreter {
         this.mapId = mapId;
         this.eventId = eventId;
         stack.push(new Frame(list, mapId, eventId));
+    }
+
+    /** The street arrives after the transfer fade. Hold both the cry and the wing route until then. */
+    static Interpreter parallelPage(Host host, int mapId, int eventId, StoryData.Page page) {
+        var in = new Interpreter(host, mapId, eventId, page.list());
+        if (mapId == 2 && eventId == 88 && page.trigger() == 4 && page.list().size() > 1
+                && page.list().get(0).code() == 250 && page.list().get(1).code() == 205
+                && page.list().get(1).i(0) == 87)
+            in.waitTicks = TRANSFER_HOLD + TRANSFER_FADE + 18;
+        return in;
     }
 
     /** Across a server stop only plain data survives, never the host, entities or command lists. */
@@ -651,7 +666,7 @@ public final class Interpreter {
                     int r = battle.result();
                     if (r < 0) return;
                     battle = null;
-                    host.battleOver(r);
+                    host.battleOver(r, mapId, eventId);
                     if (r == 3) { stack.clear(); return; }   // lost where losing is not allowed: the game would end
                     f.branch.put(indent, r);
                     break;

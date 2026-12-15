@@ -6,6 +6,10 @@
 # Use --arena after --cheshire, then --boss (both resume the disposable save).
 # Use --lutwidge or --nod after winning on 52 or --library after a first loss (see prerequisites in CODEX-CLOUD.md).
 # Use --rematch for a diagnostic loss and immediate movement through the fog after rejoining.
+# Use --overlap and --overlap-reverse on separate --intro copies for the two patrol orders.
+# Use --patrol-rewards or --patrol-rewards-hollow-first on separate --intro copies to inspect the two payouts.
+# Use --flyover after --intro to frame the forced bird encounter through the real 52/e18 door.
+# Use --from-save /absolute/path with an eligible single-client scenario to copy a closed save.
 # Use --reload for three launches interrupted at two prologue rewards/transfers.
 # Keep screenshots, saves and logs local. See docs/CODEX-CLOUD.md.
 set -euo pipefail
@@ -17,12 +21,27 @@ resume=
 case ${1:-} in
   --meadow) meadow=true; shift ;;
   --cheshire) meadow=true; cheshire=true; shift ;;
-  --intro|--room|--room-fast|--escape|--arena|--fog|--rematch|--boss|--lutwidge|--nod|--library) resume=${1#--}; shift ;;
+  --intro|--room|--room-fast|--flyover|--escape|--overlap|--overlap-reverse|--patrol-rewards|--patrol-rewards-hollow-first|--arena|--fog|--rematch|--boss|--lutwidge|--nod|--library) resume=${1#--}; shift ;;
   --reload) reload=true; shift ;;
 esac
+save_args=()
+if [[ ${1:-} == --from-save ]]; then
+  case $resume in
+    flyover|escape|overlap|overlap-reverse|patrol-rewards|patrol-rewards-hollow-first|room-fast) ;;
+    *) echo '--from-save requires --flyover, --escape, --overlap, --overlap-reverse, --patrol-rewards, --patrol-rewards-hollow-first or --room-fast' >&2; exit 2 ;;
+  esac
+  [[ ${2:-} == /* ]] || { echo '--from-save requires an absolute path' >&2; exit 2; }
+  save_args=(--from-save "$2")
+  shift 2
+  for arg in "$@"; do
+    case $arg in
+      --verify|--from-save) echo 'Use --from-save once, without --verify' >&2; exit 2 ;;
+    esac
+  done
+fi
 verify=false
 if [[ ${1:-} == --verify ]]; then
-  [[ $# == 2 && -d $2 ]] || { echo "usage: $0 [--meadow|--cheshire|--intro|--room|--room-fast|--escape|--arena|--fog|--rematch|--boss|--lutwidge|--nod|--library|--reload] --verify LOG_DIR" >&2; exit 2; }
+  [[ $# == 2 && -d $2 ]] || { echo "usage: $0 [--meadow|--cheshire|--intro|--room|--room-fast|--flyover|--escape|--overlap|--overlap-reverse|--patrol-rewards|--patrol-rewards-hollow-first|--arena|--fog|--rematch|--boss|--lutwidge|--nod|--library|--reload] --verify LOG_DIR" >&2; exit 2; }
   logs=$2
   verify=true
 else
@@ -49,11 +68,34 @@ run_stage() {
   log="$logs/$1.log"
   shift
   if [[ $verify == false ]]; then
-    SHOT_LOG="$log" "$here/shot.sh" "$@" "${opts[@]}"
+    local map=$1
+    shift
+    SHOT_LOG="$log" "$here/shot.sh" "$map" "${save_args[@]}" "$@" "${opts[@]}"
   fi
   require_line 'devShot: done, closing'
   require_line 'BUILD SUCCESSFUL'
 }
+
+if [[ $resume == flyover ]]; then
+  # Force a winning lottery flag on a disposable copy. The actual door still executes its own 201.
+  play='cmd bs2 switch 14 off;cmd bs2 switch 457 on;cmd bs2 switch 458 off;cmd bs2 enter 52 18 7;cell 52 18 7;wait 170;look 180 0;wait 10;shot;walk 8;cell 2 70 26;wait 12;shot;wait 14;shot;wait 14;shot'
+  for ((i=0; i<13; i++)); do play+=';wait 6;shot'; done
+  play+=';wait 30;shot;cmd bs2 switch 458;wait 12;stop'
+  run_stage flyover -1 -Pbs2Diagnostics=true -PshotSideTick=900 "-PshotPlay=$play"
+  awk '
+    function step(n) { if (++pos != n) bad=1 }
+    /\[CHAT\] switch 457 = on$/ { step(1) }
+    /\[CHAT\] switch 458 = off$/ { step(2) }
+    /BS2: party to map 52 cell 18,7$/ { step(3) }
+    /BS2 story: map 52 event 18 / { step(4) }
+    /BS2: party to map 2 cell 70,26$/ { step(5) }
+    /devShot: action .* shot at tick .* map 2 cell 70,26$/ { if (pos != 5) bad=1; frames++ }
+    /\[CHAT\] switch 458 = on$/ { step(6) }
+    END { exit (bad || pos != 6 || frames != 17) }
+  ' "$log" || { echo "Wrong flyover transfer, frame count or completion in $log" >&2; exit 1; }
+  echo 'Opening flyover events passed. Check camera markers and inspect the captured frames.'
+  exit 0
+fi
 
 if [[ $resume == escape ]]; then
   # Restore a disposable copy of --intro. Wait for the real patrol before moving.
@@ -78,6 +120,94 @@ if [[ $resume == escape ]]; then
     END { exit (bad || pos != 12) }
   ' "$log" || { echo "Wrong escape, return or rewards in $log" >&2; exit 1; }
   echo 'Opening escape passed'
+  exit 0
+fi
+
+if [[ $resume == overlap || $resume == overlap-reverse ]]; then
+  # Expect a fresh disposable copy of --intro for each order.
+  if [[ $resume == overlap ]]; then
+    entry=33 first=1 second=4 events=14,16
+    route='enemy 1;wait 30;look 180 5;wait 8;walk 23'
+  else
+    entry=28 first=4 second=1 events=16,14
+    route='look 0 5;enemy 5;wait 12;walk 22'
+  fi
+  play="cmd bs2 enter 51 18 $entry;map 51;$route;enemies 1,5;wait 3;shot;wait 6;stop"
+  run_stage "$resume" -1 -PshotSideTick=560 "-PshotPlay=$play"
+  awk -v entry="$entry" -v first="$first" -v second="$second" -v events="$events" '
+    function step(n) { if (++pos != n) bad=1 }
+    /BS2: party to map / {
+      if ($0 !~ ("BS2: party to map 51 cell 18," entry "$")) bad=1
+      step(1)
+    }
+    /BS2 story: battle with troop / {
+      troop = (pos == 1 ? first : second)
+      if ($0 !~ ("BS2 story: battle with troop " troop " \\(")) bad=1
+      step(pos == 1 ? 2 : 3)
+    }
+    /BS2 story: patrols active map 51 events / {
+      if ($0 !~ ("BS2 story: patrols active map 51 events " events "$")) bad=1
+      step(4)
+    }
+    /devShot: action [0-9]+\/[0-9]+ enemies at tick [0-9]+ map 51 cell / { step(5) }
+    /devShot: action [0-9]+\/[0-9]+ shot at tick [0-9]+ map 51 cell / { step(6) }
+    /devShot: done, closing/ { step(7) }
+    /devShot: action [0-9]+\/[0-9]+ stop at tick [0-9]+ map 51 cell / { step(8) }
+    END { exit (bad || pos != 8) }
+  ' "$log" || { echo "Wrong patrol order, repeated battle or missing live opponents in $log" >&2; exit 1; }
+  echo "Opening patrol overlap passed ($events)"
+  exit 0
+fi
+
+if [[ $resume == patrol-rewards || $resume == patrol-rewards-hollow-first ]]; then
+  # Both fights begin by walking. Forced damage selects which encounter resolves first.
+  if [[ $resume == patrol-rewards ]]; then
+    offset=-12 remaining=14 souls=1338 vials=1
+  else
+    offset=12 remaining=16 souls=1048 vials=0
+  fi
+  play="cmd bs2 enter 51 18 33;cell 51 18 33;enemy 1;wait 30;look 180 5;wait 8;walk 23;enemies 1,5;cmd execute positioned ~ ~ ~$offset run damage @e[type=bs2mc:enemy,sort=nearest,limit=1] 999 minecraft:generic;wait 7;cmd bs2 story;cmd bs2 hero;count 3;wait 7;cmd execute as @e[type=bs2mc:enemy] run damage @s 999 minecraft:generic;wait 22;cmd bs2 story;cmd bs2 hero;count 3;wait 7;cmd bs2 var 39;cmd bs2 switch 28;wait 7;shot;stop"
+  run_stage "$resume" -1 -PshotSideTick=975 "-PshotPlay=$play"
+  awk -F'\\[CHAT\\] ' -v remaining="$remaining" -v souls="$souls" -v vials="$vials" '
+    function step(n, valid) { if (++pos != n || !valid) bad=1 }
+    /BS2: party to map / { step(1, /BS2: party to map 51 cell 18,33$/) }
+    /BS2 story: map 51 event [0-9]+ \(.*\) starts$/ {
+      if (pos == 1) step(2, /event 14 /)
+      else step(4, /event 16 /)
+    }
+    /BS2 story: battle with troop / {
+      if (pos == 2) step(3, /troop 1 \(/)
+      else step(5, /troop 4 \(/)
+    }
+    /BS2 story: patrols active / { step(6, /map 51 events 14,16$/) }
+    /devShot: action [0-9]+\/[0-9]+ enemies at tick [0-9]+ map 51 cell / { step(7, 1) }
+    $2 ~ /^(Applied 999(\.0)? damage to |Нанесено 999(\.0)? урона )/ {
+      wolf = (pos == 7 ? remaining == 14 : remaining == 16)
+      expected = (wolf ? "(Werewolf|Оборотень)$" : "(Headless Hollow|Безголовый полый)$")
+      step(pos == 7 ? 8 : 12, $2 ~ expected)
+    }
+    $2 ~ /^BS2: map .* command / {
+      step(9, $2 ~ ("^BS2: map 51 event " remaining " command #[0-9]+ \\(301\\) depth [0-9]+, in a battle, answered by "))
+    }
+    $2 == "BS2: no story event runs" { step(13, 1) }
+    $2 ~ /^(Hero: actor|Герой: актёр)/ {
+      total = (pos == 9 ? souls : 1386)
+      expected = "^(Hero: actor 3, Lv 1 \\(EXP 0\\), souls |Герой: актёр 3, ур\\. 1 \\(опыт 0\\), души )" total ";"
+      step(pos == 9 ? 10 : 14, $2 ~ expected)
+    }
+    $2 ~ /^BS2: item 3 / {
+      count = (pos == 10 ? vials : 1)
+      step(pos == 10 ? 11 : 15, $2 == "BS2: item 3 x" count)
+    }
+    $2 ~ /^variable 39 = / { step(16, $2 == "variable 39 = 0") }
+    $2 ~ /^switch 28 = / { step(17, $2 == "switch 28 = off") }
+    /devShot: action [0-9]+\/[0-9]+ shot at tick [0-9]+ map 51 cell / { step(18, 1) }
+    /devShot: done, closing/ { step(19, 1) }
+    /devShot: action [0-9]+\/[0-9]+ stop at tick [0-9]+ map 51 cell / { step(20, 1) }
+    /^BUILD SUCCESSFUL/ { step(21, 1) }
+    END { exit (bad || pos != 21) }
+  ' "$log" || { echo "Wrong patrol victory order, rewards or flags in $log" >&2; exit 1; }
+  echo 'Opening patrol rewards passed'
   exit 0
 fi
 
