@@ -5,176 +5,226 @@
 <title>BS2 · Примерка интерфейса</title>
 <style>
 *{box-sizing:border-box}
-:root{color-scheme:dark;--cream:#fff2df;--pink:#cd648c;--blue:#8eb8fb;--lace:linear-gradient(#ac4671,#5e162f);--cloth:#210711}
-body{margin:0;background:#09070a;color:var(--cream);font:16px/1.26 'Trebuchet MS',Arial,sans-serif}
-main{width:min(1340px,98vw,calc((100vh - 98px)*1.7857));min-width:min(100vw,640px);margin:auto}
-header,nav,footer,.row,#controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-header,footer,.row{justify-content:space-between}
-header,footer{padding:9px 0}
-h1,h2,p{margin:0}h1,h2{font:normal 23px Georgia,serif}h1 b{color:#e491a7;padding-right:10px;font-weight:normal}
-button,select{color:inherit;background:#130f14;border:1px solid #55434a;padding:6px 12px;font:inherit;cursor:pointer}
-button:hover,button:focus-visible,button.on,select:focus{color:white;background:linear-gradient(#6d414d,#311927);border-color:#edb3b0;outline:0}
-small,footer,header label{color:#bfaeac;font-size:14px}
-header select{padding:5px;font-size:14px}
-#window{width:100%;position:relative;overflow:hidden;background:#171523;box-shadow:0 0 0 1px #593246}
-#scene{width:1000px;height:560px;position:relative;transform-origin:top left;user-select:none;overflow:hidden}
-canvas,#hud,#book,#editor{position:absolute;inset:0;width:100%;height:100%}canvas{image-rendering:pixelated}
+:root{color-scheme:dark;--blue:#8ebdfd;--edge:1px solid #aa436883}
+body{margin:0;background:#090709;color:#fff4ea;font:15px/1.3 sans-serif}
+main{width:min(1440px,98vw,calc((100vh - 106px)*1.7857));min-width:min(100vw,780px);margin:auto}
+header,footer,nav,label,#controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+header,footer{padding:7px 0;justify-content:space-between}
+input{accent-color:#c46284;width:clamp(74px,10vw,148px);cursor:pointer}
+output{min-width:42px}
+button{color:inherit;font:inherit;cursor:pointer;background:none;border:0;padding:0}
+main>header button,footer button{padding:6px 10px;border-bottom:1px solid #9f6678}
+main>header button.on,button:hover,button:focus-visible{background:#6130416b}
+small,footer,header label{color:#d8c6c8;font-size:14px}
+#window{width:100%;position:relative;overflow:hidden}
+#scene{width:1000px;height:560px;position:relative;transform-origin:top left;user-select:none;overflow:hidden;font:19px/1.16 'Arial Narrow','Liberation Sans Narrow','Trebuchet MS',sans-serif;font-variant-numeric:tabular-nums;text-shadow:1px 1px 1px #000,-1px -1px 1px #000,1px -1px 1px #000,-1px 1px 1px #000}
+canvas,#hud,#book{position:absolute;inset:0;width:100%;height:100%}
+canvas{image-rendering:pixelated;filter:saturate(.76) brightness(.84)}
 [hidden]{display:none!important}
-#hud{pointer-events:none;text-shadow:1px 1px 2px #000,-1px -1px 1px #000}
-#hud>div{position:absolute;transform-origin:top left;transform:scale(var(--zoom,1))}
-#hud.edit>div{outline:2px dashed #ecc2ae;outline-offset:3px;cursor:move;pointer-events:auto;touch-action:none;background-color:#100711bf}
-#hud.edit>div:active{outline:3px solid #fff}
-#editor{pointer-events:none;z-index:2;background:repeating-linear-gradient(90deg,#efdbb408 0 1px,transparent 1px 25px),repeating-linear-gradient(#efdbb408 0 1px,transparent 1px 25px)}
-#vitals{width:255px;padding:8px 0 0 42px;height:58px}
-.seal{width:58px;height:58px;position:absolute;left:0;top:0;z-index:1;display:grid;place-items:center;border:2px ridge #a89c83;border-radius:50%;box-shadow:0 0 0 2px #0e0808,0 2px 6px black,inset 0 0 0 2px #10090e;background:radial-gradient(#581120,#10060e 72%);font:39px Georgia;color:#e3c9a7}
-.seal:after{content:'';position:absolute;inset:4px;border:1px dashed #ac7c61;border-radius:50%}
-.bar{margin-bottom:3px;height:8px;background:#1a1016;box-shadow:0 0 0 1px #050408,0 0 0 2px #67504a;position:relative}
-.bar i{display:block;height:100%;background:linear-gradient(#ff684c,#af0a1a 26%,#810011 81%,#370009)}
-#vitals .hp{height:13px}
-.hp span{position:absolute;right:4px;top:-3px;font:15px Georgia;color:#fff}
-#vitals .mp{width:71%}.mp i{background:linear-gradient(#8ac1fd,#234daa 40%,#142c6a)}
-#vitals .stamina{width:87%}.stamina i{background:linear-gradient(#81b25b,#38642a 40%,#173b1b)}
-#enemy{width:136px;text-align:center;padding:3px 6px;font:17px Georgia}
-#enemy .bar{margin:5px 0;height:6px;box-shadow:0 0 0 1px #997352,0 0 0 2px #120d0b}
-#enemy .bar:before,#enemy .bar:after{content:'';position:absolute;top:0;left:-4px;width:6px;height:6px;background:#efcf97;transform:rotate(45deg);box-shadow:0 0 0 1px black}
-#enemy .bar:after{left:auto;right:-4px}
-#enemy i{width:64%}
-#enemy hr{border:0;height:2px;background:linear-gradient(90deg,#ebc878 39%,#231a18 39%);margin:0 4px}
-#rear{width:36px;height:22px;display:grid;place-items:center}
-#rear svg{width:30px;height:19px}
-#aim{position:absolute;left:494px;top:274px;width:12px;height:12px;background:linear-gradient(#fff9dc,#fff9dc) center/2px 100% no-repeat,linear-gradient(#fff9dc,#fff9dc) center/100% 2px no-repeat;filter:drop-shadow(1px 1px #000)}
-#quick,#souls,#notice{background:linear-gradient(90deg,#04020800,#060308df 15% 85%,#04020800);font:18px Georgia;white-space:nowrap;padding:4px 12px}
-#quick{font-size:17px;width:98px;text-align:center}
-#souls{border-bottom:1px solid #be986f99;min-width:125px;text-align:right;font-size:21px}
-#souls span{color:#ffe8b5;margin-right:22px}
-#flask{width:157px;display:flex;align-items:center;gap:9px;font:18px Georgia}
-#flask b{font-weight:normal}
-#flask .cell{flex:none;width:54px;height:60px;border:1px solid #d5b080;background:radial-gradient(#3f1e1eda,#10080bdb);box-shadow:inset 0 0 0 3px #10080b,0 0 0 1px black}
-#flask .icon{width:49px;height:49px}
-#flask small{display:block;font:16px Georgia;color:white}
-.icon{width:34px;height:34px;display:inline-block;vertical-align:middle;shape-rendering:crispEdges;filter:drop-shadow(1px 2px 1px #000)}
-#quick .icon{width:23px;height:23px}
-#hot{display:flex;gap:2px;padding:3px;background:#100812ab}
-.cell{width:49px;height:49px;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 70%,#43252b82,#070307d9);border:1px solid #754553;box-shadow:inset 0 0 0 2px #0c0407;position:relative;padding:0}
-.cell sub{position:absolute;bottom:1px;right:4px;text-shadow:2px 1px #000;color:white;font-size:14px}
-#hot .cell{width:33px;height:33px;color:#c3ac99;font:14px Georgia;border-color:#96795d88}
-#hot .icon{width:26px;height:26px}
-#hot .cell.selected{outline:1px solid #ffe6b0;background:#62301d}
-#wheel,#preview{width:264px;height:264px;border-radius:50%;position:relative;text-align:center;background:radial-gradient(circle,#0b060afc 0 35%,#642033 36%,#140710ed 37% 51%,#e0b286 52%,#29111add 53% 55%,#c88c6a 56%,transparent 57%)}
-#wheel:before,#preview:before{content:'';position:absolute;inset:30px;border:3px dotted #e8ba81;border-radius:50%}
-#wheel .slot,#preview .slot{display:grid;place-items:center;position:absolute;width:52px;height:52px;border:2px ridge #b2957b;background:radial-gradient(#392028,#080307);box-shadow:0 0 0 2px #130910,inset 0 0 0 2px #130910;transform:rotate(45deg);border-radius:8px}
-.slot svg{transform:rotate(-45deg)}
-#wheel .selected,#preview .selected{background:radial-gradient(#d36d38,#6b140e);border:3px double #fff4bc;box-shadow:0 0 11px #ffae5b}
-.hub{position:absolute;inset:0;display:grid;align-content:center;justify-items:center;gap:4px}
-.hub b{font:20px Georgia;color:#fff4d7}.hub small{font-size:18px;color:var(--blue)}
-#notice{position:absolute;bottom:110px;left:50%;transform:translateX(-50%);padding:7px 32px}
-#book{background:#07020797;display:grid;place-items:center;font:18px/1.17 'Arial Narrow','Liberation Sans Narrow','Trebuchet MS',sans-serif;font-variant-numeric:tabular-nums;text-shadow:1px 1px 2px #000,1px -1px #000,-1px 0 #000}
-#paper{width:932px;transform:scale(var(--bookZoom,1));border:10px solid transparent;border-image:var(--lace) 12 repeat;background:linear-gradient(90deg,#11010955,#0801085e),var(--cloth);background-size:auto,60px 60px;box-shadow:0 0 0 2px #300519,0 4px 24px #000d,inset 0 0 30px #040004}
-#paper button{text-shadow:inherit;background-color:#0a0409ad;border-color:#774052}
-#paper button.on,#paper button:focus-visible,#paper button:hover{border-color:#ffe2ae;background:linear-gradient(90deg,#683523dc,#b7642ace,#673818b5);color:white;box-shadow:inset 0 0 0 1px #ad715c}
-#topline{padding:6px 14px;background:#08030793;height:67px}
-#paper h2{color:#fff4dd;font:23px Georgia}
-#paper small{font-size:16px;color:#f8e5dd}
-#paper small em{font-style:normal;color:var(--blue)}
-#tabs{display:flex;gap:6px}
-#tabs button{padding:6px 13px}
-#paper button[data-page]{border:none;font-size:17px}
-#cols{display:grid;grid-template-columns:258px 380px 1fr}
-#cols>div,#order,.foot{border-top:8px solid transparent;border-image:var(--lace) 12 repeat;padding:11px 15px}
-#cols>div+div{border-left:8px solid transparent}
-.label{font-size:19px;color:var(--blue);margin:0 0 10px;padding-bottom:5px;border-bottom:1px solid #a87a786e}
-.label:before{content:'♦';color:#f18eb4;margin-right:8px}
-#gear,#bag{display:grid;grid-template-columns:repeat(4,49px);gap:7px}
-#bag{grid-template-columns:repeat(6,49px)}
-#stats{margin-top:11px}
-#stats .row,#desc .row{padding:3px 4px;color:var(--blue);background:#090307c4;border-bottom:1px solid #a87a7836}
-#stats b,#desc b{font-weight:normal;color:white}
-#desc .up{color:#a7f1bc}#desc .down{color:#ff997e}
-#filters,#actions{display:flex;gap:6px;margin-bottom:9px}
-#filters button,#actions button{padding:5px 12px;font-size:17px}
-#actions{margin:9px 0 0}
-#desc{background:#080508d9;padding:12px;min-height:202px;border:1px solid #884653}
-#desc h2{font-size:22px;margin:6px 0 10px}
-#desc p{color:#e8ced2;margin-bottom:10px;font-size:17px}
-#pocket{width:100%;margin-top:9px;text-align:left;padding:4px 8px;display:flex;align-items:center;gap:7px}
-#pocket .icon{width:26px;height:26px}
-#pocket strong{color:var(--blue)}
-#order{display:grid;grid-template-columns:365px 1fr;align-items:center;padding:20px 34px;min-height:354px}
-#preview{margin:auto}
-#orderList{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0}
-#orderList button{text-align:left}
-#orderList button small{display:block;padding-left:34px}
-.foot{background:#10050bb8;padding:7px 14px;font-size:16px}
-#help{color:#dbceca}#try{border-color:#a48a61;touch-action:none}
-@media(max-width:900px){main{width:100%;margin:0}header,footer{padding:5px}nav{gap:4px}header button,footer button{padding:5px 7px;font-size:14px}h1{font-size:18px}#help{max-width:70%}header label{font-size:13px}header select{font-size:13px}main>small{font-size:12px}}
-#portrait{height:51px;vertical-align:middle;margin-right:12px;background:radial-gradient(#64354a,#0e060d);border:1px solid #aa5a76;shape-rendering:crispEdges}
-.small #book{font-size:20px}
-.small #paper small,.small #filters button,.small #desc p,.small .foot{font-size:18px}
-.small #filters button{padding:5px 9px}
-.small #stats .row,.small #desc .row{padding:2px 3px}
-#desc .row{flex-wrap:nowrap;gap:4px;white-space:nowrap}
-.small #desc{padding:10px 7px}
-.small #desc .row{font-size:18px}
-.small #paper .label{font-size:21px}
-.small .hp span{font-size:17px}
-.small #enemy,.small #flask,.small #quick,.small #flask small{font-size:19px}
-.small #hot .cell{font-size:17px}
-.assigned{position:absolute;top:1px;left:2px;color:#ffe4a0;font:bold 14px Georgia}
+#scene button{text-shadow:inherit}
+em{font-style:normal;color:var(--blue)}
+.icon{width:28px;height:28px;display:inline-block;vertical-align:middle;shape-rendering:crispEdges;filter:drop-shadow(1px 1px 1px #000);flex:none}
+.lace{border:9px solid transparent;border-image:var(--lace) 12 repeat;background:linear-gradient(#0b000469,#0c0005a3),var(--cloth);background-size:auto,54px 54px}
+#hud{pointer-events:none}
+#hud>div{position:absolute;transform-origin:top left}
+#hud.edit>div{outline:1px dashed #ecc2ae;outline-offset:3px;cursor:move;pointer-events:auto;touch-action:none;background-color:#100711bf}
+#hud.edit>div:active{outline:2px solid white}
+.bar{display:flex;justify-content:space-between}
+.bar i,.bar:before{content:'';position:absolute;bottom:-2px;height:5px;left:0;z-index:-1;background:linear-gradient(90deg,#9b0009,#ef303b)}
+.bar:before{width:100%;background:#080508;box-shadow:0 0 0 1px #15010a}
+.bar.mp i{background:linear-gradient(90deg,#153376,#377edb)}
+.stamina{position:absolute;height:2px;bottom:-1px;left:0;width:100%;background:linear-gradient(90deg,#92ac69 83%,#100709 83%)}
+#enemy i{display:block;width:64%;height:100%;background:linear-gradient(#e8534b,#b90916)}
+#rear{width:28px;height:20px}
+#aim{position:absolute;left:495px;top:275px;width:10px;height:10px;background:linear-gradient(#fffe,#fffe) center/2px 100% no-repeat,linear-gradient(#fffe,#fffe) center/100% 2px no-repeat;filter:drop-shadow(1px 1px #000)}
+#flask,#quick,#souls{display:flex;align-items:center;gap:5px;font-size:20px;white-space:nowrap}
+#notice{position:absolute;bottom:95px;left:50%;transform:translateX(-50%);padding:4px 30px;background:linear-gradient(90deg,transparent,#040306de 20% 80%,transparent)}
+#wheel,#preview{width:230px;height:230px;position:relative}
+.orbit{position:absolute;inset:24px;border-radius:50%;border:1px solid #bd496b9c;box-shadow:inset 0 0 24px #45021c80;background:radial-gradient(#0b0108cd,transparent 71%)}
+.sector{width:46px;height:46px;position:absolute;display:grid;place-items:center;background:radial-gradient(#10020bf0 41%,transparent 71%)}
+.sector.chosen:before,.sector.over:before{content:'';width:30px;height:30px;position:absolute;background:#910c2c9c;border:1px solid #f3c7d4;transform:rotate(45deg);box-shadow:0 0 8px #f41b65}
+.hub{position:absolute;inset:0;display:grid;place-content:center;text-align:center;pointer-events:none;gap:3px}
+#book{background:#06010578;display:grid;place-items:center}
+#paper{width:814px;height:448px;position:relative;transform:scale(var(--bookZoom,1));box-shadow:0 4px 20px #000a}
+#paper button:hover,#paper button:focus-visible,#paper button.on,.over{background:linear-gradient(90deg,#66697b80,#8e868590,#66697b60);box-shadow:inset 0 0 0 1px #bdbbc184;color:#fff}
+#summary{height:65px;display:flex;align-items:center;justify-content:space-between;border-bottom:7px solid transparent;border-image:var(--lace) 12 repeat;padding:0 8px 0 15px;background:#0b000592}
+#summary button{font-size:26px;width:34px;height:34px}
+#desc{display:flex;align-items:center;gap:14px}
+#desc .icon{width:41px;height:41px}
+#desc strong{font-weight:normal;font-size:21px}
+#desc p{margin:2px 0 0;color:#e3cfd0;font-size:18px}
+#cols{display:grid;grid-template-columns:230px 1fr;grid-template-rows:193px 172px}
+#hero{padding:9px 14px;border-right:7px solid transparent;border-image:var(--lace) 12 repeat;background:#09000866}
+#identity{display:flex;align-items:center;gap:15px}
+#portrait{height:61px;shape-rendering:crispEdges}
+#stats{margin-top:5px}
+#stats div,#wealth{display:flex;justify-content:space-between;align-items:center;height:26px}
+#stats em{width:85px}
+#wealth{border-top:var(--edge);margin-top:4px}
+#stats b{font-weight:400;min-width:67px;text-align:right}
+.up{color:#9ff4b3}.down{color:#ff998b}
+.tabs,#filters,.actions{display:flex;align-items:center;padding:5px 10px;gap:6px;border-bottom:var(--edge);height:44px;background:#0b000763}
+.tabs button,#filters button,.actions button{padding:3px 14px}
+#pocket{margin-left:auto;display:flex;gap:6px;align-items:center}
+#gear,#bag{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-flow:column;grid-template-rows:repeat(4,35px);gap:0 12px;padding:4px 10px}
+#gear>div{display:flex;align-items:center}
+#gear button,#bag button,#orderList button{display:flex;align-items:center;gap:6px;text-align:left;white-space:nowrap;padding:1px 6px;height:100%}
+#gear [data-gear]{flex:1}
+#gear .off{width:27px;color:#dc9da9;justify-content:center}
+#gear em{min-width:66px}
+#gear>div{min-width:0}
+#gear [data-gear]{min-width:0;font-size:18px}
+#gear .off{flex:none}
+#bag .delta b{font-weight:normal}
+#gear .icon{width:25px;height:25px}
+#pack{grid-column:1/-1;border-top:7px solid transparent;border-image:var(--lace) 12 repeat}
+#filters{height:35px;padding:2px 10px;font-size:18px}
+#bag{grid-auto-flow:row;grid-template-rows:none;grid-auto-rows:31px;height:130px;overflow-y:auto;scrollbar-color:#b24767 #150510;padding:2px 10px;background:#0b00063b}
+#bag .icon{width:26px;height:26px}
+#bag button span,#orderList button em{margin-left:auto}
+#bag .delta{font-size:16px}
+#paper [data-drag]{touch-action:none;cursor:grab}
+#paper .active{color:#fff4df;box-shadow:inset 3px 0 #f99dbc;background:#9f304559}
+#paper [data-gear].possible{background-color:#87375257}
+#order{display:grid;grid-template-columns:340px 1fr;grid-template-rows:44px 273px 48px;background:#08010747}
+#order .tabs,#order .actions{grid-column:1/-1;justify-content:center}
+#order .actions{border-top:var(--edge)}
+#preview{margin:auto;transform:scale(1.09)}
+#preview .sector{border:1px solid #a35471;background:#12060bd1}
+#preview .sector.chosen{border-color:#fff}
+#preview .sector:before{display:none}
+#preview .sector small{position:absolute;left:0;top:0;font-size:13px;color:#fbe2d9}
+#orderList{padding:8px 18px;display:grid;grid-auto-rows:32px;border-left:7px solid transparent;border-image:var(--lace) 12 repeat}
+#orderList button{gap:12px}
+#orderList b{width:25px;color:#f0a8bc;text-align:center;font-weight:400}
+#applyOrder{color:#ffe7c0}
+#ghost{position:fixed;pointer-events:none;z-index:10;transform:translate(-50%,-50%);filter:drop-shadow(0 1px 3px black)}
+#ghost .icon{width:36px;height:36px}
+@media(max-width:900px){main{width:100%}header,footer{padding:5px;gap:4px}nav,label{gap:3px}main>header button,footer button{padding:5px;font-size:14px}header label,footer,small{font-size:12px}output{min-width:33px}}
+@media(max-width:780px){header{justify-content:center;gap:4px 14px}nav{width:100%;justify-content:center}}
+.portrait{height:80px;width:78px;flex:none;shape-rendering:crispEdges}
+#vitals{height:93px;width:312px;border:none;white-space:nowrap}
+#vitals .portrait{position:absolute;left:4px;bottom:6px;filter:drop-shadow(1px 1px 2px black)}
+#vitals .ribbon{position:absolute;left:0;bottom:0;width:100%;height:89px;z-index:-1;mask-image:linear-gradient(90deg,black 65%,transparent)}
+#vitals .identity{position:absolute;left:85px;top:11px;display:flex;justify-content:space-between;width:200px;font-size:19px}
+#vitals .bar{position:absolute;top:33px;left:85px;width:197px;height:24px;padding:0 6px;align-items:center;font-size:18px}
+#vitals .mp{top:56px;width:164px}
+#vitals .bar i,#vitals .bar:before{bottom:2px;height:8px;box-shadow:0 0 0 1px #050205}
+#vitals .stamina{left:85px;bottom:7px;width:182px;height:3px;box-shadow:0 0 0 1px black}
+#vitals .ribbon,.mini{border-width:5px}
+#vitals .identity em{font-size:16px}
+#enemy{width:128px;padding:1px;background:#1f0608cc;height:7px;border-radius:4px;box-shadow:0 0 0 2px #0f030a,0 0 0 3px #a6687488}
+#enemy i{border-radius:3px}
+#enemy span{position:absolute;width:100%;text-align:center;bottom:10px;font-size:17px}
+#enemy:before,#enemy:after{content:'♦';position:absolute;color:#e3bac3;left:-9px;top:-9px;font-size:20px}
+#enemy:after{left:auto;right:-9px}
+#enemy:after,#enemy:before{filter:drop-shadow(0 1px 1px black)}
+#enemy hr{margin:4px 3px;border:0;height:2px;background:linear-gradient(90deg,#e4cb93 37%,#2c131c 37%)}
+#hot{display:flex;padding:2px 6px;border:5px solid transparent;border-image:var(--lace) 12 repeat;background:linear-gradient(#05020766,#0b0009a6),var(--cloth);background-size:auto,44px 44px}
+#hot span{width:35px;height:35px;display:grid;place-items:center;border-right:1px solid #d5afb74a;color:#c7a6aebf;font-size:15px}
+#hot span:last-child{border:0}
+#hot span.selected{background:#9e8d9d64;outline:1px solid #eee3d7}
+#hot .icon{width:30px;height:30px}
+#quick,#flask{gap:8px;font-size:18px}
+.mini{width:48px;height:48px;display:grid;place-items:center;position:relative}
+.mini .icon{height:34px;width:34px}
+.mini em{position:absolute;left:-5px;bottom:-6px;color:#ffe4d5;font-size:16px}
+#souls{padding:1px 14px;justify-content:space-between;width:146px;border-bottom:1px solid #b9667caa;background:linear-gradient(90deg,transparent,#10080b9c 17% 83%,transparent)}
+#hud.band #vitals .ribbon{mask-image:none}
+#hud.band #hot{border-left:0;border-right:0}
+#hud.band #quick,#hud.band #flask{flex-direction:column-reverse;gap:1px;font-size:16px}
+#hud.band .mini{width:58px;height:58px}
+#hud.band .mini .icon{width:44px;height:44px}
+#hud.band #hot span{height:44px;width:37px}
+#hud.band #souls{font-size:17px}
+#hud.band #hot:before,#hud.band #hot:after{content:'♠';align-self:center;color:#e988ac;padding:0 4px}
+#hud.band #hot:after{content:'♣'}
+#hud.band #vitals{width:299px}
+#hud.band #flask{width:70px}
+#hud.band #quick{width:80px}
+#hud.band .ribbon{background-size:auto,46px 46px}
+#hud.band #vitals .portrait{bottom:5px}
+#scene .sector.chosen:before{background:linear-gradient(#30031388,#47061880),var(--cloth);background-size:auto,36px 36px;border:4px solid transparent;border-image:var(--lace) 12 repeat}
+#scene #wheel .orbit{background:radial-gradient(#060106eb,#13040e92 57%,transparent 73%);border-color:#d25a8a99}
+#scene #wheel .sector:not(.chosen){background:radial-gradient(#0b030bfb 38%,transparent 71%)}
+#portrait{height:64px;width:62px}
+header select{font:inherit;background:#160e12;border:1px solid #875168;color:inherit;padding:5px}
 </style>
 <main>
-<header><h1><b>♠</b> BS2</h1>
-<label>Бой <select id="hudSize"><option value=".78">78%</option><option value=".9" selected>90%</option><option value="1">100%</option><option value="1.15">115%</option></select></label>
-<label>Меню <select id="menuSize"><option value=".88">88%</option><option value=".95" selected>95%</option><option value="1">100%</option><option value="1.05">105%</option></select></label>
-<nav>
-<button data-page="fight">Бой</button><button data-page="hero">Герой и сумка</button><button data-page="edit">Двигать HUD</button>
-</nav></header>
+<header>
+<nav><button data-page="fight">Бой</button><button data-page="hero">Вещи</button><button data-page="skills">Навыки</button><button data-page="edit">Настроить HUD</button></nav>
+<select id="layout" aria-label="Композиция"><option value="edges">По краям</option><option value="band" selected>Снизу</option></select>
+<label>Бой <input type="range" min="55" max="120" step="5" value="90" id="hudSize"><output for="hudSize"></output></label>
+<label>Меню <input type="range" min="65" max="120" step="5" value="105" id="menuSize"><output for="menuSize"></output></label>
+</header>
 <div id="window"><div id="scene">
 <canvas id="view" width="500" height="280"></canvas>
 <div id="aim"></div>
-<div id="editor" hidden></div>
 <div id="hud">
 <div id="vitals">
-<div class="seal">♠</div>
-<div class="bar hp"><i style="width:71%"></i><span>382 / 538</span></div>
-<div class="bar stamina"><i style="width:83%"></i></div>
-<div class="bar mp"><i style="width:60%"></i></div>
+<div class="ribbon lace"></div><svg viewBox="0 0 80 82" aria-hidden="true" class="portrait"><g id="thief">
+<path fill="#0d0710" d="M1 82V68L8 61L5 29L15 10L32 2L58 0L74 17L77 54L71 67L80 76V82Z"/>
+<path fill="#291c37" d="M3 62L6 27L17 9L34 1L58 0L71 15L76 46L68 62L64 25L50 17L30 21L21 36L12 60L5 66Z"/>
+<path fill="#493956" d="M4 52L10 22L17 10L35 2L55 1L30 8L20 16L42 11L17 23ZM48 5L56 2L67 12L71 23L58 10L39 10Z"/>
+<path fill="#776480" d="M9 29L11 19L17 11L31 5L17 15ZM51 2H58L65 11L56 5L42 7Z"/>
+<path fill="#13101e" d="M8 62L19 24L47 10L66 18L73 38L70 63L58 69L32 67L21 55Z"/>
+<path fill="#ae7174" d="M20 40L30 24L56 22L66 33L60 57L48 67L29 58Z"/>
+<path fill="#eac4ab" d="M29 36L50 26L64 34L61 49L55 58L45 62L33 56L30 50Z"/>
+<path fill="#f3d9bd" d="M37 40L58 36L61 49L55 55L50 53L48 49L48 55L39 57Z"/>
+<path fill="#34223e" d="M21 48L19 28L38 17L59 18L70 33L66 55L60 64L62 40L58 31L56 38L51 25L47 43L42 48L43 28L38 37L29 43L30 56Z"/>
+<path fill="#251932" d="M34 41L44 43L40 49L35 47ZM51 43L62 39L59 46L52 47Z"/>
+<path fill="#ac223c" d="M36 43H41V47H37ZM54 43L59 41L58 46H54Z"/>
+<path fill="#fff3df" d="M36 43H38V45H36ZM54 43H56V45H54Z"/>
+<path fill="#17101d" d="M18 45Q39 63 64 49L61 67L42 72L18 60Z"/>
+<path fill="#761126" d="M4 67L22 51L39 68L67 56L63 70L47 80L16 72L0 82ZM32 53L55 57L45 59Z"/>
+<path fill="#c04253" d="M11 64L21 54L30 64L22 59ZM42 69L67 57L50 69L24 74Z"/>
+<path fill="#2d2035" d="M0 81L15 68L30 77L39 72L59 77L68 65L80 73V82Z"/>
+<path fill="#805479" d="M10 58L16 27L40 15L51 15L32 20L19 31L14 56L23 43L20 55Z"/>
+<path fill="#d2a4a4" d="M12 41L17 27L37 16L20 29ZM47 15L56 13L67 22L58 17Z"/>
+<path fill="#9e264b" d="M13 21L18 19L21 15L27 17L30 23L26 30L21 28L15 31L11 26Z"/>
+<path fill="#440627" d="M16 21L23 18L26 21L24 26L19 28L15 25L22 25L20 22Z"/>
+<path fill="#fd9bb0" d="M13 23L16 20L23 19L16 22L16 25ZM20 23L24 22L23 25Z"/>
+<path fill="#edc8a9" d="M18 31H20V36H18ZM16 36H22L19 42ZM40 74L44 70L48 74L44 79Z"/>
+</g></svg>
+
+<div class="identity">Вор<span><em>SEN</em> 100</span></div>
+<span class="bar"><i style="width:71%"></i><em>ХП</em>382 / 538</span>
+<span class="bar mp"><i style="width:60%"></i><em>МП</em>24 / 40</span>
+<div class="stamina"></div>
 </div>
-<div id="enemy"><b>Страж</b><div class="bar"><i></i></div><hr></div>
+<div id="enemy"><span>Страж</span><i></i><hr></div>
 <div id="hot"></div>
-<div id="rear" title="Угроза сзади"><svg viewBox="0 0 32 20"><path stroke="#130b12" stroke-width="3" fill="#ffb05f" d="M2 3L16 10L30 3L16 18Z"/><path fill="#fff1cd" d="M11 1H21L16 6Z"/></svg></div>
-<div id="flask" class="plate"></div>
-<div id="souls" class="plate"><span>♣</span>1 386</div>
-<div id="wheel" hidden></div><div id="quick"></div>
+<div id="rear" hidden><svg viewBox="0 0 24 16"><path stroke="#120410" stroke-width="2" fill="#ca244b" d="M2 3L12 8L22 3L12 15Z"/><path fill="#fff6de" d="M8 4L12 1L16 4L12 9Z"/></svg></div>
+<div id="flask"></div><div id="quick"></div>
+<div id="souls"><em>Души</em> 1 386</div>
+<div id="wheel" hidden></div>
 </div>
 <div id="notice" hidden></div>
 <div id="book" hidden>
-<section id="paper">
-<div class="row" id="topline"><h2><svg id="portrait" viewBox="0 0 48 48" aria-hidden="true">
-<path fill="#302439" d="M0 48V44L7 39L4 33L10 15L19 4L29 1L41 16L45 36L40 40L48 44V48Z"/>
-<path fill="#756782" d="M6 32L11 15L20 4L29 1L39 14L25 6L20 13L16 13ZM29 8L34 16L39 19L43 34L38 30Z"/>
-<path fill="#0e0913" d="M9 33L13 24L26 13L38 25L40 33L26 44L16 37Z"/>
-<path fill="#b48677" d="M14 25L25 16L36 24L33 32L25 39L17 32Z"/>
-<path fill="#ebcdb0" d="M15 27L23 22L25 30L29 24L34 26L30 32L23 35Z"/>
-<path fill="#18121e" d="M13 25L26 14L37 25L30 21L26 28L23 22L16 27L20 22ZM11 31L23 33L38 29L34 39L25 44L14 38Z"/>
-<path fill="#be2135" d="M7 36L27 43L41 34L37 41L18 48ZM17 26H21V28H17ZM28 26H32V28H28Z"/>
-<path fill="#fdde91" d="M7 34L24 40L43 31L38 35L24 42L11 38ZM22 44L25 41L28 44L25 47Z"/>
-</svg>Вор　<small><em>Ур.</em> 1　<em>Души</em> 1 386　<em>SEN</em> 100</small></h2><div id="tabs"><button id="itemsTab">Вещи</button><button id="skillsTab">Навыки</button></div><button data-page="fight">Вернуться в мир　×</button></div>
+<section id="paper" class="lace">
+<div id="summary"><div id="desc"></div><button data-page="fight" aria-label="Закрыть">×</button></div>
 <div id="cols">
-<div><p class="label">На герое</p><div id="gear"></div><div id="stats"></div><button id="pocket"></button></div>
-<div><p class="label" id="bagTitle"></p><div id="filters"></div><div id="bag"></div></div>
-<div><p class="label">Осмотр</p><div id="desc"></div><div id="actions"></div></div>
+<div id="hero">
+<div id="identity"><svg id="portrait" id="portrait" class="portrait" viewBox="0 0 80 82"><use href="#thief"/></svg><div>Вор　<em>Ур.</em> 1<br><em>SEN</em> 100</div></div>
+<div id="stats"></div>
+<div id="wealth"><em>Души</em> 1 386</div>
+</div>
+<div id="loadout">
+<div class="tabs"><button class="on" data-page="hero">Экипировка</button><button data-page="skills">Навыки</button><button id="pocket"></button></div>
+<div id="gear"></div>
+</div>
+<div id="pack"><div id="filters"></div><div id="bag"></div></div>
 </div>
 <div id="order" hidden>
-<div id="preview"></div>
-<div><p class="label">Порядок по часовой стрелке</p>
-<div id="orderList"></div>
-<div class="row"><button id="undoOrder">Отмена</button><button id="applyOrder">Сохранить порядок</button></div></div></div>
-<div id="bookfoot" class="foot row"><span id="hint"></span><small>ПКМ / Esc　Назад</small></div>
+<div class="tabs"><button data-page="hero">Экипировка</button><button class="on" data-page="skills">Навыки</button></div>
+<div id="preview"></div><div id="orderList"></div>
+<div class="actions"><button id="undoOrder">Отмена</button><button id="applyOrder">Сохранить</button></div>
+</div>
 </section>
 </div>
 </div></div>
-<footer><span id="help"></span><span id="controls" hidden><button id="reset">Сбросить</button> <button id="cancel">Отмена</button> <button id="save">Готово</button></span><button id="try">Удерживать Z</button></footer>
-<small>Интерактивный эскиз · условные предметы, затраты MP и параметры · данные игры не используются</small>
+<footer><span id="help"></span><span id="controls" hidden><button id="reset">Сбросить</button> <button id="cancel">Отмена</button> <button id="save">Готово</button></span><button id="rearTest">Удар сзади</button><button id="try">Удерживать Z</button></footer>
+<small>Макет · эффекты и запасы условные · изменения действуют до перезагрузки</small>
 </main>
 <script>
 const $=id=>document.getElementById(id)
@@ -364,137 +414,12 @@ const symbols=[
  '<path fill="#527139" stroke="#cec18c" d="M13 21L3 15L1 5L10 8L14 17L15 7L22 1L23 10L18 17L26 12L31 12L27 21L17 23L13 28Z"/><path fill="#b9cf6c" d="M3 7L10 10L12 16ZM16 10L21 3L18 14ZM17 21L29 14L26 19Z"/><path fill="#faeeb6" d="M11 31L14 22L5 10L15 19L19 7L17 19L26 16L16 22L13 31Z"/><path fill="#ad3132" d="M8 19H13V24H8ZM16 23H21V28H16Z"/><path fill="#ffb28d" d="M8 19H10V21H8ZM16 23H18V25H16Z"/>'
 ]
 function icon(i,color){return '<svg class="icon" viewBox="0 0 32 32" style="color:'+color+'" aria-hidden="true">'+symbols[i]+'</svg>'}
-const skills=[['Рассечение',0,'#ffb295',6],['Искра',6,'#a5cbff',8],['Заслон',1,'#e1c798',5],['Пламя',8,'#ff8560',12],['Рывок',9,'#b8e4cf',4],['Печать',10,'#c7ade8',9]]
-let sequence=[],from=null
+const skills=[['Рассечение',0,'#ffb295',6],['Искра',6,'#a5cbff',8],['Заслон',1,'#e1c798',5],['Пламя',8,'#ff8560',12],['Рывок',9,'#b8e4cf',4],['Печать',10,'#c7ade8',9],['Иней',6,'#82dedc',10],['Излом',0,'#ff7180',9]]
 let current=0,pick=0,mode='fight',held=false,opened=false,pressTimer,noticeTimer,last=-Infinity,delta=0,hot=0
 function drawBar(){
   $('hot').innerHTML=Array.from({length:9},(_,i)=>'<span class="cell '+(i===hot?'selected':'')+'">'+
     (i===0?icon(0,'#ebe2cd'):i===1?icon(6,'#a5cbff'):i+1)+'</span>').join('')
 }
-function dial(el,rows,active){
-  let [name,num,color,cost]=rows[active]
-  el.innerHTML='<div class="hub">'+icon(num,color)+'<b>'+name+'</b><small>'+cost+' MP</small></div>'+
-    rows.map(([title,n,c],i)=>{
-      let a=i*Math.PI/3
-      return '<div class="slot '+(active===i?'selected':'')+'" style="left:'+Math.round(106+107*Math.sin(a))+'px;top:'+Math.round(106-107*Math.cos(a))+'px">'+icon(n,c)+'</div>'
-    }).join('')
-}
-function drawRing(){
-  dial(wheel,skills,pick)
-  let [,num,color,cost]=skills[pick]
-  $('quick').innerHTML=icon(num,color)+' '+cost+' MP'
-}
-function reveal(){
-  if(!held)return
-  opened=true
-  wheel.hidden=false;position(saved)
-  $('help').textContent='Крути колесо. Отпусти, чтобы запомнить. Следующее короткое нажатие применит навык.'
-}
-function begin(){
-  if(held||mode!=='fight')return
-  held=true; opened=false; pick=current; delta=0; last=-Infinity
-  $('notice').hidden=true
-  pressTimer=setTimeout(reveal,200)
-}
-function end(cancel=false){
-  if(!held)return
-  clearTimeout(pressTimer)
-  held=false
-  if(!cancel&&opened) current=pick
-  if(!cancel&&!opened){
-    clearTimeout(noticeTimer)
-    $('notice').textContent='Применение · '+skills[current][0]
-    $('notice').hidden=false
-    noticeTimer=setTimeout(()=>$('notice').hidden=true,1100)
-  }
-  opened=false;pick=current;wheel.hidden=true;drawRing();help()
-}
-addEventListener('wheel',e=>{
-  if(mode!=='fight'||!e.deltaY)return
-  e.preventDefault()
-  if(!held){
-    hot=(hot+Math.sign(e.deltaY)+9)%9
-    return drawBar()
-  }
-  reveal()
-  const t=performance.now()
-  if(t-last<85)return
-  const d=e.deltaY/(e.deltaMode===0?60:1)
-  if(Math.sign(d)!==Math.sign(delta))delta=0
-  delta+=d
-  if(Math.abs(delta)<1)return
-  pick=(pick+Math.sign(delta)+skills.length)%skills.length
-  last=t;delta=0;drawRing()
-},{passive:false})
-$('try').onpointerdown=e=>{if(e.button===0){e.target.setPointerCapture(e.pointerId);begin()}}
-$('try').onpointerup=()=>end()
-$('try').onpointercancel=()=>end(true)
-addEventListener('blur',()=>end(true))
-function back(){
-  if(held)end(true)
-  else if(mode==='hero'&&(!$('order').hidden||slot!==null||choosingSupply))showAll()
-  else if(mode==='edit')$('cancel').click()
-  else page('fight')
-}
-scene.oncontextmenu=e=>{
-  if(mode==='hero'||held){e.preventDefault();back()}
-}
-addEventListener('keydown',e=>{
-  if(e.repeat||e.ctrlKey||e.altKey||e.metaKey)return
-  if(e.code==='KeyZ')begin()
-  if(e.code==='KeyG'){
-    if(mode==='fight'&&!held)takeSupply()
-    else if(mode==='hero'&&!$('cols').hidden)choosingSupply?showAll():chooseSupply(supply)
-  }
-  if(e.code==='KeyB'&&!held&&mode!=='edit')page(mode==='hero'?'fight':'hero')
-  if(e.code==='KeyV'&&!held&&mode!=='edit'){page('hero');editOrder()}
-  if(e.code==='Escape')back()
-})
-addEventListener('keyup',e=>{if(e.code==='KeyZ')end()})
-drawBar();drawRing()
-
-// Store each widget by its anchor, so resizing the HUD doesn't shift the hotbar off centre.
-const initial={vitals:[25,25],souls:[974,524],flask:[25,535],hot:[500,541],enemy:[500,152],rear:[500,444],quick:[563,302],wheel:[297,278]}
-const anchors={vitals:[0,0],souls:[1,1],flask:[0,1],hot:[.5,1],enemy:[.5,1],rear:[.5,.5],quick:[0,.5],wheel:[.5,.5]}
-let saved=structuredClone(initial),draft,drag
-const clamp=(n,max)=>Math.round(Math.max(6,Math.min(max-6,n)))
-function position(layout){
-  for(let id in layout){
-    const el=$(id),[ax,ay]=anchors[id],[x,y]=layout[id]
-    const w=el.offsetWidth*zoom,h=el.offsetHeight*zoom
-    el.style.left=clamp(x-ax*w,1000-w)+'px'
-    el.style.top=clamp(y-ay*h,560-h)+'px'
-  }
-}
-function sizes(){
-  resize()
-  zoom=Number($('hudSize').value)
-  hud.style.setProperty('--zoom',zoom)
-  scene.style.setProperty('--bookZoom',$('menuSize').value)
-  scene.classList.toggle('small',scale<.8)
-  position(draft||saved)
-}
-$('hudSize').onchange=$('menuSize').onchange=sizes
-addEventListener('resize',sizes)
-hud.onpointerdown=e=>{
-  if(mode!=='edit'||e.button!==0)return
-  const el=e.target.closest('#hud>div')
-  if(!el)return
-  drag={el,x:e.clientX,y:e.clientY,a:el.offsetLeft,b:el.offsetTop}
-  el.setPointerCapture(e.pointerId)
-}
-hud.onpointermove=e=>{
-  if(!drag||mode!=='edit')return
-  let {el,x,y,a,b}=drag
-  const [ax,ay]=anchors[el.id],w=el.offsetWidth*zoom,h=el.offsetHeight*zoom
-  draft[el.id]=[clamp(a+(e.clientX-x)/scale,1000-w)+ax*w,clamp(b+(e.clientY-y)/scale,560-h)+ay*h]
-  position(draft)
-}
-hud.onpointerup=hud.onpointercancel=()=>drag=null
-$('save').onclick=()=>{saved=structuredClone(draft);page('fight')}
-$('reset').onclick=()=>{draft=structuredClone(initial);position(draft)}
-$('cancel').onclick=()=>page('fight')
-
 // Fixture data. Hover previews, only a deliberate click commits an exchange.
 const slots=['Оружие','Щит','Голова','Тело','Кольцо 1','Кольцо 2','Кольцо 3','Кольцо 4']
 const colors=['#dcd7c9','#ba9776','#a8b7c8','#a692a7','#fcc77b','#db5259','#a4d3ee','#d7bb74']
@@ -514,24 +439,13 @@ function artwork(id){
   const shades={15:'#f2a32e',5:'#9dbed0',6:'#efa674',7:'#aebacc',8:'#967f70',9:'#b0604c',10:'#a8dcca',11:'#ff8361'}
   return icon(id===12?11:id===16?12:k,shades[id]||colors[k])
 }
-function cell(id,txt,kind){
-  return '<button class="cell" aria-label="'+txt+'">'+(id===null?'<span style="opacity:.32">'+icon(kind,colors[kind])+'</span>':artwork(id)+(id in stock?'<sub>'+stock[id]+'</sub>':''))+'</button>'
-}
-// The mock slot is a reference. A swap never moves stock between the two pools.
 const supplies=[
   {id:15,short:'Фляга',count:2},
   {id:12,short:'Пузырёк',count:3},
   {id:16,short:'От яда',count:1}
 ]
 const stock=Object.fromEntries(supplies.map(x=>[x.id,x.count]))
-let supply=15,choosingSupply=false
-function drawPocket(){
-  const {short}=supplies.find(x=>x.id===supply)
-  const count=stock[supply]
-  $('flask').innerHTML='<span class="cell">'+artwork(supply)+'</span><b>'+short+'<small>G　× '+count+'</small></b>'
-  $('pocket').innerHTML='<strong>G</strong>'+artwork(supply)+short+'　× '+count
-  $('pocket').title='Сменить расходник'
-}
+let supply=15
 function takeSupply(){
   clearTimeout(noticeTimer)
   const name=items[supply][0]
@@ -543,151 +457,458 @@ function takeSupply(){
   $('notice').hidden=false
   noticeTimer=setTimeout(()=>$('notice').hidden=true,1200)
 }
-function chooseSupply(id){
-  slot=null;filter=0;drawBook()
-  choosingSupply=true
-  $('bagTitle').textContent='Быстрый слот G'
-  $('bag').replaceChildren()
-  $('filters').innerHTML='<button>← К сумке</button>'
-  $('filters').firstChild.onclick=showAll
-  for(const {id:key} of supplies){
-    $('bag').insertAdjacentHTML('beforeend',cell(key,items[key][0]))
-    const el=$('bag').lastChild
-    el.classList.toggle('on',key===supply)
-    if(key===supply)el.insertAdjacentHTML('beforeend','<span class="assigned">G</span>')
-    el.onmouseenter=el.onfocus=()=>describe(key,key===supply?'Назначено на G':'Для быстрого слота')
-    el.onclick=()=>{
-      supply=key
-      showAll()
-      describe(key,'Назначено на G')
-    }
-  }
-  describe(id,id===supply?'Назначено на G':'Для быстрого слота')
-  $('hint').textContent='Щелчок назначит предмет на G без расхода.'
-}
-$('pocket').onclick=()=>chooseSupply(supply)
-
 function totals(set){
   return [10,5,50].map((n,k)=>n+set.reduce((s,id)=>s+(id===null?0:items[id][k+2]),0))
 }
 const labels=['Атака','Защита','Ловкость']
-function describe(id,loc,preview=false){
-  const item=items[id]
-  const title=item?item[0]:preview?'Снять вещь':'Пустая ячейка'
-  let html='<small>'+loc+'</small><h2>'+title+'</h2>'
-  if(item&&item[5])html+='<p>'+item[5]+'</p>'
-  else if(preview){
-    const changed=[...gear];changed[slot]=id
-    const t=totals(changed)
-    html+='<p>Сейчас — '+(items[gear[slot]]?.[0]||'пусто')+'</p>'
-    totals(gear).forEach((value,k)=>{
-      const d=t[k]-value
-      html+='<div class="row">'+labels[k]+'<b class="'+(d>0?'up':d<0?'down':'')+'">'+value+' → '+t[k]+(d?' ('+(d>0?'+':'')+d+')':'')+'</b></div>'
-    })
-  }else if(item){
-    html+='<p>Свойства предмета</p>'
-    labels.forEach((s,i)=>{const v=item[2+i];if(v)html+='<div class="row">'+s+'<b>'+(v>0?'+':'')+v+'</b></div>'})
-  }else html+='<p>Нажми на ячейку, чтобы увидеть подходящие вещи.</p>'
-  if(id in stock)html+='<div class="row">Осталось<b>'+stock[id]+'</b></div>'
-  $('desc').innerHTML=html
+// Each point anchors a moving or fixed part of the HUD inside the preview.
+const edges={vitals:[15,14],hot:[500,542],flask:[20,542],souls:[980,540],quick:[20,487],wheel:[274,278],enemy:[500,174],rear:[500,447]}
+const band={...edges,vitals:[18,542],hot:[538,542],quick:[789,542],flask:[899,542],souls:[980,442]}
+const anchors={vitals:[0,0],souls:[1,1],flask:[0,1],hot:[.5,1],enemy:[.5,1],rear:[.5,.5],quick:[0,1],wheel:[.5,.5]}
+function fresh(){
+  return Object.fromEntries(Object.entries(banded()?band:edges).map(([id,[x,y]])=>[id,{x,y,size:1}]))
 }
-function tab(items){
-  $('itemsTab').classList.toggle('on',items)
-  $('skillsTab').classList.toggle('on',!items)
-  $('cols').hidden=!items
-  $('order').hidden=items
+function banded(){return $('layout').value==='band'}
+const layouts={}
+let saved,draft,drag,rearTimer
+let layout
+$('layout').onchange=()=>{
+  if(layout)layouts[layout]=saved
+  layout=$('layout').value
+  anchors.vitals[1]=Number(banded())
+  hud.classList.toggle('band',banded())
+  saved=layouts[layout]||fresh()
+  $('hudSize').max=banded()?100:120
+  sizes()
 }
-function editOrder(){
-  tab(false)
-  sequence=[...skills];from=null;showOrder()
+const clamp=(n,max)=>Math.round(Math.max(6,Math.min(max-6,n)))
+function position(){
+  for(const [id,{x,y,size}] of Object.entries(draft||saved)){
+    const el=$(id),[ax,ay]=anchors[id]
+    const z=zoom*size
+    const w=el.offsetWidth*z,h=el.offsetHeight*z
+    el.style.transform='scale('+z+')'
+    const margin=id==='enemy'?10:6
+    el.style.left=Math.max(margin,Math.min(1000-w-margin,Math.round(x-ax*w)))+'px'
+    const shift=id==='quick'&&!banded()&&y===edges.quick[1]?55*(zoom-1):0
+    el.style.top=Math.max(id==='enemy'?33*z:6,clamp(y-ay*h-shift,560-h))+'px'
+  }
+}
+function sizes(){
+  resize()
+  zoom=Number($('hudSize').value)/100
+  scene.style.setProperty('--bookZoom',Number($('menuSize').value)/100)
+  for(const o of document.querySelectorAll('output'))o.value=$(o.htmlFor[0]).value+'%'
+  position()
+}
+$('hudSize').oninput=$('menuSize').oninput=sizes
+addEventListener('resize',sizes)
+hud.onpointerdown=e=>{
+  const el=e.target.closest('#hud>div')
+  if(!draft||e.button!==0||!el)return
+  const [ax,ay]=anchors[el.id],z=zoom*draft[el.id].size
+  drag={id:el.id,x:e.clientX,y:e.clientY,a:el.offsetLeft+ax*el.offsetWidth*z,b:el.offsetTop+ay*el.offsetHeight*z}
+  el.setPointerCapture(e.pointerId)
+}
+hud.onpointermove=e=>{
+  if(!drag||!draft)return
+  const {id,x,y,a,b}=drag
+  draft[id].x=a+(e.clientX-x)/scale
+  draft[id].y=b+(e.clientY-y)/scale
+  position()
+}
+hud.onpointerup=hud.onpointercancel=()=>drag=null
+hud.addEventListener('wheel',e=>{
+  const el=e.target.closest('#hud>div')
+  if(!draft||!el||!e.deltaY)return
+  e.preventDefault()
+  const item=draft[el.id]
+  item.size=Math.max(.5,Math.min(1.6,item.size-Math.sign(e.deltaY)*.05))
+  $('help').textContent='Размер элемента　'+Math.round(item.size*100)+'%'
+  position()
+},{passive:false})
+$('save').onclick=()=>{saved=draft;page('fight')}
+$('reset').onclick=()=>{draft=fresh();position()}
+$('cancel').onclick=()=>page('fight')
+$('rearTest').onclick=()=>{
+  clearTimeout(rearTimer)
+  $('rear').hidden=false;position()
+  rearTimer=setTimeout(()=>$('rear').hidden=mode!=='edit',1600)
+}
+function drawPocket(){
+  const item=artwork(supply),count=stock[supply]
+  $('flask').innerHTML='<span class="lace mini"><em>G</em>'+item+'</span>× '+count
+  $('pocket').innerHTML='<em>G</em>'+item+supplies.find(x=>x.id===supply).short+' ×'+count
+  position()
+}
+// IDs in this file are indices into the mock inventory only.
+let bag=items.map((_,i)=>i).filter(i=>!gear.includes(i)),choosingSupply=false,picked=null
+const summary=(pic,name,line)=>$('desc').innerHTML=pic+'<div><strong>'+name+'</strong><p>'+line+'</p></div>'
+const nextSlot=id=>items[id][1]===4?(slot>=4?slot:Math.max(4,gear.indexOf(null,4))):items[id][1]
+function stats(id,index){
+  const before=totals(gear),after=totals(gear.map((key,i)=>i===index?id:key))
+  $('stats').innerHTML=labels.map((name,i)=>{
+    const a=before[i],b=after[i]
+    return '<div><em>'+name+'</em>'+a+'<b class="'+(a>b?'down':'up')+'">'+(a===b?'':'→ '+b)+'</b></div>'
+  }).join('')
+  return before.map((a,i)=>{
+    const d=after[i]-a
+    return d?'<span class="'+(d>0?'up':'down')+'">'+labels[i]+' '+(d>0?'+':'')+d+'</span>':''
+  }).filter(Boolean).join('　')
+}
+function inspect(id,index,removing=false){
+  const row=items[id]
+  if(!row){stats();summary('',slots[index],'Свободно');return}
+  const change=stats(removing?null:id,index)
+  let info=row[5]||change||labels.map((s,i)=>row[i+2]?s+' '+(row[i+2]>0?'+':'')+row[i+2]:'').filter(Boolean).join('　')
+  if(id in stock)info+='　× '+stock[id]
+  const target=index==null?'':removing?'Снять':slots[index]
+  summary(artwork(id),row[0]+(target?'　<em>'+target+'</em>':''),info)
+  for(const el of $('gear').querySelectorAll('[data-gear]'))el.classList.toggle('possible',Number(el.dataset.gear)===index)
+}
+function displayBag(){
+  const y=$('bag').scrollTop
+  const list=bag.filter(id=>choosingSupply?id in stock:slot!==null?items[id][1]===type(slot):
+    filter===0||filter===1&&items[id][1]<5||filter===2&&items[id][1]>=5)
+  $('bag').innerHTML=list.map(id=>{
+    const row=items[id],count=id in stock?(id===supply?'<em>G</em>　':'')+'× '+stock[id]:''
+    return '<button data-bag="'+id+'" data-drag="bag" class="'+(picked===id?'active':'')+'">'+artwork(id)+row[0]+'<span class="delta">'+count+'</span></button>'
+  }).join('')||'<em>Нет подходящих вещей</em>'
+  $('bag').scrollTop=y
+}
+function drawBook(){
+  drawPocket()
+  $('gear').innerHTML=gear.map((id,i)=>
+    '<div><button data-gear="'+i+'" '+(id===null?'':'data-drag="gear"')+' class="'+(slot===i?'on':'')+'"><em>'+slots[i]+'</em>'+
+    (id===null?'—':artwork(id)+items[id][0])+'</button>'+(id===null?'':'<button class="off" data-off="'+i+'" aria-label="Снять '+items[id][0]+'">×</button>')+'</div>'
+  ).join('')
+  $('pocket').classList.toggle('on',choosingSupply)
+  $('filters').innerHTML=slot!==null||choosingSupply?'<button data-filter="0">← Все вещи</button> <em>'+(choosingSupply?'Назначить на G':slots[slot])+'</em>':
+    ['Все','Снаряжение','Прочее'].map((x,i)=>'<button data-filter="'+i+'" class="'+(filter===i?'on':'')+'">'+x+'</button>').join('')
+  displayBag()
+  if(choosingSupply)inspect(supply)
+  else if(picked!==null)inspect(picked,nextSlot(picked))
+  else if(slot!==null)inspect(gear[slot],slot)
+  else inspect(gear.find(x=>x!==null)??supply)
+}
+function inventory(index=null,category=0,pocket=false){
+  help()
+  slot=index;filter=category;choosingSupply=pocket;picked=null
+  $('bag').scrollTop=0;drawBook()
+}
+function exchange(i,id){
+  const old=gear[i],n=bag.indexOf(id)
+  if(id===null){
+    if(old===null)return
+    bag.unshift(old)
+  }else{
+    if(n===-1||items[id][1]!==type(i))return
+    if(old===null)bag.splice(n,1)
+    else bag[n]=old
+  }
+  gear[i]=id
+  inventory()
+  if(id===null)summary(artwork(old),items[old][0],'Снято')
+  else inspect(id)
+}
+function assign(id){
+  if(!(id in stock))return
+  supply=id;inventory();inspect(id)
+}
+function hoverItem(el){
+  if(el.dataset.off!=null){
+    const i=+el.dataset.off
+    inspect(gear[i],i,true)
+  }else if(el.dataset.gear!=null){
+    const i=+el.dataset.gear
+    const id=moving?.kind==='bag'?moving.key:picked
+    if(id!==null&&items[id][1]===type(i))inspect(id,i)
+    else inspect(gear[i],i)
+  }else if(el.dataset.bag!=null){
+    const id=+el.dataset.bag
+    if(items[id][1]<5){
+      const index=nextSlot(id)
+      inspect(id,index)
+      const mini=el.querySelector('.delta')
+      mini.innerHTML=items[id].slice(2,5).map((v,i)=>{
+        const d=v-(items[gear[index]]?.[i+2]||0)
+        return d?'<b class="'+(d>0?'up':'down')+'">'+['АТК','ЗЩТ','ЛВК'][i]+' '+(d>0?'+':'')+d+'</b>':''
+      }).join(' ')
+    }else inspect(id)
+  }else if(el.id==='pocket')inspect(supply)
+}
+function clickItem(el){
+  const d=el.dataset
+  if(d.off!=null)exchange(+d.off,null)
+  else if(d.gear!=null){
+    const index=+d.gear
+    if(picked!==null&&type(index)===items[picked][1])exchange(index,picked)
+    else inventory(slot===index?null:index)
+  }else if(d.bag!=null){
+    const id=+d.bag
+    if(slot!==null)exchange(slot,id)
+    else if(choosingSupply)assign(id)
+    else if(id in stock){inventory(null,0,true);inspect(id)}
+    else if(items[id][1]<5){
+      picked=picked===id?null:id
+      drawBook()
+      if(picked!=null)$('help').textContent='Выбери место для предмета или перетащи его на героя.'
+    }
+  }else if(d.filter!=null)inventory(null,+d.filter)
+  else if(el.id==='pocket')inventory(null,0,!choosingSupply)
+}
+let ring=[0,1,2,3,4,5],selection,sequence
+function skillIcon(id){return icon(skills[id][1],skills[id][2])}
+function dial(el,rows,active){
+  const key=rows[active],edit=el===$('preview')
+  el.innerHTML='<div class="orbit"></div><div class="hub">'+(key==null?'—':skills[key][0]+'<em>'+skills[key][3]+' МП</em>')+'</div>'
+  rows.forEach((id,i)=>{
+    const a=i*Math.PI/3
+    const cell=document.createElement(edit?'button':'div')
+    cell.className='sector'+(active===i?' chosen':'')
+    cell.style.left=Math.round(92+91*Math.sin(a))+'px'
+    cell.style.top=Math.round(92-91*Math.cos(a))+'px'
+    if(edit){
+      cell.dataset.sector=i
+      if(id!==null)cell.dataset.drag='sector'
+      cell.setAttribute('aria-label',(i+1)+' · '+(id===null?'Пусто':skills[id][0]))
+      cell.innerHTML='<small>'+(i+1)+'</small>'
+    }
+    cell.innerHTML+=id===null?(edit?'+':''):skillIcon(id)
+    el.append(cell)
+  })
+}
+function drawRing(){
+  dial(wheel,ring,pick)
+  const id=ring[pick]
+  $('quick').innerHTML='<span class="lace mini"><em>Z</em>'+(id==null?'—':skillIcon(id))+'</span>'+(id==null?'':skills[id][3]+' МП')
+  position()
+}
+function editRing(){
+  sequence=[...ring];selection=null;showOrder()
+}
+function inspectSkill(key){
+  if(key==null)return summary('','Пустое место','Выбери приём справа или перетащи его сюда.')
+  const [name,,,cost]=skills[key],at=sequence.indexOf(key)
+  summary(skillIcon(key),name+'　<em>'+cost+' МП</em>',at<0?'Вне кольца':'Позиция '+(at+1))
 }
 function showOrder(){
-  dial($('preview'),sequence,from??sequence.indexOf(skills[current]))
-  $('orderList').innerHTML=sequence.map(([name,n,color,cost],i)=>
-    '<button class="'+(from===i?'on':'')+'">'+icon(n,color)+' '+(i+1)+' · '+name+'<small>'+cost+' MP</small></button>').join('')
-  $('hint').textContent=from===null?'Нажми на два приёма, чтобы поменять их местами.':
-    'Выбран приём «'+sequence[from][0]+'». Укажи новое место.'
-  Array.from($('orderList').children).forEach((button,i)=>{
-    button.onmouseenter=button.onfocus=()=>dial($('preview'),sequence,i)
-    button.onclick=()=>{
-      if(from===null)from=i
-      else{
-        const a=sequence[from]
-        sequence[from]=sequence[i];sequence[i]=a;from=null
-      }
-      showOrder()
-    }
-  })
+  dial($('preview'),sequence,selection??sequence.indexOf(ring[current]))
+  $('orderList').innerHTML=skills.map(([name,,,cost],id)=>{
+    const i=sequence.indexOf(id)
+    return '<button data-drag="skill" data-skill="'+id+'"><b>'+(i<0?'＋':i+1)+'</b>'+skillIcon(id)+name+'<em>'+cost+' МП</em></button>'
+  }).join('')
+  inspectSkill(selection===null?sequence.find(v=>v!==null):sequence[selection])
+}
+function setSector(i,id){
+  const old=sequence.indexOf(id)
+  if(id!==null&&old>=0)sequence[old]=sequence[i]
+  sequence[i]=id;selection=null;showOrder()
+}
+function clickSkill(el){
+  const d=el.dataset
+  if(d.sector!=null){
+    const i=+d.sector
+    if(selection===null||selection===i){selection=selection===i?null:i;showOrder()}
+    else if(sequence[selection]===null)setSector(selection,sequence[i])
+    else setSector(i,sequence[selection])
+  }else if(d.skill!=null){
+    const key=+d.skill,i=sequence.indexOf(key)
+    if(selection!==null)setSector(selection,key)
+    else if(i>=0)setSector(i,null)
+    else if(sequence.includes(null))setSector(sequence.indexOf(null),key)
+    else summary(skillIcon(key),skills[key][0],'Кольцо заполнено. Перетащи приём на место другого или выбери место слева.')
+  }
 }
 $('applyOrder').onclick=()=>{
-  const selected=skills[current]
-  skills.splice(0,skills.length,...sequence)
-  current=pick=skills.indexOf(selected)
-  drawRing()
-  showAll()
+  const active=ring[current]
+  ring=sequence.slice()
+  current=pick=ring.includes(active)&&active!=null?ring.indexOf(active):Math.max(0,ring.findIndex(v=>v!==null))
+  drawRing();page('hero')
 }
-$('undoOrder').onclick=$('itemsTab').onclick=showAll
-$('skillsTab').onclick=editOrder
-function showAll(){tab(true);slot=null;filter=0;drawBook()}
-function exchange(id){gear[slot]=id;showAll()}
-function drawBook(){
-  choosingSupply=false
-  drawPocket()
-  const all=slot===null
-  $('gear').innerHTML=gear.map((id,i)=>cell(id,slots[i],type(i))).join('')
-  Array.from($('gear').children).forEach((b,i)=>{
-    b.classList.toggle('on',i===slot)
-    b.onmouseenter=b.onfocus=()=>describe(gear[i],slots[i])
-    b.onclick=()=>{slot=i;drawBook()}
-  })
-  $('stats').innerHTML=totals(gear).map((v,i)=>'<div class="row">'+labels[i]+'<b>'+v+'</b></div>').join('')+'<div class="row">Клятва<b>Нет</b></div>'
-  $('bagTitle').textContent=all?'Сумка':'Замена · '+slots[slot]
-  $('filters').innerHTML=all?['Все','Снаряжение','Прочее'].map((x,i)=>'<button class="'+(filter===i?'on':'')+'">'+x+'</button>').join(''):'<button>← К сумке</button>'
-  Array.from($('filters').children).forEach((b,i)=>b.onclick=()=>{filter=i;slot=null;drawBook()})
-  $('bag').replaceChildren()
-  items.forEach((item,id)=>{
-    if(gear.includes(id)||(all?(filter===1&&item[1]>4||filter===2&&item[1]<=4):item[1]!==type(slot)))return
-    $('bag').insertAdjacentHTML('beforeend',cell(id,item[0]))
-    const b=$('bag').lastChild
-    b.onmouseenter=b.onfocus=()=>describe(id,all?'В сумке':slots[slot],!all)
-    b.onclick=()=>{
-      if(!all)return exchange(id)
-      if(id in stock){chooseSupply(id);return}
-      describe(id,'В сумке')
-      Array.from($('gear').children).forEach((el,k)=>el.classList.toggle('on',type(k)===item[1]))
+$('undoOrder').onclick=()=>page('hero')
+// A short click selects. Only a drop on a compatible destination changes anything.
+let moving=null
+const book=$('book')
+function drop({kind,key},el){
+  if(!el)return
+  const d=el.closest('button')?.dataset||{}
+  if(kind==='bag'){
+    if(el.closest('#pocket'))assign(key)
+    else if(d.gear!=null)exchange(+d.gear,key)
+    else if(d.bag!=null){
+      const a=bag.indexOf(key),b=bag.indexOf(+d.bag)
+      ;[bag[a],bag[b]]=[bag[b],bag[a]]
+      displayBag()
     }
-  })
-  for(let n=$('bag').childElementCount;n<24;n++)$('bag').insertAdjacentHTML('beforeend','<span class="cell" style="opacity:.4"></span>')
-  describe(gear[slot??0],slots[slot??0])
-  $('actions').innerHTML=''
-  if(!all&&gear[slot]!==null){
-    $('actions').innerHTML='<button>Снять</button>'
-    const b=$('actions').firstChild
-    b.onmouseenter=b.onfocus=()=>describe(null,'После снятия',true)
-    b.onclick=()=>{
-      b.textContent='Подтвердить снятие'
-      b.onclick=()=>exchange(null)
-      b.onmouseleave=()=>{ if(b.textContent!=='Снять')drawBook() }
+  }else if(kind==='gear'){
+    if(el.closest('#pack'))exchange(key,null)
+    else if(d.gear!=null&&type(key)===type(+d.gear)){
+      const i=+d.gear
+      ;[gear[key],gear[i]]=[gear[i],gear[key]]
+      inventory()
     }
+  }else if(d.sector!=null)setSector(+d.sector,kind==='skill'?key:sequence[key])
+  else if(kind==='sector'&&el.closest('#orderList'))setSector(key,null)
+}
+book.onpointerdown=e=>{
+  const el=e.target.closest('[data-drag]')
+  if(!el||e.button!==0)return
+  const kind=el.dataset.drag
+  moving={x:e.clientX,y:e.clientY,kind,key:+el.dataset[kind],el}
+}
+function hover(el){
+  if(!el)return
+  const d=el.dataset
+  if(mode==='hero')hoverItem(el)
+  else if(d.sector!=null)inspectSkill(sequence[+d.sector])
+  else if(d.skill!=null)inspectSkill(+d.skill)
+}
+book.onpointerover=book.onfocusin=e=>hover(e.target.closest('button'))
+book.onpointerout=e=>{
+  const row=e.target.closest('[data-bag]')
+  if(row&&items[row.dataset.bag][1]<5&&!row.contains(e.relatedTarget))row.querySelector('.delta').textContent=''
+}
+addEventListener('pointermove',e=>{
+  if(!moving)return
+  const m=moving
+  if(!m.ghost){
+    if(Math.hypot(m.x-e.clientX,m.y-e.clientY)<5)return
+    m.ghost=document.createElement('span');m.ghost.id='ghost'
+    m.ghost.append(m.el.querySelector('.icon').cloneNode(true))
+    document.body.append(m.ghost)
   }
-  $('hint').textContent=all?'Нажми на ячейку героя для замены или на G для выбора расходника.':'Наведи для сравнения. Щелчок по новой вещи заменит старую.'
+  m.ghost.style.left=e.clientX+'px';m.ghost.style.top=e.clientY+'px'
+  m.target?.classList.remove('over')
+  m.target=document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-gear],[data-bag],#pocket,[data-sector],#orderList')
+  m.target?.classList.add('over')
+})
+function release(){
+  moving?.ghost?.remove();moving?.target?.classList.remove('over')
+  moving=null
 }
+addEventListener('pointercancel',release)
+addEventListener('pointerup',e=>{
+  if(!moving)return
+  const m=moving
+  release()
+  if(!m.ghost)return
+  // Suppress only the click generated by this pointerup.
+  const stop=ev=>{ev.preventDefault();ev.stopPropagation()}
+  window.addEventListener('click',stop,true)
+  setTimeout(()=>window.removeEventListener('click',stop,true),0)
+  drop(m,document.elementFromPoint(e.clientX,e.clientY))
+})
+book.onclick=e=>{
+  const el=e.target.closest('button')
+  if(!el||el.dataset.page||el.id==='applyOrder'||el.id==='undoOrder')return
+  if(mode==='hero')clickItem(el)
+  else clickSkill(el)
+}
+function reveal(){
+  if(!held)return
+  opened=true
+  wheel.hidden=false;position(saved)
+  $('help').textContent='Крути колесо. Отпусти, чтобы запомнить. Следующее короткое нажатие применит навык.'
+}
+function begin(){
+  if(held||mode!=='fight')return
+  if(ring.every(v=>v===null)){
+    $('help').textContent='Кольцо пусто. Выбери приёмы в навыках (V).'
+    return
+  }
+  held=true; opened=false; pick=current; delta=0; last=-Infinity
+  $('notice').hidden=true
+  pressTimer=setTimeout(reveal,200)
+}
+function end(cancel=false){
+  if(!held)return
+  clearTimeout(pressTimer)
+  held=false
+  if(!cancel&&opened) current=pick
+  if(!cancel&&!opened){
+    clearTimeout(noticeTimer)
+    $('notice').textContent='Применение · '+skills[ring[current]][0]
+    $('notice').hidden=false
+    noticeTimer=setTimeout(()=>$('notice').hidden=true,1100)
+  }
+  opened=false;pick=current;wheel.hidden=true;drawRing();help()
+}
+addEventListener('wheel',e=>{
+  if(mode!=='fight'||!e.deltaY)return
+  e.preventDefault()
+  if(!held){
+    hot=(hot+Math.sign(e.deltaY)+9)%9
+    return drawBar()
+  }
+  reveal()
+  const t=performance.now()
+  if(t-last<85)return
+  const d=e.deltaY/(e.deltaMode===0?60:1)
+  if(Math.sign(d)!==Math.sign(delta))delta=0
+  delta+=d
+  if(Math.abs(delta)<1)return
+  do{pick=(pick+Math.sign(delta)+ring.length)%ring.length}while(ring[pick]===null)
+  last=t;delta=0;drawRing()
+},{passive:false})
+$('try').onpointerdown=e=>{if(e.button===0){e.target.setPointerCapture(e.pointerId);begin()}}
+$('try').onpointerup=()=>end()
+$('try').onpointercancel=()=>end(true)
+addEventListener('blur',()=>{release();drag=null;end(true)})
+function back(){
+  if(moving){release();return}
+  if(held)end(true)
+  else if(mode==='hero'&&(slot!==null||picked!==null||choosingSupply||filter))inventory()
+  else if(mode==='skills')page('hero')
+  else page('fight')
+}
+scene.oncontextmenu=e=>{
+  if(mode==='fight'&&!held)return
+  e.preventDefault()
+  const b=e.target.closest('button')
+  if(mode==='hero'&&b?.dataset.gear!=null)exchange(+b.dataset.gear,null)
+  else if(mode==='skills'&&b?.dataset.sector!=null)setSector(+b.dataset.sector,null)
+  else back()
+}
+addEventListener('keydown',e=>{
+  if(e.repeat||e.ctrlKey||e.altKey||e.metaKey)return
+  if(e.code==='Escape')back()
+  if(moving)return
+  if(e.code==='KeyZ')begin()
+  if(e.code==='KeyG'){
+    if(mode==='fight'&&!held)takeSupply()
+    else if(mode==='hero')inventory(null,0,!choosingSupply)
+  }
+  if(e.code==='KeyB'&&!held&&mode!=='edit')page(mode==='hero'?'fight':'hero')
+  if(e.code==='KeyV'&&!held&&mode!=='edit')page(mode==='skills'?'hero':'skills')
+})
+addEventListener('keyup',e=>{if(e.code==='KeyZ')end()})
 function help(){
-  $('help').textContent=mode==='hero'?'B — вещи. V — порядок навыков. Изменения действуют до перезагрузки.':mode==='edit'?'Перетащи плашки. Раскладка действует до перезагрузки страницы.':
-    'Зажми Z и крути колесо. Нажми Z для применения. G — расходник.'
+  $('help').textContent={
+    fight:'Зажми Z и крути колесо. Короткое Z применяет навык. G — расходник.',
+    hero:'Перетащи вещь на героя или обратно. Снять — ПКМ или ×. Выбрать расходник — G.',
+    skills:'Перетащи приём в круг. Щелчок в списке добавляет или убирает его. ПКМ освобождает место.',
+    edit:'Перетащи элемент. Колесо над ним меняет размер.'
+  }[mode]
 }
 function page(next){
-  end(true);mode=next;drag=null
-  $('book').hidden=next!=='hero';$('editor').hidden=next!=='edit'
-  $('controls').hidden=next!=='edit';$('try').hidden=next!=='fight';$('notice').hidden=true
-  hud.hidden=next==='hero';hud.classList.toggle('edit',next==='edit')
-  wheel.hidden=next!=='edit'
-  draft=structuredClone(saved);position(draft)
-  if(next==='hero')showAll()
-  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.page===next))
-  help()
+  release();end(true);mode=next;drag=null
+  const edit=mode==='edit',fight=mode==='fight'
+  draft=edit?structuredClone(saved):null
+  book.hidden=edit||fight
+  $('order').hidden=mode!=='skills';$('cols').hidden=mode!=='hero'
+  $('controls').hidden=!edit;$('layout').disabled=edit
+  $('try').hidden=$('rearTest').hidden=!fight
+  $('notice').hidden=true
+  hud.hidden=!book.hidden;hud.classList.toggle('edit',edit)
+  clearTimeout(rearTimer)
+  wheel.hidden=$('rear').hidden=!edit
+  if(mode==='hero')inventory()
+  if(mode==='skills')editRing()
+  for(const b of document.querySelectorAll('nav button'))b.classList.toggle('on',b.dataset.page===next)
+  help();position()
 }
-document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>page(b.dataset.page))
-sizes();drawPocket();page('fight')
+for(const b of document.querySelectorAll('[data-page]'))b.onclick=()=>page(b.dataset.page)
+drawBar();$('layout').onchange();drawRing();drawPocket();page('fight')
 </script>
 </html>
