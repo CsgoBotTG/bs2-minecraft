@@ -4,8 +4,12 @@ set -eu
 root=$(mktemp -d)
 trap 'rm -rf -- "$root"' EXIT
 mkdir -p "$root"/{tools/dev,bin,mod/run/gametestserver/gametestworld,mod/run/saves/bs2shot}
-cp "$(dirname "$0")"/{shot,check-opening}.sh "$root/tools/dev/"
+cp "$(dirname "$0")"/{shot.sh,check-opening.sh,shot_check.py} "$root/tools/dev/"
+cp "$(dirname "$0")"/../../mod/build.gradle "$root/mod/"
 cd "$root"
+unset SHOT_PREBUILT
+mkdir -p out/maps
+for id in 001 002 051 052 054; do echo map > "out/maps/Map$id.vox"; done
 export PATH="$root/bin:$PATH" SHOT_LOG="$root/shot.log"
 template=mod/run/gametestserver/gametestworld
 world=mod/run/saves/bs2shot
@@ -31,12 +35,23 @@ case "$MODE" in
     cp ../pixel.png run/screenshots/bs2mc_side.png
     printf 'client wrote here' > run/saves/bs2shot/level.dat
     printf 'launch\n' >> launches
-    if [[ -n ${OPENING_LOG:-} ]]; then cat "$OPENING_LOG"; fi
+    if [[ -n ${OPENING_LOG:-} ]]; then cat "$OPENING_LOG"; exit 0; fi
     ;;
+  truncated)
+    cp ../pixel.png run/screenshots/bs2mc_side.png
+    echo 'BUILD SUCCESSFUL in 1m'
+    exit 0 ;;
+  interrupted)
+    echo 'devShot: action 24/49 shot at tick 492 map 51 cell 23,59'
+    echo 'devShot: incomplete play at action 25/49 (reply 0), tick 1250, screen none'
+    echo 'BUILD FAILED in 1m 32s'
+    exit 42 ;;
   bad) echo text > run/screenshots/bs2mc_side.png ;;
   partial) ;;
   *) exit "$MODE" ;;
 esac
+echo 'devShot: done, closing'
+echo 'BUILD SUCCESSFUL in 54s'
 MOCK
 chmod +x bin/xvfb-run
 
@@ -45,6 +60,45 @@ check() {
   MODE=$2 tools/dev/shot.sh "$3" >result 2>&1 || rc=$?
   if ((rc != $1)); then cat result; exit 1; fi
 }
+
+# Invalid inputs must leave the save, old log and screenshots intact.
+mkdir -p mod/run/screenshots
+echo previous > mod/run/screenshots/bs2mc_side.png
+echo previous > "$SHOT_LOG"
+reject_before_launch() {
+  if MODE=ok "$@" >result 2>&1; then echo "Accepted $*" >&2; exit 1; fi
+  test ! -e mod/called
+  test ! -e mod/run/.bs2shot.lock
+  grep -Fxq 'user data' "$world/level.dat"
+  grep -Fxq previous mod/run/screenshots/bs2mc_side.png
+  grep -Fxq previous "$SHOT_LOG"
+}
+reject_before_launch tools/dev/check-opening.sh --overlap --max-workers=4 --verify .
+reject_before_launch tools/dev/check-opening.sh --overlap --verify=.
+reject_before_launch tools/dev/shot.sh 53
+reject_before_launch tools/dev/shot.sh -1 -PshotSideTck=500
+grep -Fq 'unknown Gradle property' result
+reject_before_launch tools/dev/shot.sh -1 -PshotAt=cell:1
+reject_before_launch tools/dev/shot.sh -1 -PshotSideTick=200 -PshotSideTick=220
+reject_before_launch tools/dev/shot.sh new '-PshotPlay=map 1;cell 53 5 4'
+reject_before_launch tools/dev/shot.sh new '-PshotPlay=wait 61;shot'
+grep -Fq 'need at least -PshotSideTick=201' result
+for action in 'stop;shot' 'enemies 1,1' 'walkprompt 0' 'look 1' 'cell 1 4' 'wait' 'shott' 'walk 61'; do
+  reject_before_launch tools/dev/shot.sh new "-PshotPlay=$action"
+done
+reject_before_launch tools/dev/shot.sh new -PshotSize=0x720
+reject_before_launch tools/dev/shot.sh new -PshotCmdTick=231 '-PshotCmd=bs2 hero'
+mkdir 'custom maps'
+echo map > 'custom maps/Map053.json'
+python3 tools/dev/shot_check.py new '-Pbs2MapsDir=../custom maps' '-PshotPlay=cell 53 3 2;map 99;wait 58;stop'
+: > 'custom maps/Map053.vox'
+reject_before_launch tools/dev/shot.sh 53 '-Pbs2MapsDir=../custom maps'
+SHOT_PREBUILT=1 python3 tools/dev/shot_check.py -1 '-PshotPlay=map 53' 2>result
+grep -Fq 'assuming saved layout' result
+python3 tools/dev/shot_check.py -1 '-PshotPlay=walk 60'
+python3 tools/dev/shot_check.py -1 '-PshotPlay=wait 60;shot'
+python3 tools/dev/shot_check.py -1 '-PshotPlay=walkprompt 400;reply -1;shot;stop'
+echo 'DevShot preflight checks passed'
 
 check 0 ok 52
 grep -Fxq mock "$template/$heroes/heroes.dat"
@@ -65,6 +119,14 @@ grep -Fxq player "$world/$heroes/heroes.dat"
 grep -Fxq -- '-PshotMap=-1' mod/called
 grep -Fxq 'in battle' "$world/level.dat"
 # Neither stale output from a previous run nor the log filter may hide a failure.
+check 1 truncated -1
+grep -Fq 'missing devShot completion' result
+cp "$SHOT_LOG" truncated.log
+check 42 interrupted -1
+grep -Fq 'action 25/49 (reply 0)' result
+grep -Fq 'map 51 cell 23,59' result
+if python3 tools/dev/shot_check.py --logs "$SHOT_LOG" truncated.log "$SHOT_LOG" >result; then exit 1; fi
+grep -Fq '2 unique, 2 failed, Gradle 152s' result
 check 1 partial -1
 check 1 bad -1
 check 42 42 -1

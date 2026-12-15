@@ -1,0 +1,116 @@
+"""Suggest local checks from repository paths. Only Git reads run here."""
+import argparse
+from pathlib import Path
+import re
+import subprocess
+
+ROOT = Path(__file__).resolve().parents[2]
+TESTS = Path("mod/src/test/java")
+
+
+def changed(commit=None):
+    def names(*args):
+        data = subprocess.check_output(["git", *args, "-z"], cwd=ROOT)
+        return set(data.decode(errors="surrogateescape").split("\0")) - {""}
+
+    diff = ["--name-only", "--no-renames"]
+    if commit is not None:
+        if not re.fullmatch(r"[a-fA-F0-9]{4,40}", commit):
+            raise ValueError("Укажи SHA одного коммита")
+        return names("diff-tree", "--root", "--first-parent", "-m", "-r", "--no-commit-id", *diff, commit)
+    return (names("diff", *diff) | names("diff", "--cached", *diff)
+            | names("ls-files", "--others", "--exclude-standard"))
+
+
+def junit(java):
+    # Match references across packages, including shared classes without a namesake test.
+    classes = {Path(p).stem for p in java}
+    selected, covered = [], set()
+    for path in sorted((ROOT / TESTS).rglob("*Test.java")):
+        name = path.relative_to(ROOT / TESTS).with_suffix("").as_posix().replace("/", ".")
+        if not re.fullmatch(r"[\w.]+", name):
+            continue
+        words = set(re.findall(r"\w+", path.read_text(encoding="utf-8")))
+        hits = classes & (words | {path.stem.removesuffix("Test")})
+        if hits:
+            selected.append(name)
+            covered.update(hits)
+    command = "(cd mod && ./gradlew test"
+    if 0 < len(selected) <= 5:
+        command += "".join(f" --tests {name}" for name in selected)
+    else:
+        examples = summary({name.split(".")[-1] for name in selected})
+        yield f"Весь JUnit, совпадений {len(selected)}" + (f" — {examples}" if examples else "")
+    yield command + ")"
+    if classes - covered:
+        yield "Без прямого JUnit — " + summary({c if c.isidentifier() else repr(c) for c in classes - covered})
+
+
+def summary(items):
+    return ", ".join(sorted(items)[:6]) + (f" и ещё {len(items)-6}" if len(items) > 6 else "")
+
+
+def suggest(paths):
+    if not paths:
+        yield "Изменений нет."
+        return
+    yield f"Подсказки по путям ({len(paths)}), включая правки комментариев. Команды для Bash из корня."
+    commands, unknown = set(), set()
+    mod = False
+    java = set()
+    for p in paths:
+        if p.startswith("mod/"):
+            mod = True
+            if p.endswith(".java"):
+                java.add(p)
+        elif p in {"docs/design/interface.html", "docs/interface.html", "tools/dev/check-interface.py"}:
+            commands.add("python3 tools/dev/check-interface.py")
+        elif p.endswith(".md") or p in {".cursorrules", ".github/copilot-instructions.md"}:
+            commands.update(["python3 tools/dev/context.py --check", "Вручную сверить ссылки и команды."])
+        elif p in {"tools/dev/context.py", "tools/dev/test_context.py"}:
+            commands.update(["python3 tools/dev/context.py --check", "python3 -B tools/dev/test_context.py"])
+        elif p in {"tools/dev/checks.py", "tools/dev/test_checks.py"}:
+            commands.add("python3 -B tools/dev/test_checks.py")
+        elif p in {"tools/dev/check-shot.sh", "tools/dev/check-opening.sh", "tools/dev/shot.sh", "tools/dev/shot_check.py"}:
+            commands.add("bash tools/dev/check-shot.sh")
+        elif p in {"tools/dev/Pair.java", "tools/dev/pair.py"}:
+            commands.add("Сверить Pair.java и pair.py, сценарии двух клиентов в tools/dev/PAIR.md.")
+        elif p.startswith(("tools/inspect/", "tools/lib/")) and p.endswith(".mjs"):
+            commands.add("node --test tools/inspect/*.test.mjs")
+        else:
+            unknown.add(p)
+    classes = {Path(p).stem for p in java}
+    if classes & {"DevShot", "DevShotDuel", "DevShotClient"} or "mod/build.gradle" in paths:
+        commands.add("bash tools/dev/check-shot.sh")
+    yield from sorted(commands)
+    if java:
+        yield from junit(java)
+        if classes & {"StoryState", "StoryRunner", "Interpreter", "StoryBattle", "PartyDeath",
+                      "PartyPosition", "Hero", "EnemyRoster", "BattleCheckpoint", "PatrolGroup",
+                      "MapPlacements", "Tune", "PrologueCheckpoint"}:
+            yield ("Восстановление — story_battle_reload, party_return, party_wipe_reload "
+                   "и перезаход на копии мира по docs/dev/CODEX-CLOUD.md.")
+        if classes & {"EnemyCombatGoal", "AttackZone", "Moves"}:
+            yield "W29/W36 — в клиенте сопоставить замах, попадание и отход без god."
+        if any("/client/" in p for p in java):
+            yield "Для визуальных изменений нужны свежие кадры Minecraft."
+    if unknown:
+        yield "Проверки подобрать вручную — " + summary(set(map(repr, unknown)))
+    yield "Итог — git diff --check и git diff --cached --check"
+    if mod:
+        yield "Для мода обязательны compileJava, build с полным JUnit, runGameTestServer и python3 tools/dev/check-jar.py"
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Подсказки по текущим тестам для индекса, правок и новых файлов.")
+    parser.add_argument("--commit", help="вместо рабочих изменений взять пути из коммита по SHA")
+    parser.add_argument("paths", nargs="*", help="вместо Git указать пути от корня")
+    args = parser.parse_args()
+    if args.commit is not None and args.paths:
+        parser.error("Выбери либо SHA, либо пути")
+    try:
+        paths = {Path(p.replace("\\", "/")).as_posix() for p in args.paths} or changed(args.commit)
+        for line in suggest(paths):
+            print(line)
+    except (ValueError, OSError, subprocess.CalledProcessError) as error:
+        parser.error(str(error))

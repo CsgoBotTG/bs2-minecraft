@@ -35,7 +35,7 @@ if [[ ${1:-} == --from-save ]]; then
   shift 2
   for arg in "$@"; do
     case $arg in
-      --verify|--from-save) echo 'Use --from-save once, without --verify' >&2; exit 2 ;;
+      --verify|--verify=*|--from-save|--from-save=*) echo 'Use --from-save once, without --verify' >&2; exit 2 ;;
     esac
   done
 fi
@@ -45,6 +45,11 @@ if [[ ${1:-} == --verify ]]; then
   logs=$2
   verify=true
 else
+  for arg in "$@"; do
+    case $arg in
+      --verify|--verify=*|--from-save|--from-save=*) echo 'Put --verify or --from-save immediately after the scenario' >&2; exit 2 ;;
+    esac
+  done
   logs=$(mktemp -d)
 fi
 opts=("$@")
@@ -71,9 +76,9 @@ run_stage() {
     local map=$1
     shift
     SHOT_LOG="$log" "$here/shot.sh" "$map" "${save_args[@]}" "$@" "${opts[@]}"
+  else
+    python3 "$here/shot_check.py" --logs "$log"
   fi
-  require_line 'devShot: done, closing'
-  require_line 'BUILD SUCCESSFUL'
 }
 
 if [[ $resume == flyover ]]; then

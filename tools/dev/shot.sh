@@ -37,7 +37,8 @@ if [[ ${1:-} == --from-save ]]; then
   shift 2
 fi
 for arg in "$@"; do
-  [[ "$arg" != --from-save ]] || fail 'put --from-save once, immediately after -1'
+  [[ "$arg" != --verify && "$arg" != --verify=* ]] || fail 'use check-opening.sh [scenario] --verify LOG_DIR'
+  [[ "$arg" != --from-save && "$arg" != --from-save=* ]] || fail 'put --from-save once, immediately after -1'
 done
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 LOG="${SHOT_LOG:-/tmp/bs2mc-shot.log}"
@@ -48,6 +49,8 @@ world="$saves/bs2shot"
 template=run/gametestserver/gametestworld
 shots=run/screenshots
 [[ -d run ]] || fail "missing run directory: $ROOT/mod/run"
+
+python3 "$ROOT/tools/dev/shot_check.py" "$map" "$@"
 
 if [[ -n "$from_save" ]]; then
   [[ ! -L run && ! -L "$saves" && ! -L "$world" && ! -L run/.bs2shot.lock ]] ||
@@ -116,7 +119,7 @@ rm -f -- "$front" "$side" || fail "could not clear previous screenshots in $shot
 rc=0
 JAVA_HOME="$JAVA_HOME" LC_ALL=C.UTF-8 LIBGL_ALWAYS_SOFTWARE=1 timeout 900 \
   xvfb-run -a -s "-screen 0 1280x720x24" ./gradlew runClientShot "$@" -PshotMap="$map" --console=plain > "$LOG" 2>&1 || rc=$?
-grep -E "devShot:|BS2:|ERROR|Exception" "$LOG" | grep -v OpenAL | sed -n '1,15p' || true
+if ! python3 "$ROOT/tools/dev/shot_check.py" --logs "$LOG" && (( rc == 0 )); then rc=1; fi
 if (( rc == 0 )); then
   for png in "$front" "$side"; do
     if [[ -L "$png" || ! -f "$png" || ! -s "$png" || $(file -b --mime-type -- "$png") != image/png ]]; then
