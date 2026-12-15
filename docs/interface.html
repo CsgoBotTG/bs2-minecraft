@@ -5,105 +5,162 @@
 <title>BS2 · Примерка интерфейса</title>
 <style>
 *{box-sizing:border-box}
-:root{color-scheme:dark;--ink:#121118;--line:#6c5845;--gold:#edcd8c;--paper:#f8ecd4;--dim:#b3aaa4}
-body{margin:0;background:#100f14;color:var(--paper);font:16px/1.35 Arial,sans-serif}
-main{width:min(1200px,96vw);margin:2vh auto}
-header,nav,footer,.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+:root{color-scheme:dark;--cream:#fff2df;--pink:#cd648c;--blue:#8eb8fb;--lace:linear-gradient(#ac4671,#5e162f);--cloth:#210711}
+body{margin:0;background:#09070a;color:var(--cream);font:16px/1.26 'Trebuchet MS',Arial,sans-serif}
+main{width:min(1340px,98vw,calc((100vh - 98px)*1.7857));min-width:min(100vw,640px);margin:auto}
+header,nav,footer,.row,#controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 header,footer,.row{justify-content:space-between}
-header,footer{padding:10px 0}
-h1,h2,p{margin:0}h1,h2{font:normal 25px Georgia,serif}h1 b{color:var(--gold);padding-right:14px}
-button{color:inherit;background:#211e25;border:1px solid #554944;padding:8px 14px;font:inherit;cursor:pointer}
-button:hover,button:focus-visible,button.on{color:var(--gold);background:#3a2925;border-color:var(--gold);outline:0}
-button:active{background:#624138}
-small,footer{color:var(--dim);font-size:14px}
-#window{width:100%;position:relative;overflow:hidden;border:1px solid var(--line);background:#171523}
+header,footer{padding:9px 0}
+h1,h2,p{margin:0}h1,h2{font:normal 23px Georgia,serif}h1 b{color:#e491a7;padding-right:10px;font-weight:normal}
+button,select{color:inherit;background:#130f14;border:1px solid #55434a;padding:6px 12px;font:inherit;cursor:pointer}
+button:hover,button:focus-visible,button.on,select:focus{color:white;background:linear-gradient(#6d414d,#311927);border-color:#edb3b0;outline:0}
+small,footer,header label{color:#bfaeac;font-size:14px}
+header select{padding:5px;font-size:14px}
+#window{width:100%;position:relative;overflow:hidden;background:#171523;box-shadow:0 0 0 1px #593246}
 #scene{width:1000px;height:560px;position:relative;transform-origin:top left;user-select:none;overflow:hidden}
 canvas,#hud,#book,#editor{position:absolute;inset:0;width:100%;height:100%}canvas{image-rendering:pixelated}
 [hidden]{display:none!important}
-#hud{pointer-events:none}
-#hud>div{position:absolute}
-#hud.edit>div{outline:2px dashed #dcc38f;outline-offset:3px;cursor:move;pointer-events:auto;touch-action:none;background:#17141adf}
+#hud{pointer-events:none;text-shadow:1px 1px 2px #000,-1px -1px 1px #000}
+#hud>div{position:absolute;transform-origin:top left;transform:scale(var(--zoom,1))}
+#hud.edit>div{outline:2px dashed #ecc2ae;outline-offset:3px;cursor:move;pointer-events:auto;touch-action:none;background-color:#100711bf}
 #hud.edit>div:active{outline:3px solid #fff}
 #editor{pointer-events:none;z-index:2;background:repeating-linear-gradient(90deg,#efdbb408 0 1px,transparent 1px 25px),repeating-linear-gradient(#efdbb408 0 1px,transparent 1px 25px)}
-
-section,.plate{border:1px solid var(--line);background:#131017f5;box-shadow:0 0 0 2px #0e0a0c,inset 0 0 0 3px #201c20;padding:10px 14px}
-#vitals{width:198px;font:15px monospace}
-.bar{margin:4px 0;height:7px;background:#30272c;box-shadow:0 0 0 1px #08080c}
-.bar i{display:block;height:100%;background:#c04546;border-top:2px solid #f2826e}
-#enemy{width:153px;text-align:center;padding:5px;text-shadow:1px 2px #08080b}
-#enemy .bar{position:relative;height:9px;box-shadow:0 0 0 1px #a88460,0 0 0 3px #0b0a0c;margin:8px 0 4px;background:#28171b}
-#enemy .bar:before,#enemy .bar:after{content:'';position:absolute;top:1px;left:-4px;width:7px;height:7px;background:var(--gold);transform:rotate(45deg);box-shadow:0 0 0 2px #100c10}
+#vitals{width:255px;padding:8px 0 0 42px;height:58px}
+.seal{width:58px;height:58px;position:absolute;left:0;top:0;z-index:1;display:grid;place-items:center;border:2px ridge #a89c83;border-radius:50%;box-shadow:0 0 0 2px #0e0808,0 2px 6px black,inset 0 0 0 2px #10090e;background:radial-gradient(#581120,#10060e 72%);font:39px Georgia;color:#e3c9a7}
+.seal:after{content:'';position:absolute;inset:4px;border:1px dashed #ac7c61;border-radius:50%}
+.bar{margin-bottom:3px;height:8px;background:#1a1016;box-shadow:0 0 0 1px #050408,0 0 0 2px #67504a;position:relative}
+.bar i{display:block;height:100%;background:linear-gradient(#ff684c,#af0a1a 26%,#810011 81%,#370009)}
+#vitals .hp{height:13px}
+.hp span{position:absolute;right:4px;top:-3px;font:15px Georgia;color:#fff}
+#vitals .mp{width:71%}.mp i{background:linear-gradient(#8ac1fd,#234daa 40%,#142c6a)}
+#vitals .stamina{width:87%}.stamina i{background:linear-gradient(#81b25b,#38642a 40%,#173b1b)}
+#enemy{width:136px;text-align:center;padding:3px 6px;font:17px Georgia}
+#enemy .bar{margin:5px 0;height:6px;box-shadow:0 0 0 1px #997352,0 0 0 2px #120d0b}
+#enemy .bar:before,#enemy .bar:after{content:'';position:absolute;top:0;left:-4px;width:6px;height:6px;background:#efcf97;transform:rotate(45deg);box-shadow:0 0 0 1px black}
 #enemy .bar:after{left:auto;right:-4px}
-#enemy i{width:64%;background:linear-gradient(#ef8872 0 20%,#c33a3c 20% 65%,#8d252c 65%);border:none}
-#enemy hr{border:0;height:3px;background:linear-gradient(90deg,#dfbd7d 39%,#231a18 39%);margin:6px 6px}
-#rear{width:42px;height:28px;display:grid;place-items:center}
-#rear svg{width:33px;height:21px}
-#aim{position:absolute;left:493px;top:273px;width:14px;height:14px;background:linear-gradient(#fff9dc,#fff9dc) center/2px 100% no-repeat,linear-gradient(#fff9dc,#fff9dc) center/100% 2px no-repeat;filter:drop-shadow(1px 1px #000)}
-#quick{display:flex;gap:5px;align-items:center;font-size:15px;background:#0d0a11bc;padding:4px 7px;border-left:2px solid var(--gold)}
-.icon{width:32px;height:32px;display:inline-block;vertical-align:middle;shape-rendering:crispEdges}
-#quick .icon{width:22px;height:22px}
-#hot{display:flex;gap:3px;padding:4px;background:#100c12c9}
-.cell{width:49px;height:49px;display:grid;place-items:center;background:linear-gradient(145deg,#19171d,#302a2b);border:1px solid #705f4b;box-shadow:inset 2px 2px #08070a,inset -2px -2px #504138;position:relative;padding:0}
+#enemy i{width:64%}
+#enemy hr{border:0;height:2px;background:linear-gradient(90deg,#ebc878 39%,#231a18 39%);margin:0 4px}
+#rear{width:36px;height:22px;display:grid;place-items:center}
+#rear svg{width:30px;height:19px}
+#aim{position:absolute;left:494px;top:274px;width:12px;height:12px;background:linear-gradient(#fff9dc,#fff9dc) center/2px 100% no-repeat,linear-gradient(#fff9dc,#fff9dc) center/100% 2px no-repeat;filter:drop-shadow(1px 1px #000)}
+#quick,#souls,#notice{background:linear-gradient(90deg,#04020800,#060308df 15% 85%,#04020800);font:18px Georgia;white-space:nowrap;padding:4px 12px}
+#quick{font-size:17px;width:98px;text-align:center}
+#souls{border-bottom:1px solid #be986f99;min-width:125px;text-align:right;font-size:21px}
+#souls span{color:#ffe8b5;margin-right:22px}
+#flask{width:157px;display:flex;align-items:center;gap:9px;font:18px Georgia}
+#flask b{font-weight:normal}
+#flask .cell{flex:none;width:54px;height:60px;border:1px solid #d5b080;background:radial-gradient(#3f1e1eda,#10080bdb);box-shadow:inset 0 0 0 3px #10080b,0 0 0 1px black}
+#flask .icon{width:49px;height:49px}
+#flask small{display:block;font:16px Georgia;color:white}
+.icon{width:34px;height:34px;display:inline-block;vertical-align:middle;shape-rendering:crispEdges;filter:drop-shadow(1px 2px 1px #000)}
+#quick .icon{width:23px;height:23px}
+#hot{display:flex;gap:2px;padding:3px;background:#100812ab}
+.cell{width:49px;height:49px;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 70%,#43252b82,#070307d9);border:1px solid #754553;box-shadow:inset 0 0 0 2px #0c0407;position:relative;padding:0}
 .cell sub{position:absolute;bottom:1px;right:4px;text-shadow:2px 1px #000;color:white;font-size:14px}
-#hot .cell{width:39px;height:39px;color:#928174;font-size:14px}
-#hot .cell.selected{outline:2px solid var(--gold);background:#4b3029}
-#wheel,#preview{width:264px;height:264px;border-radius:50%;background:radial-gradient(circle,#100d14eb 0 38%,#17121be6 39% 54%,#b58855 55%,#0a090f99 56% 59%,transparent 60%);text-align:center}
-#wheel .slot,#preview .slot{display:grid;place-items:center;position:absolute;width:52px;height:52px;border:2px solid #a08869;background:#211d21;clip-path:polygon(15% 0,85% 0,100% 15%,100% 85%,85% 100%,15% 100%,0 85%,0 15%)}
-#wheel .selected,#preview .selected{background:#763027;border:3px solid #ffe7b0;outline:2px solid var(--gold)}
-#wheel .hub,#preview .hub{position:absolute;inset:0;display:grid;align-content:center;justify-items:center;gap:5px}
-.hub b{font:19px Georgia;color:var(--gold)}.hub small{font-size:15px;color:#dbcfc6}
-#notice{position:absolute;bottom:98px;left:50%;transform:translateX(-50%);background:#130f16ef;padding:7px 14px;color:var(--gold)}
-#book{background:#090810ac;display:grid;place-items:center}
-#paper{width:916px;padding:18px 22px;background:#17151bf7;border:1px solid #a28960;box-shadow:0 0 0 4px #0d0c10}
-#paper h2{color:var(--gold)}
-#cols{display:grid;grid-template-columns:235px 352px 1fr;gap:16px;margin-top:18px;min-height:313px}
-#cols>div{padding:0 15px 0 0;border-right:1px solid #53463e}
-#cols>div:last-child{padding:0;border:0}
-.label{text-transform:uppercase;letter-spacing:1.6px;font-size:13px;font-weight:bold;color:#ccb78d;margin:0 0 12px}
-#gear,#bag{display:grid;grid-template-columns:repeat(4,49px);gap:7px}#bag{grid-template-columns:repeat(6,49px)}
-#gear .cell.on,#bag .cell.on{outline:2px solid var(--gold)}
-#stats{margin-top:16px}#stats .row{margin-bottom:5px}#stats b{font-weight:normal;color:var(--gold)}
-#filters{margin-bottom:10px;display:flex;gap:6px}#filters button,#actions button{padding:6px 10px;font-size:15px}
-#desc{background:#0e0d12aa;padding:14px;min-height:241px;border-top:2px solid #ac8b5a}
-#desc h2{font-size:21px;margin:6px 0 10px}
-#desc p{color:#d4c8b8;margin-bottom:12px}
-#desc .row{margin-top:5px}
-#actions{margin-top:12px;display:flex;gap:8px}
-.up{color:#9edba7}.down{color:#ff997e}
+#hot .cell{width:33px;height:33px;color:#c3ac99;font:14px Georgia;border-color:#96795d88}
+#hot .icon{width:26px;height:26px}
+#hot .cell.selected{outline:1px solid #ffe6b0;background:#62301d}
+#wheel,#preview{width:264px;height:264px;border-radius:50%;position:relative;text-align:center;background:radial-gradient(circle,#0b060afc 0 35%,#642033 36%,#140710ed 37% 51%,#e0b286 52%,#29111add 53% 55%,#c88c6a 56%,transparent 57%)}
+#wheel:before,#preview:before{content:'';position:absolute;inset:30px;border:3px dotted #e8ba81;border-radius:50%}
+#wheel .slot,#preview .slot{display:grid;place-items:center;position:absolute;width:52px;height:52px;border:2px ridge #b2957b;background:radial-gradient(#392028,#080307);box-shadow:0 0 0 2px #130910,inset 0 0 0 2px #130910;transform:rotate(45deg);border-radius:8px}
+.slot svg{transform:rotate(-45deg)}
+#wheel .selected,#preview .selected{background:radial-gradient(#d36d38,#6b140e);border:3px double #fff4bc;box-shadow:0 0 11px #ffae5b}
+.hub{position:absolute;inset:0;display:grid;align-content:center;justify-items:center;gap:4px}
+.hub b{font:20px Georgia;color:#fff4d7}.hub small{font-size:18px;color:var(--blue)}
+#notice{position:absolute;bottom:110px;left:50%;transform:translateX(-50%);padding:7px 32px}
+#book{background:#07020797;display:grid;place-items:center;font:18px/1.17 'Arial Narrow','Liberation Sans Narrow','Trebuchet MS',sans-serif;font-variant-numeric:tabular-nums;text-shadow:1px 1px 2px #000,1px -1px #000,-1px 0 #000}
+#paper{width:932px;transform:scale(var(--bookZoom,1));border:10px solid transparent;border-image:var(--lace) 12 repeat;background:linear-gradient(90deg,#11010955,#0801085e),var(--cloth);background-size:auto,60px 60px;box-shadow:0 0 0 2px #300519,0 4px 24px #000d,inset 0 0 30px #040004}
+#paper button{text-shadow:inherit;background-color:#0a0409ad;border-color:#774052}
+#paper button.on,#paper button:focus-visible,#paper button:hover{border-color:#ffe2ae;background:linear-gradient(90deg,#683523dc,#b7642ace,#673818b5);color:white;box-shadow:inset 0 0 0 1px #ad715c}
+#topline{padding:6px 14px;background:#08030793;height:67px}
+#paper h2{color:#fff4dd;font:23px Georgia}
+#paper small{font-size:16px;color:#f8e5dd}
+#paper small em{font-style:normal;color:var(--blue)}
 #tabs{display:flex;gap:6px}
-#tabs button{padding:6px 12px}
-#order{display:grid;grid-template-columns:380px 1fr;align-items:center;min-height:313px;margin-top:18px}
-#preview{width:264px;height:264px;position:relative;margin:auto}
+#tabs button{padding:6px 13px}
+#paper button[data-page]{border:none;font-size:17px}
+#cols{display:grid;grid-template-columns:258px 380px 1fr}
+#cols>div,#order,.foot{border-top:8px solid transparent;border-image:var(--lace) 12 repeat;padding:11px 15px}
+#cols>div+div{border-left:8px solid transparent}
+.label{font-size:19px;color:var(--blue);margin:0 0 10px;padding-bottom:5px;border-bottom:1px solid #a87a786e}
+.label:before{content:'♦';color:#f18eb4;margin-right:8px}
+#gear,#bag{display:grid;grid-template-columns:repeat(4,49px);gap:7px}
+#bag{grid-template-columns:repeat(6,49px)}
+#stats{margin-top:11px}
+#stats .row,#desc .row{padding:3px 4px;color:var(--blue);background:#090307c4;border-bottom:1px solid #a87a7836}
+#stats b,#desc b{font-weight:normal;color:white}
+#desc .up{color:#a7f1bc}#desc .down{color:#ff997e}
+#filters,#actions{display:flex;gap:6px;margin-bottom:9px}
+#filters button,#actions button{padding:5px 12px;font-size:17px}
+#actions{margin:9px 0 0}
+#desc{background:#080508d9;padding:12px;min-height:202px;border:1px solid #884653}
+#desc h2{font-size:22px;margin:6px 0 10px}
+#desc p{color:#e8ced2;margin-bottom:10px;font-size:17px}
+#pocket{width:100%;margin-top:9px;text-align:left;padding:4px 8px;display:flex;align-items:center;gap:7px}
+#pocket .icon{width:26px;height:26px}
+#pocket strong{color:var(--blue)}
+#order{display:grid;grid-template-columns:365px 1fr;align-items:center;padding:20px 34px;min-height:354px}
+#preview{margin:auto}
 #orderList{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0}
 #orderList button{text-align:left}
 #orderList button small{display:block;padding-left:34px}
-#bookfoot{border-top:1px solid #554538;padding-top:12px;margin-top:14px}
-#help{color:#dbceb4;font-size:16px}#try{border-color:#a48a61;touch-action:none}
-@media(max-width:750px){main{width:100%}header,footer{padding:10px}nav{gap:4px}button{padding:6px 8px}h1{font-size:21px}}
+.foot{background:#10050bb8;padding:7px 14px;font-size:16px}
+#help{color:#dbceca}#try{border-color:#a48a61;touch-action:none}
+@media(max-width:900px){main{width:100%;margin:0}header,footer{padding:5px}nav{gap:4px}header button,footer button{padding:5px 7px;font-size:14px}h1{font-size:18px}#help{max-width:70%}header label{font-size:13px}header select{font-size:13px}main>small{font-size:12px}}
+#portrait{height:51px;vertical-align:middle;margin-right:12px;background:radial-gradient(#64354a,#0e060d);border:1px solid #aa5a76;shape-rendering:crispEdges}
+.small #book{font-size:20px}
+.small #paper small,.small #filters button,.small #desc p,.small .foot{font-size:18px}
+.small #filters button{padding:5px 9px}
+.small #stats .row,.small #desc .row{padding:2px 3px}
+#desc .row{flex-wrap:nowrap;gap:4px;white-space:nowrap}
+.small #desc{padding:10px 7px}
+.small #desc .row{font-size:18px}
+.small #paper .label{font-size:21px}
+.small .hp span{font-size:17px}
+.small #enemy,.small #flask,.small #quick,.small #flask small{font-size:19px}
+.small #hot .cell{font-size:17px}
+.assigned{position:absolute;top:1px;left:2px;color:#ffe4a0;font:bold 14px Georgia}
 </style>
 <main>
-<header><h1><b>BS2</b>Примерка интерфейса</h1><nav>
+<header><h1><b>♠</b> BS2</h1>
+<label>Бой <select id="hudSize"><option value=".78">78%</option><option value=".9" selected>90%</option><option value="1">100%</option><option value="1.15">115%</option></select></label>
+<label>Меню <select id="menuSize"><option value=".88">88%</option><option value=".95" selected>95%</option><option value="1">100%</option><option value="1.05">105%</option></select></label>
+<nav>
 <button data-page="fight">Бой</button><button data-page="hero">Герой и сумка</button><button data-page="edit">Двигать HUD</button>
 </nav></header>
 <div id="window"><div id="scene">
-<canvas id="view" width="250" height="140"></canvas>
+<canvas id="view" width="500" height="280"></canvas>
 <div id="aim"></div>
 <div id="editor" hidden></div>
 <div id="hud">
-<div id="vitals" class="plate"><div class="row"><span>HP</span><span>382 / 538</span></div><div class="bar"><i style="width:71%"></i></div><div class="bar"><i style="width:60%;background:#5376b5;border-color:#94b4df"></i></div><div class="bar"><i style="width:83%;background:#618566;border-color:#9bbf87"></i></div></div>
+<div id="vitals">
+<div class="seal">♠</div>
+<div class="bar hp"><i style="width:71%"></i><span>382 / 538</span></div>
+<div class="bar stamina"><i style="width:83%"></i></div>
+<div class="bar mp"><i style="width:60%"></i></div>
+</div>
 <div id="enemy"><b>Страж</b><div class="bar"><i></i></div><hr></div>
 <div id="hot"></div>
 <div id="rear" title="Угроза сзади"><svg viewBox="0 0 32 20"><path stroke="#130b12" stroke-width="3" fill="#ffb05f" d="M2 3L16 10L30 3L16 18Z"/><path fill="#fff1cd" d="M11 1H21L16 6Z"/></svg></div>
 <div id="flask" class="plate"></div>
-<div id="souls" class="plate">◆　1 386 душ</div>
+<div id="souls" class="plate"><span>♣</span>1 386</div>
 <div id="wheel" hidden></div><div id="quick"></div>
 </div>
 <div id="notice" hidden></div>
 <div id="book" hidden>
 <section id="paper">
-<div class="row"><h2>Вор　<small>Уровень 1　 ·　 1 386 душ　 ·　 SEN 100</small></h2><div id="tabs"><button id="itemsTab">Вещи</button><button id="skillsTab">Навыки</button></div><button data-page="fight">Вернуться в мир　×</button></div>
+<div class="row" id="topline"><h2><svg id="portrait" viewBox="0 0 48 48" aria-hidden="true">
+<path fill="#302439" d="M0 48V44L7 39L4 33L10 15L19 4L29 1L41 16L45 36L40 40L48 44V48Z"/>
+<path fill="#756782" d="M6 32L11 15L20 4L29 1L39 14L25 6L20 13L16 13ZM29 8L34 16L39 19L43 34L38 30Z"/>
+<path fill="#0e0913" d="M9 33L13 24L26 13L38 25L40 33L26 44L16 37Z"/>
+<path fill="#b48677" d="M14 25L25 16L36 24L33 32L25 39L17 32Z"/>
+<path fill="#ebcdb0" d="M15 27L23 22L25 30L29 24L34 26L30 32L23 35Z"/>
+<path fill="#18121e" d="M13 25L26 14L37 25L30 21L26 28L23 22L16 27L20 22ZM11 31L23 33L38 29L34 39L25 44L14 38Z"/>
+<path fill="#be2135" d="M7 36L27 43L41 34L37 41L18 48ZM17 26H21V28H17ZM28 26H32V28H28Z"/>
+<path fill="#fdde91" d="M7 34L24 40L43 31L38 35L24 42L11 38ZM22 44L25 41L28 44L25 47Z"/>
+</svg>Вор　<small><em>Ур.</em> 1　<em>Души</em> 1 386　<em>SEN</em> 100</small></h2><div id="tabs"><button id="itemsTab">Вещи</button><button id="skillsTab">Навыки</button></div><button data-page="fight">Вернуться в мир　×</button></div>
 <div id="cols">
-<div><p class="label">На герое</p><div id="gear"></div><div id="stats"></div></div>
+<div><p class="label">На герое</p><div id="gear"></div><div id="stats"></div><button id="pocket"></button></div>
 <div><p class="label" id="bagTitle"></p><div id="filters"></div><div id="bag"></div></div>
 <div><p class="label">Осмотр</p><div id="desc"></div><div id="actions"></div></div>
 </div>
@@ -112,7 +169,7 @@ section,.plate{border:1px solid var(--line);background:#131017f5;box-shadow:0 0 
 <div><p class="label">Порядок по часовой стрелке</p>
 <div id="orderList"></div>
 <div class="row"><button id="undoOrder">Отмена</button><button id="applyOrder">Сохранить порядок</button></div></div></div>
-<div id="bookfoot" class="row"><span id="hint"></span><small>ПКМ / Esc　Назад</small></div>
+<div id="bookfoot" class="foot row"><span id="hint"></span><small>ПКМ / Esc　Назад</small></div>
 </section>
 </div>
 </div></div>
@@ -122,104 +179,197 @@ section,.plate{border:1px solid var(--line);background:#131017f5;box-shadow:0 0 
 <script>
 const $=id=>document.getElementById(id)
 const scene=$('scene'),hud=$('hud'),wheel=$('wheel')
-let scale
+let scale, zoom=1
 function resize(){
   scale=$('window').clientWidth/1000
   scene.style.transform='scale('+scale+')'
   $('window').style.height=560*scale+2+'px'
 }
-resize()
-addEventListener('resize',resize)
 
-// A deliberately low resolution scene to check the silhouette and contrast.
+
+// The backdrop is drawn once. It supplies dark and backlit surfaces for contrast checks.
 const g=$('view').getContext('2d')
-function box(x,y,w,h,c){g.fillStyle=c; g.fillRect(x,y,w,h)}
-function disc(x,y,r,c){g.beginPath();g.arc(x,y,r,0,Math.PI*2);g.fillStyle=c;g.fill()}
-let seed=17
+let seed=413
 function rand(){seed=seed*16807%2147483647;return seed/2147483647}
-const sky=g.createLinearGradient(0,0,0,103)
-sky.addColorStop(0,'#1a1b32');sky.addColorStop(.6,'#68556a');sky.addColorStop(1,'#da856a')
-box(0,0,250,140,sky)
-for(let i=0;i<165;i++)box(Math.floor(rand()*250),Math.floor(rand()*62),1,1,'#e8c99e80')
-disc(164,29,25,'#ffc3991a');disc(164,29,18,'#ffb78633');disc(164,29,14,'#fce5b5')
-for(let i=0;i<50;i++)box(Math.floor(rand()*250),Math.floor(rand()*72),Math.floor(rand()*27),1,'#d7c6c31f')
-for(let i=0;i<35;i++){
-  const x=Math.floor(rand()*250),y=45+Math.floor(rand()*37)
-  box(x,y,11,101-y,'#493c54')
-  for(let n=0;n<6;n++)box(x+n,y-3*n,11-2*n,3*n,'#493c54')
-  for(let n=0;n<3;n++)box(x+n*3+2,y+4,1,6,'#ae7464')
+function box(x,y,w,h,c){g.fillStyle=c;g.fillRect(x,y,w,h)}
+function disc(x,y,r,c){g.beginPath();g.arc(x,y,r,0,Math.PI*2);g.fillStyle=c;g.fill()}
+function path(d,c,stroke,width=1){
+  const p=new Path2D(d)
+  if(c){g.fillStyle=c;g.fill(p)}
+  if(stroke){g.strokeStyle=stroke;g.lineWidth=width;g.stroke(p)}
+}
+function glow(x,y,r,c){
+  const a=g.createRadialGradient(x,y,0,x,y,r);a.addColorStop(0,c);a.addColorStop(1,'transparent')
+  box(x-r,y-r,r*2,r*2,a)
+}
+const sky=g.createLinearGradient(0,0,0,210)
+sky.addColorStop(0,'#14111e');sky.addColorStop(.52,'#794356');sky.addColorStop(1,'#e1a187')
+box(0,0,500,280,sky)
+glow(303,69,105,'#f6785b')
+disc(303,69,33,'#f8c49a')
+for(let i=0;i<600;i++){
+  const x=rand()*500,y=rand()*150
+  if(Math.hypot(x-303,y-69)<31)disc(x,y,rand()*6,'#ad464525')
+  else box(x,y,1,1,'#ffd9a45c')
+}
+for(let i=0;i<195;i++)box(rand()*480,rand()*147,rand()*85,rand()*2,'#44314924')
+function tower(x,y,w,ink){
+  box(x-w/2,y,w,201-y,ink)
+  path('M'+(x-w*.6)+' '+y+'l'+w*.6+' '+(-w*2)+' l'+w*.6+' '+w*2+'Z',ink)
+  box(x-.6,y-2*w-7,1.2,12,ink);box(x-3,y-2*w-4,6,1,ink)
+  for(let i=1;i<4;i++)box(x-w/2+i*w/4-1,y+4,2,w*.65,'#ef926c66')
+  for(let i=0;i<4;i++)box(x-w*.58,y+w*(1+i*.7),w*1.16,2,ink)
+}
+for(let i=0;i<44;i++)tower(rand()*500,116+rand()*55,6+rand()*11,'#4e324691')
+for(let x of [128,165,208,328,357,384])tower(x,x===165?64:98+rand()*46,17,'#271d2d')
+for(let i=0;i<14;i++){
+  let x=190+rand()*140,y=46+rand()*56
+  g.save();g.translate(x,y);g.scale(.3+rand()*.6,.5+rand()*.4)
+  path('M-6 -3L-2 -2L0 0L3 -4L6 -4L3 -2L0 2Z','#271622');g.restore()
+}
+const paving=g.createLinearGradient(0,175,0,280)
+paving.addColorStop(0,'#9b6161');paving.addColorStop(.28,'#5e3d49');paving.addColorStop(1,'#15141c')
+box(0,176,500,104,paving)
+for(let y=176;y<280;){
+  const h=2+Math.floor((y-176)/6)
+  for(let x=-h*rand()*4;x<500;x+=4*h){
+    box(x,y,4*h-.8,h-.8,'rgba(15,9,24,'+(.35+rand()*.47)+')')
+    box(x+1,y,rand()*4*h,.7,'#d4a2a052')
+  }
+  y+=h
+}
+for(let i=0;i<140;i++)box(185+rand()*130,176+rand()*95,rand()*20,1,'#f7957a2a')
+function branch(x,y,len,a){
+  if(len<5)return
+  const dx=Math.cos(a)*len,dy=Math.sin(a)*len
+  path('M'+x+' '+y+'l'+dx+' '+dy,null,'#20141f',len*.11)
+  branch(x+dx,y+dy,len*.74,a+rand()*.84-.31)
+  branch(x+dx,y+dy,len*.62,a-rand()*.98)
 }
 for(let s of [0,1]){
-  g.save()
-  if(s){g.translate(250,0);g.scale(-1,1)}
-  for(let j=2;j>=0;j--){
-    let x=j*26-5,y=6+j*13
-    box(x,y,22,121-y,'#222032')
-    for(let k=0;k<6;k++)box(x+k*2,y-5*k,22-4*k,5*k,'#222032')
-    for(let i=0;i<3;i++)box(x+4+i*6,y+5,2,11,'#aa785a')
-    for(let n=0;n<12;n++)box(x+1,y+n*6+19,19,5,n%2?'#383044':'#312c41')
-    box(x+18,y-3,3,111-y,'#584256')
-    box(x-2,y+17,26,3,'#201e2e')
-    box(x,y+21,22,1,'#70606b')
-    box(x+7,y+24,7,48,'#181824')
-    for(let k=0;k<4;k++)box(x+7+k,y+24-k*2,7-k*2,2*k,'#181824')
+  g.save();if(s){g.translate(500,0);g.scale(-1,1)}
+  branch(93,193,54,-1.2)
+  for(let i=0;i<27;i++){
+    let x=i*7
+    box(x,150,1,56,'#1c1420')
+    path('M'+x+' 143l-2 9h5Z','#1c1420')
   }
-  for(let k=0;k<8;k++){
-    box(9*k,74+k*3,11,54,'#292438')
-    box(9*k,74+k*3,11,2,'#766074')
+  box(0,159,184,2,'#211821');box(0,171,184,2,'#211821')
+  box(0,180,185,30,'#221b2a')
+  path('M0 280V0H262Q95 37 105 141V216Z','#130f19')
+  for(let i=0;i<8;i++){
+    const x=101-i*6
+    path('M'+x+' 213V125Q'+x+' '+(51-i*4)+' 256 '+(-5-i*5),null,i%2?'#302430':'#503640',i%2?3:1.5)
+  }
+  for(let i=0;i<12;i++){
+    const x=103-((i%3)*3),y=66+12*i
+    box(x-42,y,42,11,i%2?'#261d29':'#211c27')
+    box(x-40,y,39,1,'#47313a')
+  }
+  for(let x of [33,52,98]){
+    box(x-7,0,14,226,'#211c27')
+    box(x+3,0,4,226,'#392b34');box(x+6,0,1,219,'#8f5a52')
+    for(let y of [83,86,107,191,209,221]){
+      box(x-11,y,22,6,'#221820');box(x-11,y,22,1,'#76504a')
+    }
+  }
+  for(let x of [116,130,142]){
+    const h=27+rand()*83
+    for(let y=0;y<h;y+=4)path('M'+x+' '+y+'h2v5h-2Z',null,'#16101b')
+    path('M'+x+' '+h+'l-3 6h8l-3 -6Z','#100b12')
+  }
+  for(let x of [157,70]){
+    const y=x===157?143:99
+    box(x-3,y,6,54,'#221521')
+    box(x-7,y,14,3,'#211323');box(x-6,y,12,1,'#fedb90')
+    glow(x,y-5,31,'#fa4c20')
+    path('M'+x+' '+y+'q-8 -3 0 -18q-1 6 3 8q5 8 -3 10','#ffb43e')
+    disc(x,y-4,3,'#fff6b8')
+  }
+  for(let i=0;i<44;i++){
+    const x=rand()*125,y=202+rand()*73
+    path('M'+x+' '+y+'l-6 -25l8 13l9 -12l-6 23Z','#15121c')
+    if(i%3===0){disc(x,y-19,4,'#621628');disc(x-1,y-20,2,'#a0293d')}
   }
   g.restore()
 }
-box(0,100,250,40,'#1b1824')
-for(let y=100;y<140;){
-  let h=2+Math.floor((y-100)/6)
-  for(let x=-(y%4)*4;x<250;x+=h*4)box(x,y,h*4-1,h-1,rand()<.4?'#413447':'#322b40')
-  y+=h
+// Hooded sentry with a split mantle and a narrow outline against the sky.
+g.save();g.translate(250,170)
+path('M-9 -42L-21 -31L-25 10L-39 33L-23 27L-26 39L-8 30L0 37L10 30L22 38L20 26L37 34L22 9L19 -30L8 -41Z','#14101a','#b07868')
+path('M-14 -34L-20 1L-30 27L-19 18L-21 29L-8 11L-6 -27Z','#441929')
+path('M-13 30L-2 -13L2 11L-4 23L6 19L10 29L15 17L10 -21L-3 -29Z','#291d2c')
+path('M-16 -32L-12 -59L-1 -70L12 -61L16 -37L7 -32Z','#27202c','#aa7463')
+path('M-12 -55L-1 -64L10 -56L12 -47L3 -35L-9 -41Z','#090a11')
+path('M-9 -53L-2 -51L-4 -49ZM2 -51L9 -54L4 -49Z','#ffb25d')
+for(let j of [0,5,9])path('M-19 '+(-37+j)+'Q-1 '+(-17+j)+' 19 '+(-37+j),null,j?'#725743':'#c6a069',1.3)
+path('M0 -29L3 -23L0 -17L-3 -23Z','#b3303f','#ffd48b')
+path('M25 35L32 -73L33 -80L35 -73L27 35Z','#33202e','#b78968')
+path('M32 -83L24 -68L32 -56L41 -68Z M32 -78L37 -68L32 -62L28 -68Z',null,'#efb775',1.4)
+disc(32,-68,2,'#f06b4d')
+path('M12 -29L28 -5L33 -10L29 3L12 -5Z','#241826','#97645b')
+g.restore()
+const shade=g.createRadialGradient(252,140,68,252,140,287)
+shade.addColorStop(0,'#10041400');shade.addColorStop(1,'#03020af0')
+box(0,0,500,280,shade)
+const stone=g.getImageData(0,0,500,280)
+for(let i=0;i<stone.data.length;i+=4){
+  const light=(rand()-.5)*Math.min(31,stone.data[i]*.32)
+  for(let k=0;k<3;k++)stone.data[i+k]+=light
 }
-for(let i=0;i<9;i++){
-  box(87-6*i,87+i*3,76+12*i,3,'#27202f')
-  box(87-6*i,87+i*3,76+12*i,1,'#90685d')
-}
-for(let x of [77,173]){
-  box(x-1,76,3,20,'#281a24');box(x-3,78,7,2,'#ca8152')
-  disc(x,74,8,'#ff80372b');box(x-2,72,5,5,'#ff9142');box(x,69,2,6,'#ffcb64');box(x-1,74,3,3,'#fff4c4')
-}
-// Cloaked silhouette. Leave the shoulders and feet free of HUD.
-box(111,104,28,2,'#130f1b')
-for(let i=0;i<12;i++){
-  let w=9+Math.floor(i*.7)
-  box(125-w,56+i*4,w*2,5,'#171421')
-  box(126-w,56+i*4,2,4,'#96524f');box(122+w,56+i*4,2,4,'#4c4353')
-  box(123-i,60+3*i,4,4,'#652e3b')
-}
-box(119,48,12,12,'#191826');box(121,46,8,2,'#65556a');box(120,49,10,3,'#54485b')
-box(121,54,8,1,'#ff9361');box(124,52,2,6,'#9b7958')
-for(let i=0;i<6;i++)box(115+i*3,61+Math.min(i,5-i)*2,4,2,'#be956b')
-box(140,46,2,59,'#0c0b14');box(139,44,4,9,'#bf905a');box(136,49,10,1,'#eac58c')
-box(139,75,4,4,'#827283')
+g.putImageData(stone,0,0)
 </script>
 <script>
-// Original symbols for the design sheet only.
-const paths=[
- 'M2 12h2v-2h2V8h2V6h2V4h2V2h3v3h-2v2h-2v2H9v2H7v2h2v2H6v-2H4v2H2z',
- 'M2 3h4V1h4v2h4v7h-2v2h-2v2H6v-2H4v-2H2z M7 4v6H6v1h4v-1H9V4z',
- 'M2 6h2V4h2V2h4v2h2v2h2v8h-4V9H6v5H2z M4 6v2h8V6z',
- 'M4 2h2v2h4V2h2v2h3v5h-3v5H4V9H1V4h3z M7 6v6h2V6z',
- 'M5 2h6v3h2v2h2v5h-2v2H3v-2H1V7h2V5h2z M5 7v1H3v3h2v1h6v-1h2V8h-2V7z',
- 'M5 1h6v2h-1v3h2v2h2v5h-2v2H4v-2H2V8h2V6h2V3H5z M5 9v2h2V9z',
- 'M7 1h2v4h2v2h4v2h-4v2H9v4H7v-4H5V9H1V7h4V5h2z',
- 'M3 2h6v2h2v5H9v2H6v3H2v-2h2v-2h2V8H3z M5 4v2h3V4z',
- 'M8 1h3v4h2v3h2v4h-2v2H4v-2H2V6h2v2h2V5h2z M8 8v3H6v2h5v-2H10V8z',
- 'M1 7h3V5h3V3h8v4h-2V5h-2v3H8v2H5v2H1z',
- 'M2 6h2V4h2V1h4v3h2v2h2v5h-2v2h-2v2H6v-2H4v-2H2z M5 7v3h6V7z'
+// Repeated suit fabric and a separate seamless border. No textures are loaded.
+function textile(name,size,drawing){
+  const svg='<svg xmlns="http://www.w3.org/2000/svg" width="'+size+'" height="'+size+'" viewBox="0 0 '+size+' '+size+'">'+drawing+'</svg>'
+  document.documentElement.style.setProperty('--'+name,'url("data:image/svg+xml,'+encodeURIComponent(svg)+'")')
+}
+textile('cloth',60,`
+  <path fill="#400306" d="M0 0h60v60H0z"/>
+  <path fill="#730a0f" d="M0 0h30v30H0zM30 30h30v30H30z"/>
+  <path fill="#2b0208" d="M15 0l15 15L15 30 0 15zM45 30l15 15-15 15-15-15z"/>
+  <g fill="#090206">
+  <path id="spade" d="M15 1C13 7 2 9 2 16C2 23 10 25 14 19Q14 24 10 28H20Q16 24 16 19C21 25 28 22 28 16C28 10 19 7 15 1"/>
+  <use href="#spade" x="30" y="30"/>
+  <g id="club"><circle cx="45" cy="8" r="7"/><circle cx="38" cy="17" r="7"/><circle cx="52" cy="17" r="7"/><path d="M42 13h6q-3 9 3 15H39q6-5 3-15"/></g>
+  <use href="#club" x="-30" y="30"/></g>`)
+textile('lace',48,`
+  <path fill="#340318" d="M0 0h48v48H0z"/>
+  <defs>
+    <g id="rose" transform="translate(6 6)">
+      <path d="M0-6L2-3L5-4L4-1L6 0L3 2L4 5L1 4L0 6L-2 3L-5 4L-4 0L-6-1L-3-2L-4-5L-1-4Z" fill="#932751"/>
+      <path d="M0-4L4 0L0 4L-4 0Z" fill="#4a0627" stroke="#de629b"/>
+      <path d="M0-2L2 0L0 2L-2 0Z" fill="#ffb5ce"/>
+    </g>
+    <g id="edge">
+      <path d="M0 1H48M0 11H48M0 6Q6-4 12 6T24 6T36 6T48 6M0 6Q6 16 12 6T24 6T36 6T48 6" fill="none" stroke="#a13266"/>
+      <use href="#rose"/><use href="#rose" x="12"/><use href="#rose" x="24"/><use href="#rose" x="36"/>
+    </g>
+  </defs>
+  <use href="#edge"/><use href="#edge" y="36"/><use href="#edge" transform="translate(12 0)rotate(90)"/><use href="#edge" transform="translate(48 0)rotate(90)"/>`)
+
+const symbols=[
+ '<path fill="currentColor" d="M6 22L22 4L30 1L28 9L10 25Z"/><path fill="#fff5dc" d="M8 23L24 5L30 1L10 24Z"/><path fill="#46546a" d="M12 21L27 6L25 11Z"/><path fill="#b99455" d="M3 16H6L16 26V30H13V27L6 21H3ZM7 23L10 26L4 31H1V28Z"/><path fill="#fae293" d="M4 17L15 28H13L4 19ZM1 28H5V31H1Z"/>',
+ '<path fill="#a28758" d="M2 5L16 1L30 5L27 21L16 31L5 21Z"/><path fill="currentColor" d="M4 7L16 3L28 7L25 20L16 28L7 20Z"/><path fill="#0008" d="M16 3L28 7L25 20L16 28ZM6 10L13 14V23L9 19Z"/><path fill="#ffdf91" d="M15 6H17V11H24V13H17V24H15V13H8V11H15Z"/>',
+ '<path fill="currentColor" d="M4 13L9 5L16 2L24 6L28 14V29L18 26L13 23L3 29Z"/><path fill="#130f1b" d="M7 16L16 10L25 16L20 26L11 24Z"/><path fill="#ffe2b7" d="M7 13L15 4L24 12L15 8ZM10 17H14V18H10ZM18 17H22V18H18Z"/><path fill="#07051077" d="M16 2L25 8L28 29L24 26L22 12Z"/>',
+ '<path fill="currentColor" d="M1 7L10 3L16 9L22 3L31 7L29 16L24 14L26 30H6L8 14L3 16Z"/><path fill="#0007" d="M3 9L10 6L16 14L23 7L28 9L21 11L17 23L23 29H10L14 23L10 11Z"/><path fill="#e1bb74" d="M9 4L16 11L23 4L16 15ZM7 18H25V21H7Z"/>',
+ '<ellipse cx="16" cy="19" rx="11" ry="10" stroke="#906030" stroke-width="4" fill="none"/><ellipse cx="16" cy="19" rx="11" ry="10" stroke="#ffdf8c" stroke-width="2" fill="none"/><path fill="currentColor" stroke="#ac7d4a" stroke-width="2" d="M9 6L16 1L23 6L16 14Z"/><path fill="white" d="M11 6L16 3L14 7Z"/>',
+ '<path fill="#b49462" d="M11 1H21V8H11Z"/><path fill="#462528" d="M10 5H22V9H10Z"/><path fill="currentColor" stroke="#eac197" stroke-width="1.5" d="M12 9H20V13L26 18V26L21 30H11L6 26V18L12 13Z"/><path fill="#35060f99" d="M7 21L15 24L21 22L24 17L25 25L21 29H11L7 25Z"/><path fill="#ffe7bc" d="M10 6H22V8H10ZM13 10H15V15L10 20V23H8V18Z"/><path fill="#fff4e5" d="M16 16L18 21L22 22L18 23L16 27L14 23L11 22L14 21Z"/>',
+ '<path fill="currentColor" d="M16 0L20 12L31 16L20 20L16 32L12 20L1 16L12 12Z"/><path fill="white" d="M16 8L18 14L24 16L18 18L16 24L14 18L8 16L14 14ZM25 2H27V8H25ZM23 4H29V6H23Z"/>',
+ '<circle stroke="currentColor" stroke-width="4" fill="none" cx="23" cy="8" r="6"/><path fill="#ffe9a8" d="M19 11L21 13L5 30L1 27L7 20L11 23L13 21L10 18L13 15L16 17Z"/>',
+ '<path fill="#ae2516" d="M14 1Q36 17 23 29L10 30Q-3 21 9 10L11 17Q18 14 14 1"/><path fill="currentColor" d="M18 10Q30 24 18 30H11Q4 24 13 18L14 21Z"/><path fill="#fff2b0" d="M18 19L22 27L17 30L12 27Z"/>',
+ '<path fill="currentColor" d="M2 26L20 4H30L21 17H16L21 11L10 23ZM8 30L25 15L16 27ZM1 19L9 6H14Z"/><path fill="white" d="M3 25L22 6L29 4Z"/>',
+ '<path stroke="currentColor" stroke-width="2" fill="none" d="M16 2L29 16L16 30L3 16ZM6 6H26V26H6Z"/><path fill="#fff3cd" d="M16 8L21 16L16 24L11 16Z"/>',
+ '<path fill="#af8863" d="M11 1H21V6H11Z"/><path fill="#431127" stroke="#fff1df" d="M10 6H22V9H21V26L16 31L11 26V9H10Z"/><path fill="currentColor" d="M12 14L20 12V25L16 29L12 25Z"/><path fill="#ffb5a9" d="M12 9H14V24H12ZM15 15L20 12V15Z"/><path fill="#efb566" d="M9 5H23V8H9ZM10 24H22V26H10Z"/><path fill="#fff6e3" d="M11 5H17V6H11ZM17 19H19V21H17Z"/>',
+ '<path fill="#527139" stroke="#cec18c" d="M13 21L3 15L1 5L10 8L14 17L15 7L22 1L23 10L18 17L26 12L31 12L27 21L17 23L13 28Z"/><path fill="#b9cf6c" d="M3 7L10 10L12 16ZM16 10L21 3L18 14ZM17 21L29 14L26 19Z"/><path fill="#faeeb6" d="M11 31L14 22L5 10L15 19L19 7L17 19L26 16L16 22L13 31Z"/><path fill="#ad3132" d="M8 19H13V24H8ZM16 23H21V28H16Z"/><path fill="#ffb28d" d="M8 19H10V21H8ZM16 23H18V25H16Z"/>'
 ]
-function icon(i,color){return '<svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path fill-rule="evenodd" fill="'+color+'" d="'+paths[i]+'"/></svg>'}
+function icon(i,color){return '<svg class="icon" viewBox="0 0 32 32" style="color:'+color+'" aria-hidden="true">'+symbols[i]+'</svg>'}
 const skills=[['Рассечение',0,'#ffb295',6],['Искра',6,'#a5cbff',8],['Заслон',1,'#e1c798',5],['Пламя',8,'#ff8560',12],['Рывок',9,'#b8e4cf',4],['Печать',10,'#c7ade8',9]]
 let sequence=[],from=null
 let current=0,pick=0,mode='fight',held=false,opened=false,pressTimer,noticeTimer,last=-Infinity,delta=0,hot=0
 function drawBar(){
   $('hot').innerHTML=Array.from({length:9},(_,i)=>'<span class="cell '+(i===hot?'selected':'')+'">'+
-    (i===0?icon(0,'#ebe2cd'):i===1?icon(5,'#c95157')+'<sub>3</sub>':i+1)+'</span>').join('')
+    (i===0?icon(0,'#ebe2cd'):i===1?icon(6,'#a5cbff'):i+1)+'</span>').join('')
 }
 function dial(el,rows,active){
   let [name,num,color,cost]=rows[active]
@@ -237,7 +387,7 @@ function drawRing(){
 function reveal(){
   if(!held)return
   opened=true
-  wheel.hidden=false
+  wheel.hidden=false;position(saved)
   $('help').textContent='Крути колесо. Отпусти, чтобы запомнить. Следующее короткое нажатие применит навык.'
 }
 function begin(){
@@ -282,7 +432,7 @@ $('try').onpointercancel=()=>end(true)
 addEventListener('blur',()=>end(true))
 function back(){
   if(held)end(true)
-  else if(mode==='hero'&&(!$('order').hidden||slot!==null))showAll()
+  else if(mode==='hero'&&(!$('order').hidden||slot!==null||choosingSupply))showAll()
   else if(mode==='edit')$('cancel').click()
   else page('fight')
 }
@@ -292,22 +442,40 @@ scene.oncontextmenu=e=>{
 addEventListener('keydown',e=>{
   if(e.repeat||e.ctrlKey||e.altKey||e.metaKey)return
   if(e.code==='KeyZ')begin()
+  if(e.code==='KeyG'){
+    if(mode==='fight'&&!held)takeSupply()
+    else if(mode==='hero'&&!$('cols').hidden)choosingSupply?showAll():chooseSupply(supply)
+  }
   if(e.code==='KeyB'&&!held&&mode!=='edit')page(mode==='hero'?'fight':'hero')
   if(e.code==='KeyV'&&!held&&mode!=='edit'){page('hero');editOrder()}
   if(e.code==='Escape')back()
 })
 addEventListener('keyup',e=>{if(e.code==='KeyZ')end()})
-$('flask').innerHTML=icon(5,'#c9ce84')+' G　× 3'
 drawBar();drawRing()
 
-const initial={vitals:[25,25],souls:[836,25],flask:[25,480],hot:[310,491],enemy:[424,106],rear:[479,438],quick:[553,297],wheel:[163,143]}
+// Store each widget by its anchor, so resizing the HUD doesn't shift the hotbar off centre.
+const initial={vitals:[25,25],souls:[974,524],flask:[25,535],hot:[500,541],enemy:[500,152],rear:[500,444],quick:[563,302],wheel:[297,278]}
+const anchors={vitals:[0,0],souls:[1,1],flask:[0,1],hot:[.5,1],enemy:[.5,1],rear:[.5,.5],quick:[0,.5],wheel:[.5,.5]}
 let saved=structuredClone(initial),draft,drag
+const clamp=(n,max)=>Math.round(Math.max(6,Math.min(max-6,n)))
 function position(layout){
   for(let id in layout){
-    $(id).style.left=layout[id][0]+'px'
-    $(id).style.top=layout[id][1]+'px'
+    const el=$(id),[ax,ay]=anchors[id],[x,y]=layout[id]
+    const w=el.offsetWidth*zoom,h=el.offsetHeight*zoom
+    el.style.left=clamp(x-ax*w,1000-w)+'px'
+    el.style.top=clamp(y-ay*h,560-h)+'px'
   }
 }
+function sizes(){
+  resize()
+  zoom=Number($('hudSize').value)
+  hud.style.setProperty('--zoom',zoom)
+  scene.style.setProperty('--bookZoom',$('menuSize').value)
+  scene.classList.toggle('small',scale<.8)
+  position(draft||saved)
+}
+$('hudSize').onchange=$('menuSize').onchange=sizes
+addEventListener('resize',sizes)
 hud.onpointerdown=e=>{
   if(mode!=='edit'||e.button!==0)return
   const el=e.target.closest('#hud>div')
@@ -318,8 +486,8 @@ hud.onpointerdown=e=>{
 hud.onpointermove=e=>{
   if(!drag||mode!=='edit')return
   let {el,x,y,a,b}=drag
-  const clamp=(n,max)=>Math.round(Math.max(6,Math.min(max-6,n)))
-  draft[el.id]=[clamp(a+(e.clientX-x)/scale,1000-el.offsetWidth),clamp(b+(e.clientY-y)/scale,560-el.offsetHeight)]
+  const [ax,ay]=anchors[el.id],w=el.offsetWidth*zoom,h=el.offsetHeight*zoom
+  draft[el.id]=[clamp(a+(e.clientX-x)/scale,1000-w)+ax*w,clamp(b+(e.clientY-y)/scale,560-h)+ay*h]
   position(draft)
 }
 hud.onpointerup=hud.onpointercancel=()=>drag=null
@@ -335,18 +503,70 @@ const items=[
  ['Медное кольцо',4,1,0,0],['Короткий меч',0,13,0,7],['Сабля',0,11,0,13],
  ['Башенный щит',1,0,9,-6],['Шлем',2,0,5,-2],['Дублет',3,0,6,-2],
  ['Кольцо ветра',4,0,0,4],['Кольцо пепла',4,3,0,-1],
- ['Пузырёк крови',5,0,0,0,'Восстанавливает здоровье.'],['Осколок',6,0,0,0,'Материал.'],['Старый ключ',7,0,0,0,'Ключевой предмет.']
+ ['Пузырёк крови',5,0,0,0,'Восстанавливает 30% ХП. Из общей сумки.'],['Осколок',6,0,0,0,'Материал.'],['Старый ключ',7,0,0,0,'Ключевой предмет.'],
+ ['Травяная фляга',5,0,0,0,'50% ХП. Личные заряды, пополняются у костра.'],
+ ['Растение от яда',5,0,0,0,'Исцеляет яд. Из общей сумки.']
 ]
 let gear=[0,1,2,3,4,null,null,null],slot=null,filter=0
 const type=i=>Math.min(i,4)
 function artwork(id){
   const k=items[id][1]
-  const shades={5:'#9dbed0',6:'#efa674',7:'#aebacc',8:'#967f70',9:'#b0604c',10:'#a8dcca',11:'#ff8361'}
-  return icon(k,shades[id]||colors[k])
+  const shades={15:'#f2a32e',5:'#9dbed0',6:'#efa674',7:'#aebacc',8:'#967f70',9:'#b0604c',10:'#a8dcca',11:'#ff8361'}
+  return icon(id===12?11:id===16?12:k,shades[id]||colors[k])
 }
 function cell(id,txt,kind){
-  return '<button class="cell" aria-label="'+txt+'">'+(id===null?'<span style="opacity:.32">'+icon(kind,colors[kind])+'</span>':artwork(id)+(id===12?'<sub>3</sub>':''))+'</button>'
+  return '<button class="cell" aria-label="'+txt+'">'+(id===null?'<span style="opacity:.32">'+icon(kind,colors[kind])+'</span>':artwork(id)+(id in stock?'<sub>'+stock[id]+'</sub>':''))+'</button>'
 }
+// The mock slot is a reference. A swap never moves stock between the two pools.
+const supplies=[
+  {id:15,short:'Фляга',count:2},
+  {id:12,short:'Пузырёк',count:3},
+  {id:16,short:'От яда',count:1}
+]
+const stock=Object.fromEntries(supplies.map(x=>[x.id,x.count]))
+let supply=15,choosingSupply=false
+function drawPocket(){
+  const {short}=supplies.find(x=>x.id===supply)
+  const count=stock[supply]
+  $('flask').innerHTML='<span class="cell">'+artwork(supply)+'</span><b>'+short+'<small>G　× '+count+'</small></b>'
+  $('pocket').innerHTML='<strong>G</strong>'+artwork(supply)+short+'　× '+count
+  $('pocket').title='Сменить расходник'
+}
+function takeSupply(){
+  clearTimeout(noticeTimer)
+  const name=items[supply][0]
+  if(stock[supply]>0){
+    stock[supply]--
+    $('notice').textContent=name+'　−1'
+  }else $('notice').textContent=name+' · запас исчерпан'
+  drawPocket()
+  $('notice').hidden=false
+  noticeTimer=setTimeout(()=>$('notice').hidden=true,1200)
+}
+function chooseSupply(id){
+  slot=null;filter=0;drawBook()
+  choosingSupply=true
+  $('bagTitle').textContent='Быстрый слот G'
+  $('bag').replaceChildren()
+  $('filters').innerHTML='<button>← К сумке</button>'
+  $('filters').firstChild.onclick=showAll
+  for(const {id:key} of supplies){
+    $('bag').insertAdjacentHTML('beforeend',cell(key,items[key][0]))
+    const el=$('bag').lastChild
+    el.classList.toggle('on',key===supply)
+    if(key===supply)el.insertAdjacentHTML('beforeend','<span class="assigned">G</span>')
+    el.onmouseenter=el.onfocus=()=>describe(key,key===supply?'Назначено на G':'Для быстрого слота')
+    el.onclick=()=>{
+      supply=key
+      showAll()
+      describe(key,'Назначено на G')
+    }
+  }
+  describe(id,id===supply?'Назначено на G':'Для быстрого слота')
+  $('hint').textContent='Щелчок назначит предмет на G без расхода.'
+}
+$('pocket').onclick=()=>chooseSupply(supply)
+
 function totals(set){
   return [10,5,50].map((n,k)=>n+set.reduce((s,id)=>s+(id===null?0:items[id][k+2]),0))
 }
@@ -368,6 +588,7 @@ function describe(id,loc,preview=false){
     html+='<p>Свойства предмета</p>'
     labels.forEach((s,i)=>{const v=item[2+i];if(v)html+='<div class="row">'+s+'<b>'+(v>0?'+':'')+v+'</b></div>'})
   }else html+='<p>Нажми на ячейку, чтобы увидеть подходящие вещи.</p>'
+  if(id in stock)html+='<div class="row">Осталось<b>'+stock[id]+'</b></div>'
   $('desc').innerHTML=html
 }
 function tab(items){
@@ -410,6 +631,8 @@ $('skillsTab').onclick=editOrder
 function showAll(){tab(true);slot=null;filter=0;drawBook()}
 function exchange(id){gear[slot]=id;showAll()}
 function drawBook(){
+  choosingSupply=false
+  drawPocket()
   const all=slot===null
   $('gear').innerHTML=gear.map((id,i)=>cell(id,slots[i],type(i))).join('')
   Array.from($('gear').children).forEach((b,i)=>{
@@ -429,6 +652,7 @@ function drawBook(){
     b.onmouseenter=b.onfocus=()=>describe(id,all?'В сумке':slots[slot],!all)
     b.onclick=()=>{
       if(!all)return exchange(id)
+      if(id in stock){chooseSupply(id);return}
       describe(id,'В сумке')
       Array.from($('gear').children).forEach((el,k)=>el.classList.toggle('on',type(k)===item[1]))
     }
@@ -446,11 +670,11 @@ function drawBook(){
       b.onmouseleave=()=>{ if(b.textContent!=='Снять')drawBook() }
     }
   }
-  $('hint').textContent=all?'Наведи на вещь. Для замены нажми на ячейку героя.':'Наведи для сравнения. Щелчок по новой вещи заменит старую.'
+  $('hint').textContent=all?'Нажми на ячейку героя для замены или на G для выбора расходника.':'Наведи для сравнения. Щелчок по новой вещи заменит старую.'
 }
 function help(){
-  $('help').textContent=mode==='hero'?'B — вещи. V — расставить навыки в кольце. Изменения действуют до перезагрузки.':mode==='edit'?'Перетащи плашки. Раскладка действует до перезагрузки страницы.':
-    'Зажми Z и крути колесо. Отпусти для выбора. Коротко нажми Z для применения.'
+  $('help').textContent=mode==='hero'?'B — вещи. V — порядок навыков. Изменения действуют до перезагрузки.':mode==='edit'?'Перетащи плашки. Раскладка действует до перезагрузки страницы.':
+    'Зажми Z и крути колесо. Нажми Z для применения. G — расходник.'
 }
 function page(next){
   end(true);mode=next;drag=null
@@ -464,6 +688,6 @@ function page(next){
   help()
 }
 document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>page(b.dataset.page))
-page('fight')
+sizes();drawPocket();page('fight')
 </script>
 </html>
