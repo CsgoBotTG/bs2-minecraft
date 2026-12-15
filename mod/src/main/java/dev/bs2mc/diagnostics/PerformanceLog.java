@@ -85,6 +85,13 @@ public final class PerformanceLog {
         return bytes < 0 ? -1 : bytes / (1024 * 1024);
     }
 
+    /** Only Minecraft's automatic timestamp and the fixed DevShot labels may enter a shareable log. */
+    public static String screenshotTag(String filename) {
+        if (filename.matches("(?:[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}\\.[0-9]{2}\\.[0-9]{2}(?:_[0-9]{1,6})?"
+                + "|bs2mc_(?:front|side|step_[0-9]{1,6}))\\.png")) return filename.substring(0, filename.length() - 4);
+        return "custom";
+    }
+
     private static String safe(String value) {
         if (value == null) return "unknown";
         return value.replaceAll("[^A-Za-z0-9 ._()+/-]", "_");

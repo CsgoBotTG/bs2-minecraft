@@ -17,6 +17,7 @@ import net.minecraft.resources.Identifier;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RenderFrameEvent;
+import net.neoforged.neoforge.client.event.ScreenshotEvent;
 import net.neoforged.neoforge.client.event.TextureAtlasStitchedEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.GameShuttingDownEvent;
@@ -42,6 +43,7 @@ final class ClientDiagnostics {
     private static boolean menuSeen, loadingSeen, worldSeen, gpuSeen;
     private static long loadingUptime, sampleStart, previousFrame, longestFrame;
     private static long completeFrames, totalSlowFrames, worstFrame;
+    private static int screenshotNumber;
     private static int frames, under17Ms, under34Ms, slowFrames, rabbitForm, currentMap;
     private static volatile Stage stage = Stage.STARTUP;
     private static volatile long lastFrame, renderThreadId, serverThreadId;
@@ -63,10 +65,39 @@ final class ClientDiagnostics {
         bus.addListener((RenderFrameEvent.Pre event) -> beginFrame());
         bus.addListener((RenderFrameEvent.Post event) -> endFrame());
         bus.addListener((ClientTickEvent.Post event) -> checkLocationAndRabbit());
+        bus.addListener(ClientDiagnostics::screenshot);
         bus.addListener((GameShuttingDownEvent event) -> {
             watchdog.interrupt();
             PerformanceLog.record("client_summary", "title_seen=%s world_seen=%s gameplay_frames=%d slow_frames=%d worst_ms=%d",
                     menuSeen, worldSeen, completeFrames, totalSlowFrames, millis(worstFrame));
+        });
+    }
+
+    // NeoForge posts this after GPU readback, before PNG I/O. Never copy pixels or arbitrary filenames.
+    private static void screenshot(ScreenshotEvent event) {
+        String tag = PerformanceLog.screenshotTag(event.getScreenshotFile().getName());
+        int width = event.getImage().getWidth(), height = event.getImage().getHeight();
+        Minecraft mc = Minecraft.getInstance();
+        mc.execute(() -> {
+            var player = mc.player;
+            if (player == null || mc.level == null || mc.level.dimension() != MapWorld.WONDERLAND) return;
+            var map = ClientMaps.at(player.getBlockX(), player.getBlockZ());
+            if (map == null) return;
+            int id = ++screenshotNumber;
+            int x = map.cellX(player.getBlockX()), y = map.cellY(player.getBlockZ());
+            var server = mc.getSingleplayerServer();
+            PerformanceLog.record("shot", "id=%d tag=%s size=%dx%d stage=%s fps=%d map=%d cell=%d,%d "
+                            + "pos=%.2f,%.2f,%.2f yaw=%.1f pitch=%.1f host=%s",
+                    id, tag, width, height, stage, mc.getFps(), map.mapId(), x, y,
+                    player.getX() - map.ox(), player.getY() - map.oy(), player.getZ() - map.oz(),
+                    player.getYRot(), player.getXRot(), server != null);
+            if (server == null) return;
+            var uuid = player.getUUID();
+            var eye = player.getEyePosition();
+            var look = player.getViewVector(1.0F);
+            int mapId = map.mapId();
+            server.execute(() -> dev.bs2mc.story.StoryRunner.recordShotTarget(
+                    server.getPlayerList().getPlayer(uuid), id, mapId, x, y, eye, look));
         });
     }
 

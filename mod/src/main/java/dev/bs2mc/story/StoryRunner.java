@@ -1,6 +1,7 @@
 package dev.bs2mc.story;
 
 import com.mojang.logging.LogUtils;
+import dev.bs2mc.diagnostics.PerformanceLog;
 import dev.bs2mc.map.MapLayout;
 import dev.bs2mc.map.MapPlacements;
 import dev.bs2mc.map.MapWorld;
@@ -304,6 +305,29 @@ public final class StoryRunner {
 
     private record Found(int map, StoryData.Event event, StoryData.Page page) {}
 
+    /** Integrated server only. Reuse the captured ray without invoking the event or changing the hint. */
+    public static void recordShotTarget(ServerPlayer player, int id, int mapId, int x, int y, Vec3 eye, Vec3 look) {
+        if (!PerformanceLog.active()) return;
+        MapLayout map = player == null ? null : mapOf(player);
+        if (map == null || map.mapId() != mapId || map.cellX(player.getBlockX()) != x || map.cellY(player.getBlockZ()) != y) {
+            PerformanceLog.record("shot_target", "id=%d status=moved", id);
+            return;
+        }
+        var state = StoryState.get(player.level().getServer());
+        var found = facing(player, map, eye, look);
+        int action = found == null ? 0 : found.event.id();
+        int drawing = examineDrawing(mapId, action);
+        var entity = action == 0 ? null : MapEvents.live(mapId, drawing);
+        boolean visible = entity != null && !entity.sheet().isEmpty() && entity.opacity() > 0;
+        var fight = state.battle();
+        long running = current == null ? 0 : currentEvent;
+        PerformanceLog.record("shot_target", "id=%d status=sampled action=%d page=%d sprite=%d busy=%s "
+                        + "running_map=%d running_event=%d troop=%d v11=%d v38=%d god=%s",
+                id, action, found == null ? -1 : found.event.pages().indexOf(found.page), visible ? drawing : 0,
+                busy(), running >>> 32, (int) running, fight == null ? 0 : fight.troop(),
+                state.var(11), state.var(38), dev.bs2mc.combat.PlaytestMode.active(player));
+    }
+
     /**
      * What the examine key would start for {@code player}: what they look at. Each event near enough is a box standing
      * on its cell (its picture's size where it has one, else the cell up to head height); the one the view ray passes
@@ -312,10 +336,12 @@ public final class StoryRunner {
      */
     private static Found facing(ServerPlayer player) {
         MapLayout m = mapOf(player);
-        if (m == null) return null;
+        return m == null ? null : facing(player, m, player.getEyePosition(), player.getViewVector(1.0F));
+    }
+
+    private static Found facing(ServerPlayer player, MapLayout m, Vec3 eye, Vec3 look) {
         StoryState s = StoryState.get(player.level().getServer());
         int cx = m.cellX(player.getBlockX()), cy = m.cellY(player.getBlockZ());
-        Vec3 eye = player.getEyePosition(), look = player.getViewVector(1.0F);
         Found best = null, under = null;
         double bestScore = Double.MAX_VALUE;
         for (StoryData.Event e : StoryData.events(m.mapId())) {

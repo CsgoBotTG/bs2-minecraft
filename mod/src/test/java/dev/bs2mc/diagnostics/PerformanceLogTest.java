@@ -16,6 +16,15 @@ class PerformanceLogTest {
     @TempDir Path logs;
 
     @Test
+    void screenshotTagsKeepOnlyAutomaticNames() {
+        for (String tag : new String[]{"2026-12-15_08.51.23", "2026-12-15_08.51.23_2", "bs2mc_step_39", "bs2mc_front", "bs2mc_side"})
+            assertEquals(tag, PerformanceLog.screenshotTag(tag + ".png"));
+        for (String other : new String[]{"my-profile.png", "bs2mc_step_39\nleak.png", "/home/user/bs2mc_front.png",
+                "2026-12-15_08x51x23.png", "2026-12-15_08.51.23_alice.png", "bs2mc_step_39.png.bak"})
+            assertEquals("custom", PerformanceLog.screenshotTag(other));
+    }
+
+    @Test
     void appendsJvmAndRestrictedResourceDetailsToTheGradleRun() throws Exception {
         Path file = logs.resolve("bs2-performance-1797270000000-0123456789ab.log");
         Files.writeString(file, "gradle_settings\n");
