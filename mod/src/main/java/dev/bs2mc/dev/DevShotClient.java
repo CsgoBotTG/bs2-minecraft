@@ -192,6 +192,12 @@ public final class DevShotClient {
             case "map" -> {
                 if (map == null || map.mapId() != Integer.parseInt(args[1])) return;
             }
+            case "enemy" -> {
+                int id = Integer.parseInt(args[1]);
+                if (id <= 0) throw new IllegalArgumentException("Expected a positive enemy id");
+                if (mc.level.getEntitiesOfClass(dev.bs2mc.entity.Bs2Enemy.class, player.getBoundingBox().inflate(12),
+                        e -> e.isAlive() && e.enemyId() == id).isEmpty()) return;
+            }
             case "duel" -> {
                 if (duel == null) duel = new DevShotDuel(Integer.parseInt(args[1]));
                 if (!duel.tick(mc)) {

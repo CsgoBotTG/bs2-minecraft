@@ -308,6 +308,20 @@ final class StoryBattle implements Interpreter.Battle {
         return troopEvent != null && troopEvent.running() && troopEvent.awaiting();
     }
 
+    boolean doorAllowed() {
+        return result < 0 && canEscape && !boss && wipesAtStart == wipes && !PartyDeath.wipePending()
+                && (troopEvent == null || !troopEvent.running()) && !unloaded()
+                && enemies.stream().anyMatch(e -> e.isAlive() && !e.isRemoved());
+    }
+
+    /** Let the waiting 301 consume the same outcome as a distance escape. */
+    boolean leaveThroughDoor() {
+        if (!doorAllowed()) return false;
+        result = 1;
+        end();
+        return true;
+    }
+
     @Override
     public int result() {
         if (result >= 0) return result;

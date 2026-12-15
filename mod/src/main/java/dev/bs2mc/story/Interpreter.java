@@ -193,6 +193,11 @@ public final class Interpreter {
         return this;
     }
 
+    /** A door may only interrupt a live, escapable field encounter, never a message or route. */
+    StoryBattle fieldBattle() {
+        return !awaiting() && routeDone == null && battle instanceof StoryBattle b && b.doorAllowed() ? b : null;
+    }
+
     private Battle battle;
     private java.util.function.BooleanSupplier routeDone;
     /** What {@link #routeDone} waits for is a screen the player answers (a shop, the travel list): never cut short. */

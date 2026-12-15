@@ -17,12 +17,12 @@ resume=
 case ${1:-} in
   --meadow) meadow=true; shift ;;
   --cheshire) meadow=true; cheshire=true; shift ;;
-  --intro|--room|--room-fast|--arena|--fog|--rematch|--boss|--lutwidge|--nod|--library) resume=${1#--}; shift ;;
+  --intro|--room|--room-fast|--escape|--arena|--fog|--rematch|--boss|--lutwidge|--nod|--library) resume=${1#--}; shift ;;
   --reload) reload=true; shift ;;
 esac
 verify=false
 if [[ ${1:-} == --verify ]]; then
-  [[ $# == 2 && -d $2 ]] || { echo "usage: $0 [--meadow|--cheshire|--intro|--room|--room-fast|--arena|--fog|--rematch|--boss|--lutwidge|--nod|--library|--reload] --verify LOG_DIR" >&2; exit 2; }
+  [[ $# == 2 && -d $2 ]] || { echo "usage: $0 [--meadow|--cheshire|--intro|--room|--room-fast|--escape|--arena|--fog|--rematch|--boss|--lutwidge|--nod|--library|--reload] --verify LOG_DIR" >&2; exit 2; }
   logs=$2
   verify=true
 else
@@ -54,6 +54,32 @@ run_stage() {
   require_line 'devShot: done, closing'
   require_line 'BUILD SUCCESSFUL'
 }
+
+if [[ $resume == escape ]]; then
+  # Restore a disposable copy of --intro. Wait for the real patrol before moving.
+  play='cmd bs2 enter 51 38 34;map 51;wait 45;look 180 5;enemy 3;shot;walk 31;map 54;wait 75;shot;cmd bs2 story;cmd bs2 hero;wait 15;look 0 8;walk 8;map 51;wait 85;shot;cmd bs2 story;cmd bs2 hero;wait 20;stop'
+  run_stage escape -1 -PshotSideTick=1150 "-PshotPlay=$play"
+  # Check the whole sequence, including repeats, rather than matching isolated lines.
+  awk '
+    function step(n) { if (++pos != n) bad=1 }
+    /BS2: party to map 51 cell 38,34$/ { step(1) }
+    /BS2 story: map 51 event 15 \(/ { step(2) }
+    /BS2 story: battle with troop / { if (!/troop 3 \(/) bad=1; step(3) }
+    /BS2 story: escaped map / { if (!/escaped map 51 event 15 through door 20 to map 54$/) bad=1; step(4) }
+    /BS2 story: map 51 event 20 \(/ { step(5) }
+    /BS2: party to map 54 cell 10,19$/ { step(6) }
+    /\[CHAT\] BS2: no story event runs$/ { step(pos == 6 ? 7 : 11) }
+    /\[CHAT\] (Hero: actor|Герой: актёр)/ {
+      if (!/(Hero: actor 3, Lv 1 \(EXP 0\), souls 1000;|Герой: актёр 3, ур. 1 \(опыт 0\), души 1000;)/) bad=1
+      step(pos == 7 ? 8 : 12)
+    }
+    /BS2 story: map 54 event 3 \(/ { step(9) }
+    /BS2: party to map 51 cell 38,30$/ { step(10) }
+    END { exit (bad || pos != 12) }
+  ' "$log" || { echo "Wrong escape, return or rewards in $log" >&2; exit 1; }
+  echo 'Opening escape passed'
+  exit 0
+fi
 
 if [[ $resume == rematch ]]; then
   # Use a fresh world and the original e22/e23. Stop on the battle, rejoin, force defeat and let CE11 complete.

@@ -105,3 +105,33 @@ for change in '/action 40/d' '/event 9 (repeat)/d' 's/x1/x2/' '/item 68 x1/d; /i
   if verify_room; then echo "Accepted broken room log: $change" >&2; exit 1; fi
 done
 echo 'Room log checks passed'
+
+# Missing, duplicated and misplaced escape markers must fail without a client.
+cat > baseline <<'LOG'
+BS2: party to map 51 cell 38,34
+BS2 story: map 51 event 15 (patrol)
+BS2 story: battle with troop 3 (knight)
+BS2 story: escaped map 51 event 15 through door 20 to map 54
+BS2 story: map 51 event 20 (door)
+BS2: party to map 54 cell 10,19
+[CHAT] BS2: no story event runs
+[CHAT] Hero: actor 3, Lv 1 (EXP 0), souls 1000;
+BS2 story: map 54 event 3 (door)
+BS2: party to map 51 cell 38,30
+[CHAT] BS2: no story event runs
+[CHAT] Hero: actor 3, Lv 1 (EXP 0), souls 1000;
+devShot: done, closing
+BUILD SUCCESSFUL
+LOG
+
+verify_escape() {
+  tools/dev/check-opening.sh --escape --verify . >result 2>&1
+}
+cp baseline escape.log
+verify_escape || { cat result; exit 1; }
+for change in '/event 15 (/d' '/troop 3/p' '/escaped map/d' '/event 20 (/p' '/map 54 cell/p' '/event 3 (/d' \
+              '/38,30/d' '/no story/p' '8s/1000/1048/' '12s/EXP 0/EXP 1/' '4{h;d;};5G'; do
+  sed "$change" baseline >escape.log
+  if verify_escape; then echo "Accepted broken escape log: $change" >&2; exit 1; fi
+done
+echo 'Escape log checks passed'

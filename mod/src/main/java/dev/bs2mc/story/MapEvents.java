@@ -4,6 +4,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.bs2mc.Bs2Mc;
+import dev.bs2mc.diagnostics.PerformanceLog;
 import dev.bs2mc.entity.MapEventEntity;
 import dev.bs2mc.map.MapBuilder;
 import dev.bs2mc.map.MapLayout;
@@ -48,6 +49,8 @@ public final class MapEvents {
         LIVE.clear();
         LIGHTS.clear();
         NOTICED.clear();
+        blockedBy = null;
+        blockedSymbols.clear();
         partyMaps = Set.of();
         EventMotion.reset();
     }
@@ -201,6 +204,9 @@ public final class MapEvents {
     private record Notice(java.util.UUID player, int left) {}
 
     private static final Map<Long, Notice> NOTICED = new HashMap<>();
+    // Diagnostics only. One sample per visible contender per encounter, never a new notice.
+    private static BattleCheckpoint blockedBy;
+    private static final Set<Long> blockedSymbols = new HashSet<>();
 
     /**
      * The roaming monsters of map {@code m} (Symbols): they wander or stand as their setting says; one that a player comes
@@ -209,6 +215,11 @@ public final class MapEvents {
      */
     private static void symbols(ServerLevel level, MapLayout m, StoryState state) {
         int mapId = m.mapId();
+        BattleCheckpoint active = PerformanceLog.active() ? state.battle() : null;
+        if (blockedBy != active) {
+            blockedBy = active;
+            blockedSymbols.clear();
+        }
         for (Place pl : places(mapId)) {
             StoryData.Event e = StoryData.event(mapId, pl.id());
             if (e == null) continue;
@@ -233,7 +244,9 @@ public final class MapEvents {
                 continue;
             }
             EventMotion.wander(mapId, e.id(), set.speedBefore(), set.idleMode() == 0 ? Math.max(1, set.freqBefore()) : 0);
-            if (StoryRunner.busy()) continue;
+            boolean busy = StoryRunner.busy();
+            if (busy && (active == null || active.arena() != mapId || active.map() != mapId
+                    || active.event() == e.id() || blockedSymbols.contains(key))) continue;
             for (ServerPlayer p : level.players()) {
                 if (p.isSpectator() || !p.isAlive() || !m.covers(p.getBlockX(), p.getBlockZ())) continue;
                 int px = m.cellX(p.getBlockX()), py = m.cellY(p.getBlockZ());
@@ -242,6 +255,14 @@ public final class MapEvents {
                 net.minecraft.world.phys.Vec3 from = ent.position().add(0, 1.2, 0);
                 if (level.clip(new net.minecraft.world.level.ClipContext(from, p.getEyePosition(), net.minecraft.world.level.ClipContext.Block.OUTLINE,
                         net.minecraft.world.level.ClipContext.Fluid.NONE, ent)).getType() != net.minecraft.world.phys.HitResult.Type.MISS) continue;
+                if (busy) {
+                    blockedSymbols.add(key);
+                    PerformanceLog.record("symbol_blocked",
+                            "map=%d event=%d cell=%d,%d player_cell=%d,%d steps=%d range=%d active=%d troop=%d tick=%d",
+                            mapId, e.id(), st.cellX(), st.cellY(), px, py, steps, p.isSprinting() ? set.dashRange() : set.range(),
+                            active.event(), active.troop(), level.getServer().getTickCount());
+                    break;
+                }
                 EventMotion.lock(mapId, e.id(), new int[] {px, py});
                 if (set.balloon() > 0) {
                     ent.balloon(set.balloon());

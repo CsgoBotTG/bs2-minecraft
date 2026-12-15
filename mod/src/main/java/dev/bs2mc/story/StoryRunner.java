@@ -51,6 +51,8 @@ public final class StoryRunner {
     private static int abyssFallStarted = -1;
     /** Autoruns that ran and changed nothing, with the story's version then: not again until something changes. */
     private static final Set<String> spent = new HashSet<>();
+    // Battle movement must not consume normal touch events when the interpreter becomes free.
+    private static final Map<UUID, Long> battleCell = new HashMap<>();
     private static final Map<UUID, Long> lastCell = new HashMap<>();
     // One attempted step, even if the client sends another position inside the barrier during the prompt.
     private static final Map<UUID, Long> blockedCell = new HashMap<>();
@@ -97,6 +99,7 @@ public final class StoryRunner {
         PlayerRoute.reset();
         currentEvent = 0;
         windowOpen = false;
+        battleCell.clear();
         current = null;
         runningWipe = null;
         PARALLEL_COMMONS.clear();
@@ -121,6 +124,7 @@ public final class StoryRunner {
     public static void leave(ServerPlayer player) {
         UUID id = player.getUUID();
         lastCell.remove(id);
+        battleCell.remove(id);
         blockedCell.remove(id);
         lastRegion.remove(id);
         lastBump.remove(id);
@@ -134,14 +138,72 @@ public final class StoryRunner {
     public static void talk(ServerPlayer player) {
         if (player.isSpectator()) return;
         if (busy()) {
-            if (current != null && current.fighting() && facing(player) != null)
-                player.sendSystemMessage(net.minecraft.network.chat.Component.translatable("hud.bs2mc.in_combat"), true);
+            if (current != null && current.fighting()) {
+                Found target = facing(player);
+                if (target != null && !escapeThrough(player, target))
+                    player.sendSystemMessage(net.minecraft.network.chat.Component.translatable("hud.bs2mc.in_combat"), true);
+            }
             return;
         }
         Found f = facing(player);
         if (f == null) return;
         if (Bonfires.is(f.event) && !canUseBonfire(player)) return;
         start(player.level().getServer(), player, f.map, f.event, f.page, null);
+    }
+
+    private static boolean fieldEncounter(int mapId) {
+        return current != null && current.mapId == mapId && current.eventId > 0 && !windowOpen
+                && pendingCommons.isEmpty() && current.fieldBattle() != null;
+    }
+
+    // Only the verified, straight-line 602 (set B, end) can complete synchronously here.
+    // The door then owns the interpreter. It runs its original routes, sounds and transfer.
+    private static boolean escapeThrough(ServerPlayer who, Found door) {
+        if (!canAnswer(who) || !fieldEncounter(door.map)) return false;
+        int destination = EscapeDoor.destination(door.page);
+        if (destination == 0 || destination == door.map) return false;
+        MinecraftServer server = who.level().getServer();
+        var story = StoryState.get(server);
+        var saved = story.battle();
+        if (saved == null || saved.frames().size() != 1 || saved.frames().getFirst().index() != 1
+                || saved.arena() != door.map || saved.map() != door.map || saved.event() != current.eventId)
+            return false;
+        var source = StoryData.event(door.map, saved.event());
+        var page = source == null ? null : story.page(door.map, source);
+        if (!EscapeDoor.ordinary(page) || source.pages().indexOf(page) != saved.source()
+                || page.list().get(1).i(1) != saved.troop()) return false;
+        // A missing export must not resolve the battle or spend a key.
+        var transfer = door.page.list().get(door.page.list().size() - 2);
+        try {
+            var arrival = MapWorld.ensure((ServerLevel) who.level(), destination);
+            int x = transfer.i(2), y = transfer.i(3);
+            if (!arrival.inside(x, y) || arrival.top(x, y) == MapLayout.NO_TOP) return false;
+        } catch (IOException ex) {
+            LOGGER.warn("BS2 story: cannot prepare door to map {}", destination);
+            return false;
+        }
+        var fight = current.fieldBattle();
+        if (fight == null || !fight.leaveThroughDoor()) return false;
+        current.tick();
+        if (current.running()) return true; // never replace an unfinished interpreter
+        finishCurrent(server, story);
+        if (!story.self(door.map, saved.event(), "B") || story.page(door.map, door.event) != door.page) return true;
+        LOGGER.info("BS2 story: escaped map {} event {} through door {} to map {}", door.map, saved.event(), door.event.id(), destination);
+        start(server, who, door.map, door.event, door.page, null);
+        return true;
+    }
+
+    /** A player can cross into a door cell by momentum before bump detects a standstill. */
+    public static void fieldTouch(ServerPlayer who, MapLayout map, int x, int y) {
+        if (current == null || current.mapId != map.mapId() || !canAnswer(who)) return;
+        var key = cellKey(map, x, y);
+        UUID id = who.getUUID();
+        Long previous = battleCell.getOrDefault(id, lastCell.get(id));
+        if (previous != null && previous == key) return;
+        if (!fieldEncounter(map.mapId())) return;
+        battleCell.put(id, key);
+        var target = find(map.mapId(), StoryState.get(who.level().getServer()), x, y, true);
+        if (target != null && EscapeDoor.destination(target.page) > 0) escapeThrough(who, target);
     }
 
     private static long cellKey(MapLayout map, int x, int y) {
@@ -238,7 +300,8 @@ public final class StoryRunner {
      * move them, a little ahead of where they stand; at most once a second.
      */
     public static boolean bump(ServerPlayer player, MapLayout m) {
-        if (busy()) return false;
+        boolean fighting = busy();
+        if (fighting && !fieldEncounter(m.mapId())) return false;
         var in = player.getLastClientInput();
         double fw = (in.forward() ? 1 : 0) - (in.backward() ? 1 : 0), side = (in.left() ? 1 : 0) - (in.right() ? 1 : 0);
         if (fw == 0 && side == 0) return false;
@@ -267,6 +330,10 @@ public final class StoryRunner {
             if (!at(m.mapId(), e, x, y)) continue;
             StoryData.Page p = s.page(m.mapId(), e);
             if (EventMotion.contact(m.mapId(), e, p) != EventMotion.Contact.BUMP || empty(p)) continue;
+            if (fighting) {
+                lastBump.put(player.getUUID(), now);
+                return escapeThrough(player, new Found(m.mapId(), e, p));
+            }
             long cell = cellKey(m, x, y);
             Long blocked = blockedCell.put(player.getUUID(), cell);
             if (blocked != null && blocked == cell) return false;
@@ -607,6 +674,7 @@ public final class StoryRunner {
     public static void tick(MinecraftServer server) {
         if (StoryBattle.unloaded()) {
             StoryBattle.abandonAll();
+            battleCell.clear();
             current = null;
             runningWipe = null;
             currentEvent = 0;
@@ -682,16 +750,19 @@ public final class StoryRunner {
             windowOpen = false;
             sendAll(server, StoryPayload.closed());
         }
-        if (!current.running()) {
-            windowOpen = false;
-            StoryState s = StoryState.get(server);
-            if (autorunKey != null && s.version() == versionAtStart) spent.add(autorunKey + "@" + s.version());
-            if (current.skipped() > 0) LOGGER.debug("BS2 story: {} commands passed over (not ported yet)", current.skipped());
-            current = null;
-            shown = null;
-            EventMotion.unlockAll();
-            sendAll(server, StoryPayload.closed());
-        }
+        if (!current.running()) finishCurrent(server, story);
+    }
+
+    private static void finishCurrent(MinecraftServer server, StoryState s) {
+        windowOpen = false;
+        if (autorunKey != null && s.version() == versionAtStart) spent.add(autorunKey + "@" + s.version());
+        if (current.skipped() > 0) LOGGER.debug("BS2 story: {} commands passed over (not ported yet)", current.skipped());
+        battleCell.clear();
+        current = null;
+        currentEvent = 0;
+        shown = null;
+        EventMotion.unlockAll();
+        sendAll(server, StoryPayload.closed());
     }
 
     /** An autorun page on the party's map, or a common event whose switch is on, starts by itself. */
@@ -1048,6 +1119,7 @@ public final class StoryRunner {
         StoryBattle.abandonAll();
         StoryState.get(server).setBattle(null);
         StoryState.get(server).checkpointPrologue(null);
+        battleCell.clear();
         current = null;
         currentEvent = 0;
         owner = null;
