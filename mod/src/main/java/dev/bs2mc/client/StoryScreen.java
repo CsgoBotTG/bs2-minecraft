@@ -182,29 +182,22 @@ public class StoryScreen extends Screen {
             if (e.isEscape()) { send(0); return true; }                    // (the name offered)
             return super.keyPressed(e);
         }
+        var direction = MenuDirection.from(e);
         if (numberInput()) {
             long[] r = range();
-            if (e.isUp()) setNumber(number + 1);
-            else if (e.isDown()) setNumber(number - 1);
-            else if (e.isRight()) setNumber(e.hasShiftDown() ? r[1] : number + 100);
-            else if (e.isLeft()) setNumber(e.hasShiftDown() ? r[0] : number - 100);
-            else if (e.getDigit() != InputWithModifiers.NOT_DIGIT) setNumber(Math.min(number * 10 + e.getDigit(), Integer.MAX_VALUE));
+            if (e.getDigit() != InputWithModifiers.NOT_DIGIT) setNumber(Math.min(number * 10 + e.getDigit(), Integer.MAX_VALUE));
             else if (e.input() == 259) setNumber(number / 10);             // backspace
+            else if (direction != MenuDirection.NONE) setNumber(direction.number(number, e.hasShiftDown(), r[0], r[1]));
             else if (e.isSelection() || TalkKey.KEY.matches(e)) send((int) number);
             else if (e.isEscape()) send((int) r[0]);                        // (the least: "nothing" in the game's own uses)
             else return super.keyPressed(e);
             return true;
         }
         int n = msg.choices().size();
-        // Minecraft movement bindings are configurable; read their current keys so WASD and
-        // remapped layouts navigate the same way as the arrow keys.
-        var options = net.minecraft.client.Minecraft.getInstance().options;
-        if (n > 0 && options.keyUp.matches(e)) { selected = (selected + n - 1) % n; return true; }
-        if (n > 0 && options.keyDown.matches(e)) { selected = (selected + 1) % n; return true; }
-        if (n > 1 && options.keyLeft.matches(e)) { selected = (selected + n - 1) % n; return true; }
-        if (n > 1 && options.keyRight.matches(e)) { selected = (selected + 1) % n; return true; }
-        if (n > 0 && e.isUp()) { selected = (selected + n - 1) % n; return true; }
-        if (n > 0 && e.isDown()) { selected = (selected + 1) % n; return true; }
+        if (n > 0 && direction != MenuDirection.NONE) {
+            selected = Math.floorMod(selected + direction.step, n);
+            return true;
+        }
         if (e.isSelection() || TalkKey.KEY.matches(e)) { send(n > 0 ? selected : 0); return true; }
         if (e.isEscape()) {
             if (n == 0) send(0);

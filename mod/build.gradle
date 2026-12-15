@@ -72,6 +72,13 @@ neoForge {
             if (project.findProperty('shotPlay')) systemProperty 'bs2mc.devShotPlay', project.findProperty('shotPlay').toString()
             if (project.findProperty('shotDodgeBoss') == 'true') systemProperty 'bs2mc.devShotDodgeBoss', 'true'
             if (project.findProperty('shotAnswers')) systemProperty 'bs2mc.devShotAnswers', project.findProperty('shotAnswers').toString()
+            // Set the launch size directly: options.txt overrides may be ignored in a dev client.
+            if (project.hasProperty('shotSize')) {
+                def size = project.property('shotSize').toString()
+                if (!(size ==~ /[1-9][0-9]*x[1-9][0-9]*/)) throw new GradleException('Expected -PshotSize=WIDTHxHEIGHT')
+                def (width, height) = size.split('x')
+                programArguments.addAll '--width', width, '--height', height
+            }
             programArguments.addAll '--quickPlaySingleplayer', 'bs2shot'
         }
 

@@ -11,6 +11,7 @@ import dev.bs2mc.rpg.Menus;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.slf4j.Logger;
 
@@ -280,6 +281,27 @@ public final class StoryRunner {
         return !StoryData.events(mapId).isEmpty();
     }
 
+    private static final double EXAMINE_REACH = 3.6;
+
+    // Two conversations are on empty cells in front of the event that actually draws Cheshire.
+    static int examineDrawing(int map, int event) {
+        if (map == 51 && event == 95) return 59;
+        if (map == 2 && event == 47) return 46;
+        return event;
+    }
+
+    // 2/e46 faces south, four blocks up the facade. Limit approach along the street, then
+    // intersect the actual plane so a steep ray cannot select empty space below the drawing.
+    static double lutwidgeCatHit(Vec3 eye, Vec3 look, Vec3 base, float scale) {
+        if (look.z >= 0 || eye.z <= base.z) return -1;
+        double t = (base.z - eye.z) / look.z;
+        if (t * look.horizontalDistance() > EXAMINE_REACH) return -1;
+        // The down-facing 44 x 48 frame has ink from rows 13 through 41 (six clear rows below).
+        double pixel = scale / 16.0;
+        double x = eye.x + t * look.x - base.x, y = eye.y + t * look.y - base.y;
+        return Math.abs(x) <= 22 * pixel && y >= 6 * pixel && y <= 35 * pixel ? t : -1;
+    }
+
     private record Found(int map, StoryData.Event event, StoryData.Page page) {}
 
     /**
@@ -293,7 +315,7 @@ public final class StoryRunner {
         if (m == null) return null;
         StoryState s = StoryState.get(player.level().getServer());
         int cx = m.cellX(player.getBlockX()), cy = m.cellY(player.getBlockZ());
-        net.minecraft.world.phys.Vec3 eye = player.getEyePosition(), look = player.getViewVector(1.0F);
+        Vec3 eye = player.getEyePosition(), look = player.getViewVector(1.0F);
         Found best = null, under = null;
         double bestScore = Double.MAX_VALUE;
         for (StoryData.Event e : StoryData.events(m.mapId())) {
@@ -311,11 +333,17 @@ public final class StoryRunner {
             // underfoot: only while looking down at one's feet (not when looking up, or ahead at the floor far off)
             if (own && p.priority() != 1) { if (under == null && look.y < -0.75) under = new Found(m.mapId(), e, p); continue; }
             // the box: where its picture stands (or the cell), from its floor to its top
-            // 51/e95 holds the conversation, but e59 supplies Cheshire's drawing on the ledge.
-            // Raycast the drawing at the front of the wall, then execute the original event.
-            boolean cheshire = m.mapId() == 51 && e.id() == 95;
-            var ent = MapEvents.live(m.mapId(), cheshire ? 59 : e.id());
-            if (cheshire && (ent == null || ent.sheet().isEmpty() || ent.opacity() == 0)) continue;
+            int drawing = examineDrawing(m.mapId(), e.id());
+            var ent = MapEvents.live(m.mapId(), drawing);
+            if (drawing != e.id() && (ent == null || ent.sheet().isEmpty() || ent.opacity() == 0)) continue;
+            if (m.mapId() == 2 && e.id() == 47) {
+                double distance = lutwidgeCatHit(eye, look, ent.position(), ent.scale());
+                if (distance > 0 && distance * 0.1 < bestScore && clearView(player, eye, look, distance)) {
+                    bestScore = distance * 0.1;
+                    best = new Found(m.mapId(), e, p);
+                }
+                continue;
+            }
             double bx, bz, y0, y1, r;
             if (ent != null && !ent.sheet().isEmpty()) {
                 bx = ent.getX(); bz = ent.getZ();
@@ -324,7 +352,7 @@ public final class StoryRunner {
                 y0 = ent.getY() - 0.3;
                 y1 = ent.getY() + Math.max(1.2, Math.max(ent.getBbHeight(), 2.0 * ent.scale()));
                 r = 0.8;
-                if (cheshire) {
+                if (drawing != e.id()) {
                     // The drawing begins above the band's lower edge. Keep an approach from the path possible.
                     r = 1.12;
                     y0 = ent.getY() - 0.20;
@@ -343,7 +371,7 @@ public final class StoryRunner {
             }
             // nearest approach of the view ray to the box (sampled along the ray: short, a few dozen steps)
             double bestD = Double.MAX_VALUE, enter = -1;
-            for (double t = 0.3; t <= 3.6; t += 0.1) {
+            for (double t = 0.3; t <= EXAMINE_REACH; t += 0.1) {
                 double px = eye.x + look.x * t, py = eye.y + look.y * t, pz = eye.z + look.z * t;
                 double hx = Math.max(0, Math.hypot(px - bx, pz - bz) - r);
                 double hy = py < y0 ? y0 - py : py > y1 ? py - y1 : 0;
@@ -352,17 +380,20 @@ public final class StoryRunner {
                 if (enter < 0 && d <= 0.3) enter = t;
             }
             if (bestD > 0.3) continue;
-            // nothing solid between the eye and where the ray reaches it (a wall; a door set in a wall is reached at
-            // the wall's face, so up to a little before that)
-            net.minecraft.world.phys.Vec3 to = eye.add(look.scale(Math.max(0.0, enter - 0.35)));
-            var hit = player.level().clip(new net.minecraft.world.level.ClipContext(eye, to,
-                    net.minecraft.world.level.ClipContext.Block.OUTLINE, net.minecraft.world.level.ClipContext.Fluid.NONE, player));
-            if (hit.getType() != net.minecraft.world.phys.HitResult.Type.MISS
-                    && !(player.level().getBlockState(hit.getBlockPos()).getBlock() instanceof dev.bs2mc.block.BonfireBlock)) continue;
+            if (!clearView(player, eye, look, enter)) continue;
             double score = bestD * 4 + enter * 0.1;
             if (score < bestScore) { bestScore = score; best = new Found(m.mapId(), e, p); }
         }
         return best != null ? best : under;
+    }
+
+    private static boolean clearView(ServerPlayer player, Vec3 eye, Vec3 look, double enter) {
+        // Stop just short of the surface: a door in a wall is reached at its face.
+        Vec3 to = eye.add(look.scale(Math.max(0.0, enter - 0.35)));
+        var hit = player.level().clip(new net.minecraft.world.level.ClipContext(eye, to,
+                net.minecraft.world.level.ClipContext.Block.OUTLINE, net.minecraft.world.level.ClipContext.Fluid.NONE, player));
+        return hit.getType() == net.minecraft.world.phys.HitResult.Type.MISS
+                || player.level().getBlockState(hit.getBlockPos()).getBlock() instanceof dev.bs2mc.block.BonfireBlock;
     }
 
     private static Found find(int mapId, StoryState s, int x, int y, boolean ahead) {

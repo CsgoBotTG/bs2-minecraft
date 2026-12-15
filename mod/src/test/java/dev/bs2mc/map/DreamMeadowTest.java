@@ -62,6 +62,17 @@ class DreamMeadowTest {
     }
 
     @Test
+    void handBuiltTreeReplacesOnlyTheExpectedDrawingOnMap110() throws IOException {
+        withGame();
+        var map = StoryData.passage(110);
+        // DreamMeadow drops this entire layer, so new objects outside the tree also need review.
+        for (int y = 0; y < map.height(); y++) for (int x = 0; x < map.width(); x++) {
+            int expected = x >= 12 && x <= 19 && y >= 2 && y <= 12 ? 256 + 8 * (y - 2) + x - 12 : 0;
+            assertEquals(expected, map.data().get(x, y, 2), "Map110 layer 2 (" + x + "," + y + ")");
+        }
+    }
+
+    @Test
     void collapseChangesTheGroundWithoutWallsOrBlockingItsTriggers() throws IOException {
         withGame();
         int previous = 0;

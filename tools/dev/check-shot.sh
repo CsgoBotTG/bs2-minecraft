@@ -4,7 +4,7 @@ set -eu
 root=$(mktemp -d)
 trap 'rm -rf -- "$root"' EXIT
 mkdir -p "$root"/{tools/dev,bin,mod/run/gametestserver/gametestworld,mod/run/saves/bs2shot}
-cp "$(dirname "$0")/shot.sh" "$root/tools/dev/"
+cp "$(dirname "$0")"/{shot,check-opening}.sh "$root/tools/dev/"
 cd "$root"
 export PATH="$root/bin:$PATH" SHOT_LOG="$root/shot.log"
 template=mod/run/gametestserver/gametestworld
@@ -68,3 +68,40 @@ mv "$world" saved-world
 check 1 ok -1
 test ! -e mod/called
 echo 'shot.sh checks passed'
+
+# A combined room log must prove all three checkpoints in order. Never let
+# an item count from the last checkpoint satisfy the earlier search.
+cat > baseline <<'LOG'
+devShot: action 1/78 map at tick 170 map 1 cell 20,60
+BS2 story: map 1 event 6 (first)
+BS2 story: map 1 event 6 (second)
+BS2 story: map 1 event 6 (third)
+[CHAT] Hero: actor 3, Lv 1 (EXP 0), souls 1000;
+[CHAT] variable 6 = 2
+[CHAT] variable 38 = 100
+[CHAT] switch 27 = on
+devShot: action 40/78 map at tick 510 map 1 cell 20,54
+BS2 story: map 1 event 9 (decline)
+BS2 story: map 1 event 9 (accept)
+BS2 story: map 1 event 9 (repeat)
+[CHAT] BS2: item 68 x1
+[CHAT] variable 38 = 101
+devShot: action 60/78 map at tick 704 map 1 cell 22,55
+BS2: party to map 1 cell 15,43
+[CHAT] BS2: item 68 x0
+[CHAT] variable 38 = 101
+[CHAT] switch 515 = on
+devShot: done, closing
+BUILD SUCCESSFUL
+LOG
+
+verify_room() {
+  tools/dev/check-opening.sh --room-fast --verify . >result 2>&1
+}
+cp baseline room.log
+verify_room || { cat result; exit 1; }
+for change in '/action 40/d' '/event 9 (repeat)/d' 's/x1/x2/' '/item 68 x1/d; /item 68 x0/a [CHAT] BS2: item 68 x1' '/item 68 x1/p' '/party to map 1/p' '/switch 515/d' '/BUILD SUCCESSFUL/d'; do
+  sed "$change" baseline >room.log
+  if verify_room; then echo "Accepted broken room log: $change" >&2; exit 1; fi
+done
+echo 'Room log checks passed'

@@ -212,6 +212,14 @@ public final class DevShotClient {
                 net.neoforged.neoforge.client.network.ClientPacketDistributor.sendToServer(
                         new dev.bs2mc.net.MenuPickPayload(args[0], -2));
             }
+            case "key" -> {
+                // Send the physical key, not a row number, so rebinding bugs are visible.
+                if (mc.screen == null) return;
+                if (mc.screen instanceof dev.bs2mc.client.MenuScreen menu && menu.displayed() == picked) return;
+                var key = com.mojang.blaze3d.platform.InputConstants.getKey("key.keyboard." + args[1]);
+                if (!mc.screen.keyPressed(new net.minecraft.client.input.KeyEvent(key.getValue(), 0, 0)))
+                    throw playFailure(mc, "unhandled menu key " + args[1]);
+            }
             case "travel" -> {
                 if (!(mc.screen instanceof dev.bs2mc.client.TravelScreen screen)) return;
                 int key = switch (args[1]) {

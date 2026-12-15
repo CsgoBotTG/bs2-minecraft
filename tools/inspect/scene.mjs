@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const atlas = path.join(root, 'docs/reference/bs2-atlas');
 const usage = `node tools/inspect/scene.mjs
-  map 312 [39] | flag S884 [312] | flag V11 [CE]
+  map 312 [39] | focus 2 46,47 | flag S884 [312] | flag V11 [CE]
   in 2 | out 52 | calls 11 | battle 174 | sen 51 | region 97 | counter 9
   raw 312/e39p0 [0:33] | raw CE201 [256:259] | raw T174p0
   [--limit 20] [--offset 0]`;
@@ -30,11 +30,40 @@ function source(ref, span) {
   if (!(map || ce || troop) || (span && !/^\d+:\d+$/.test(span))) throw Error(usage);
   return {map, ce, troop};
 }
-async function raw(ref, span, offset, limit) {
-  const {map, ce, troop} = source(ref, span);
+async function gameSource() {
   const {loadMarshal, bytesToString} = await import('../../vendor/bs2vr/BLACKSOULS_VR/app/src/marshal.js');
   const dir = path.resolve(process.env.BS2_GAME_DIR || path.join(root,'gamedata'), 'Data');
   const read = n => loadMarshal(fs.readFileSync(path.join(dir, n + '.rvdata2')));
+  return {read, bytesToString};
+}
+// Keep the atlas and local source side by side when an interaction uses another event's drawing.
+async function focus(id, sub) {
+  const mapId = number(id);
+  if (!sub) throw Error(usage);
+  const ids = new Set(sub.split(',').map(number));
+  const {read, bytesToString} = await gameSource();
+  const map = read('Map' + String(mapId).padStart(3, '0'));
+  const atlasPages = new Map(rows('pages').filter(r => +r[0] === mapId).map(r => [r[1] + '/' + r[2], r]));
+  const result = [];
+  for (const id of ids) {
+    const event = map.events.get(id);
+    if (!event) throw Error('Unknown event ' + mapId + '/e' + id);
+    for (const [page, {graphic, list}] of event.pages.entries()) {
+      const row = atlasPages.get(id + '/' + page);
+      const ref = mapId + '/e' + id + 'p' + page;
+      const name = bytesToString(graphic.character_name);
+      const drawing = name ? name + '[' + graphic.character_index + ']' : graphic.tile_id ? 'tile ' + graphic.tile_id : '-';
+      const firstText = list.findIndex(c => c.code === 101);
+      result.push([ref, '(' + event.x + ',' + event.y + ')', drawing, 'dir=' + graphic.direction,
+        firstText < 0 ? '-' : '101@' + firstText, 'raw ' + ref + ' 0:' + (list.length - 1),
+        'atlas', ...(row ? [row[5], row[6], row.at(-1) || '-'] : ['MISSING'])]);
+    }
+  }
+  return result;
+}
+async function raw(ref, span, offset, limit) {
+  const {map, ce, troop} = source(ref, span);
+  const {read, bytesToString} = await gameSource();
   const event = map ? read('Map' + map[1].padStart(3,'0')).events.get(+map[2]) : null;
   const page = map ? event?.pages[+map[3]] : ce ? read('CommonEvents')[+ce[1]] : read('Troops')[+troop[1]]?.pages[+troop[2]];
   if (!page) throw Error('Unknown event/page ' + ref);
@@ -55,10 +84,12 @@ async function main() {
   const limit = option('--limit',20), offset = option('--offset',0);
   const [op, id, sub] = args;
   if (!op || op === '--help') return console.log(usage);
-  if (args.length > 3 || limit === 0 || (sub && !['raw','map','flag'].includes(op))) throw Error(usage);
+  if (args.length > 3 || limit === 0 || (sub && !['raw','map','focus','flag'].includes(op))) throw Error(usage);
   if (op === 'raw') return raw(id, sub, offset, limit);
-  const result = [];
-  if (op === 'flag') {
+  let result = [];
+  if (op === 'focus') {
+    result = await focus(id, sub);
+  } else if (op === 'flag') {
     if (!/^[SV]\d+$/i.test(id) || (sub && !/^(\d+|CE)$/i.test(sub))) throw Error(usage);
     const row = rows('flags').find(r => r[0] === id.toUpperCase());
     if (row) row.slice(1).forEach((refs, i) => {

@@ -18,7 +18,7 @@ import net.neoforged.neoforge.common.NeoForge;
 import org.lwjgl.glfw.GLFW;
 
 /**
- * A list menu from the server (dev.bs2mc.rpg.Menus): the game's shop, the hero's menu (B). Arrows / mouse to choose,
+ * A list menu from the server (dev.bs2mc.rpg.Menus): the game's shop, the hero's menu (B). Movement keys / arrows / mouse to choose,
  * Enter / click to pick (the list stays: the server sends it again as it changes), Esc to close. Under the list: the
  * line about the one chosen.
  */
@@ -163,14 +163,15 @@ public class MenuScreen extends Screen {
         }
     }
 
-    private void list(GuiGraphicsExtractor g, int first, int x, int y, int w, int h) {
+    private void list(GuiGraphicsExtractor g, int first, int end, int x, int y, int w, int h) {
         frame(g, x, y, w, h);
-        int visible = Math.max(1, (h - 8) / ROW);
+        int listHeight = end < menu.entries().size() ? h - 21 : h;
+        int visible = Math.max(1, (listHeight - 8) / ROW);
         var entries = menu.entries();
-        top = Math.clamp(top, first, Math.max(first, entries.size() - visible));
+        top = Math.clamp(top, first, Math.max(first, end - visible));
         if (selected >= first && selected < top) top = selected;
-        if (selected >= top + visible) top = selected - visible + 1;
-        for (int k = top; k < Math.min(entries.size(), top + visible); k++) {
+        if (selected < end && selected >= top + visible) top = selected - visible + 1;
+        for (int k = top; k < Math.min(end, top + visible); k++) {
             var e = entries.get(k);
             int ry = y + 4 + (k - top) * ROW;
             if (e.header()) {
@@ -183,12 +184,47 @@ public class MenuScreen extends Screen {
             g.text(font, fit(e.name(), w - 25 - right - pad), x + 9 + pad, ry + 2, color, true);
             if (right > 0) g.text(font, e.right(), x + w - 10 - right, ry + 2, e.enabled() ? GOLD : DIM, false);
         }
-        int count = entries.size() - first;
+        int count = end - first;
         if (count > visible) {
-            int thumb = Math.max(5, (h - 8) * visible / count);
-            int pos = y + 4 + (h - 8 - thumb) * (top - first) / (count - visible);
+            int thumb = Math.max(5, (listHeight - 8) * visible / count);
+            int pos = y + 4 + (listHeight - 8 - thumb) * (top - first) / (count - visible);
             g.fill(x + w - 4, pos, x + w - 2, pos + thumb, GOLD);
         }
+    }
+
+    // Filtered hero views end in Back, optionally preceded by Unequip.
+    // Every actual item has a quantity in the right column, even if disabled.
+    private int unequipIndex() {
+        int i = menu.entries().size() - 2;
+        return i > GEAR_END && menu.entries().get(i).right().isEmpty() ? i : -1;
+    }
+
+    private void choices(GuiGraphicsExtractor g, int x, int y, int w, int h) {
+        int back = menu.entries().size() - 1, off = unequipIndex();
+        int end = off < 0 ? back : off;
+        list(g, GEAR_END, end, x, y, w, h);
+        if (end == GEAR_END + 1) {
+            var empty = Component.translatable("screen.bs2mc.no_matching_gear");
+            int ty = y + (h - 12) / 2;
+            for (var line : font.split(empty, w - 16)) {
+                g.text(font, line, x + (w - font.width(line)) / 2, ty, DIM, false);
+                ty += font.lineHeight + 1;
+            }
+        }
+        int half = (w - 12) / 2;
+        if (off >= 0) actionButton(g, off, x + 4, y + h - 22, half, false);
+        actionButton(g, back, x + w - half - 4, y + h - 22, half, true);
+    }
+
+    private void actionButton(GuiGraphicsExtractor g, int index, int x, int y, int w, boolean back) {
+        boolean focus = selected == index;
+        rows.add(new Row(index, x, y, x + w, y + 18));
+        g.fill(x, y, x + w, y + 18, focus ? GOLD : 0xFF574C46);
+        g.fill(x + 1, y + 1, x + w - 1, y + 17, back ? 0xFF29242C : 0xFF52242B);
+        String label = Component.translatable(back ? "screen.bs2mc.bag" : "screen.bs2mc.unequip").getString();
+        if (back && font.width(label + "  Esc") <= w - 8) label += "  Esc";
+        int color = menu.entries().get(index).enabled() ? (focus ? GOLD : PAPER) : DIM;
+        g.centeredText(font, fit(label, w - 6), x + w / 2, y + 5, color);
     }
 
     private boolean quantity() {
@@ -279,8 +315,9 @@ public class MenuScreen extends Screen {
         else if (inventory() && body >= 108) {
             int gear = w / 2;
             equipment(g, x, y + 22, gear, body);
-            list(g, GEAR_END, x + gear + 3, y + 22, w - gear - 3, body);
-        } else list(g, 0, x, y + 22, w, body);
+            if (filteredSlot() > 0) choices(g, x + gear + 3, y + 22, w - gear - 3, body);
+            else list(g, GEAR_END, menu.entries().size(), x + gear + 3, y + 22, w - gear - 3, body);
+        } else list(g, 0, menu.entries().size(), x, y + 22, w, body);
         details(g, x, y + 25 + body, w, detail);
     }
 
@@ -294,29 +331,29 @@ public class MenuScreen extends Screen {
         }
     }
 
+    private void navigate(MenuDirection direction) {
+        if (quantity()) { adjust(direction.quantityStep); return; }
+        if (!inventory()) { move(direction.step); return; }
+        if (selected > 0 && selected < GEAR_END) {
+            selected = direction.gearSlot(selected, GEAR_END);
+            if (selected == GEAR_END) move(1);
+            return;
+        }
+        int slot = filteredSlot();
+        int off = slot > 0 ? unequipIndex() : -1;
+        if (direction == MenuDirection.LEFT) {
+            selected = off >= 0 && selected == off + 1 ? off : Math.max(1, slot);
+        } else if (direction == MenuDirection.RIGHT) {
+            if (off >= 0 && selected == off) selected++;
+        } else move(direction.step);
+    }
+
     @Override
     public boolean keyPressed(KeyEvent e) {
-        if (quantity() && (e.isLeft() || e.isRight() || e.isUp() || e.isDown())) {
-            adjust(e.isLeft() ? -1 : e.isRight() ? 1 : e.isUp() ? 10 : -10);
-            return true;
-        }
-        if (inventory() && e.isRight() && selected > 0 && selected < GEAR_END) {
-            if (selected % 2 == 1) selected++;
-            else { selected = GEAR_END; move(1); }
-            return true;
-        }
-        if (inventory() && e.isLeft()) {
-            if (selected >= GEAR_END) selected = Math.max(1, filteredSlot());
-            else if (selected > 0 && selected % 2 == 0) selected--;
-            return true;
-        }
-        if (inventory() && selected > 0 && selected < GEAR_END && (e.isUp() || e.isDown())) {
-            selected = 1 + Math.floorMod(selected - 1 + (e.isUp() ? -2 : 2), 8);
-            return true;
-        }
-        if (e.isUp()) { move(-1); return true; }
-        if (e.isDown()) { move(1); return true; }
+        var direction = MenuDirection.from(e);
+        if (direction != MenuDirection.NONE) { navigate(direction); return true; }
         if (e.isSelection() || TalkKey.KEY.matches(e)) { pick(selected); return true; }
+        if (e.isEscape() && filteredSlot() > 0) { pick(menu.entries().size() - 1); return true; }
         if (e.isEscape() || (KEY.matches(e) && menu.window().equals("hero")) || (SKILLS.matches(e) && menu.window().equals("skills"))) { close(); return true; }
         return super.keyPressed(e);
     }

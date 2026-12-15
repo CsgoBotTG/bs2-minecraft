@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # Adventure from newgame through the locked door. Four client launches in a disposable world.
+# --intro stops on map 1. On separate copies of that save, --room resumes with three
+# launches and --room-fast runs the same interactions without restarting the client.
 # Use --cheshire for the full meadow route, the stairs and the gift across seven launches.
 # Use --arena after --cheshire, then --boss (both resume the disposable save).
 # Use --lutwidge or --nod after winning on 52 or --library after a first loss (see prerequisites in CODEX-CLOUD.md).
@@ -15,12 +17,12 @@ resume=
 case ${1:-} in
   --meadow) meadow=true; shift ;;
   --cheshire) meadow=true; cheshire=true; shift ;;
-  --arena|--fog|--rematch|--boss|--lutwidge|--nod|--library) resume=${1#--}; shift ;;
+  --intro|--room|--room-fast|--arena|--fog|--rematch|--boss|--lutwidge|--nod|--library) resume=${1#--}; shift ;;
   --reload) reload=true; shift ;;
 esac
 verify=false
 if [[ ${1:-} == --verify ]]; then
-  [[ $# == 2 && -d $2 ]] || { echo "usage: $0 [--meadow|--cheshire|--arena|--fog|--rematch|--boss|--lutwidge|--nod|--library|--reload] --verify LOG_DIR" >&2; exit 2; }
+  [[ $# == 2 && -d $2 ]] || { echo "usage: $0 [--meadow|--cheshire|--intro|--room|--room-fast|--arena|--fog|--rematch|--boss|--lutwidge|--nod|--library|--reload] --verify LOG_DIR" >&2; exit 2; }
   logs=$2
   verify=true
 else
@@ -312,52 +314,93 @@ if [[ $reload == true ]]; then
   exit 0
 fi
 
-intro="$origin;$to_meadow;"
-if [[ $meadow == true ]]; then
-  intro+='reply 1;reply 0;reply 0;reply 0;reply 0;reply 0;wait 15;shot;reply 0;reply 0;reply 0;reply 0;reply 0;reply 0;reply 0;reply 0;reply 0;reply 1;reply 0;reply 0;reply 0;reply 0;reply 0;wait 260;shot;look 0 6;walk 3;map 97;wait 40;shot;look 90 10;walk 32;wait 20;shot;map 98;wait 35;shot;look 90 10;walk 6;map 99;wait 39;shot;wait 12;shot;wait 13;shot;wait 85;shot;reply 0;reply 0;reply 0;map 1;wait 100;shot'
-  deadline=2260
-else
-  intro+='reply 0;reply 0;reply 0;map 1;wait 100;shot'
-  deadline=1460
+if [[ $resume != room && $resume != room-fast ]]; then
+  intro="$origin;$to_meadow;"
+  if [[ $meadow == true ]]; then
+    intro+='reply 1;reply 0;reply 0;reply 0;reply 0;reply 0;wait 15;shot;reply 0;reply 0;reply 0;reply 0;reply 0;reply 0;reply 0;reply 0;reply 0;reply 1;reply 0;reply 0;reply 0;reply 0;reply 0;wait 260;shot;look 0 6;walk 3;map 97;wait 40;shot;look 90 10;walk 32;wait 20;shot;map 98;wait 35;shot;look 90 10;walk 6;map 99;wait 39;shot;wait 12;shot;wait 13;shot;wait 85;shot;reply 0;reply 0;reply 0;map 1;wait 100;shot'
+    deadline=2260
+  else
+    intro+='reply 0;reply 0;reply 0;map 1;wait 100;shot'
+    deadline=1460
+  fi
+  run_stage intro new "-PshotSideTick=$deadline" -PshotCmdTick=50 \
+    '-PshotCmd=gamemode adventure;bs2 newgame' "-PshotPlay=$intro"
+  if [[ $meadow == true ]]; then
+    require_line 'BS2: party to map 97 cell 15,13'
+    require_line 'BS2 story: map 97 region 10 runs common event 71'
+    require_line 'BS2: party to map 98 cell 11,13'
+    require_line 'BS2 story: map 98 region 10 runs common event 71'
+    require_line 'BS2: party to map 99 cell 11,13'
+    require_line 'BS2 story: map 99 event 2 '
+  fi
+  require_line 'BS2 story: map 185 event 1 '
+  require_line 'BS2 story: map 7 event 4 '
+  require_line 'BS2 story: map 110 event 8 '
+  require_line 'BS2: party to map 1 cell 20,60'
+  if [[ $resume == intro ]]; then
+    echo 'Opening intro passed'
+    exit 0
+  fi
 fi
-run_stage intro new "-PshotSideTick=$deadline" -PshotCmdTick=50 \
-  '-PshotCmd=gamemode adventure;bs2 newgame' "-PshotPlay=$intro"
-if [[ $meadow == true ]]; then
-  require_line 'BS2: party to map 97 cell 15,13'
-  require_line 'BS2 story: map 97 region 10 runs common event 71'
-  require_line 'BS2: party to map 98 cell 11,13'
-  require_line 'BS2 story: map 98 region 10 runs common event 71'
-  require_line 'BS2: party to map 99 cell 11,13'
-  require_line 'BS2 story: map 99 event 2 '
-fi
-require_line 'BS2 story: map 185 event 1 '
-require_line 'BS2 story: map 7 event 4 '
-require_line 'BS2 story: map 110 event 8 '
-require_line 'BS2: party to map 1 cell 20,60'
 
-run_stage door -1 -PshotSideTick=570 -PshotCmdTick=486 \
-  '-PshotCmd=bs2 story;bs2 hero;bs2 var 6;bs2 var 38;bs2 switch 27' \
-  '-PshotPlay=map 1;look 180 5;walk 58;wait 6;shot;confirm;wait 12;talk;confirm;wait 12;talk;confirm;look -71 -12;wait 15;shot;wait 5;shot;wait 5;shot;wait 4;shot;wait 4;shot;wait 5;shot;wait 5;shot;wait 4;shot;wait 18;shot'
+door_cmd='bs2 story;bs2 hero;bs2 var 6;bs2 var 38;bs2 switch 27'
+door_play='map 1;look 180 5;walk 58;wait 6;shot;confirm;wait 12;talk;confirm;wait 12;talk;confirm;look -71 -12;wait 15;shot;wait 5;shot;wait 5;shot;wait 4;shot;wait 4;shot;wait 5;shot;wait 5;shot;wait 4;shot;wait 18;shot'
+search_cmd='bs2 story;bs2 var 38;bs2 item 68 0;bs2 switch 27'
+search_play='map 1;look -65 8;wait 10;shot;walk 16;wait 12;look -65 60;wait 6;shot;talk;reply 1;wait 10;talk;reply 0;reply 0;wait 25;shot;talk;reply 0;reply 0;wait 15;shot'
+unlock_cmd='bs2 story;bs2 var 38;bs2 item 68 0;bs2 switch 515'
+unlock_play='map 1;look 109 5;walk 15;wait 14;look 180 5;wait 5;shot;talk;wait 105;shot'
+
+if [[ $resume == room-fast ]]; then
+  # Each shared play starts with its map guard. Sample state before the next
+  # guard, allowing the server replies to arrive while the player stands still.
+  play="$door_play;wait 45;cmd ${door_cmd//;/;cmd };wait 30"
+  play+=";$search_play;wait 30;cmd ${search_cmd//;/;cmd };wait 30"
+  play+=";$unlock_play;cmd ${unlock_cmd//;/;cmd };wait 30;stop"
+  run_stage room -1 -PshotSideTick=1150 "-PshotPlay=$play"
+  parts=$(mktemp -d)
+  trap 'rm -f -- "$parts/door.log" "$parts/search.log" "$parts/unlock.log"; rmdir -- "$parts"' EXIT
+  awk -v dir="$parts" '
+    BEGIN {split("door search unlock", name, " ")}
+    /devShot: action [0-9]+\/[0-9]+ map at tick [0-9]+ map 1 cell / {
+      if (++stage > 3) exit 1
+      file = dir "/" name[stage] ".log"
+    }
+    stage {print >file}
+    END {if (stage != 3) exit 1}
+  ' "$log" || { echo "Expected three map 1 stages in $log" >&2; exit 1; }
+fi
+
+room_stage() {
+  if [[ $resume == room-fast ]]; then
+    log="$parts/$1.log"
+  else
+    run_stage "$1" -1 "-PshotSideTick=$2" "-PshotCmdTick=$3" "-PshotCmd=$4" "-PshotPlay=$5"
+  fi
+}
+
+require_key_count() {
+  require_value "BS2: item 68 x$1"
+  [[ $(grep -Fc '[CHAT] BS2: item 68 x' "$log") == 1 ]] || { echo "Ambiguous key count in $log" >&2; exit 1; }
+}
+
+room_stage door 570 486 "$door_cmd" "$door_play"
 require_line '[CHAT] Hero: actor 3, Lv 1 (EXP 0), souls 1000;'
 require_value 'variable 6 = 2'
 require_value 'variable 38 = 100'
 require_value 'switch 27 = on'
 [[ $(grep -Fc 'BS2 story: map 1 event 6 ' "$log") == 3 ]] || { echo 'Expected three door attempts' >&2; exit 1; }
 
-run_stage search -1 -PshotSideTick=460 -PshotCmdTick=410 \
-  '-PshotCmd=bs2 story;bs2 var 38;bs2 item 68 0;bs2 switch 27' \
-  '-PshotPlay=map 1;look -65 8;wait 10;shot;walk 16;wait 12;look -65 60;wait 6;shot;talk;reply 1;wait 10;talk;reply 0;reply 0;wait 25;shot;talk;reply 0;reply 0;wait 15;shot'
-require_value 'BS2: item 68 x1'
+room_stage search 460 410 "$search_cmd" "$search_play"
+require_key_count 1
 require_value 'variable 38 = 101'
 [[ $(grep -Fc 'BS2 story: map 1 event 9 ' "$log") == 3 ]] || { echo 'Expected three interactions with event 9' >&2; exit 1; }
 
-run_stage unlock -1 -PshotSideTick=420 -PshotCmdTick=375 \
-  '-PshotCmd=bs2 story;bs2 var 38;bs2 item 68 0;bs2 switch 515' \
-  '-PshotPlay=map 1;look 109 5;walk 15;wait 14;look 180 5;wait 5;shot;talk;wait 105;shot'
-require_line 'BS2: party to map 1 cell 15,43'
-require_value 'BS2: item 68 x0'
+room_stage unlock 420 375 "$unlock_cmd" "$unlock_play"
+[[ $(grep -Fc 'BS2: party to map 1 cell 15,43' "$log") == 1 ]] || { echo 'Expected one door transfer' >&2; exit 1; }
+require_key_count 0
 require_value 'variable 38 = 101'
 require_value 'switch 515 = on'
+
 if [[ $cheshire == true ]]; then
   run_stage stairs -1 -PshotSideTick=885 -PshotCmdTick=805 \
     '-PshotCmd=bs2 story;bs2 hero;bs2 var 38;bs2 switch 107' \

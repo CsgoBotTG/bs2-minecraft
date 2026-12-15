@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BooleanSupplier;
+import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
@@ -66,6 +67,49 @@ class OpeningEventsTest {
         assertEquals(1, scene.state.var(11));
         assertEquals(NONE, EventMotion.contact(52, fog, scene.state.page(52, fog)));
         assertEquals(NONE, EventMotion.contact(52, boss, scene.state.page(52, boss)));
+    }
+
+    @Test
+    void examineCheshireOnTheLutwidgeFacade() {
+        assertEquals(46, StoryRunner.examineDrawing(2, 47));
+        assertEquals(59, StoryRunner.examineDrawing(51, 95));
+        assertEquals(47, StoryRunner.examineDrawing(51, 47));
+        assertEquals(95, StoryRunner.examineDrawing(2, 95));
+        Vec3 base = new Vec3(51, 4, 110.05); // Map002_events.json, e46
+        Vec3 eye = new Vec3(51, 1.62 * 1.6, 113); // scaled player, street cell (25,56)
+        Vec3 look = base.add(0, 2.5, 0).subtract(eye).normalize();
+        assertTrue(StoryRunner.lutwidgeCatHit(eye, look, base, 1.25F) > 3.6);
+        assertEquals(-1, StoryRunner.lutwidgeCatHit(eye, new Vec3(0, 0, -1), base, 1.25F));
+        assertEquals(-1, StoryRunner.lutwidgeCatHit(eye.add(2, 0, 0), look, base, 1.25F));
+        Vec3 side = eye.add(2, 0, -2);
+        assertTrue(StoryRunner.lutwidgeCatHit(side, base.add(0, 1.6, 0).subtract(side).normalize(), base, 1.25F) > 0);
+        for (double y : new double[]{0.4, 2.8})
+            assertEquals(-1, StoryRunner.lutwidgeCatHit(eye, base.add(0, y, 0).subtract(eye).normalize(), base, 1.25F));
+        Vec3 behind = eye.add(0, 0, -4);
+        assertEquals(-1, StoryRunner.lutwidgeCatHit(behind, base.add(0, 2, 0).subtract(behind).normalize(), base, 1.25F));
+        Vec3 far = eye.add(0, 0, 2);
+        assertEquals(-1, StoryRunner.lutwidgeCatHit(far, base.add(0, 1.6, 0).subtract(far).normalize(), base, 1.25F));
+    }
+
+    @Test
+    void lutwidgeCheshireKeepsTheOriginalConversationPages() {
+        var scene = new Scene();
+        var drawing = StoryData.event(2, StoryRunner.examineDrawing(2, 47));
+        var talk = StoryData.event(2, 47);
+        assertNull(scene.state.page(2, talk));
+        scene.state.setSw(107, true);
+        assertSame(drawing.pages().get(0), scene.state.page(2, drawing));
+        assertSame(talk.pages().get(0), scene.state.page(2, talk));
+        scene.play(2, 47, 0);
+        assertFalse(scene.state.sw(7));
+        scene.state.setVar(38, 30);
+        assertSame(talk.pages().get(1), scene.state.page(2, talk));
+        scene.state.setSw(59, true);
+        assertSame(drawing.pages().get(1), scene.state.page(2, drawing));
+        assertSame(talk.pages().get(2), scene.state.page(2, talk));
+        scene.state.setVar(38, 0);
+        assertSame(drawing.pages().get(2), scene.state.page(2, drawing));
+        assertSame(talk.pages().get(3), scene.state.page(2, talk));
     }
 
     @Test

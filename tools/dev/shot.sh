@@ -8,6 +8,7 @@
 #   tools/dev/shot.sh -1 [gradle -P options]    reopens the existing bs2shot save without copying the template
 # A fresh run moves any existing bs2shot to a backup under mod/run/saves/ before installing the template.
 # Options (mod/build.gradle, runClientShot; read by dev/DevShotClient):
+#   -PshotSize=640x480                           request a window size for layout checks (verify the PNG dimensions)
 #   -PshotAt=x,y,z -PshotYaw=180 -PshotPitch=30   where the side shot looks from (blocks from the map's corner)
 #   -PshotAt=cell:X,Y                             or onto the map's cell X,Y at tick 150 (a step: touch events fire)
 #   -PshotTalk=1                                  press the examine key (R) at tick 170: a message window in the shot
