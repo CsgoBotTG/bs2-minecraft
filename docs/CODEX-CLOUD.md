@@ -34,29 +34,25 @@ git rev-list --left-right --count HEAD...origin/codex/opening-runtime
 
 Перед первой правкой ожидаются чистый каталог и два нуля. Для уже начатой работы выясни происхождение отличий. Старая `work` может расходиться с удалённой веткой, о чём нужно сообщить владельцу. Не объединяй их. Перед коммитом и отправкой повторно сверь удалённый SHA с исходной точкой. Если он изменился, сохрани работу и проверь историю. При разрешённой отправке из detached HEAD используй обычный `git push origin HEAD:refs/heads/codex/opening-runtime` и сравни `git rev-parse HEAD` с `git ls-remote origin refs/heads/codex/opening-runtime`. До подтверждения отправки не оставляй коммиты без доступного рабочего каталога.
 
-### Когда есть локальная ветка или разрешено создать её локальную копию
+Убедись, что в выбранном каталоге есть `AGENTS.md`, `mod/gradlew` и для проверок с оригиналом `gamedata/Data`. Если рабочая копия уже открыта, достаточно сверить `git fetch origin codex/opening-runtime` и `git rev-list --left-right --count HEAD...FETCH_HEAD`. При ограниченном refspec локальная ссылка origin может отставать даже после успешного fetch.
 
-Следующий вариант применим только при этих условиях. Для нового рабочего каталога нужен свободный путь.
+### Выборка для сессии
 
-```bash
-if git show-ref --verify --quiet "refs/heads/$base"; then
-    git worktree add /workspace/opening "$base"
-else
-    git worktree add -b "$base" /workspace/opening "origin/$base"
-fi
-cd /workspace/opening
-```
+После сверки `HEAD...FETCH_HEAD` и [правил репозитория](../AGENTS.md) выполни из корня выбранной копии `python3 tools/dev/context.py`. Достаточно Python 3.10+ без пакетов. Инструмент только читает локальные Markdown. У каждого фрагмента есть путь и первая строка. Git, сборка, игровые данные и Minecraft не затрагиваются.
 
-Перед работой проверь ветку, состояние каталога и совпадение коммитов.
+Пустой запрос выдаёт передачу, решения владельца §9, таблицу приоритетов и две актуальные строки D. Запрос с аргументами выводит только выбранные записи. Эти примеры независимы.
 
 ```bash
-git status -sb
-git branch --show-current
-git rev-list --left-right --count HEAD...origin/codex/opening-runtime
-test -f AGENTS.md && test -x mod/gradlew && test -d gamedata/Data
+python3 tools/dev/context.py W29 W36 W46 W49
+python3 tools/dev/context.py W27 W28 D14
+python3 tools/dev/context.py P06 W30 D07
+python3 tools/dev/context.py windows W01 W02
+python3 tools/dev/context.py U06 W48 W50
 ```
 
-Ожидается `codex/opening-runtime` и два нуля. При расхождении проверь историю и сохрани локальные изменения. После отправки сверяй `git rev-parse HEAD` с `git ls-remote origin refs/heads/codex/opening-runtime`.
+W01–19 взяты из второго плейтеста с подписанными повторами, W20–44 из [отчёта о Лютвидже](PLAYTEST-2026-12-14-LUTWIDGE.md), W45–51 из ROADMAP. P, V и U относятся к 13 декабря. D — строка реестра без журнала. Для старого ID сопоставь дату и более свежие результаты. Например, для W36 полезен W08, для W30 — P06. Аудит ищи вместе с уточнениями через `rg -n -w 'A20' docs/AUDIT.md`. Для конкретного класса попробуй `rg -n 'EnemyCombatGoal|AttackZone' docs/ARCHITECTURE.md`. Для условий возврата см. разделы «Связанные задачи» и «Реестр» в IMPROVEMENTS, включая диапазоны W. Для запуска клиента выбери один раздел ниже по названию сценария.
+
+При изменении заголовков и передачи проверь `python3 tools/dev/context.py --check`. Проверяются известные ID и структура старта. При добавлении ID расширь проверяемый диапазон в скрипте. Если поиск не сработал, открой исходный документ и исправь выборку. Полный текст документов, прямо запрошенных владельцем, и сверка по оригиналу остаются обязательными.
 
 ## 2. Проверить инструменты
 
