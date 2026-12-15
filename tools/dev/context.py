@@ -7,6 +7,7 @@ import re
 ROOT = Path(__file__).resolve().parents[2]
 PLAN = "docs/ROADMAP.md"
 QUEUE = "docs/IMPROVEMENTS.md"
+AUDIT = "docs/AUDIT.md"
 FIRST = "docs/PLAYTEST-2026-12-13.md"
 SECOND = "docs/PLAYTEST-2026-12-14.md"
 LAST = "docs/PLAYTEST-2026-12-14-LUTWIDGE.md"
@@ -31,6 +32,86 @@ def excerpt(path, pattern, section=False):
     return f"[{path}:{start + 1}]\n" + "\n".join(rows[start:end]).rstrip()
 
 
+def followups():
+    """One primary row per finding. Secondary links may repeat across rows."""
+    block = excerpt(PLAN, r"### Возврат к задачам$", True)
+    for row in block.splitlines():
+        if not row.startswith("|") or row.startswith(("| ID ", "|---")):
+            continue
+        cells = [part.strip() for part in row.split("|")]
+        if len(cells) != 6 or cells[0] or cells[-1]:
+            raise ValueError(f"{PLAN}: нарушена строка {row}")
+        _, keys, state, note, links, _ = cells
+        if not keys or not note or state not in {"Очередь", "При условии", "Готово", "Снято"}:
+            raise ValueError(f"{PLAN}: неверный статус, ID или пустой результат в {row}")
+        if state in {"Готово", "Снято"} and not re.search(r"\]\(|\b[0-9a-f]{7,40}\b", note):
+            raise ValueError(f"{PLAN}: для {keys} нужно основание закрытия, ссылка или SHA")
+        yield keys.split(), state, note, links.split()
+
+
+def triggered(text, topics):
+    for prefix, lo, hi in re.findall(r"\b([ADWPUV])(\d+)(?:–(\d+))?", text):
+        if any(key.startswith(prefix) and int(lo) <= int(key[1:]) <= int(hi or lo)
+               for key in topics if key != "WINDOWS"):
+            return True
+    return False
+
+
+def improvements():
+    for row in lines(QUEUE):
+        if re.match(r"\| D\d+ \|", row):
+            cells = [part.strip() for part in row.strip("|").split("|")]
+            if len(cells) != 4 or not all(cells):
+                raise ValueError(f"{QUEUE}: проверь строку {row}")
+            yield cells
+
+
+def reminders(topics):
+    if "WINDOWS" in topics:
+        topics = topics | {"W01", "W02"}
+    for keys, state, note, links in followups():
+        if topics and not topics.intersection(keys + links):
+            continue
+        if topics and state in {"Снято", "Готово"} and not topics.intersection(keys):
+            continue
+        yield f"{state} · {' '.join(keys)} — {note}"
+
+    # Match the trigger column only, never incidental mentions in the history.
+    if topics:
+        for key, _, trigger, action in improvements():
+            if key not in topics and triggered(trigger, topics):
+                yield f"{key} · {action}"
+
+
+def check_queue():
+    # Keep baseline IDs even if someone removes a finding and its queue row together.
+    counts = dict(W=51, D=20, P=6, V=9, U=6, A=20)
+    expected = {f"{prefix}{n}" if prefix == "A" else f"{prefix}{n:02d}"
+                for prefix, total in counts.items() for n in range(1, total + 1)}
+    # Also pick up newly added findings directly from the source reports.
+    expected.update(key for key, *_ in improvements())
+    for path in (FIRST, SECOND, LAST, PLAN, AUDIT):
+        for row in lines(path):
+            found = re.match(r"(?:### |\| |\*\*)([WVPUD]\d{2,3}|A\d+)\b(?= ·|\.| \|)", row)
+            if found and not (path == PLAN and row.startswith(f"| {found[1]} |")):
+                expected.add(found[1])
+    seen = set()
+    for keys, _, _, links in followups():
+        for key in keys:
+            if key in seen or key.startswith("D"):
+                raise ValueError(f"{PLAN}: повтор или неверная группа {key}")
+            seen.add(key)
+        for link in links:
+            if link not in expected:
+                raise ValueError(f"{PLAN}: неизвестная связь {link}")
+    missing = seen ^ {key for key in expected if not key.startswith("D")}
+    if missing:
+        raise ValueError(f"{PLAN}: проверь очередь и источники {sorted(missing)}")
+    for key in sorted(expected):
+        list(select(key))
+    return len(expected)
+
+
 def startup():
     yield excerpt("PROGRESS.md", r"^# ", True)
     decisions = excerpt("CLAUDE.md", r"## 9\. ", True)
@@ -46,11 +127,23 @@ def startup():
     yield active
     for key in dict.fromkeys(ids):
         yield from select(key)
+    for keys, state, note, _ in followups():
+        if state == "Очередь":
+            yield f"[{PLAN} · возврат к задачам]\nПервая проверка · {' '.join(keys)} — {note}"
+            break
 
 
 def select(key):
     if key == "WINDOWS":
         yield excerpt("docs/PERFORMANCE.md", r"### Один замер Windows ", True)
+        return
+    if re.fullmatch(r"A\d{1,3}", key):
+        yield excerpt(AUDIT, rf"(?:###|\|) {key}(?:\.| ·)", True)
+        for i, row in enumerate(lines(AUDIT), 1):
+            if row.startswith("**") and re.search(rf"\b{key}\b", row.split("**")[1]):
+                yield f"[{AUDIT}:{i}]\n{row}"
+            if row.startswith(f"### Проверка {key} "):
+                yield excerpt(AUDIT, rf"### Проверка {key} ", True)
         return
     if not re.fullmatch(r"[WDPVU]\d{2,3}", key):
         raise ValueError(f"Неизвестный запрос {key}. Пример: W29 W36 D12 или windows")
@@ -70,34 +163,39 @@ def select(key):
         # Keep follow-ups such as "W06–08" and "W15, W19" with the original report.
         for i, row in enumerate(lines(SECOND), 1):
             label = re.match(r"(?:- |\*\*)(W[\d–, W]+)\.", row)
-            if label and any(int(lo) <= number <= int(hi or lo)
-                             for lo, hi in re.findall(r"W(\d+)(?:–(\d+))?", label[1])):
+            if label and triggered(label[1], {key}):
                 yield f"[{SECOND}:{i}]\n{row}"
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("topics", nargs="*", help="W29 W36 D12, P06, V05, U04, windows")
+    parser.add_argument("topics", nargs="*", help="W29 W36 D12, P06, V05, U04, A20, windows")
+    parser.add_argument("--queue", action="store_true", help="Show follow-ups, optionally by ID")
     parser.add_argument("--check", action="store_true", help="Check startup and known IDs")
     args = parser.parse_args()
     try:
         if args.check:
-            if args.topics:
+            if args.topics or args.queue:
                 parser.error("--check запускается отдельно")
             base = "\n\n".join(startup())
-            counts = dict(W=51, D=16, P=6, V=9, U=6)
-            for prefix, total in counts.items():
-                for n in range(1, total + 1):
-                    list(select(f"{prefix}{n:02d}"))
+            total = check_queue()
             list(select("WINDOWS"))
             if not all(token in base for token in ("## Что проверено", "## Что осталось")):
                 raise ValueError("Проверь передачу PROGRESS.md")
             size = len(base) + 1 + len((ROOT / "AGENTS.md").read_text(encoding="utf-8"))
-            print(f"OK · {sum(counts.values())} ID + Windows · старт с AGENTS.md {size} знаков")
-        elif args.topics:
-            parts = (part for topic in args.topics for part in select(topic.upper()))
-            print("\n\n".join(dict.fromkeys(parts)))
+            print(f"OK · {total} ID + Windows · старт с AGENTS.md {size} знаков")
+        elif args.topics or args.queue:
+            topics = list(dict.fromkeys(topic.upper() for topic in args.topics))
+            parts = [part for key in topics for part in select(key)]
+            notes = list(reminders(set(topics)))
+            if args.queue:
+                print("\n".join(notes) or "Связанных проверок нет")
+            else:
+                if notes:
+                    parts.append(f"[{PLAN} · возврат к задачам]\n" + "\n".join(notes))
+                print("\n\n".join(dict.fromkeys(parts)))
         else:
+            check_queue()
             print("\n\n".join(startup()))
     except (OSError, ValueError) as err:
         parser.error(str(err))
