@@ -11,7 +11,7 @@
 # Use --flyover after --intro to frame the forced bird encounter through the real 52/e18 door.
 # Use --from-save /absolute/path with an eligible single-client scenario to copy a closed save.
 # Use --reload for three launches interrupted at two prologue rewards/transfers.
-# Keep screenshots, saves and logs local. See docs/CODEX-CLOUD.md.
+# Keep screenshots, saves and logs local. See docs/dev/CODEX-CLOUD.md.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 cheshire=false

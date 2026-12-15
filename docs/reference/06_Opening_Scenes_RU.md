@@ -1,6 +1,6 @@
 # Начало BLACK SOULS II по кадрам и событиям игры
 
-[Индекс сцен](20_Scene_Reference_Index.md) · [Карточки карт](bs2-atlas/06.md) · [Сверка с Minecraft](../ORIGINAL_FIDELITY_AUDIT.md)
+[Индекс сцен](20_Scene_Reference_Index.md) · [Карточки карт](bs2-atlas/06.md) · [Сверка с Minecraft](../reports/ORIGINAL_FIDELITY_AUDIT.md)
 
 Приложение к `bs2-playthrough.md`, `areas.md` и каталогу квестов. База сверки — `codex/party-continuity`, снимок `7b23e2a`. Для постановки сцен и проверки прохождения вдвоём. Исходные условия относятся к RPG Maker VX Ace. Решения о кооперативе остаются за §9 CLAUDE.md.
 

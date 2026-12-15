@@ -5,12 +5,12 @@ from pathlib import Path
 import re
 
 ROOT = Path(__file__).resolve().parents[2]
-PLAN = "docs/ROADMAP.md"
-QUEUE = "docs/IMPROVEMENTS.md"
-AUDIT = "docs/AUDIT.md"
-FIRST = "docs/PLAYTEST-2026-12-13.md"
-SECOND = "docs/PLAYTEST-2026-12-14.md"
-LAST = "docs/PLAYTEST-2026-12-14-LUTWIDGE.md"
+PLAN = "docs/plan/ROADMAP.md"
+QUEUE = "docs/plan/IMPROVEMENTS.md"
+AUDIT = "docs/reports/AUDIT.md"
+FIRST = "docs/reports/PLAYTEST-2026-12-13.md"
+SECOND = "docs/reports/PLAYTEST-2026-12-14.md"
+LAST = "docs/reports/PLAYTEST-2026-12-14-LUTWIDGE.md"
 
 
 @lru_cache(None)
@@ -135,7 +135,7 @@ def startup():
 
 def select(key):
     if key == "WINDOWS":
-        yield excerpt("docs/PERFORMANCE.md", r"### Один замер Windows ", True)
+        yield excerpt("docs/dev/PERFORMANCE.md", r"### Один замер Windows ", True)
         return
     if re.fullmatch(r"A\d{1,3}", key):
         yield excerpt(AUDIT, rf"(?:###|\|) {key}(?:\.| ·)", True)

@@ -10,7 +10,7 @@ import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
 
 /**
- * A blow wound up at you from where you are not looking (docs/combat-design.md "Телеграф 2.0"): an arrow at the edge
+ * A blow wound up at you from where you are not looking (docs/design/combat-design.md "Телеграф 2.0"): an arrow at the edge
  * of the screen, toward it, in the telegraph's colour, pulsing faster as the blow comes; white in its last ticks.
  */
 public final class ThreatHud {

@@ -17,7 +17,7 @@ Start-Process .\tools\atlas\index.html
 
 ## Быстрый поиск из корня проекта
 
-[Указатель](../../docs/reference/00_INDEX.md) · [обозначения и девять таблиц](../../docs/reference/20_Scene_Reference_Index.md) · [410 карт](../../docs/reference/bs2-atlas/maps.md) · [сверка реализации](../../docs/ORIGINAL_FIDELITY_AUDIT.md).
+[Указатель](../../docs/reference/00_INDEX.md) · [обозначения и девять таблиц](../../docs/reference/20_Scene_Reference_Index.md) · [410 карт](../../docs/reference/bs2-atlas/maps.md) · [сверка реализации](../../docs/reports/ORIGINAL_FIDELITY_AUDIT.md).
 
 Для запросов к TSV нужен Node.js 24. По умолчанию выводится до 20 строк. Добавь `--limit 5`, затем `--offset 5`. Поля идут в порядке заголовков TSV. Для длинной страницы указывай диапазон команд в raw. Все номера p и # с нуля, границы включаются.
 

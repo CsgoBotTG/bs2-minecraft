@@ -392,7 +392,7 @@ public final class Hero extends SavedData {
 
     // ---- the herbal flask ----------------------------------------------------------------------------------------
 
-    /** Ticks a sip takes (docs/combat-design.md: 24): the player slowed meanwhile; a blow does not stop it. */
+    /** Ticks a sip takes (docs/design/combat-design.md: 24): the player slowed meanwhile; a blow does not stop it. */
     static final int SIP_TICKS = 24;
     /** Flasks when the story has not said how many (variable 1 of the game: the flasks' maximum). */
     static final int DEFAULT_FLASKS = 3;

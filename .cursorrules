@@ -1,3 +1,3 @@
-# Instructions for AI assistants (Copilot, Codex, GPT, Gemini, Cursor…)
-Read `AGENTS.md` at the repository root first: hard rules (game files, 18+, privacy, git), build/test commands and the
-read order (`PROGRESS.md` → `docs/ARCHITECTURE.md` → `CLAUDE.md`). Keep those files current in the same commit as code changes.
+# Instructions for AI assistants
+Start with `AGENTS.md` at the repository root. Follow its Git, privacy, verification and handoff rules.
+Use `python3 tools/dev/context.py` for current decisions and pending work. See `docs/README.md` for the document index.

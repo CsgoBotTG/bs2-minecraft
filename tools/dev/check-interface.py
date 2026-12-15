@@ -1,4 +1,4 @@
-"""Offline smoke checks for docs/interface.html. Requires Playwright and Chromium."""
+"""Offline smoke checks for docs/design/interface.html. Requires Playwright and Chromium."""
 import os
 from pathlib import Path
 import shutil
@@ -6,7 +6,7 @@ import shutil
 from playwright.sync_api import sync_playwright
 
 
-SOURCE = Path(__file__).resolve().parents[2] / "docs" / "interface.html"
+SOURCE = Path(__file__).resolve().parents[2] / "docs" / "design" / "interface.html"
 SIZES = [(640, 480), (854, 480), (1024, 576), (1366, 768), (1920, 1080)]
 SCALES = [(55, 75), (90, 105), (100, 100), (110, 110), (115, 115), (120, 140)]
 

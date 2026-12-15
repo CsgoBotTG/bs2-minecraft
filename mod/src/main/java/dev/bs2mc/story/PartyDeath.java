@@ -29,7 +29,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
- * Death in Wonderland (CLAUDE.md 9.12, docs/combat-design.md "Цикл смерти"), without the vanilla death screen:
+ * Death in Wonderland (CLAUDE.md 9.12, docs/design/combat-design.md "Цикл смерти"), without the vanilla death screen:
  * <ul>
  *   <li>a player who falls becomes a <b>ghost</b> (spectator) by the party: "ВЫ ПОГИБЛИ", enemies ignore them, they
  *   cannot go further than 32 blocks from the nearest one alive, and the party's transfers take them along;</li>

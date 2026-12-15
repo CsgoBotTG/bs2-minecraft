@@ -10,7 +10,7 @@
 
 ## Быстрый вход по сцене
 
-[06–20 · авторские главы и указатель сцен](20_Scene_Reference_Index.md) → [карты 1–410](bs2-atlas/maps.md) → [время в видеопрохождениях](bs2-atlas/frames.md). Для 06–07 см. [источники пролога](06_Opening_Scenes_RU.md#записи-и-способ-проверки). [Как открыть интерактивный атлас и обновить данные](../../tools/atlas/README.md) · [расхождения с Minecraft](../ORIGINAL_FIDELITY_AUDIT.md).
+[06–20 · авторские главы и указатель сцен](20_Scene_Reference_Index.md) → [карты 1–410](bs2-atlas/maps.md) → [время в видеопрохождениях](bs2-atlas/frames.md). Для 06–07 см. [источники пролога](06_Opening_Scenes_RU.md#записи-и-способ-проверки). [Как открыть интерактивный атлас и обновить данные](../../tools/atlas/README.md) · [расхождения с Minecraft](../reports/ORIGINAL_FIDELITY_AUDIT.md).
 
 | Если известны | Начни здесь |
 |---|---|
