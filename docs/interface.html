@@ -59,22 +59,22 @@ em{font-style:normal;color:var(--blue)}
 .hub{position:absolute;inset:0;display:grid;place-content:center;text-align:center;pointer-events:none;gap:3px}
 /* A single compact reading area. The section chooser exists only on the first screen. */
 #book{background:#09040b57;display:grid;place-items:center}
-#paper,#speech{position:relative;transform:scale(var(--bookZoom,1));background:radial-gradient(ellipse at 9% 0,#4815295e,transparent 58%),linear-gradient(115deg,#100910f5,#0e080eea 55%,#180a11f7);box-shadow:0 12px 40px #000b;font-size:16px;color:#f6e8d8;--line:1px solid #d5aaa030;--blue:#8eb1d8}
+#paper,#speech{position:relative;transform:scale(var(--bookZoom,1));background:radial-gradient(ellipse at 9% 0,#505c693d,transparent 58%),linear-gradient(115deg,#0d1217eb,#0c1015d5 55%,#101418ea);box-shadow:0 12px 40px #000b;font-size:16px;color:#f6e8d8;--line:1px solid #bbc7d033;--blue:#8eb1d8}
 #paper{width:620px;height:340px;top:-25px;display:grid;grid-template-columns:172px 1fr;grid-template-rows:55px 1fr}
-#paper:before,#speech:before{content:'';position:absolute;inset:0 0 auto;height:2px;background:linear-gradient(90deg,transparent,#ac4761 10%,#cb879466 70%,transparent)}
-#paper button:hover,#paper button:focus-visible,#paper button.over,#paper .active{background:linear-gradient(90deg,#cbbac347,#b8aeb327);color:#fff}
-#paper button.on{background:#b4adbb42;color:#fff4e5}
+#paper:before,#speech:before{content:'';position:absolute;inset:0 0 auto;height:2px;background:linear-gradient(90deg,transparent,#a0adb9 10%,#bccad166 70%,transparent)}
+#paper button:hover,#paper button:focus-visible,#paper button.over,#paper .active{background:linear-gradient(90deg,#bfcad347,#afbfcb27);color:#fff}
+#paper button.on{background:#a7bac942;color:#fff4e5}
 #paper [data-drag]{touch-action:none;cursor:grab}
 #paper .icon{width:19px;height:19px}
-#paper .briar{height:67px;width:169px;position:absolute;top:-9px;left:-9px;pointer-events:none}
+#paper .briar{filter:grayscale(1) brightness(1.45);height:67px;width:169px;position:absolute;top:-9px;left:-9px;pointer-events:none}
 #paper .sprig{left:auto;top:auto;bottom:-9px;right:-9px;transform:rotate(180deg);opacity:.62}
 #summary{grid-column:1/-1;grid-row:1;display:flex;align-items:center;margin:0 14px;padding-left:4px;border-bottom:var(--line)}
-#summary button{margin-left:auto;font-size:20px;padding:2px 9px;color:#d4a0aa}
+#summary button{margin-left:auto;font-size:20px;padding:2px 9px;color:#bccad6}
 #desc{display:flex;align-items:center;gap:12px}
 #desc .icon{width:27px;height:27px}
 #desc strong{font-weight:normal;font-size:17px}
 #desc p{margin:2px 0 0;color:#d3c5bf;font-size:15px}
-#hero{grid-column:1;grid-row:2;padding:11px 13px 10px 16px;display:flex;flex-direction:column;justify-content:space-between;background:linear-gradient(90deg,#390e1e33,#30051b2e);border-right:var(--line)}
+#hero{grid-column:1;grid-row:2;padding:11px 13px 10px 16px;display:flex;flex-direction:column;justify-content:space-between;background:linear-gradient(90deg,#7586960f,#09101a45);border-right:var(--line)}
 #identity{display:flex;align-items:center;gap:14px;font-size:18px}
 .portrait{height:58px;width:56px;flex:none;shape-rendering:crispEdges;filter:drop-shadow(0 3px 6px #0008)}
 #identity small{display:block;white-space:nowrap;font-size:15px;margin-top:3px;color:var(--blue)}
@@ -89,8 +89,15 @@ em{font-style:normal;color:var(--blue)}
 #paper.home{width:500px;height:302px;top:0;grid-template-columns:180px 1fr;grid-template-rows:1fr}
 #sections{grid-column:1;grid-row:1;display:flex;flex-direction:column;padding:30px 12px 18px 18px;gap:3px}
 #sections button{display:flex;justify-content:space-between;text-align:left;padding:6px 9px;font-size:17px}
-#sections button:last-child{margin-top:auto;color:#cfbdb6}
-#sections small{color:#c79ea8}
+#sections [data-page="pause"]{margin-top:auto;padding-top:10px;border-top:var(--line)}
+#sections [data-page="exit"]{color:#d7c6ba}
+#sections button:last-child{color:#c8d0d5}
+#systemMenu{position:absolute;inset:0;background:#05080c82;display:grid;place-content:center;justify-items:center;gap:12px}
+#systemMenu section{width:362px;background:#10161ce8;text-align:center;padding:22px;display:grid;gap:10px}
+#systemMenu button{background:#3740498c;padding:7px 12px}
+#systemMenu button:hover,#systemMenu button:focus-visible{background:#516173}
+#systemMenu small{color:#c1cbd2}
+#sections small{color:#a5bacd}
 #paper.home #hero{grid-column:2;grid-row:1;border:0;border-left:var(--line);padding:20px 34px 18px 26px;display:grid;grid-template-columns:89px 1fr;grid-template-rows:75px 55px 84px 30px;column-gap:12px;align-items:center;font-size:17px}
 .home #identity{display:contents}
 .home .portrait{width:88px;height:91px;grid-row:1/3;align-self:start;margin-top:8px}
@@ -109,17 +116,17 @@ em{font-style:normal;color:var(--blue)}
 #gear button,#bag button,#orderList button{display:flex;align-items:center;gap:6px;text-align:left;white-space:nowrap;padding:0 5px;height:100%;font-size:16px}
 #gear [data-gear]{flex:1;min-width:0}
 #gear em{min-width:82px}
-#gear .off{width:25px;justify-content:center;flex:none;color:#b7848a}
+#gear .off{width:25px;justify-content:center;flex:none;color:#a4b7c3}
 #gear .rings{gap:4px;padding-left:5px}
 #gear .rings button{position:relative;flex:0 0 42px;justify-content:center;color:#997c87}
 #gear .rings small{color:#ac9498;font-size:12px}
-#gear [data-gear].possible,#gear button.on{background:#9e4b602e;box-shadow:inset 2px 0 #b2616c}
+#gear [data-gear].possible,#gear button.on{background:#7992aa35;box-shadow:inset 2px 0 #a3b7c9}
 #pack{flex:1;display:flex;flex-direction:column;min-height:0}
-#filters{display:flex;align-items:center;height:25px;font-size:14px;color:#c7b2b4;gap:4px}
+#filters{display:flex;align-items:center;height:25px;font-size:14px;color:#bdc9ce;gap:4px}
 #filters button{padding:3px 7px}
 #filters em{margin-left:auto}
 #filters:empty{height:6px}
-#bag{flex:1 1 0;grid-auto-rows:25px;overflow-y:auto;scrollbar-color:#95606a #0000;scrollbar-width:thin;align-content:start}
+#bag{flex:1 1 0;grid-auto-rows:25px;overflow-y:auto;scrollbar-color:#698096 #0000;scrollbar-width:thin;align-content:start}
 #bag button span,#orderList button em{margin-left:auto}
 #bag button{gap:4px;font-size:15px}
 #cols.full #bag{grid-auto-rows:26px}
@@ -129,20 +136,20 @@ em{font-style:normal;color:var(--blue)}
 #bag .delta b{font-size:13px;font-weight:400}
 #order{grid-row:2;grid-column:1/-1;display:grid;grid-template-columns:262px 1fr;grid-template-rows:238px 47px}
 #preview{margin:auto}
-#preview .sector{background-color:#32152572}
-#preview .sector.chosen{box-shadow:inset 0 -2px #bb6980}
+#preview .sector{background-color:#1f293360}
+#preview .sector.chosen{box-shadow:inset 0 -2px #95b3cb}
 #preview .sector:before{display:none}
 #preview .sector .icon{width:27px;height:27px}
 .move3{transform:rotate(45deg)}.move5{transform:rotate(70deg)}.move6{transform:scaleX(-1)}.move7{transform:rotate(180deg)}
 #preview .sector small{position:absolute;left:1px;top:0;font-size:12px;color:#fbe2d9}
 #orderList{padding:7px 17px 7px 0;display:grid;grid-auto-rows:28px}
 #orderList button{gap:10px}
-#orderList b{width:22px;color:#d7899a;text-align:center;font-weight:400}
+#orderList b{width:22px;color:#acc4d7;text-align:center;font-weight:400}
 #orderList button:after{content:'Выкл';color:#b39ba2;width:40px;text-align:right;font-size:14px}
 #orderList button[aria-pressed=true]:after{content:'Вкл';color:#b2d8b8}
 .actions{grid-column:1/-1;display:flex;align-items:center;justify-content:flex-end;gap:12px;margin:0 17px;border-top:var(--line)}
 .actions button{padding:4px 9px}
-.actions output{margin-right:auto;color:#c7b2b4}
+.actions output{margin-right:auto;color:#bdc9ce}
 .actions button:disabled{opacity:.42}
 #applyOrder{color:#ffe0b6}
 #speech{position:absolute;width:420px;bottom:18px;left:290px;transform-origin:bottom center;padding:11px 22px 14px;font-size:17px;line-height:1.35}
@@ -190,6 +197,24 @@ header .adjust button{padding:4px 6px;border:0;color:#e5bac1;font-size:18px}
 </div>
 <div id="notice" hidden></div>
 <div id="speech" hidden><em>Страж</em><button data-page="fight" aria-label="Закрыть диалог">▾</button>Дальше начинается сад. Ты идёшь туда?</div>
+<div id="systemMenu" hidden>
+<section id="pause" hidden>
+Меню Minecraft
+<small>В игре здесь откроется стандартное меню паузы.</small>
+<button data-page="fight">Вернуться в игру</button>
+<button data-page="home">К герою</button>
+</section>
+<section id="exit" hidden>
+Выйти из игры?
+<small>Это макет. Мир и окно останутся открытыми.</small>
+<button data-page="home">Отмена</button>
+<button data-page="done">Подтвердить выход</button>
+</section>
+<section id="done" hidden>
+<small>Выход показан условно.</small>
+<button data-page="fight">Вернуться к макету</button>
+</section>
+</div>
 <div id="book" hidden>
 <section id="paper">
 <div id="hero">
@@ -236,7 +261,9 @@ header .adjust button{padding:4px 6px;border:0;color:#e5bac1;font-size:18px}
 <button data-page="hero">Снаряжение</button>
 <button data-page="skills">Приёмы<small>V</small></button>
 <button id="magic">Магия</button>
-<button data-page="fight">Вернуться</button>
+<button data-page="pause">Меню Minecraft</button>
+<button data-page="exit">Выход из игры</button>
+<button data-page="fight">Вернуться<small>Esc</small></button>
 </div>
 <div id="cols">
 <div id="gear"></div>
@@ -943,7 +970,7 @@ function back(){
   if(held)end(true)
   else if((mode==='hero'||mode==='bag')&&(slot!==null||picked!==null||filter))inventory()
   else if(mode==='skills'&&(pending!==null||selection!==null)){selection=pending=null;showOrder()}
-  else if(['hero','skills','bag'].includes(mode))page('home')
+  else if(['hero','skills','bag','pause','exit'].includes(mode))page('home')
   else page('fight')
 }
 scene.oncontextmenu=e=>{
@@ -958,7 +985,13 @@ scene.oncontextmenu=e=>{
 addEventListener('keydown',e=>{
   if(mode==='skills'&&e.ctrlKey&&e.code==='KeyZ'){e.preventDefault();$('reverse').click();return}
   if(e.repeat||e.ctrlKey||e.altKey||e.metaKey)return
-  if(e.code==='Escape'){back();return}
+  if(e.code==='Escape'){
+    e.preventDefault()
+    if(mode==='fight'&&!held)page('home')
+    else back()
+    return
+  }
+  if(!$('systemMenu').hidden||mode==='talk')return
   if(moving)return
   if(e.code==='KeyZ')begin()
   if(!held&&/^Digit[1-9]$/.test(e.code)){
@@ -974,15 +1007,17 @@ addEventListener('keydown',e=>{
     }
   }
   if(e.code==='KeyI'&&!held&&mode!=='edit')page(mode==='bag'?'fight':'bag')
-  if(e.code==='KeyB'&&!held&&mode!=='edit')page(mode==='home'?'fight':'home')
   if(e.code==='KeyV'&&!held&&mode!=='edit')page(mode==='skills'?'home':'skills')
 })
 addEventListener('keyup',e=>{if(e.code==='KeyZ')end()})
 function help(){
   $('help').textContent={
+    pause:'Макет перехода в стандартное меню Minecraft. Esc — назад.',
+    exit:'Esc — отменить выход.',
+    done:'Esc — вернуться к макету.',
     home:'Выбери раздел. Esc или ПКМ возвращает на шаг.',
     talk:'Пример спокойного разговора. Esc — вернуться к бою.',
-    fight:'Z — приём оружия. Удерживай Z для круга. 1–9 или колесо — выбор. ПКМ — проба.',
+    fight:'Esc — герой. Удерживай Z для круга. 1–9 или колесо — хотбар. ПКМ — проба.',
     bag:'Наведи и нажми 1–9 или перетащи на панель. ПКМ по ячейке убирает назначение.',
     hero:'Перетащи вещь на героя или обратно. Снять — ПКМ или ×. Инвентарь — I.',
     skills:'Перетащи приём в круг. Щелчок в списке добавляет или убирает его. ПКМ освобождает место.',
@@ -995,8 +1030,11 @@ function page(next){
   draft=edit?structuredClone(saved):null
   const home=next==='home',talk=next==='talk'
   $('speech').hidden=!talk
-  $('aim').hidden=talk
-  book.hidden=edit||fight||talk
+  const system=['pause','exit','done'].includes(next)
+  $('systemMenu').hidden=!system
+  for(const panel of $('systemMenu').children)panel.hidden=panel.id!==next
+  $('aim').hidden=talk||system
+  book.hidden=edit||fight||talk||system
   $('paper').classList.toggle('home',home)
   $('hero').hidden=!home&&next!=='hero'
   $('sections').hidden=!home
@@ -1009,7 +1047,7 @@ function page(next){
   $('rearTest').hidden=!fight&&!talk
   hud.classList.remove('danger')
   $('notice').hidden=true
-  hud.hidden=!book.hidden||talk;hud.classList.toggle('edit',edit)
+  hud.hidden=!book.hidden||talk||system;hud.classList.toggle('edit',edit)
   clearTimeout(rearTimer)
   wheel.hidden=$('rear').hidden=!edit
   if(mode==='hero'||mode==='bag')inventory()
