@@ -20,6 +20,8 @@ export function wagon(frame, frames, picture, quads) {
   if (!side || !front) return false;
   const left = side.ax + (side.g.direction === 4 ? 16 : 0);
   const body = [left, side.ay + 48, left + 96, side.ay + 144];
+  // Both wheel sets share a world axis. Opposite face tangents run in opposite directions.
+  const reverse = [body[2], body[1], body[0], body[3]];
   const panel = [front.ax + 27, front.ay, front.ax + 85, front.ay + 107];
   const wood = [left + 26, side.ay + 110, left + 69, side.ay + 116];
   const canvas = [left, side.ay + 50, left + 96, side.ay + 78];
@@ -29,13 +31,14 @@ export function wagon(frame, frames, picture, quads) {
   // Recessed chassis behind the cutouts in the side art.
   const insetX = dx * (end ? 0.70 : 0.90), insetZ = dz * (end ? 0.90 : 0.70);
   for (const sign of [-1, 1]) {
+    const wheels = sign === 1 ? body : reverse;
     const east = [sign, 0, 0], south = [0, 0, sign];
     face([x, y + height * 0.10, z + sign * insetZ], east, up, south, 2 * insetX, height * 0.17, wood);
     face([x + sign * insetX, y + height * 0.10, z], [0, 0, -sign], up, east, 2 * insetZ, height * 0.17, wood);
     face([x, y + (end ? sill : 0), z + sign * dz], east, up, south, dx * 2,
-      end ? height - sill : height * 0.91, end ? panel : body);
+      end ? height - sill : height * 0.91, end ? panel : wheels);
     face([x + sign * dx, y + (end ? 0 : sill), z], [0, 0, -sign], up, east, dz * 2,
-      end ? height * 0.91 : height - sill, end ? body : panel);
+      end ? height * 0.91 : height - sill, end ? wheels : panel);
   }
   // picture() takes the centre of the bottom edge, not the centre of the quad.
   // Three spans follow the curved canopy on the end panel, turning with the wagon.
@@ -80,10 +83,32 @@ export function yard(grid, quads, prepare) {
   return result;
 }
 
+// At (71,5) VR repeats the foot of the lamp on both walls and the cap. The same
+// 127/119/111 stack at (57,47) has all three painted courses on the same paving.
+// Fit them on the south face without changing the height or footprint of the corner.
+function cornerLamp(grid, quads, prepare) {
+  if (![71, 57].every((x, i) => [127, 119, 111].every((id, j) => grid.tile(x, (i ? 47 : 5) - j, 2) === id))) return;
+  const face = (x, y, z, axis, sign) => quads.find(q => q.solid && q.n[axis] === sign
+    && q.c[0] === x && q.c[1] === y && q.c[2] === z);
+  const foot = face(143, 1, 12, 2, 1), head = face(143, 3, 12, 2, 1);
+  const side = [face(142, 1, 11, 0, -1), face(142, 3, 11, 0, -1), face(143, 4, 11, 1, 1)];
+  const shaft = face(115, 3, 96, 2, 1), glass = face(115, 5, 96, 2, 1);
+  const paving = face(193, 0, 41, 1, 1);
+  if (!foot || !head || !shaft || !glass || !paving || !side.every(Boolean)) return;
+  // The cutout glass and stem need a wall behind their transparent pixels.
+  const overlay = (uv, base, height) => quads.push(prepare({ ...foot, uv, solid: false, decal: true, detail: true, lampMask: base > 0,
+    p: foot.p.map(([x, y, z]) => [x, base + y * height / 2, z + 0.015625]) }));
+  overlay(foot.uv, 0, 1);
+  overlay(shaft.uv, 1, 1);
+  overlay(glass.uv, 2, 2);
+  for (const q of [...side, foot, head]) q.uv = paving.uv;
+}
+
 // Give the passable upper-layer shop fronts a lintel above head level and narrow end posts.
 // Their texture stays on the VR box. None of the posts take a full block out of the street.
 export function street(mapId, grid, input, picture, prepare) {
   const quads = mapId === 5 ? yard(grid, input, prepare) : input;
+  if (mapId === 5) cornerLamp(grid, quads, prepare);
   const detail = (...args) => quads.push(prepare({ ...picture(...args, 0), decal: true, detail: true }));
   const post = (x, z, y, h, width, tex) => {
     for (const sign of [-1, 1]) {
@@ -91,6 +116,9 @@ export function street(mapId, grid, input, picture, prepare) {
       detail([x + sign * width / 2, y, z], [0, 0, -sign], [0, 1, 0], [sign, 0, 0], width, h, tex);
     }
   };
+  // Exposed shoulders and undersides must be visible from street level and the stairs.
+  const cap = (x, z, y, width, depth, tex) => detail([x, y, z + depth / 2],
+    [1, 0, 0], [0, 0, -1], [0, 1, 0], width, depth, tex);
   const spans = mapId === 2 ? [[57, 60, 58, 1], [61, 61, 60, 1]]
     : [[19, 20, 36, 1], [18, 18, 38, 1], [43, 48, 10, 3], [43, 48, 24, 3]];
   for (const [left, right, row, lift] of spans) {
@@ -122,20 +150,27 @@ export function street(mapId, grid, input, picture, prepare) {
     const iron = [u + 15, v + 11, u + 17, v + 26];
     // Sink the foot by the original 1/16 block, preserving the map's minimum Y.
     post(X, Z, -0.0625, 0.3925, 0.44, iron);
+    cap(X, Z, 0.33, 0.44, 0.44, iron);
     post(X, Z, 0.33, 3.98, 0.14, iron);
     const [a, b] = front[2].uv[0];
     const glass = [a + 11, b + 9, a + 21, b + 18];
     const roof = [a + 12, b + 5, a + 20, b + 9];
     const lantern = (x0, y) => {
+      cap(x0, Z, y, 0.54, 0.54, iron);
       post(x0, Z, y, 0.16, 0.54, iron);
       post(x0, Z, y + 0.16, 0.62, 0.52, glass);
       post(x0, Z, y + 0.78, 0.18, 0.7, roof);
       post(x0, Z, y + 0.96, 0.16, 0.3, iron);
-      detail([x0, y + 1.12, Z + 0.15], [1, 0, 0], [0, 0, -1], [0, 1, 0], 0.3, 0.3, iron);
+      cap(x0, Z, y + 0.78, 0.7, 0.7, roof);
+      cap(x0, Z, y + 0.96, 0.7, 0.7, roof);
+      cap(x0, Z, y + 1.12, 0.3, 0.3, iron);
     };
     lantern(X, 4.31);
     if (id === 127) {
+      cap(X, Z, 3.51, 1.82, 0.12, iron);
+      cap(X, Z, 3.66, 0.98, 0.12, iron);
       for (const sign of [-1, 1]) {
+        detail([X + sign * 0.91, 3.51, Z], [0, 0, -sign], [0, 1, 0], [sign, 0, 0], 0.12, 0.15, iron);
         detail([X, 3.51, Z + sign * 0.06], [sign, 0, 0], [0, 1, 0], [0, 0, sign], 1.82, 0.15, iron);
         lantern(X + sign * 0.76, 3.66);
       }

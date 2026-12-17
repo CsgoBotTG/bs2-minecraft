@@ -35,6 +35,8 @@ public class MenuScreen extends ScaledMenu {
     private int previewRemoval = -1;
     private int previousX = -1, previousY = -1;
     private int hover = -1;
+    private MenuGrid grid;
+    private int firstLine;
 
     private void fromHero(HeroScreen home) {
         parent = home;
@@ -76,6 +78,7 @@ public class MenuScreen extends ScaledMenu {
     private void show(MenuPayload m) {
         rows.clear();
         drag = -1;
+        grid = null;
         hover = -1;
         int previousSlot = filteredSlot();
         this.menu = m;
@@ -216,8 +219,13 @@ public class MenuScreen extends ScaledMenu {
                 rows.addFirst(new Row(-10 - k, remove, sy, sx + cell, sy + 12));
                 g.text(font, "×", remove + 3, sy + 2, PAPER, false);
             }
-            int pad = icon(g, entry.icon(), sx + 4, sy + (slot - 16) / 2, 16);
+            int size = Math.min(16, slot - 3);
+            int pad = icon(g, entry.icon(), sx + 4, sy + (slot - size) / 2, size);
             String name = entry.name();
+            if (slot < 22) {
+                g.text(font, fit(name, cell - 8 - pad), sx + 5 + pad, sy + (slot - 10) / 2, color, false);
+                continue;
+            }
             int split = name.indexOf(": ");
             if (split > 0) {
                 g.text(font, fit(name.substring(0, split), cell - 19 - pad), sx + 5 + pad, sy + 2, GOLD, false);
@@ -225,6 +233,52 @@ public class MenuScreen extends ScaledMenu {
             }
             g.text(font, fit(name, cell - 8 - pad), sx + 5 + pad, sy + slot - 11, color, false);
         }
+    }
+
+    private boolean tiled() {
+        return bagOnly || menu.window().equals("shop_buy") || menu.window().equals("shop_sell");
+    }
+
+    private MenuGrid grid() {
+        if (grid == null) grid = new MenuGrid(menu.entries(), bagOnly ? bagStart() : 0,
+                bagOnly ? bagEnd() : menu.entries().size());
+        return grid;
+    }
+
+    private void tiles(GuiGraphicsExtractor g, int x, int y, int w, int h) {
+        frame(g, x, y, w, h);
+        var layout = grid();
+        int count = layout.lines.size(), focus = layout.lineOf(selected);
+        int cell = (w - 12) / 2, stride = 26;
+        int visible = Math.max(1, (h - 8) / stride);
+        firstLine = Math.clamp(firstLine, 0, Math.max(0, count - visible));
+        if (focus >= 0) firstLine = Math.clamp(firstLine, Math.max(0, focus - visible + 1), focus);
+        for (int i = firstLine; i < Math.min(count, firstLine + visible); i++) {
+            var line = layout.lines.get(i);
+            int sy = y + 4 + (i - firstLine) * stride;
+            if (line.header()) {
+                g.text(font, fit(menu.entries().get(line.left()).name(), w - 16), x + 7, sy + 8, GOLD, false);
+                g.fill(x + 6, sy + 21, x + w - 8, sy + 22, 0x80574C46);
+            } else {
+                tile(g, line.left(), x + 4, sy, cell, stride);
+                if (line.right() >= 0) tile(g, line.right(), x + 6 + cell, sy, cell, stride);
+            }
+        }
+        if (count > visible) {
+            int thumb = Math.max(5, (h - 8) * visible / count);
+            int pos = y + 4 + (h - 8 - thumb) * firstLine / (count - visible);
+            g.fill(x + w - 4, pos, x + w - 2, pos + thumb, GOLD);
+        }
+    }
+
+    private void tile(GuiGraphicsExtractor g, int index, int x, int y, int w, int h) {
+        var entry = menu.entries().get(index);
+        int color = row(g, index, x, y, w, h);
+        int pad = icon(g, entry.icon(), x + 5, y + 3, 19);
+        int room = w - pad - 10;
+        g.text(font, fit(entry.name(), room), x + pad + 5, y + (entry.right().isEmpty() ? 8 : 3), color, true);
+        String value = fit(entry.right(), room);
+        g.text(font, value, x + w - 5 - font.width(value), y + 14, entry.enabled() ? GOLD : DIM, false);
     }
 
     private void list(GuiGraphicsExtractor g, int first, int end, int x, int y, int w, int h) {
@@ -301,7 +355,7 @@ public class MenuScreen extends ScaledMenu {
 
     private void quantity(GuiGraphicsExtractor g, int x, int y, int w, int h) {
         frame(g, x, y, w, h);
-        int last = menu.entries().size() - 1, cx = x + w / 2, cy = y + h / 2;
+        int last = menu.entries().size() - 1, cx = x + w / 2, cy = y + (h - 18) / 2;
         var item = menu.entries().get(selected);
         int cell = Math.min(42, w / 8);
         String[] steps = {"−10", "−1", "+1", "+10"};
@@ -322,7 +376,7 @@ public class MenuScreen extends ScaledMenu {
 
     private void details(GuiGraphicsExtractor g, int x, int y, int w, int h) {
         frame(g, x, y, w, h);
-        int preview = hover >= 0 ? hover : selected;
+        int preview = !quantity() && hover >= 0 ? hover : selected;
         if (preview < 0) return;
         var item = menu.entries().get(preview);
         int tx = x + PAD, ty = y + 6;
@@ -375,10 +429,11 @@ public class MenuScreen extends ScaledMenu {
             }
         }
         int detail = combat ? Math.min(h / 3 + 6, 48) : Math.clamp(h / 3, 60, 85);
+        if (quantity()) detail = Math.min(detail, h - footer - 25 - 82); // Reserve space for cost and Back.
         if (inventory()) detail = Math.clamp(h - footer - 137, 54, detail);
         int body = h - footer - detail - 25;
-        if (bagOnly) {
-            if (bagStart() < bagEnd()) list(g, bagStart(), bagEnd(), x, y + 22, w, body);
+        if (tiled()) {
+            tiles(g, x, y + 22, w, body);
             if (selected < 0) g.centeredText(font, Component.translatable("screen.bs2mc.empty"), x + w / 2, y + 22 + body / 2, DIM);
         } else if (gearOnly && filteredSlot() < 0) equipment(g, x, y + 22, w, body);
         else if (quantity()) quantity(g, x, y + 22, w, body);
@@ -420,6 +475,10 @@ public class MenuScreen extends ScaledMenu {
 
     private void navigate(MenuDirection direction) {
         if (quantity()) { adjust(direction.quantityStep); return; }
+        if (tiled() && (direction == MenuDirection.UP || direction == MenuDirection.DOWN)) {
+            selected = grid().vertical(selected, direction.step);
+            return;
+        }
         if (!inventory() || bagOnly) { move(direction.step); return; }
         if (selected > 0 && selected < GEAR_END) {
             selected = direction.gearSlot(selected, GEAR_END);

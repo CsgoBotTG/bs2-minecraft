@@ -157,6 +157,10 @@ done
 
 ```bash
 python3 tools/dev/shot_check.py -1 '-PshotPlay=map 51;look 180 4;wait 15;shot;stop'
+# GUI 427×240, исходная позиция панели. Enter меняет клиентский конфиг, Esc отменяет.
+python3 tools/dev/shot_check.py -1 '-PshotPlay=key f8;wait 6;drag 210 226 240 184;shot;key escape;stop'
+# Девять кодов в порядке слотов. Здесь I67 на 2 и фляга на 9.
+python3 tools/dev/shot_check.py -1 '-PshotPlay=wait 35;bar 0,268,0,0,0,0,0,0,4;stop'
 python3 tools/dev/shot_check.py --logs "$logs"/*.log
 ```
 

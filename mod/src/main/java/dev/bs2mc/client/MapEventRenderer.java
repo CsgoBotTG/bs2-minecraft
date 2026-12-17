@@ -27,7 +27,7 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
         boolean single, rowsFixed, corpse, note;
         float drop;
         int cols, rows;
-        boolean shown, fountain, gear;
+        boolean shown, fountain, gear, body;
         int balloon, balloonFrame;
     }
 
@@ -61,6 +61,7 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
         s.mode = layMode(e, bare);
         s.gear = s.mode == MapEventEntity.LYING && e.corpse()
                 && (sheet.equals("!Map1_a") || sheet.equals("!Other3"));
+        s.body = !s.gear && e.corpse() && !e.note() && e.footprint() != null;
         // The sword and helmet occupy only the lower half of a 64-pixel frame.
         if (s.gear && sheet.equals("!Other3")) s.h *= 0.5F;
         if (s.mode == MapEventEntity.PLANE && dev.bs2mc.entity.SpriteScale.shortDoor(sheet))
@@ -156,8 +157,18 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
         }
         int color = (s.opacity << 24) | 0xFFFFFF;
         var layer = s.opacity == 255 ? RenderTypes.entityCutout(s.texture) : RenderTypes.entityTranslucent(s.texture);
-        boolean gear = s.gear;
+        boolean gear = s.gear, body = s.body;
         collector.submitCustomGeometry(poseStack, layer, (pose, buffer) -> {
+            // Keep the frame boundary on the paving. Only lift the centre of a low obstacle.
+            if (body) {
+                for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) {
+                    bodyVertex(buffer, pose, i, j, u0, u1, bottom, top, light, color);
+                    bodyVertex(buffer, pose, i + 1, j, u0, u1, bottom, top, light, color);
+                    bodyVertex(buffer, pose, i + 1, j + 1, u0, u1, bottom, top, light, color);
+                    bodyVertex(buffer, pose, i, j + 1, u0, u1, bottom, top, light, color);
+                }
+                return;
+            }
             // In the floor plane local Z points up. Darken the rim under each piece of dropped armour.
             int layers = gear ? 16 : 1;
             for (int i = 0; i < layers; i++) {
@@ -213,6 +224,13 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
         return MapEventEntity.BILLBOARD;
     }
 
+    private static void bodyVertex(VertexConsumer buffer, PoseStack.Pose pose, int i, int j,
+                                   float u0, float u1, float bottom, float top, int light, int color) {
+        float x = i * 0.25F, y = j * 0.25F;
+        float height = 0.32F * (4 * x * (1 - x)) * (4 * y * (1 - y));
+        vertex(buffer, pose, x - 0.5F, y, u0 + (u1 - u0) * x, bottom + (top - bottom) * y, light, color, height, true);
+    }
+
     private static void vertex(VertexConsumer buffer, PoseStack.Pose pose, float x, float y, float u, float v, int light) {
         vertex(buffer, pose, x, y, u, v, light, -1);
     }
@@ -222,8 +240,8 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
     }
 
     private static void vertex(VertexConsumer buffer, PoseStack.Pose pose, float x, float y, float u, float v,
-                               int light, int color, float z, boolean gear) {
+                               int light, int color, float z, boolean floor) {
         buffer.addVertex(pose, x, y, z).setColor(color).setUv(u, v).setOverlay(OverlayTexture.NO_OVERLAY)
-                .setLight(light).setNormal(pose, 0.0F, gear ? 0 : 1, gear ? 1 : 0);
+                .setLight(light).setNormal(pose, 0.0F, floor ? 0 : 1, floor ? 1 : 0);
     }
 }

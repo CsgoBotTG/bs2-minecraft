@@ -48,8 +48,9 @@ public final class MapBuilder {
     // New street geometry and free-quad anchors only affect the revised areas.
     private static int revision(int mapId) {
         return switch (mapId) {
-            case 2, 5, 51 -> 5;
-            case 1, 101 -> 4;
+            case 2, 5 -> 6;
+            case 1, 51 -> 5;
+            case 101 -> 4;
             default -> BUILD;
         };
     }

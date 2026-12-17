@@ -267,12 +267,33 @@ public final class DevShotClient {
                 net.neoforged.neoforge.client.network.ClientPacketDistributor.sendToServer(
                         new dev.bs2mc.net.MenuPickPayload(args[0], -2));
             }
+            case "drag" -> {
+                if (mc.screen == null) return;
+                String[] xy = args[1].split(" +");
+                if (xy.length != 4) throw playFailure(mc, "expected drag X Y TO_X TO_Y in GUI units");
+                int x = Integer.parseInt(xy[0]), y = Integer.parseInt(xy[1]);
+                int tx = Integer.parseInt(xy[2]), ty = Integer.parseInt(xy[3]);
+                var button = new net.minecraft.client.input.MouseButtonInfo(0, 0);
+                var from = new net.minecraft.client.input.MouseButtonEvent(x, y, button);
+                var to = new net.minecraft.client.input.MouseButtonEvent(tx, ty, button);
+                var screen = mc.screen;
+                if (!screen.mouseClicked(from, false)) throw playFailure(mc, "drag missed the control");
+                screen.mouseDragged(to, tx - x, ty - y);
+                if (!screen.mouseReleased(to)) throw playFailure(mc, "drag release was ignored");
+            }
+            case "bar" -> {
+                var bar = dev.bs2mc.net.MenuPayload.hotbar;
+                if (bar.size() != 9) return;
+                String actual = bar.stream().map(entry -> Integer.toString(entry.binding()))
+                        .collect(java.util.stream.Collectors.joining(","));
+                if (!actual.equals(args[1])) throw playFailure(mc, "unexpected hotbar " + actual);
+            }
             case "key" -> {
                 if (mc.screen == null && args[1].equals("escape")) {
                     mc.pauseGame(false);
                     break;
                 }
-                if (mc.screen == null && (args[1].equals("f8") || args[1].equals("g") || args[1].matches("[1-9]"))) {
+                if (mc.screen == null && (args[1].equals("f8") || args[1].equals("x") || args[1].equals("g") || args[1].matches("[1-9]"))) {
                     net.minecraft.client.KeyMapping.click(com.mojang.blaze3d.platform.InputConstants.getKey("key.keyboard." + args[1]));
                     break;
                 }

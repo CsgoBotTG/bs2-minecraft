@@ -64,6 +64,12 @@ def check_step(step, maps):
         maps.add(number(fields[0]))
         for field in fields[1:]:
             number(field, -2147483648)
+    elif verb in {"drag", "bar"}:
+        fields = value.split() if verb == "drag" else value.split(",")
+        if len(fields) != (4 if verb == "drag" else 9):
+            raise ValueError("expected four coordinates or nine hotbar bindings")
+        for field in fields:
+            number(field, 0)
     elif verb == "look":
         x, y = value.split()
         float(x), float(y)

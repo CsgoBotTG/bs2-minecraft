@@ -126,7 +126,7 @@ public class MapEventEntity extends Entity {
                 || mode() == LYING && (DIR.equals(key) || PATTERN.equals(key))) refreshDimensions();
     }
 
-    private BodyFootprint footprint() {
+    public BodyFootprint footprint() {
         return mode() == LYING && solid() && !rabbitBody() ? BodyFootprint.frame(sheet(), index(), dir(), pattern()) : null;
     }
 

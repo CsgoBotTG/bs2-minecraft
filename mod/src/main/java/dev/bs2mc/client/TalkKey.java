@@ -72,7 +72,9 @@ public final class TalkKey {
         int w = mc.font.width(line);
         float cx = g.guiWidth() / 2.0F, cy = g.guiHeight() / 2.0F + 12;
         g.pose().pushMatrix();
-        g.pose().translate(cx - w * k / 2, cy);
+        // Keep the cost of the equipped skill legible on the left.
+        float x = Math.max(cx - 8, cx - w * k / 2);
+        g.pose().translate(x, cy);
         g.pose().scale(k, k);
         g.fill(-3, -2, w + 3, mc.font.lineHeight + 1, 0x70000000);
         g.text(mc.font, line, 0, 0, 0xFFE8DCC0, true);

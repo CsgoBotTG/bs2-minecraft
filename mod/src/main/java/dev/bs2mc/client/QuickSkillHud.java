@@ -101,6 +101,7 @@ public final class QuickSkillHud {
             cancelSelection();
             active = preview = revision = 0;
             arts = java.util.List.of();
+            changedAt = 0;
         });
         NeoForge.EVENT_BUS.addListener((InputEvent.MouseScrollingEvent e) -> {
             Minecraft mc = Minecraft.getInstance();
@@ -115,19 +116,24 @@ public final class QuickSkillHud {
             boolean clicked = false;
             while (CAST.consumeClick()) clicked = true;
             long now = net.minecraft.util.Util.getMillis();
+            // Consume a keyboard step before release, including Z + X in a single tick.
+            if (eligible && !canceled && (clicked || CAST.isDown())) gesture.press(now);
+            while (NEXT.consumeClick()) if (eligible && !canceled) {
+                int step = mc.hasShiftDown() ? -1 : 1;
+                if (gesture.held()) scroll(-step);
+                else if (arts.size() > 1) {
+                    preview = Math.floorMod(active + step, arts.size());
+                    send(false);
+                }
+            }
             if (!eligible) cancelSelection();
             else if (!canceled) {
-                if (clicked || CAST.isDown()) gesture.press(now);
                 if (!CAST.isDown() && gesture.held()) {
                     if (gesture.release(now)) send(true);
                     else if (active != preview) send(false);
                 }
             }
             if (!CAST.isDown()) canceled = false;
-            while (NEXT.consumeClick()) if (eligible && !gesture.held()) {
-                preview = Math.floorMod(active + (mc.hasShiftDown() ? -1 : 1), arts.size());
-                send(false);
-            }
         });
     }
 
@@ -199,7 +205,13 @@ public final class QuickSkillHud {
         g.centeredText(mc.font, art.info(), 0, 0, art.armed() ? GOLD : art.ready() ? PAPER : 0xffff9084);
         pose.popMatrix();
         pose.popMatrix();
-        if (now - changedAt < 1200 && changedAt != 0)
-            g.centeredText(mc.font, mc.font.plainSubstrByWidth(art.name, 150), g.guiWidth()/2, y+30, PAPER);
+        if (now - changedAt < 1200 && changedAt != 0) {
+            // Reserve the area below the crosshair for incoming strikes.
+            int right = g.guiWidth() / 2 - 12;
+            String name = mc.font.plainSubstrByWidth(art.name, Math.min(150, right - 6));
+            int left = right - mc.font.width(name);
+            g.fill(left - 3, y - 25, right + 3, y - 12, 0xcb100d14);
+            g.text(mc.font, name, left, y - 23, PAPER, true);
+        }
     }
 }
