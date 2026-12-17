@@ -189,6 +189,16 @@ final class StoryBattle implements Interpreter.Battle {
         return b;
     }
 
+    boolean strikeFromBehind(ServerPlayer player) {
+        if (byMember.size() != 1) return false;
+        Bs2Enemy enemy = byMember.getFirst();
+        if (enemy == null || !enemy.isAlive() || enemy.getTarget() != null) return false;
+        // Use the charged weapon hit, including its existing unaware-target multiplier.
+        boolean hit = enemy.hurtServer(level, level.damageSources().playerAttack(player), 1F);
+        if (hit && enemy.isAlive()) enemy.setTarget(player);
+        return hit;
+    }
+
     /** Member {@code index} comes out {@code lateral} blocks to the side of the anchor (to the player's left: minus). */
     private Bs2Enemy spawn(int index, double lateral) {
         var checkpoint = savedEncounter();

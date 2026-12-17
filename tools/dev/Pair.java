@@ -13,6 +13,7 @@ import dev.bs2mc.net.MenuPickPayload;
 import dev.bs2mc.net.StoryInputPayload;
 import dev.bs2mc.net.StoryPayload;
 import dev.bs2mc.rpg.Hero;
+import dev.bs2mc.story.EventMotion;
 import dev.bs2mc.story.PartyDeath;
 import dev.bs2mc.story.StoryData;
 import dev.bs2mc.story.StoryRunner;
@@ -257,14 +258,18 @@ final class Pair {
                 if (escapeBoth && !seen("firstPatrol")) {
                     if (!StoryRunner.battling(51, 14)) return false;
                     check(StoryRunner.where().endsWith(h.getUUID().toString()), "host owns e14");
-                    // Do not move 40 blocks in one tick. The guest starts outside e15's sight at the door.
-                    placeGuest(g, 38, 34);
+                    // The patrol is already walking while the host waits for e14.
+                    int[] cell = EventMotion.cell(51, 15);
+                    if (cell == null) return false;
+                    LogUtils.getLogger().info("PAIR e15 contact at {},{}", cell[0], cell[1]);
+                    placeGuest(g, cell[0], cell[1]);
                     guestMovedAt = server.getTickCount();
                     signal("firstPatrol");
                     return false;
                 }
                 if (escapeBoth) check(server.getTickCount() - guestMovedAt < 160,
-                        "e15 did not engage, guest at " + g.blockPosition() + ", story " + StoryRunner.where());
+                        "e15 did not engage, guest at " + g.blockPosition()
+                                + ", e15 " + java.util.Arrays.toString(EventMotion.cell(51, 15)) + ", story " + StoryRunner.where());
                 if (!StoryRunner.battling(51, 15) || state.battleFor(51, 15) == null) return false;
                 check(state.battleFor(51, 15).troop() == 3 && !state.self(51, 15, "B"), "51/e15 started");
                 if (escapeBoth) {

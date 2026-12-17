@@ -560,6 +560,8 @@ public class Bs2Enemy extends Monster {
     // The interpreter owns these enemies. Keep normal chunk unloading, but never write them as field enemies.
     private Runnable storyDeath;
 
+    boolean storyControlled() { return storyDeath != null; }
+
     public void onStoryDeath(Runnable onDeath) {
         storyDeath = onDeath;
     }

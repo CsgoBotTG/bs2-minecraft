@@ -21,14 +21,14 @@ resume=
 case ${1:-} in
   --meadow) meadow=true; shift ;;
   --cheshire) meadow=true; cheshire=true; shift ;;
-  --intro|--room|--room-fast|--flyover|--escape|--overlap|--overlap-reverse|--patrol-rewards|--patrol-rewards-hollow-first|--arena|--fog|--rematch|--boss|--lutwidge|--nod|--library) resume=${1#--}; shift ;;
+  --intro|--room|--room-fast|--flyover|--swing|--escape|--overlap|--overlap-reverse|--patrol-rewards|--patrol-rewards-hollow-first|--arena|--fog|--rematch|--boss|--lutwidge|--nod|--library) resume=${1#--}; shift ;;
   --reload) reload=true; shift ;;
 esac
 save_args=()
 if [[ ${1:-} == --from-save ]]; then
   case $resume in
-    flyover|escape|overlap|overlap-reverse|patrol-rewards|patrol-rewards-hollow-first|room-fast) ;;
-    *) echo '--from-save requires --flyover, --escape, --overlap, --overlap-reverse, --patrol-rewards, --patrol-rewards-hollow-first or --room-fast' >&2; exit 2 ;;
+    flyover|swing|escape|overlap|overlap-reverse|patrol-rewards|patrol-rewards-hollow-first|room-fast) ;;
+    *) echo '--from-save requires --flyover, --swing, --escape, --overlap, --overlap-reverse, --patrol-rewards, --patrol-rewards-hollow-first or --room-fast' >&2; exit 2 ;;
   esac
   [[ ${2:-} == /* ]] || { echo '--from-save requires an absolute path' >&2; exit 2; }
   save_args=(--from-save "$2")
@@ -41,7 +41,7 @@ if [[ ${1:-} == --from-save ]]; then
 fi
 verify=false
 if [[ ${1:-} == --verify ]]; then
-  [[ $# == 2 && -d $2 ]] || { echo "usage: $0 [--meadow|--cheshire|--intro|--room|--room-fast|--flyover|--escape|--overlap|--overlap-reverse|--patrol-rewards|--patrol-rewards-hollow-first|--arena|--fog|--rematch|--boss|--lutwidge|--nod|--library|--reload] --verify LOG_DIR" >&2; exit 2; }
+  [[ $# == 2 && -d $2 ]] || { echo "usage: $0 [--meadow|--cheshire|--intro|--room|--room-fast|--flyover|--swing|--escape|--overlap|--overlap-reverse|--patrol-rewards|--patrol-rewards-hollow-first|--arena|--fog|--rematch|--boss|--lutwidge|--nod|--library|--reload] --verify LOG_DIR" >&2; exit 2; }
   logs=$2
   verify=true
 else
@@ -80,6 +80,58 @@ run_stage() {
     python3 "$here/shot_check.py" --logs "$log"
   fi
 }
+
+if [[ $resume == swing ]]; then
+  if [[ $verify == false && ${#save_args[@]} == 0 ]]; then
+    echo '--swing needs --from-save with a closed intro copy for both attempts' >&2
+    exit 2
+  fi
+  start='cmd bs2 enter 51 18 33;cell 51 18 33;enemy 1;windup 1'
+  for trial in stand back; do
+    move='wait 4;shot'
+    if [[ $trial == back ]]; then move='wait 5;back 12'; fi
+    run_stage "$trial" -1 -PshotSideTick=900 "-PshotPlay=$start;$move;wait 115;shot;cmd bs2 hero;wait 10;stop"
+    require_line "devShot: action 4/11 windup"
+    require_line "devShot: action 11/11 stop"
+    if [[ $trial == back ]]; then require_line "devShot: action 6/11 back"; fi
+    python3 - "$trial" "$log" <<'PY'
+from pathlib import Path
+import re
+import sys
+
+trial, path = sys.argv[1:]
+lines = Path(path).read_text(errors="replace").splitlines()
+first = {}
+for line in lines:
+    match = re.search(r'devShot: swing (start|release|after) E1 (#\d+) skill=58 (.*)', line)
+    if not match:
+        continue
+    phase, entity, fields = match.groups()
+    values = dict(re.findall(r'(\w+)=(\S+)', fields))
+    key = entity, values["start"]
+    if not first:
+        if phase != "start":
+            break
+        opening = key
+    if key == opening:
+        first[phase] = values
+    if phase == "after" and key == opening:
+        break
+if set(first) != {"start", "release", "after"}:
+    sys.exit(f"{trial}: incomplete first E1 swing")
+start, release, after = first["start"], first["release"], first["after"]
+damage = float(release["hp"]) - float(after["hp"])
+print(f"{trial}: {start['duration']} radius={start['radius']} distance={start['distance']} -> {release['distance']} HP loss={damage:.2f}")
+if start["inside"] != "true" or start["hp"] != "20.00":
+    sys.exit(f"{trial}: unexpected initial state")
+if trial == "stand" and (release["inside"] != "true" or damage <= 0):
+    sys.exit("standing target was not hurt")
+if trial == "back" and (release["inside"] != "false" or damage != 0 or float(release["distance"]) <= float(start["distance"])):
+    sys.exit("retreat did not clear the swing")
+PY
+  done
+  exit 0
+fi
 
 if [[ $resume == flyover ]]; then
   # Force a winning lottery flag on a disposable copy. The actual door still executes its own 201.

@@ -122,6 +122,7 @@ public final class MapEvents {
                 // was standing twice, as an event and as the enemy; doors stay)
                 boolean arena = StoryBattle.bossOn(mapId) && !sheet.isEmpty() && !DOOR.matcher(sheet).find();
                 boolean hidden = page == null || arena || StoryRunner.battling(mapId, pl.id()) || Symbols.beaten(e, page) || st.transparent || (st.graphic == null && page.tileId() > 0) || sheet.isEmpty();
+                ent.patrol(!hidden && PatrolGroup.accepts(mapId, e.id(), page));
                 light(level, key, ent, !hidden && emitsLight(sheet, index, st.dir));
                 if (hidden) ent.show("", 0, 2, 1, false);
                 else {
@@ -206,6 +207,33 @@ public final class MapEvents {
         return ent == null || ent.isRemoved() ? null : ent;
     }
 
+    static boolean behind(int direction, double dx, double dz) {
+        return switch (direction) {
+            case 2 -> -dz > Math.abs(dx);
+            case 4 -> dx > Math.abs(dz);
+            case 6 -> -dx > Math.abs(dz);
+            case 8 -> dz > Math.abs(dx);
+            default -> false;
+        };
+    }
+
+    public static boolean strike(ServerPlayer player, MapEventEntity sprite) {
+        int id = sprite.eventId;
+        if (sprite.mapId != 51 || sprite != live(51, id) || !sprite.isPickable()
+                || player.level() != sprite.level() || player.isSpectator() || player.isCreative()
+                || StoryRunner.battling(51, id) || !player.isWithinEntityInteractionRange(sprite, 0)
+                || !player.hasLineOfSight(sprite)) return false;
+        long key = ((long) 51 << 32) | id;
+        var event = StoryData.event(51, id);
+        if (event == null || NOTICED.containsKey(key)) return false;
+        var page = StoryState.get(player.level().getServer()).page(51, event);
+        if (!PatrolGroup.accepts(51, id, page) || !behind(sprite.dir(),
+                player.getX() - sprite.getX(), player.getZ() - sprite.getZ())) return false;
+        if (!StoryRunner.strikePatrol(player, event, page)) return false;
+        sprite.patrol(false);
+        return true;
+    }
+
     /** Balloon icon {@code id} over event {@code eventId} of map {@code mapId}, if it stands there as an entity. */
     static void balloon(int mapId, int eventId, int id) {
         MapEventEntity ent = LIVE.get(((long) mapId << 32) | eventId);
@@ -266,6 +294,9 @@ public final class MapEvents {
                 int steps = Math.abs(px - st.cellX()) + Math.abs(py - st.cellY());
                 if (steps > (p.isSprinting() ? set.dashRange() : set.range())) continue;
                 net.minecraft.world.phys.Vec3 from = ent.position().add(0, 1.2, 0);
+                // Give a quiet approach from behind a melee window. Contact still starts the event.
+                if (mapId == 51 && p.isShiftKeyDown() && !p.isSprinting() && PatrolGroup.accepts(mapId, e.id(), page)
+                        && behind(st.dir, p.getX() - ent.getX(), p.getZ() - ent.getZ()) && steps > 0) continue;
                 if (level.clip(new net.minecraft.world.level.ClipContext(from, p.getEyePosition(), net.minecraft.world.level.ClipContext.Block.OUTLINE,
                         net.minecraft.world.level.ClipContext.Fluid.NONE, ent)).getType() != net.minecraft.world.phys.HitResult.Type.MISS) continue;
                 if (busy) {

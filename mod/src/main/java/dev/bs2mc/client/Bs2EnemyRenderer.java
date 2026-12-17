@@ -136,8 +136,8 @@ public class Bs2EnemyRenderer extends EntityRenderer<Bs2Enemy, Bs2EnemyRenderSta
                     boolean broken = state.phase == Bs2Enemy.Phase.STAGGER;
                     float fill = width * Math.min(1F, state.health);
                     quad(buffer, pose, left, 0.117F, width, 0.056F, 0.002F, 0xFF41373A);
-                    quad(buffer, pose, left, 0.117F, fill, 0.056F, 0.004F, broken ? 0xFFEDAE3D : 0xFFC84540);
-                    quad(buffer, pose, left, 0.157F, fill, 0.016F, 0.006F, broken ? 0xFFFFE799 : 0xFFF08365);
+                    quad(buffer, pose, left, 0.117F, fill, 0.056F, 0.004F, broken ? 0xFFEDAE3D : 0xFFAAA7A1);
+                    quad(buffer, pose, left, 0.157F, fill, 0.016F, 0.006F, broken ? 0xFFFFE799 : 0xFFDCD8CD);
                 }
                 if (groggy) {
                     quad(buffer, pose, left, 0.067F, width, 0.032F, 0.002F, 0xFF41373A);
@@ -145,24 +145,16 @@ public class Bs2EnemyRenderer extends EntityRenderer<Bs2Enemy, Bs2EnemyRenderSta
                 }
             }
             if (warning != null) {
-                // One outlined diamond per attacker, with the same final flash as the floor.
-                float radius = 0.135F + 0.035F * warning.progress;
+                // Keep the tip clear of the health bar even at full progress.
+                float h = 0.105F + 0.04F * warning.progress;
                 int edge = warning.flash ? 0xFFFFF4E0 : 0xFF000000 | warning.color;
-                diamond(buffer, pose, radius + 0.016F, 0F, 0xFF100D10);
-                diamond(buffer, pose, radius, 0.002F, edge);
-                diamond(buffer, pose, radius - 0.032F, 0.004F, 0xFF24141A);
-                quad(buffer, pose, -0.019F, 0.386F, 0.038F, 0.084F, 0.006F, 0xFFFFF4E0);
-                quad(buffer, pose, -0.019F, 0.324F, 0.038F, 0.038F, 0.006F, 0xFFFFF4E0);
+                quad(buffer, pose, -0.042F, 0.325F, 0.084F, h + 0.04F, 0F, 0xFF100D10);
+                quad(buffer, pose, -0.022F, 0.345F, 0.044F, h, 0.002F, edge);
+                quad(buffer, pose, -0.042F, 0.235F, 0.084F, 0.084F, 0F, 0xFF100D10);
+                quad(buffer, pose, -0.022F, 0.255F, 0.044F, 0.044F, 0.002F, edge);
             }
         });
         stack.popPose();
-    }
-
-    private static void diamond(VertexConsumer b, PoseStack.Pose pose, float radius, float z, int color) {
-        point(b, pose, 0, 0.40F - radius, z, color);
-        point(b, pose, radius, 0.40F, z, color);
-        point(b, pose, 0, 0.40F + radius, z, color);
-        point(b, pose, -radius, 0.40F, z, color);
     }
 
     private static void quad(VertexConsumer b, PoseStack.Pose pose, float x, float y, float w, float h, float z, int color) {

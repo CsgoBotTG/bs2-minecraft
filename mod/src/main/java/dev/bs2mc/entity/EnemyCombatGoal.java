@@ -87,6 +87,18 @@ public class EnemyCombatGoal extends Goal {
         if (!enemy.isAlive()) return;
         if (!(enemy.level() instanceof ServerLevel level)) return;
         LivingEntity target = targetOk() ? enemy.getTarget() : null;
+        if (enemy.storyControlled() && dev.bs2mc.story.StoryRunner.patrolPromptOpen()) {
+            enemy.getNavigation().stop();
+            // Cancel instead of resuming a stale telegraph on the reader's first free tick.
+            if (enemy.phase() == Bs2Enemy.Phase.WINDUP) {
+                traceSwing(level, target, "cancel");
+                enemy.setPhase(Bs2Enemy.Phase.CHASE);
+                enemy.plan = null;
+                enemy.zone = null;
+                enemy.comboStep = 0;
+            }
+            return;
+        }
         enemy.timer -= DT;
         switch (enemy.phase()) {
             case CHASE -> chase(level, target);
@@ -235,7 +247,8 @@ public class EnemyCombatGoal extends Goal {
         enemy.plan = Moves.plan(s, enemy.style, enemy.isBoss(), enemy.getBbWidth() / 2.0 / M);
         boolean execution = enemy.plan != null && Moves.executes(s);
         if (execution) enemy.plan = enemy.plan.asExecution();
-        double t = Moves.windupTime(s, enemy.style, agi) * Moves.beat(enemy.plan, false, rnd) * dev.bs2mc.combat.Tune.get("windup");
+        double t = Moves.windupTime(s, enemy.style, agi) * Moves.beat(enemy.plan, false, rnd);
+        t = Moves.openingTime(enemy.plan, enemy.isBoss(), execution, t) * dev.bs2mc.combat.Tune.get("windup");
         if (enemy.bossPhase() > 0) t *= 0.85;                // its later phase: faster, never too fast to read
         enemy.timer0 = Math.max(execution ? Moves.EXECUTION_WINDUP : Moves.MIN_WINDUP, t);
         // Roll before the first telegraph so the player can anticipate the follow-up.
@@ -254,7 +267,19 @@ public class EnemyCombatGoal extends Goal {
         enemy.windupEnd = enemy.windupStart + Math.round(enemy.timer0 * 20);
         enemy.setPhase(Bs2Enemy.Phase.WINDUP);
         enemy.showCombo();
+        traceSwing(level, target, "start");
         publish(true);
+    }
+
+    private void traceSwing(ServerLevel level, LivingEntity target, String phase) {
+        AttackZone z = enemy.zone;
+        if (!dev.bs2mc.dev.DevShot.ON || target == null || z == null) return;
+        double distance = Math.hypot(target.getX() - z.x(), target.getZ() - z.z());
+        com.mojang.logging.LogUtils.getLogger().info(String.format(java.util.Locale.ROOT,
+                "devShot: swing %s E%d #%d skill=%d start=%d tick=%d duration=%.2fs %s radius=%.2f distance=%.2f inside=%s hp=%.2f",
+                phase, enemy.enemyId(), enemy.getId(), enemy.skill.id(), enemy.windupStart, level.getGameTime(),
+                enemy.timer0, z.shape(), z.radius(), distance,
+                z.contains(target.getX(), target.getZ(), target.getBbWidth() / 2.0), target.getHealth()));
     }
 
     /** The plan laid on the floor, in blocks: where the enemy stands now (or the target, for a spell on the floor). */
@@ -302,8 +327,10 @@ public class EnemyCombatGoal extends Goal {
                 level.playSound(null, enemy.getX(), enemy.getY(), enemy.getZ(), SoundEvents.NOTE_BLOCK_HAT.value(), SoundSource.HOSTILE, 1.0F, 1.6F);
             return;
         }
+        traceSwing(level, target, "release");
         enemy.releasedBlow();
         strike(level);
+        traceSwing(level, target, "after");
         if (enemy.phase() != Bs2Enemy.Phase.WINDUP) return;     // (something ended it)
         if (!chainNext(level, target)) {
             enemy.setPhase(Bs2Enemy.Phase.RECOVER);
@@ -320,7 +347,9 @@ public class EnemyCombatGoal extends Goal {
             enemy.comboStep = 0;
             return false;
         }
-        if (++enemy.comboStep >= enemy.comboLen) {
+        if (++enemy.comboStep >= enemy.comboLen || !Moves.canChain(p, enemy.isBoss(),
+                Math.hypot(target.getX() - enemy.getX(), target.getZ() - enemy.getZ()) / M,
+                target.getBbWidth() / (2.0 * M))) {
             enemy.comboStep = 0;
             return false;
         }
@@ -380,6 +409,8 @@ public class EnemyCombatGoal extends Goal {
                 raw = dmg / pl.getMaxHealth() * hero[0];
             }
             PlayerCombat.Outcome got = PlayerCombat.takeBlow(level, pl, enemy, dmg, p.blockable(), p.certain());
+            if (dev.bs2mc.dev.DevShot.ON)
+                com.mojang.logging.LogUtils.getLogger().info("devShot: blow #{} start={} result={}", enemy.getId(), enemy.windupStart, got);
             double share = got == PlayerCombat.Outcome.HIT ? 1 : got == PlayerCombat.Outcome.GUARDED ? PlayerCombat.GUARD_MULT : 0;
             if (got == PlayerCombat.Outcome.HIT && raw > 0) PlayerStates.struck(pl, level.getGameTime(), enemy.getRandom());
             // the states the skill adds come with it (VR: even when it does no damage), not past a perfect guard or a dodge

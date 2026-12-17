@@ -83,7 +83,7 @@ reject_before_launch tools/dev/shot.sh -1 -PshotSideTick=200 -PshotSideTick=220
 reject_before_launch tools/dev/shot.sh new '-PshotPlay=map 1;cell 53 5 4'
 reject_before_launch tools/dev/shot.sh new '-PshotPlay=wait 61;shot'
 grep -Fq 'need at least -PshotSideTick=201' result
-for action in 'stop;shot' 'enemies 1,1' 'walkprompt 0' 'look 1' 'cell 1 4' 'wait' 'shott' 'walk 61'; do
+for action in 'windup 0' 'guard -1' 'evade 1' 'stop;shot' 'enemies 1,1' 'walkprompt 0' 'look 1' 'cell 1 4' 'wait' 'shott' 'walk 61'; do
   reject_before_launch tools/dev/shot.sh new "-PshotPlay=$action"
 done
 reject_before_launch tools/dev/shot.sh new -PshotSize=0x720
@@ -97,6 +97,7 @@ SHOT_PREBUILT=1 python3 tools/dev/shot_check.py -1 '-PshotPlay=map 53' 2>result
 grep -Fq 'assuming saved layout' result
 python3 tools/dev/shot_check.py -1 '-PshotPlay=walk 60'
 python3 tools/dev/shot_check.py -1 '-PshotPlay=wait 60;shot'
+python3 tools/dev/shot_check.py -1 '-PshotPlay=sneak;strike;stand;windup 1;guard 25;evade;stop'
 python3 tools/dev/shot_check.py -1 '-PshotPlay=walkprompt 400;reply -1;shot;stop'
 echo 'DevShot preflight checks passed'
 
@@ -390,3 +391,21 @@ fi
 grep -Fxq 'reference world' "$reference/level.dat"
 grep -Fxq 'reference hero' "$reference/$heroes/heroes.dat"
 echo 'Reference save checks passed'
+
+cat > stand.log <<'LOG'
+devShot: action 4/11 windup at tick 191 map 51 cell 18,33
+devShot: swing start E1 #42 skill=58 start=11 tick=11 duration=1.00s radius=3.90 distance=2.83 inside=true hp=20.00
+devShot: swing release E1 #42 skill=58 start=11 tick=31 duration=1.00s radius=3.90 distance=2.83 inside=true hp=20.00
+devShot: swing after E1 #42 skill=58 start=11 tick=31 duration=1.00s radius=3.90 distance=2.83 inside=true hp=15.00
+devShot: action 11/11 stop at tick 300 map 51 cell 18,33
+devShot: done, closing
+BUILD SUCCESSFUL
+LOG
+sed '/tick=31/s/2.83 inside=true/6.18 inside=false/;s/hp=15.00/hp=20.00/;1a devShot: action 6/11 back at tick 197 map 51 cell 18,33' stand.log > back.log
+tools/dev/check-opening.sh --swing --verify . >result
+cp back.log valid-back
+for change in '/swing after/s/#42/#44/' '/swing release/s/false/true/' '/swing after/s/hp=20/hp=15/' '/swing after/s/start=11/start=12/'; do
+  sed "$change" valid-back >back.log
+  if tools/dev/check-opening.sh --swing --verify . >result 2>&1; then echo "Accepted broken swing: $change"; exit 1; fi
+done
+echo 'Swing checks passed'

@@ -27,10 +27,31 @@ class MovesTest {
     }
 
     @Test
+    void retreatBeyondTheBladeStopsTheSeries() {
+        var plain = Moves.plan(Moves.PLAIN_ATTACK, Moves.Style.MELEE, false, 0.225);
+        assertFalse(Moves.canChain(plain, false, 4.74 * 0.75, 0.225));
+        assertTrue(Moves.canChain(plain, false, plain.radius() + 0.225, 0.225));
+        assertTrue(Moves.canChain(plain, true, 4.74 * 0.75, 0.225));
+    }
+
+    @Test
+    void compressOnlySlowOrdinaryOpeners() {
+        var plain = Moves.plan(Moves.PLAIN_ATTACK, Moves.Style.MELEE, false, 0.4);
+        assertEquals(0.7, Moves.openingTime(plain, false, false, 0.7));
+        assertEquals(0.959, Moves.openingTime(plain, false, false, 1.33), 1e-9);
+        assertEquals(1.2, Moves.openingTime(plain, false, false, 2.2));
+        assertEquals(2.2, Moves.openingTime(plain, true, false, 2.2));
+        assertEquals(2.2, Moves.openingTime(plain, false, true, 2.2));
+        var heavy = Moves.plan(skill(55, 1, "a.atk * 8", 1, 1, 0, 1), Moves.Style.MELEE, false, 0.4);
+        assertEquals(2.8, heavy.radius(), 1e-9);
+        assertEquals(2.2, Moves.openingTime(heavy, false, false, 2.2));
+    }
+
+    @Test
     void plainBlowHeavyBlowSureHit() {
         Moves.Plan plain = Moves.plan(Moves.PLAIN_ATTACK, Moves.Style.MELEE, false, 0.4);
         assertEquals(AttackZone.Shape.SECTOR, plain.shape());
-        assertEquals(2.8, plain.radius(), 1e-9);
+        assertEquals(3.1, plain.radius(), 1e-9);
         assertEquals(4.0, Moves.plan(Moves.PLAIN_ATTACK, Moves.Style.MELEE, true, 0.4).radius(), 1e-9);
         assertTrue(plain.blockable());
         assertFalse(plain.heavy());

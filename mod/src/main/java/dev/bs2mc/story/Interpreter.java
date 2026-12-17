@@ -28,6 +28,7 @@ public final class Interpreter {
     /** What the interpreter acts on: the story's flags, the players' screens, the world. */
     public interface Host {
         StoryState state();
+        default void backstab(String text) {}
 
         /**
          * Shows a message (face sheet, its index, position 0 top 1 middle 2 bottom, the text with \V[n] and \N[n] put
@@ -192,6 +193,10 @@ public final class Interpreter {
     public Interpreter troop(Troop t) {
         this.troop = t;
         return this;
+    }
+
+    StoryBattle activeBattle() {
+        return battle instanceof StoryBattle b ? b : null;
     }
 
     /** A door may only interrupt a live, escapable field encounter, never a message or route. */
@@ -915,6 +920,13 @@ public final class Interpreter {
             k++;
         }
         String t = expand(text.toString(), host.state());
+        // The S6 notification goes straight into CE50. Keep the damage and animation on the original page.
+        if (troop != null && host.state().sw(6) && k < f.list.size()
+                && f.list.get(k).code() == 117 && f.list.get(k).i(0) == 50) {
+            f.index = k;
+            host.backstab(t.replace("\\.", "").replace("\\^", ""));
+            return;
+        }
         awaiting = true;
         if (k < f.list.size() && f.list.get(k).code() == 102) {
             Cmd ch = f.list.get(k);

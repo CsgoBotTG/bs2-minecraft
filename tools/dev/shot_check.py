@@ -6,8 +6,8 @@ import re
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-MOVES = {"walk", "back", "left", "right"}
-BARE = {"hero", "skills", "close", "confirm", "talk", "prompt", "shot", "stop"}
+MOVES = {"guard", "walk", "back", "left", "right"}
+BARE = {"sneak", "stand", "strike", "evade", "hero", "skills", "close", "confirm", "talk", "prompt", "shot", "stop"}
 
 
 def properties(options):
@@ -51,7 +51,7 @@ def check_step(step, maps):
         return max(1, number(value, 0))  # The key is released on a later tick.
     elif verb == "wait":
         return number(value, 0)
-    elif verb in {"walkprompt", "duel", "count", "reply"}:
+    elif verb in {"walkprompt", "windup", "duel", "count", "reply"}:
         number(value, -2147483648 if verb == "reply" else 1)
     elif verb in {"enemy", "enemies"}:
         ids = [number(token) for token in value.split(",")]

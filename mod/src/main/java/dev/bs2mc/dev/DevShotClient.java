@@ -156,14 +156,28 @@ public final class DevShotClient {
         var map = dev.bs2mc.client.ClientMaps.at(player.getBlockX(), player.getBlockZ());
         switch (args[0]) {
             case "wait" -> delay = Integer.parseInt(args[1]);
-            case "walk", "back", "left", "right" -> {
+            case "sneak" -> mc.options.keyShift.setDown(true);
+            case "stand" -> mc.options.keyShift.setDown(false);
+            case "strike" -> {
+                if (mc.screen != null || !(mc.crosshairPickEntity instanceof dev.bs2mc.entity.MapEventEntity sprite)
+                        || !sprite.isPickable()) return;
+                LOGGER.info("devShot: strike sprite id={} dir={} distance={}", sprite.getId(), sprite.dir(), player.distanceTo(sprite));
+                net.minecraft.client.KeyMapping.click(mc.options.keyAttack.getKey());
+            }
+            case "evade" -> {
+                if (mc.screen != null) return;
+                net.minecraft.client.KeyMapping.click(dev.bs2mc.client.EvadeKey.KEY.getKey());
+            }
+            case "walk", "back", "left", "right", "guard" -> {
                 if (mc.screen != null) return;
                 held = switch (args[0]) {
+                    case "guard" -> mc.options.keyUse;
                     case "walk" -> mc.options.keyUp;
                     case "back" -> mc.options.keyDown;
                     case "left" -> mc.options.keyLeft;
                     default -> mc.options.keyRight;
                 };
+                if (held == mc.options.keyUse) net.minecraft.client.KeyMapping.click(held.getKey());
                 held.setDown(true);
                 delay = Integer.parseInt(args[1]);
             }
@@ -198,6 +212,18 @@ public final class DevShotClient {
                 int id = Integer.parseInt(target[0]), x = Integer.parseInt(target[1]), y = Integer.parseInt(target[2]);
                 if (mc.level.dimension() != dev.bs2mc.map.MapWorld.WONDERLAND || map == null || map.mapId() != id
                         || map.cellX(player.getBlockX()) != x || map.cellY(player.getBlockZ()) != y) return;
+            }
+            case "windup" -> {
+                int id = Integer.parseInt(args[1]);
+                var attacker = mc.level.getEntitiesOfClass(dev.bs2mc.entity.Bs2Enemy.class,
+                        player.getBoundingBox().inflate(12)).stream()
+                        .filter(e -> e.isAlive() && e.enemyId() == id
+                                && e.phase() == dev.bs2mc.entity.Bs2Enemy.Phase.WINDUP)
+                        .min(java.util.Comparator.comparingDouble(e -> e.distanceToSqr(player))).orElse(null);
+                if (attacker == null) return;
+                player.setYRot((float) Math.toDegrees(Math.atan2(player.getX() - attacker.getX(),
+                        attacker.getZ() - player.getZ())));
+                player.setXRot(6);
             }
             case "enemy", "enemies" -> {
                 var missing = new java.util.HashSet<Integer>();

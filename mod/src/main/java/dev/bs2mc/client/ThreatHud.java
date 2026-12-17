@@ -67,9 +67,9 @@ public final class ThreatHud {
                 && t.covers(me.getX(), me.getZ(), me.getBbWidth() / 2);
     }
 
-    /** A short, outlined meter above the crosshair. Dots are the remaining beats (three or more). */
+    /** A short, outlined meter below the crosshair. Dots are the remaining beats (three or more). */
     private static void countdown(GuiGraphicsExtractor g, TelegraphData t, double now, int blows, boolean braced) {
-        int x = g.guiWidth() / 2, y = g.guiHeight() / 2 - 18;
+        int x = g.guiWidth() / 2, y = g.guiHeight() / 2 + 19;
         double progress = Math.clamp((now - t.start()) / Math.max(1, t.end() - t.start()), 0, 1);
         int color = t.end() - now <= Telegraph.FLASH_TICKS ? 0xFFFFF4DA : 0xFF000000 | t.color();
         g.fill(x - 19, y - 1, x + 19, y + 4, 0xEB120C11);
@@ -109,7 +109,7 @@ public final class ThreatHud {
         // The rotated chevron must fit even at a small GUI size.
         int edge = Math.min(g.guiWidth(), g.guiHeight());
         if (edge < 14) return;
-        int s = Math.min(4 + Math.round(4 * progress), (edge - 4) / 10);
+        int s = Math.min(4 + Math.round(2 * progress), (edge - 4) / 10);
         float margin = 5 * s + 2;
         x = Math.clamp(x, margin, g.guiWidth() - margin);
         y = Math.clamp(y, margin, g.guiHeight() - margin);
@@ -126,6 +126,8 @@ public final class ThreatHud {
             g.fill(-k * s / 2 - s, k * s / 2, -k * s / 2, k * s / 2 + s, color);
             g.fill(k * s / 2, k * s / 2, k * s / 2 + s, k * s / 2 + s, color);
         }
+        int highlight = Math.round(120 + 135 * progress) << 24 | 0xFFF6DE;
+        g.fill(-s / 2, 0, s / 2, s, highlight);
         pose.popMatrix();
     }
 }

@@ -37,6 +37,7 @@ public class MapEventEntity extends Entity {
     private static final EntityDataAccessor<Integer> LOOK = SynchedEntityData.defineId(MapEventEntity.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Boolean> SOLID = SynchedEntityData.defineId(MapEventEntity.class, EntityDataSerializers.BOOLEAN);
 
+    private static final int PATROL = 128;
     public int mapId, eventId;
 
     public MapEventEntity(EntityType<? extends MapEventEntity> type, Level level) {
@@ -84,7 +85,7 @@ public class MapEventEntity extends Entity {
     /** (server) ... and {@code corpse}, {@code note}. */
     public void look(int priority, boolean through, boolean moving, boolean posed, boolean corpse, boolean note) {
         int flags = (priority & 3) | (through ? 4 : 0) | (moving ? 8 : 0) | (posed ? 16 : 0) | (corpse ? 32 : 0) | (note ? 64 : 0);
-        entityData.set(LOOK, (entityData.get(LOOK) & ~255) | flags);
+        entityData.set(LOOK, (entityData.get(LOOK) & ~127) | flags);
     }
 
     public int opacity() { return 255 - ((entityData.get(LOOK) >>> 8) & 255); }
@@ -173,9 +174,14 @@ public class MapEventEntity extends Entity {
         return false;
     }
 
+    public void patrol(boolean active) {
+        int flags = entityData.get(LOOK);
+        entityData.set(LOOK, active ? flags | PATROL : flags & ~PATROL);
+    }
+
     @Override
     public boolean isPickable() {
-        return false;
+        return (entityData.get(LOOK) & PATROL) != 0 && !sheet().isEmpty() && opacity() > 0;
     }
 
     @Override
@@ -185,7 +191,9 @@ public class MapEventEntity extends Entity {
 
     @Override
     public boolean hurtServer(ServerLevel level, DamageSource source, float damage) {
-        return false;
+        return damage > 0 && isPickable() && source.is(net.minecraft.world.damagesource.DamageTypes.PLAYER_ATTACK)
+                && source.getDirectEntity() instanceof net.minecraft.server.level.ServerPlayer player
+                && dev.bs2mc.story.MapEvents.strike(player, this);
     }
 
     @Override

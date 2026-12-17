@@ -104,6 +104,18 @@ public final class Moves {
         return false;
     }
 
+    /** A follow-up aims anew, but a normal fighter must still reach the target. */
+    public static boolean canChain(Plan plan, boolean boss, double distance, double targetRadius) {
+        return boss || plan.shape() != AttackZone.Shape.SECTOR || distance <= plan.radius() + targetRadius;
+    }
+
+    /** Compress slow opening swings while retaining the skill and agility rhythm. */
+    public static double openingTime(Plan plan, boolean boss, boolean execution, double seconds) {
+        if (boss || execution || plan == null || plan.shape() != AttackZone.Shape.SECTOR || plan.heavy())
+            return seconds;
+        return seconds <= 0.8 ? seconds : Math.min(1.2, 0.8 + (seconds - 0.8) * 0.3);
+    }
+
     /** The shortest wind-up anyone can answer (s): a first blow, a blow in a string (reaction time plus a friend's ping). */
     public static final double MIN_WINDUP = 0.6, MIN_COMBO_WINDUP = 0.4;
     /** A shot's line stops turning after the player this long before it flies (s): the time to step out of it. */
@@ -186,8 +198,11 @@ public final class Moves {
         // a sure hit covers a wide circle around the enemy: run out of it while it charges, or take it on the guard
         if (certain) return new Plan(AttackZone.Shape.CIRCLE, (boss ? 14 : 8.0) + body, 0, 0, false, false, true, true, false, false, hits);
         boolean heavy = heavy(s);
-        // Use the close sweep's reach for ordinary swings too. Lunges have their own movement plans.
-        if (style == Style.MELEE && !heavy) return new Plan(AttackZone.Shape.SECTOR, body + (boss ? 3.6 : 2.4), boss ? 0.55 : 0.5, 0, false, false, false, true, false, false, hits);
+        // Leave a short step of overlap at the edge of the chase range.
+        if (style == Style.MELEE && !heavy) {
+            double reach = boss ? 3.6 : (executes(s) ? 2.4 : 2.7);
+            return new Plan(AttackZone.Shape.SECTOR, body + reach, boss ? 0.55 : 0.5, 0, false, false, false, true, false, false, hits);
+        }
         // a heavy blow: the wide sweep close in, no guard holds it
         if (style == Style.MELEE) return new Plan(AttackZone.Shape.SECTOR, body + (boss ? 3.6 : 2.4), boss ? 1.3 : 1.15, 0, false, false, false, false, true, false, hits);
         if (style == Style.AREA && !magic) return new Plan(AttackZone.Shape.CIRCLE, (boss ? 6.5 : 4.0) + body, 0, 0, false, false, false, !heavy, heavy, false, hits);

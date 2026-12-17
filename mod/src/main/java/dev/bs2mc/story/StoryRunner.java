@@ -67,6 +67,12 @@ public final class StoryRunner {
         return current != null || !pendingCommons.isEmpty() || PartyDeath.wipePending();
     }
 
+    /** A troop message locks input for every reader, including the other patrol's target. */
+    public static boolean patrolPromptOpen() {
+        return current != null && current.mapId == 51 && current.eventId >= 13 && current.eventId <= 16
+                && (windowOpen || current.awaiting());
+    }
+
     /** Recovery items may be used during a fight on its own map, between story prompts and wipes. */
     public static boolean combatItemsAllowed(ServerPlayer player) {
         if (current == null || windowOpen || current.awaiting() || PartyDeath.wipePending()) return false;
@@ -114,6 +120,21 @@ public final class StoryRunner {
             return false;
         }
         LOGGER.info("BS2 story: patrols active map {} events {},{}", mapId, previous, e.id());
+        return true;
+    }
+
+    /** Enter the same patrol event as contact and resolve one strike on its own first member. */
+    static boolean strikePatrol(ServerPlayer player, StoryData.Event event, StoryData.Page page) {
+        boolean joining = busy();
+        if (!engage(player, 51, event, page)) return false;
+        if (!joining) current.tick();
+        var fight = current == null ? null : current.activeBattle();
+        if (fight == null) return false;
+        // An original S6 backstab already owns this hit. Do not stack a second damage source.
+        if (!StoryState.get(player.level().getServer()).sw(6) && fight.strikeFromBehind(player)) {
+            for (var reader : party(player.level().getServer()))
+                reader.sendSystemMessage(net.minecraft.network.chat.Component.translatable("message.bs2mc.backstab"));
+        }
         return true;
     }
 
@@ -1597,6 +1618,12 @@ public final class StoryRunner {
         @Override
         public int gameData(int type, int p1, int p2, int mapId, int eventId) {
             return StoryRunner.gameData(server, type, p1, p2, mapId, eventId);
+        }
+
+        @Override
+        public void backstab(String text) {
+            for (var reader : party(server))
+                reader.sendSystemMessage(net.minecraft.network.chat.Component.literal(text));
         }
 
         @Override
