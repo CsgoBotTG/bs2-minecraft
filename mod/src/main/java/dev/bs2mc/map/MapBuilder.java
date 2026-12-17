@@ -7,6 +7,7 @@ import com.google.gson.JsonParser;
 import dev.bs2mc.Bs2Config;
 import dev.bs2mc.Bs2Mc;
 import dev.bs2mc.net.MapLayoutPayload;
+import dev.bs2mc.story.StoryData;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -183,11 +184,10 @@ public final class MapBuilder {
         return false;
     }
 
-    /** Map {@code mapId}'s size in cells {width, height}, from its JSON (a big guess when it cannot be read). */
+    /** The queue contains only voxelized maps. */
     private static int[] size(int mapId) {
         try {
-            JsonObject json = JsonParser.parseString(Files.readString(jsonOf(mapId), StandardCharsets.UTF_8)).getAsJsonObject();
-            return new int[] {json.get("width").getAsInt(), json.get("height").getAsInt()};
+            return VoxMap.dimensions(voxOf(mapId));
         } catch (IOException | RuntimeException e) {
             return new int[] {64, 64};
         }
@@ -294,7 +294,8 @@ public final class MapBuilder {
         BlockState air = Blocks.AIR.defaultBlockState();
         java.util.Set<Long> decor = new java.util.HashSet<>();
         for (VoxMap.Free q : v.free) if (!v.isSolid(q.x(), q.y(), q.z())) decor.add(VoxMap.key(q.x(), q.y(), q.z()));
-        boolean[] shutOut = shutCells(mapId, v.width, v.height);
+        BuildData data = buildData(mapId, v.width, v.height);
+        boolean[] shutOut = data.blocked();
         BlockState barrier = Bs2Mc.SHUT.get().defaultBlockState(), solidStandee = standee.setValue(dev.bs2mc.block.StandeeBlock.SOLID, true);
         BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
         int placed = 0;
@@ -328,28 +329,26 @@ public final class MapBuilder {
         for (int i = 0; i < tops.length; i++) tops[i] = v.tops[i] == VoxMap.NO_TOP ? MapLayout.NO_TOP : oy + v.tops[i];
         // the game's bonfires: a bonfire block where the game's fire is (its event's cell); without the game's events,
         // where the extractor's JSON puts them (the cell one stands on beside it)
-        java.util.List<int[]> fires = new java.util.ArrayList<>();
-        for (var e : dev.bs2mc.story.StoryData.events(mapId))
-            if (dev.bs2mc.story.Bonfires.is(e)) fires.add(new int[] {e.x(), e.y(), e.id()});
-        dev.bs2mc.story.StoryState st = dev.bs2mc.story.StoryState.get(level.getServer());
-        for (int[] f : fires) {
-            int t = f[0] < 0 || f[1] < 0 || f[0] >= v.width || f[1] >= v.height ? VoxMap.NO_TOP : v.top(f[0], f[1]);
+        boolean hasFireEvent = false;
+        var st = dev.bs2mc.story.StoryState.get(level.getServer());
+        for (var event : StoryData.events(mapId)) {
+            if (!dev.bs2mc.story.Bonfires.is(event)) continue;
+            hasFireEvent = true;
+            int x = event.x(), y = event.y();
+            if (x < 0 || y < 0 || x >= v.width || y >= v.height) continue;
+            int t = v.top(x, y);
             if (t == VoxMap.NO_TOP) continue;
-            boolean lit = false;
-            for (var e : dev.bs2mc.story.StoryData.events(mapId)) if (e.id() == f[2]) lit = dev.bs2mc.story.Bonfires.lit(st, mapId, e);
-            level.setBlock(p.set(ox + f[0] * MapLayout.BLOCKS, oy + t + 1, oz + f[1] * MapLayout.BLOCKS),
+            boolean lit = dev.bs2mc.story.Bonfires.lit(st, mapId, event);
+            level.setBlock(p.set(ox + x * MapLayout.BLOCKS, oy + t + 1, oz + y * MapLayout.BLOCKS),
                     Bs2Mc.BONFIRE.get().defaultBlockState().setValue(dev.bs2mc.block.BonfireBlock.LIT, lit), Block.UPDATE_CLIENTS);
         }
-        Path json = jsonOf(mapId);
-        if (fires.isEmpty() && Files.exists(json)) {
-            JsonObject o = JsonParser.parseString(Files.readString(json, StandardCharsets.UTF_8)).getAsJsonObject();
-            if (o.has("bonfires")) for (JsonElement e : o.getAsJsonArray("bonfires")) {
-                int bx = e.getAsJsonObject().get("x").getAsInt(), by = e.getAsJsonObject().get("y").getAsInt();
-                int t = v.top(bx, by);
-                if (t == VoxMap.NO_TOP) continue;
-                level.setBlock(p.set(ox + bx * MapLayout.BLOCKS, oy + t + 1, oz + by * MapLayout.BLOCKS),
-                        Bs2Mc.BONFIRE.get().defaultBlockState(), Block.UPDATE_CLIENTS);
-            }
+        if (!hasFireEvent) for (JsonElement e : data.bonfires()) {
+            int bx = e.getAsJsonObject().get("x").getAsInt(), by = e.getAsJsonObject().get("y").getAsInt();
+            if (bx < 0 || by < 0 || bx >= v.width || by >= v.height) continue;
+            int t = v.top(bx, by);
+            if (t == VoxMap.NO_TOP) continue;
+            level.setBlock(p.set(ox + bx * MapLayout.BLOCKS, oy + t + 1, oz + by * MapLayout.BLOCKS),
+                    Bs2Mc.BONFIRE.get().defaultBlockState(), Block.UPDATE_CLIENTS);
         }
         com.mojang.logging.LogUtils.getLogger().info("BS2: map {} built from its .vox: {} blocks ({} ms chunks, {} ms blocks)",
                 mapId, placed, (t1 - t0) / 1_000_000, (System.nanoTime() - t1) / 1_000_000);
@@ -359,59 +358,63 @@ public final class MapBuilder {
         return layout;
     }
 
-    /**
-     * The cells of map {@code mapId} the player may not enter (the extractor's {@code pass}: RPG Maker's tile passability
-     * and region 50), but not pits (one falls into them), cells of events (doors, people: their own entity shuts or opens
-     * them) nor exits.
-     */
-    static boolean[] shutCells(int mapId, int w, int h) {
-        boolean[] out = new boolean[w * h];
+    // Drop the full JSON tree before placing blocks. No cross-world or cross-reload cache.
+    record BuildData(boolean[] blocked, JsonArray bonfires) {}
+
+    static BuildData buildData(int mapId, int w, int h) {
         Path json = jsonOf(mapId);
-        if (!Files.exists(json)) return out;
-        try {
-            JsonObject o = JsonParser.parseString(Files.readString(json, StandardCharsets.UTF_8)).getAsJsonObject();
-            for (JsonElement e : o.getAsJsonArray("cells")) {
-                JsonObject c = e.getAsJsonObject();
-                int x = c.get("x").getAsInt(), y = c.get("y").getAsInt();
-                if (x < 0 || y < 0 || x >= w || y >= h) continue;
-                boolean pass = !c.has("pass") || c.get("pass").getAsBoolean();
-                boolean pit = c.has("pit") && c.get("pit").getAsBoolean();
-                out[x + y * w] = !pass && !pit;
+        if (Files.exists(json)) {
+            try (var reader = Files.newBufferedReader(json, StandardCharsets.UTF_8)) {
+                var root = JsonParser.parseReader(reader).getAsJsonObject();
+                return buildData(root, mapId, w, h, StoryData.events(mapId));
+            } catch (IOException | RuntimeException ex) {
+                com.mojang.logging.LogUtils.getLogger().warn("BS2: map {} passability: {}", mapId, ex.toString());
             }
-            if (o.has("exits")) for (JsonElement e : o.getAsJsonArray("exits")) {
-                int x = e.getAsJsonObject().get("x").getAsInt(), y = e.getAsJsonObject().get("y").getAsInt();
-                if (x >= 0 && y >= 0 && x < w && y < h) out[x + y * w] = false;
-            }
-        } catch (IOException | RuntimeException ex) {
-            com.mojang.logging.LogUtils.getLogger().warn("BS2: map {} passability: {}", mapId, ex.toString());
-            return new boolean[w * h];
         }
-        java.util.Set<Integer> exits = new java.util.HashSet<>();
-        try {
-            JsonObject o = JsonParser.parseString(Files.readString(json, StandardCharsets.UTF_8)).getAsJsonObject();
-            if (o.has("exits")) for (JsonElement e : o.getAsJsonArray("exits"))
-                exits.add(e.getAsJsonObject().get("x").getAsInt() + e.getAsJsonObject().get("y").getAsInt() * w);
-        } catch (IOException | RuntimeException ignored) { }
-        for (var e : dev.bs2mc.story.StoryData.events(mapId)) {
+        return new BuildData(new boolean[w * h], new JsonArray());
+    }
+
+    static BuildData buildData(JsonObject root, int mapId, int w, int h, List<StoryData.Event> events) {
+        boolean[] out = new boolean[w * h];
+        for (JsonElement e : root.getAsJsonArray("cells")) {
+            JsonObject c = e.getAsJsonObject();
+            int x = c.get("x").getAsInt(), y = c.get("y").getAsInt();
+            if (x < 0 || y < 0 || x >= w || y >= h) continue;
+            boolean pass = !c.has("pass") || c.get("pass").getAsBoolean();
+            boolean pit = c.has("pit") && c.get("pit").getAsBoolean();
+            out[x + y * w] = !pass && !pit;
+        }
+        var exits = new java.util.BitSet();
+        if (root.has("exits")) for (JsonElement e : root.getAsJsonArray("exits")) {
+            int x = e.getAsJsonObject().get("x").getAsInt(), y = e.getAsJsonObject().get("y").getAsInt();
+            if (x < 0 || y < 0 || x >= w || y >= h) continue;
+            exits.set(x + y * w);
+            out[x + y * w] = false;
+        }
+        for (var e : events) {
             if (e.x() < 0 || e.y() < 0 || e.x() >= w || e.y() >= h) continue;
             int k = e.x() + e.y() * w;
             // a thing that always stands in the way (one page, "same as characters", not walked through: a sword
             // stuck in the ground, a crate) has no entity of its own to shut its cell - the cell is shut here; the
             // rest (doors, people, what the story moves or takes away) shut or open it themselves
-            out[k] = !exits.contains(k) && staticBlocker(mapId, e);
+            out[k] = !exits.get(k) && staticBlocker(mapId, e);
         }
-        return out;
+        return new BuildData(out, root.has("bonfires") ? root.getAsJsonArray("bonfires") : new JsonArray());
     }
 
-    private static boolean staticBlocker(int mapId, dev.bs2mc.story.StoryData.Event e) {
+    private static final java.util.regex.Pattern FIXED_SHEET = java.util.regex.Pattern.compile("^[!$]*!.*");
+    private static final java.util.regex.Pattern DOOR = java.util.regex.Pattern.compile(
+            "door|扉|ドア|門|gate", java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    private static boolean staticBlocker(int mapId, StoryData.Event e) {
         if (e.pages().size() != 1) return false;
         var p = e.pages().getFirst();
         var c = p.cond();
         if (dev.bs2mc.entity.BodyFootprint.debris(mapId, e.id(), p.characterName(), p.characterIndex())) return false;
         // (things only: a '!' sheet or a tile - people have their own entity)
-        return p.priority() == 1 && !p.through() && p.moveType() == 0 && (p.tileId() > 0 || p.characterName().matches("^[!$]*!.*"))
+        return p.priority() == 1 && !p.through() && p.moveType() == 0 && (p.tileId() > 0 || FIXED_SHEET.matcher(p.characterName()).matches())
                 && !p.characterName().contains("篝火")
-                && !java.util.regex.Pattern.compile("door|扉|ドア|門|gate", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(p.characterName()).find()
+                && !DOOR.matcher(p.characterName()).find()
                 && c != null && !(c.switch1() || c.switch2() || c.variable() || c.selfSwitch() || c.item() || c.actor());
     }
 

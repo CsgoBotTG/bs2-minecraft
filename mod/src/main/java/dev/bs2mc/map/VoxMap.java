@@ -65,12 +65,32 @@ public final class VoxMap {
         return dir.resolve("tiles");
     }
 
+    private record Header(int mapId, int width, int height, int sx, int sy, int sz, int y0) {}
+
+    private static Header header(DataInputStream in, Path file) throws IOException {
+        if (!"BS2V".equals(new String(in.readNBytes(4), java.nio.charset.StandardCharsets.US_ASCII)))
+            throw new IOException("not a .vox file: " + file);
+        int version = in.readInt();
+        if (version != VERSION) throw new IOException("unknown .vox version " + version + " (voxelize the map again): " + file);
+        int mapId = in.readInt(), w = in.readInt(), h = in.readInt();
+        int sx = in.readInt(), sy = in.readInt(), sz = in.readInt(), y0 = in.readInt();
+        if (w <= 0 || h <= 0 || w > 1000 || h > 1000 || sx != w * 2 || sz != h * 2 || sy <= 0 || sy > 4096)
+            throw new IOException("bad .vox size in " + file);
+        return new Header(mapId, w, h, sx, sy, sz, y0);
+    }
+
+    /** Chunk preloading needs only the bounds, even if a companion JSON is missing. */
+    static int[] dimensions(Path file) throws IOException {
+        try (InputStream raw = Files.newInputStream(file); var in = new DataInputStream(new GZIPInputStream(raw))) {
+            Header h = header(in, file);
+            return new int[]{h.width, h.height};
+        }
+    }
+
     /** Just the names of the pictures map file {@code file} draws with (its header: quick). */
     public static String[] spriteNames(Path file) throws IOException {
         try (InputStream raw = Files.newInputStream(file); DataInputStream in = new DataInputStream(new GZIPInputStream(raw, 1 << 16))) {
-            if (!"BS2V".equals(new String(in.readNBytes(4), java.nio.charset.StandardCharsets.US_ASCII)) || in.readInt() != VERSION)
-                throw new IOException("not a .vox file of version " + VERSION + " (voxelize the map again): " + file);
-            in.skipNBytes(7 * 4);
+            header(in, file);
             int ns = in.readInt();
             if (ns < 0 || ns > 65535) throw new IOException("bad .vox sprites in " + file);
             String[] names = new String[ns];
@@ -84,14 +104,9 @@ public final class VoxMap {
 
     public static VoxMap load(Path file) throws IOException {
         try (InputStream raw = Files.newInputStream(file); DataInputStream in = new DataInputStream(new GZIPInputStream(raw, 1 << 16))) {
-            byte[] magic = in.readNBytes(4);
-            if (!"BS2V".equals(new String(magic, java.nio.charset.StandardCharsets.US_ASCII))) throw new IOException("not a .vox file: " + file);
-            int version = in.readInt();
-            if (version != VERSION) throw new IOException("unknown .vox version " + version + " (voxelize the map again): " + file);
-            int mapId = in.readInt(), w = in.readInt(), h = in.readInt();
-            int sx = in.readInt(), sy = in.readInt(), sz = in.readInt(), y0 = in.readInt();
-            if (w <= 0 || h <= 0 || w > 1000 || h > 1000 || sx != w * 2 || sz != h * 2 || sy <= 0 || sy > 4096)
-                throw new IOException("bad .vox size in " + file);
+            Header header = header(in, file);
+            int mapId = header.mapId, w = header.width, h = header.height;
+            int sx = header.sx, sy = header.sy, sz = header.sz, y0 = header.y0;
             int ns = in.readInt();
             if (ns < 0 || ns > 65535) throw new IOException("bad .vox sprites in " + file);
             String[] sprites = new String[ns];
