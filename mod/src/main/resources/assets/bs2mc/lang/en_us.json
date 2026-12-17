@@ -5,6 +5,7 @@
   "hud.bs2mc.layout.2": "Status",
   "hud.bs2mc.layout.3": "Ring",
   "hud.bs2mc.layout.4": "Z",
+  "hud.bs2mc.layout.5": "Blows",
   "hud.bs2mc.layout.menu": "−  Menus %s%%  +",
   "hud.bs2mc.layout.help": "Drag to move • Scroll to resize • Right-click resets • Enter saves • Esc cancels",
   "screen.bs2mc.magic": "Magic",

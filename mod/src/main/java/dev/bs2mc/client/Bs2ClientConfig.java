@@ -24,7 +24,7 @@ public final class Bs2ClientConfig {
 
     record HudSetting(ModConfigSpec.IntValue x, ModConfigSpec.IntValue y, ModConfigSpec.IntValue scale) {}
 
-    static final java.util.List<HudSetting> HUD = java.util.stream.Stream.of("health", "hotbar", "status", "ring", "art")
+    static final java.util.List<HudSetting> HUD = java.util.stream.Stream.of("health", "hotbar", "status", "ring", "art", "warning")
             .map(key -> new HudSetting(BUILDER.defineInRange("hud." + key + ".x", 0, -1000, 1000),
                     BUILDER.defineInRange("hud." + key + ".y", 0, -1000, 1000),
                     BUILDER.defineInRange("hud." + key + ".scale", 100, 70, 140))).toList();

@@ -9,7 +9,7 @@ import org.lwjgl.glfw.GLFW;
 
 /** The preview and in-world layers use the same anchors. Store offsets in thousandths of the viewport. */
 public final class HudLayout extends Screen {
-    enum Group { HEALTH, BAR, STATUS, RING, ART }
+    enum Group { HEALTH, BAR, STATUS, RING, ART, WARNING }
     private record Box(int x, int y, int width, int height) {}
     private record Setting(int dx, int dy, int percent) {
         static final Setting DEFAULT = new Setting(0, 0, 100);
@@ -41,6 +41,7 @@ public final class HudLayout extends Screen {
             case BAR -> new Box(w / 2 - 92, h - 26, 206, 26);
             case STATUS -> new Box(4, 4, 102, 24);
             case RING -> new Box(Math.max(0, w / 2 - 2*r - 58), ringY(w, h, r) - r - 14, 2*r + 28, 2*r + 28);
+            case WARNING -> new Box(w / 2 - 21, h / 2 + ThreatHud.TOP, 42, 19);
             case ART -> new Box(w / 2 - 48, h / 2 - 8, 32, 26);
         };
     }

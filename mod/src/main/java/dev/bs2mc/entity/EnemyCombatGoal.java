@@ -276,10 +276,10 @@ public class EnemyCombatGoal extends Goal {
         if (!dev.bs2mc.dev.DevShot.ON || target == null || z == null) return;
         double distance = Math.hypot(target.getX() - z.x(), target.getZ() - z.z());
         com.mojang.logging.LogUtils.getLogger().info(String.format(java.util.Locale.ROOT,
-                "devShot: swing %s E%d #%d skill=%d start=%d tick=%d duration=%.2fs %s radius=%.2f distance=%.2f inside=%s hp=%.2f",
+                "devShot: swing %s E%d #%d skill=%d start=%d tick=%d duration=%.2fs %s radius=%.2f distance=%.2f inside=%s hp=%.2f spectator=%s",
                 phase, enemy.enemyId(), enemy.getId(), enemy.skill.id(), enemy.windupStart, level.getGameTime(),
                 enemy.timer0, z.shape(), z.radius(), distance,
-                z.contains(target.getX(), target.getZ(), target.getBbWidth() / 2.0), target.getHealth()));
+                z.contains(target.getX(), target.getZ(), target.getBbWidth() / 2.0), target.getHealth(), target.isSpectator()));
     }
 
     /** The plan laid on the floor, in blocks: where the enemy stands now (or the target, for a spell on the floor). */

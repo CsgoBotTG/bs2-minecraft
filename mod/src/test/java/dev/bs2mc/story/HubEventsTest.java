@@ -115,6 +115,48 @@ class HubEventsTest implements Interpreter.Host {
     private final List<String> uses = new ArrayList<>();
     @Override public void itemUsed(int id, int count) { uses.add(id + "x" + count); }
 
+    @Override public int gameData(int type, int who, int param, int map, int id) {
+        if (type == 5 && who == -1 && param == 2 && map == 171) return 8;
+        return Interpreter.Host.super.gameData(type, who, param, map, id);
+    }
+
+    @Test void libraryAscentAfterFirstReply() { ascent(0); }
+    @Test void libraryAscentAfterSecondReply() { ascent(1); }
+
+    private void ascent(int choice) {
+        state.setVar(11, 9);
+        run(101, new Interpreter(this, 101, 0, StoryData.common(34).list()));
+        assertFalse(state.sw(501));
+        expectPage(101, 6, 0);
+        state.setVar(11, 10);
+        run(101, new Interpreter(this, 101, 0, StoryData.common(34).list()));
+        assertTrue(state.sw(501) && state.sw(172) && state.sw(577));
+        expectPage(101, 6, 0);
+        play(101, 15, choice);
+        assertFalse(state.sw(501));
+        assertTrue(state.sw(502) && state.sw(174));
+        run(101, new Interpreter(this, 101, 0, StoryData.common(34).list()));
+        assertFalse(state.sw(501));
+        expectPage(101, 6, 1);
+        play(101, 6);
+        assertEquals(List.of(48, 14, 178, 0), destination);
+        play(48, 2);
+        assertEquals(List.of(101, 21, 12, 0), destination);
+        play(101, 6);
+        play(48, 3);
+        assertEquals(List.of(171, 16, 16, 8), destination);
+        play(171, 2);
+        assertEquals(List.of(172, 12, 14, 2), destination);
+        play(172, 45);
+        assertEquals(List.of(175, 10, 23, 8), destination);
+        for (int visit = 1; visit <= 3; visit++) {
+            state.setVar(8, visit);
+            expectPage(175, 6, visit - 1);
+        }
+        state.setSw(514, true);
+        expectPage(101, 6, 2);
+    }
+
     @Test void travelPinsUseChartPositionsRatherThanLandingCells() {
         var fires = Bonfires.all();
         assertEquals(36, fires.size());

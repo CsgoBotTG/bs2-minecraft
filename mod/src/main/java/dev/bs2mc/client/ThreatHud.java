@@ -14,8 +14,28 @@ import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
  * of the screen, toward it, in the telegraph's colour, pulsing faster as the blow comes; white in its last ticks.
  */
 public final class ThreatHud {
-    /** How far off the view's middle a threat must be to get an arrow (degrees): what is ahead is seen on the floor. */
-    private static final double SIDE = 50;
+    static final int TOP = 20;
+
+    static double horizontalHalfAngle(int verticalFov, int width, int height) {
+        return Math.toDegrees(Math.atan(Math.tan(Math.toRadians(verticalFov * .5)) * width / Math.max(1, height)));
+    }
+
+    record Warning(TelegraphData area, int blows, boolean braced) {}
+
+    /** One slot per attacker, including when several parts of a single attack overlap. */
+    static final class Warnings {
+        Warning first, second;
+
+        void add(Warning w) {
+            if (first == null || w.area.end() < first.area.end()) {
+                second = first;
+                first = w;
+            } else if (second == null || w.area.end() < second.area.end()) {
+                second = w;
+            }
+        }
+    }
+
     private static final double REACH = 24;
 
     private ThreatHud() {}
@@ -31,35 +51,35 @@ public final class ThreatHud {
         if (me == null || mc.level == null || mc.options.hideGui || mc.screen != null || me.isSpectator()) return;
         float pt = delta.getGameTimeDeltaPartialTick(false);
         long now = mc.level.getGameTime();
-        TelegraphData next = null;
-        int blows = 0;
-        boolean braced = false;
+        Warnings warnings = new Warnings();
+        double side = horizontalHalfAngle(mc.options.fov().get(), g.guiWidth(), g.guiHeight());
         for (Bs2Enemy e : mc.level.getEntitiesOfClass(Bs2Enemy.class, me.getBoundingBox().inflate(REACH))) {
             if (!e.isAlive()) continue;
-            arrow(g, mc, e.telegraph(), now, pt);
             var t = e.telegraph();
-            if (threatens(t, me, now) && (next == null || t.end() < next.end())) {
-                next = t;
-                blows = e.blowsLeft();
-                braced = e.braced();
+            TelegraphData next = threatens(t, me, now) ? t : null;
+            var parts = e.parts();
+            for (var part : parts) {
+                if ((next == null || part.end() < next.end()) && threatens(part, me, now)) next = part;
             }
-            for (var part : e.parts()) {
-                arrow(g, mc, part, now, pt);
-                if (!threatens(part, me, now) || (next != null && part.end() >= next.end())) continue;
-                next = part;
-                blows = 1;
-                braced = e.braced();
-                // Crossing bands at the same tick are one warning, not a series.
+            if (next == null) continue;
+            int blows = next == t ? e.blowsLeft() : 1;
+            if (next != t) {
                 long second = Long.MAX_VALUE;
-                for (var later : e.parts()) {
-                    if (later.end() <= part.end() || !threatens(later, me, now)) continue;
+                for (var later : parts) {
+                    if (later.end() <= next.end() || !threatens(later, me, now)) continue;
                     if (second != Long.MAX_VALUE && second != later.end()) { blows = 3; break; }
                     second = later.end();
                     blows = 2;
                 }
             }
+            warnings.add(new Warning(next, blows, e.braced()));
+            arrow(g, mc, next, e, side, now, pt);
         }
-        if (next != null) countdown(g, next, now + pt, blows, braced);
+        if (warnings.first == null) return;
+        HudLayout.push(g, HudLayout.Group.WARNING);
+        countdown(g, warnings.first, now + pt, 0);
+        if (warnings.second != null) countdown(g, warnings.second, now + pt, 7);
+        g.pose().popMatrix();
     }
 
     private static boolean threatens(TelegraphData t, net.minecraft.world.entity.player.Player me, long now) {
@@ -68,34 +88,34 @@ public final class ThreatHud {
     }
 
     /** A short, outlined meter below the crosshair. Dots are the remaining beats (three or more). */
-    private static void countdown(GuiGraphicsExtractor g, TelegraphData t, double now, int blows, boolean braced) {
-        int x = g.guiWidth() / 2, y = g.guiHeight() / 2 + 19;
+    private static void countdown(GuiGraphicsExtractor g, Warning warning, double now, int offset) {
+        var t = warning.area;
+        int blows = offset == 0 ? Math.min(3, warning.blows) : 0;
+        int x = g.guiWidth() / 2, y = g.guiHeight() / 2 + TOP + 7 + offset;
         double progress = Math.clamp((now - t.start()) / Math.max(1, t.end() - t.start()), 0, 1);
         int color = t.end() - now <= Telegraph.FLASH_TICKS ? 0xFFFFF4DA : 0xFF000000 | t.color();
         g.fill(x - 19, y - 1, x + 19, y + 4, 0xEB120C11);
         g.fill(x - 18, y, x + 18, y + 3, 0xFF663941);
         g.fill(x - 18, y, x - 18 + (int) Math.round(36 * progress), y + 3, color);
-        for (int i = 0; i < blows; i++) {
+        for (int i = 0; blows > 1 && i < blows; i++) {
             int cx = x + 6 * i - 3 * (blows - 1);
             g.fill(cx - 2, y - 7, cx + 3, y - 2, 0xEB120C11);
             g.fill(cx - 1, y - 6, cx + 2, y - 3, i == 0 ? color : 0xFFFFE5AB);
         }
-        if (braced) {
+        if (warning.braced) {
             g.fill(x - 21, y - 2, x - 19, y + 5, 0xFFFFD165);
             g.fill(x + 19, y - 2, x + 21, y + 5, 0xFFFFD165);
         }
     }
 
-    private static void arrow(GuiGraphicsExtractor g, Minecraft mc, TelegraphData t, long now, float pt) {
-        if (t == null || !threatens(t, mc.player, now)) return;
+    private static void arrow(GuiGraphicsExtractor g, Minecraft mc, TelegraphData t, Bs2Enemy source,
+                              double side, long now, float pt) {
         var me = mc.player;
-        double dx = t.x() - me.getX(), dz = t.z() - me.getZ();
-        double reach = t.radius() + t.width() + 1.5;
-        if (dx * dx + dz * dz > reach * reach) return;                          // not a blow that reaches you
-        // where its middle is, against where you look (0: ahead, + to the right)
+        // A targeted area may be centred under the player. Point to the attacker.
+        double dx = source.getX() - me.getX(), dz = source.getZ() - me.getZ();
         double toward = Math.toDegrees(Math.atan2(-dx, dz));
         double a = net.minecraft.util.Mth.wrapDegrees(toward - me.getYRot(pt));
-        if (Math.abs(a) < SIDE && dx * dx + dz * dz > 1) return;
+        if (Math.abs(a) < side && dx * dx + dz * dz > 1) return;
         double left = t.end() - (now + pt), span = Math.max(1, t.end() - t.start());
         if (left < -2) return;
         float progress = (float) Math.clamp(1 - left / span, 0, 1);
