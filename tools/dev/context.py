@@ -85,7 +85,7 @@ def reminders(topics):
 
 def check_queue():
     # Keep baseline IDs even if someone removes a finding and its queue row together.
-    counts = dict(W=51, D=20, P=6, V=9, U=6, A=20)
+    counts = dict(W=58, D=20, P=6, V=9, U=6, A=20)
     expected = {f"{prefix}{n}" if prefix == "A" else f"{prefix}{n:02d}"
                 for prefix, total in counts.items() for n in range(1, total + 1)}
     # Also pick up newly added findings directly from the source reports.
@@ -112,8 +112,25 @@ def check_queue():
     return len(expected)
 
 
+def open_tasks():
+    """Summarize the live roadmap even when the last handoff omits a task."""
+    sections = {"Очередь": [], "При условии": []}
+    for keys, state, note, _ in followups():
+        if state not in sections:
+            continue
+        title = re.match(r"\*\*([^*]+)\*\*", note)
+        ids = " ".join(keys)
+        if not title or not title[1].strip():
+            raise ValueError(f"{PLAN}: начни описание {ids} с **названия задачи**")
+        sections[state].append(f"{ids} — {title[1]}")
+    for state, tasks in sections.items():
+        if tasks:
+            yield f"[{PLAN} · {state} · {len(tasks)} групп]\n" + "\n".join(tasks)
+
+
 def startup():
     yield excerpt("PROGRESS.md", r"^# ", True)
+    yield from open_tasks()
     decisions = excerpt("CLAUDE.md", r"## 9\. ", True)
     for n in range(1, 18):
         if not re.search(rf"^{n}\. ", decisions, re.M):

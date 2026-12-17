@@ -12,11 +12,34 @@ class HandoffTest(unittest.TestCase):
         return patch.object(context, "lines", lambda path: changed if path == context.PLAN else original(path))
 
     def test_inventory(self):
-        self.assertGreaterEqual(context.check_queue(), 112)
+        self.assertGreaterEqual(context.check_queue(), 119)
         for key in ("A1", "A10", "A20", "W19", "W51", "D20", "P06", "V05", "U06"):
             self.assertIn(key, next(context.select(key)))
         self.assertIn("W06–08", "\n".join(context.select("W07")))
         self.assertIn("Статус A8 и A9", "\n".join(context.select("A9")))
+
+    def test_summary_tracks_open_groups(self):
+        summary = "\n".join(context.open_tasks())
+        self.assertIn(summary, "\n".join(context.startup()))
+        for keys, state, *_ in context.followups():
+            marker = " ".join(keys) + " — "
+            count = sum(line.startswith(marker) for line in summary.splitlines())
+            self.assertEqual(count, int(state in {"Очередь", "При условии"}), keys)
+
+    def test_deferred_task_survives_handoff_and_retires(self):
+        row = "| W999 | При условии | **Пример**. После обновления 123abcd | W58 |"
+        for state in ("При условии", "Очередь", "Готово", "Снято"):
+            with self.subTest(state=state):
+                entry = row.replace("При условии", state)
+                with self.plan(lambda rows: [entry if r.startswith("| W58 |") else r for r in rows]):
+                    self.assertEqual("W999 — Пример" in "\n".join(context.startup()),
+                                     state in {"Очередь", "При условии"})
+
+    def test_missing_summary_title(self):
+        with self.plan(lambda rows: ["| W58 | Очередь | Без названия | W50 |"
+                                     if r.startswith("| W58 |") else r for r in rows]):
+            with self.assertRaisesRegex(ValueError, "W58"):
+                list(context.startup())
 
     def test_rotation(self):
         def rotate(rows):
