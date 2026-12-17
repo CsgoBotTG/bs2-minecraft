@@ -109,6 +109,8 @@ public final class Bs2McGameTests {
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> BOSS_PHASE =
             FUNCTIONS.register("frederick_roars_at_half", () -> Bs2McGameTests::frederickRoarsAtHalf);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> OPENING_STRIKE =
+            FUNCTIONS.register("patrol_opening_strike", () -> Bs2McGameTests::patrolOpeningStrike);
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> BREAK =
             FUNCTIONS.register("break_and_big_attack", () -> Bs2McGameTests::breakAndBigAttack);
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> GUARD =
@@ -166,6 +168,8 @@ public final class Bs2McGameTests {
         var aloneExecution = event.registerEnvironment(id("alone_execution"));
         // "minecraft:empty" is vanilla's 1x1x1 test structure; the test places its own blocks.
         event.registerTest(id("bonfire_rest"), new FunctionGameTestInstance(BONFIRE_REST.getKey(),
+                new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
+        event.registerTest(id("patrol_opening_strike"), new FunctionGameTestInstance(OPENING_STRIKE.getKey(),
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
         event.registerTest(id("break_and_big_attack"), new FunctionGameTestInstance(BREAK.getKey(),
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
@@ -880,6 +884,29 @@ public final class Bs2McGameTests {
         helper.succeed();
     }
 
+
+    private static void patrolOpeningStrike(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        for (boolean surprise : new boolean[] {false, true}) {
+            Bs2Enemy enemy = helper.spawnWithNoFreeWill(Bs2Mc.ENEMY.get(), new Vec3(0.5, 1, 0.5));
+            tough(enemy);
+            PlayerCombat.recordSwing(player, level.getGameTime(), 1F);
+            double before = enemy.hp(), expected = enemy.playerBlowBase(player) * (surprise ? 2 : 1);
+            helper.assertTrue(enemy.openingStrike(level, player, surprise), "first patrol hit");
+            double lost = before - enemy.hp();
+            helper.assertTrue(lost >= expected * 0.79 && lost <= expected * 1.21,
+                    "surprise=" + surprise + " expected " + expected + " lost " + lost);
+            helper.assertTrue(enemy.getTarget() == player, "patrol noticed attacker");
+            enemy.forgetHits();
+            helper.assertFalse(enemy.openingStrike(level, player, true), "duplicate opening hit");
+            enemy.discard();
+        }
+        Bs2Enemy boss = helper.spawnWithNoFreeWill(Bs2Mc.ENEMY.get(), new Vec3(0.5, 1, 0.5));
+        boss.setBoss(true);
+        helper.assertFalse(boss.openingStrike(level, player, false), "boss accepted a patrol hit");
+        helper.succeed();
+    }
 
     /**
      * Break: a weak swing during a wind-up does not break it, a charged one does (stagger); a charged swing on the

@@ -124,14 +124,20 @@ public final class StoryRunner {
     }
 
     /** Enter the same patrol event as contact and resolve one strike on its own first member. */
-    static boolean strikePatrol(ServerPlayer player, int mapId, StoryData.Event event, StoryData.Page page) {
+    static boolean strikePatrol(ServerPlayer player, int mapId, StoryData.Event event, StoryData.Page page, boolean surprise) {
+        var story = StoryState.get(player.level().getServer());
+        if (story.sw(6)) return false; // Another event owns the pending hit.
         boolean joining = busy();
         if (!engage(player, mapId, event, page)) return false;
         if (!joining) current.tick();
         var fight = current == null ? null : current.activeBattle();
         if (fight == null) return false;
-        // An original S6 backstab already owns this hit. Do not stack a second damage source.
-        if (!StoryState.get(player.level().getServer()).sw(6) && fight.strikeFromBehind(player)) {
+        // CE49 only compares facing. A flank hit or an alert must not trigger its turn-zero bonus.
+        if (story.sw(6)) {
+            if (surprise) return true;
+            story.setSw(6, false);
+        }
+        if (fight.openingStrike(player, surprise) && surprise) {
             for (var reader : party(player.level().getServer()))
                 reader.sendSystemMessage(net.minecraft.network.chat.Component.translatable("message.bs2mc.backstab"));
         }

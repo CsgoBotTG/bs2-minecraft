@@ -240,11 +240,13 @@ public final class MapEvents {
                 || !player.hasLineOfSight(sprite)) return false;
         long key = ((long) map << 32) | id;
         var event = StoryData.event(map, id);
-        if (event == null || NOTICED.containsKey(key)) return false;
+        if (event == null) return false;
         var page = StoryState.get(player.level().getServer()).page(map, event);
-        if (!PatrolGroup.strikeable(map, id, page) || !behind(sprite.dir(),
-                player.getX() - sprite.getX(), player.getZ() - sprite.getZ())) return false;
-        if (!StoryRunner.strikePatrol(player, map, event, page)) return false;
+        if (!PatrolGroup.strikeable(map, id, page)) return false;
+        boolean surprise = !NOTICED.containsKey(key) && behind(sprite.dir(),
+                player.getX() - sprite.getX(), player.getZ() - sprite.getZ());
+        if (!StoryRunner.strikePatrol(player, map, event, page, surprise)) return false;
+        NOTICED.remove(key);
         sprite.patrol(false);
         return true;
     }

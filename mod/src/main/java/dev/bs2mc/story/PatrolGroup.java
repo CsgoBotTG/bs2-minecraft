@@ -33,7 +33,8 @@ final class PatrolGroup {
     }
 
     static boolean strikeable(int map, int event, StoryData.Page page) {
-        return accepts(map, event, page) && StoryData.troop(page.list().get(1).i(1)).members().size() == 1;
+        // Only verified hostile encounters. One field sprite may represent a whole troop.
+        return accepts(map, event, page);
     }
 
     static boolean valid(StoryState state, BattleCheckpoint saved) {

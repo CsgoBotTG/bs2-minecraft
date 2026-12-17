@@ -58,7 +58,7 @@ class PatrolGroupTest implements Interpreter.Host {
     }
 
     @Test void originalBackstabsNeverNeedAReplyAndApplyOnce() {
-        for (int id : List.of(1, 3, 4)) {
+        for (int id : List.of(1, 3, 4, 20)) {
             var notes = new ArrayList<String>();
             var commands = new ArrayList<Integer>();
             var state = new StoryState();
@@ -207,7 +207,7 @@ class PatrolGroupTest implements Interpreter.Host {
         assertFalse(story.pendingEncounter());
     }
 
-    @Test void onlyVerifiedDirectSinglePatrolsCanBeStruck() {
+    @Test void onlyVerifiedOrdinaryPatrolsCanBeStruck() {
         for (int[] pos : List.of(new int[] {2, 68}, new int[] {2, 82}, new int[] {5, 35}, new int[] {53, 15})) {
             int m = pos[0], e = pos[1];
             var event = StoryData.event(m, e);
@@ -217,7 +217,13 @@ class PatrolGroupTest implements Interpreter.Host {
         }
         var pair = story.page(5, StoryData.event(5, 119));
         assertTrue(PatrolGroup.accepts(5, 119, pair));
-        assertFalse(PatrolGroup.strikeable(5, 119, pair));
+        assertTrue(PatrolGroup.strikeable(5, 119, pair));
+        for (int[] pos : List.of(new int[] {2, 20}, new int[] {51, 95}, new int[] {52, 23},
+                new int[] {5, 86}, new int[] {53, 36}, new int[] {9, 17})) {
+            int m = pos[0], e = pos[1];
+            for (var page : StoryData.event(m, e).pages())
+                assertFalse(PatrolGroup.strikeable(m, e, page), m + "/" + e);
+        }
         assertFalse(PatrolGroup.accepts(5, 86, StoryData.event(5, 86).pages().getFirst()));
         assertFalse(PatrolGroup.accepts(53, 36, StoryData.event(53, 36).pages().getFirst()));
     }

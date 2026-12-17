@@ -658,6 +658,16 @@ public class Bs2Enemy extends Monster {
         }
     }
 
+    /** Transfer the patrol sprite's hit once, before the first AI tick chooses a target. */
+    public boolean openingStrike(ServerLevel level, Player player, boolean surprise) {
+        if (isBoss() || !isAlive() || getTarget() != null) return false;
+        // hurtServer doubles a melee hit on an unaware enemy.
+        if (!surprise) setTarget(player);
+        boolean hit = hurtServer(level, level.damageSources().playerAttack(player), 1F);
+        if (hit && surprise && isAlive()) setTarget(player);
+        return hit;
+    }
+
     /**
      * A blow on it (combat/damage.js playerHitEnemy): the perfect guard's power; a charged swing early in a wind-up or on
      * a guard breaks it; a charged swing on a staggered one is the big attack (×2, and it gets up); a guard takes 70%
