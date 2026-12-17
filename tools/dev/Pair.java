@@ -42,6 +42,7 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 final class Pair {
     private static final Path root = Path.of(System.getProperty("pair.dir"));
     private static final boolean host = Boolean.getBoolean("pair.host");
+    private static final boolean flyover = Boolean.getBoolean("pair.flyover");
     private static final boolean loss = Boolean.getBoolean("pair.loss");
     private static final boolean victory = Boolean.getBoolean("pair.victory");
     private static final boolean patrols = Boolean.getBoolean("pair.patrols");
@@ -89,6 +90,26 @@ final class Pair {
         }
         if (h == null) return;
         try {
+            if (flyover && serverPhase >= 1) {
+                var state = StoryState.get(server);
+                if (serverPhase == 1 && g != null && seen("guestWorld")) {
+                    h.setGameMode(GameType.ADVENTURE);
+                    g.setGameMode(GameType.ADVENTURE);
+                    state.setSw(14, false);
+                    state.setSw(457, true);
+                    state.setSw(458, false);
+                    MapWorld.transfer(server, 52, 18, 7, 8);
+                    serverPhase++;
+                } else if (serverPhase == 2 && seen("hostExit") && seen("guestExit")) {
+                    var door = StoryData.event(52, 18);
+                    check(StoryRunner.engage(h, 52, door, state.page(52, door)), "north door");
+                    serverPhase++;
+                } else if (serverPhase == 3 && seen("hostFree") && seen("guestFree") && state.sw(458)) {
+                    signal("flightVerified");
+                    serverPhase++;
+                }
+                return;
+            }
             if ((patrols || escape) && serverPhase >= 1) {
                 if (encounterTick(server, h, g)) serverPhase++;
                 return;
@@ -583,6 +604,57 @@ final class Pair {
         return true;
     }
 
+    private static void watchBird(Minecraft mc, int map) {
+        String role = host ? "host" : "guest";
+        if (!seen(role + "Exit")) {
+            if (map == 52 && ++reading >= 35) {
+                signal(role + "Exit");
+                reading = 0;
+            }
+            return;
+        }
+        if (map != 2) return;
+        if (age % 20 == 0) LogUtils.getLogger().info("PAIR {} at {} tracking={}", role,
+                mc.player.blockPosition(), dev.bs2mc.client.ScreenFx.tracking());
+        boolean tracking = dev.bs2mc.client.ScreenFx.tracking();
+        if (!seen(role + "Track")) {
+            if (tracking && ++reading >= 8) {
+                check(mc.levelRenderer.countRenderedSections() >= 2, "street geometry missing");
+                DevShotClient.shot(mc, "track");
+                signal(role + "Track");
+                reading = 0;
+            }
+        } else if (!seen("guestTurn")) {
+            check(tracking, "camera released before guest turn");
+            if (!host && seen("hostTrack") && ++reading >= 5) {
+                mc.player.setYRot(mc.player.getYRot() + 20);
+                signal("guestTurn");
+                reading = 0;
+            }
+        } else if (!host && !seen("guestFree")) {
+            if (++reading < 5) return;
+            check(!tracking, "guest did not release camera");
+            DevShotClient.shot(mc, "turn");
+            signal("guestFree");
+        } else if (host && !seen("hostContinues")) {
+            if (!seen("guestFree")) return;
+            check(tracking, "host lost bird when guest turned");
+            DevShotClient.shot(mc, "turn");
+            signal("hostContinues");
+        } else if (host && !seen("hostFree")) {
+            if (tracking) return;
+            signal("hostFree");
+        } else if (seen("flightVerified")) {
+            check(!tracking, "camera grabbed again");
+            if (!seen(role + "View")) {
+                DevShotClient.shot(mc, "free");
+                signal(role + "View");
+                age = 0;
+            }
+            finishEncounter(mc, role, "flightVerified");
+        }
+    }
+
     static void tick(Minecraft mc) {
         if (seen("abort")) { mc.stop(); return; }
         age++;
@@ -619,6 +691,10 @@ final class Pair {
         int id = map == null ? 0 : map.mapId();
         var msg = StoryPayload.latest;
         boolean story = mc.screen instanceof StoryScreen && msg != null && !msg.close();
+        if (flyover && phase >= (host ? 1 : 2)) {
+            watchBird(mc, id);
+            return;
+        }
         if ((patrols || escape) && phase >= (host ? 1 : 2)) {
             if (escape) escapeClient(mc, id);
             else patrolClient(mc, id, story, msg);

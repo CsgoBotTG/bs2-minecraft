@@ -1,7 +1,7 @@
 // Fixed scenery for the two City_TileB streets. Coordinates below are in half tiles (blocks).
 // Keep the event frame in atlas 2. Sample the painted side, planks and canvas separately.
 export function wagon(frame, frames, picture, quads) {
-  const { ev, ax, ay } = frame;
+  const { ev } = frame;
   // x, floor, z, length, width, end-on. The eastern row has just two cells up to the map edge.
   const layout = {
     2: [183, 0, 42, 5.9, 3.8], 25: [189, 0, 37, 5.9, 1.94],
@@ -14,7 +14,6 @@ export function wagon(frame, frames, picture, quads) {
   const [x, y, z, length, width, end] = layout;
   const dx = (end ? width : length) / 2, dz = (end ? length : width) / 2;
   const height = length * 0.96;
-  const texture = (...a) => a.map((v, i) => v + (i % 2 ? ay : ax));
   // The east and west frames include a transparent 48 px margin and a 16 px shaft.
   const side = end ? frames.find(f => f.ev.id === 2) : frame;
   const front = end ? frame : frames.find(f => f.ev.id === 30);
@@ -22,8 +21,8 @@ export function wagon(frame, frames, picture, quads) {
   const left = side.ax + (side.g.direction === 4 ? 16 : 0);
   const body = [left, side.ay + 48, left + 96, side.ay + 144];
   const panel = [front.ax + 27, front.ay, front.ax + 85, front.ay + 107];
-  const wood = end ? texture(32, 102, 41, 118) : texture(45, 114, 68, 128);
-  const canvas = end ? texture(34, 18, 78, 64) : texture(36, 53, 78, 84);
+  const wood = [left + 26, side.ay + 110, left + 69, side.ay + 116];
+  const canvas = [left, side.ay + 50, left + 96, side.ay + 78];
   const up = [0, 1, 0];
   const face = (...args) => quads.push({ ...picture(...args, 2), detail: true });
   const sill = height * 0.27;
@@ -34,12 +33,25 @@ export function wagon(frame, frames, picture, quads) {
     face([x, y + height * 0.10, z + sign * insetZ], east, up, south, 2 * insetX, height * 0.17, wood);
     face([x + sign * insetX, y + height * 0.10, z], [0, 0, -sign], up, east, 2 * insetZ, height * 0.17, wood);
     face([x, y + (end ? sill : 0), z + sign * dz], east, up, south, dx * 2,
-      end ? height - sill : height, end ? panel : body);
+      end ? height - sill : height * 0.91, end ? panel : body);
     face([x + sign * dx, y + (end ? 0 : sill), z], [0, 0, -sign], up, east, dz * 2,
-      end ? height : height - sill, end ? body : panel);
+      end ? height * 0.91 : height - sill, end ? body : panel);
   }
-  face([x, y + height, z], [1, 0, 0], [0, 0, -1], up, dx * 2, dz * 2, canvas);
-  face([x, y + sill, z], [1, 0, 0], [0, 0, -1], up, dx * 2, dz * 2, wood);
+  // picture() takes the centre of the bottom edge, not the centre of the quad.
+  // Three spans follow the curved canopy on the end panel, turning with the wagon.
+  const along = end ? [0, 0, -1] : [1, 0, 0];
+  const across = end ? [-1, 0, 0] : [0, 0, -1];
+  const half = width / 2;
+  for (const [a, b, ha, hb] of [[-1, -.62, .91, 1], [-.62, .62, 1, 1], [.62, 1, 1, .91]]) {
+    const run = (b - a) * half, rise = (hb - ha) * height;
+    const span = Math.hypot(run, rise);
+    const slope = [across[0] * run / span, rise / span, across[2] * run / span];
+    const normal = [-across[0] * rise / span, run / span, -across[2] * rise / span];
+    face([x + across[0] * a * half, y + ha * height, z + across[2] * a * half],
+      along, slope, normal, length, span, canvas);
+  }
+  face([x, y + sill, z + dz], [1, 0, 0], [0, 0, -1], up, dx * 2, dz * 2, wood);
+  face([x, y + height * .1, z + insetZ], [1, 0, 0], [0, 0, -1], up, insetX * 2, insetZ * 2, wood);
   return true;
 }
 

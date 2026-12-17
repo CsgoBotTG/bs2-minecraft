@@ -48,7 +48,8 @@ public final class MapBuilder {
     // New street geometry and free-quad anchors only affect the revised areas.
     private static int revision(int mapId) {
         return switch (mapId) {
-            case 1, 2, 5, 51, 101 -> 4;
+            case 2, 5, 51 -> 5;
+            case 1, 101 -> 4;
             default -> BUILD;
         };
     }
@@ -133,6 +134,9 @@ public final class MapBuilder {
                 }
             }
         }
+        // Building the next street can stall this one for the entire 2/e87 flyover.
+        var bird = dev.bs2mc.story.MapEvents.live(2, 87);
+        if (bird != null && bird.priority() == 2 && !bird.sheet().isEmpty() && bird.tickCount < 240) return;
         // the next map's chunks are loaded (generated) in the background first - loading them on the server's thread
         // as it builds held the game up for a third of a second a map - then it is built at once
         if (loading != 0) {
@@ -393,15 +397,16 @@ public final class MapBuilder {
             // a thing that always stands in the way (one page, "same as characters", not walked through: a sword
             // stuck in the ground, a crate) has no entity of its own to shut its cell - the cell is shut here; the
             // rest (doors, people, what the story moves or takes away) shut or open it themselves
-            out[k] = !exits.contains(k) && staticBlocker(e);
+            out[k] = !exits.contains(k) && staticBlocker(mapId, e);
         }
         return out;
     }
 
-    private static boolean staticBlocker(dev.bs2mc.story.StoryData.Event e) {
+    private static boolean staticBlocker(int mapId, dev.bs2mc.story.StoryData.Event e) {
         if (e.pages().size() != 1) return false;
         var p = e.pages().getFirst();
         var c = p.cond();
+        if (dev.bs2mc.entity.BodyFootprint.debris(mapId, e.id(), p.characterName(), p.characterIndex())) return false;
         // (things only: a '!' sheet or a tile - people have their own entity)
         return p.priority() == 1 && !p.through() && p.moveType() == 0 && (p.tileId() > 0 || p.characterName().matches("^[!$]*!.*"))
                 && !p.characterName().contains("篝火")

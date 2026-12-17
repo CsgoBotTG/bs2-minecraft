@@ -69,8 +69,8 @@ public final class StoryRunner {
 
     /** A troop message locks input for every reader, including the other patrol's target. */
     public static boolean patrolPromptOpen() {
-        return current != null && current.mapId == 51 && current.eventId >= 13 && current.eventId <= 16
-                && (windowOpen || current.awaiting());
+        return current != null && (windowOpen || current.awaiting())
+                && (!patrols.empty() || current.mapId == 51 && current.eventId >= 13 && current.eventId <= 16);
     }
 
     /** Recovery items may be used during a fight on its own map, between story prompts and wipes. */
@@ -124,9 +124,9 @@ public final class StoryRunner {
     }
 
     /** Enter the same patrol event as contact and resolve one strike on its own first member. */
-    static boolean strikePatrol(ServerPlayer player, StoryData.Event event, StoryData.Page page) {
+    static boolean strikePatrol(ServerPlayer player, int mapId, StoryData.Event event, StoryData.Page page) {
         boolean joining = busy();
-        if (!engage(player, 51, event, page)) return false;
+        if (!engage(player, mapId, event, page)) return false;
         if (!joining) current.tick();
         var fight = current == null ? null : current.activeBattle();
         if (fight == null) return false;
@@ -139,7 +139,7 @@ public final class StoryRunner {
     }
 
     static boolean canJoin(StoryState state, int mapId, StoryData.Event event, StoryData.Page page) {
-        return mapId == 51 && current != null && current.eventId != event.id()
+        return current != null && current.mapId == mapId && current.eventId != event.id()
                 && state.battleFor(mapId, event.id()) == null && !state.sw(6)
                 && PatrolGroup.accepts(mapId, event.id(), page) && fieldEncounter(mapId)
                 && patrols.restored(state) && PatrolGroup.valid(state, state.battle());
@@ -158,6 +158,7 @@ public final class StoryRunner {
         PARALLEL_COMMONS.clear();
         PARALLEL.clear();
         PARALLEL_PAGE.clear();
+        streetViewers.clear();
         StoryAudio.reset();
         dark = false;
         abyssFallStarted = -1;
@@ -170,6 +171,7 @@ public final class StoryRunner {
         blockedCell.clear();
         lastRegion.clear();
         lastBump.clear();
+        heldLock.clear();
         lastPos.clear();
         hint.clear();
     }
@@ -177,10 +179,12 @@ public final class StoryRunner {
     public static void leave(ServerPlayer player) {
         UUID id = player.getUUID();
         lastCell.remove(id);
+        streetViewers.remove(id);
         battleCell.remove(id);
         blockedCell.remove(id);
         lastRegion.remove(id);
         lastBump.remove(id);
+        heldLock.remove(id);
         lastPos.remove(id);
         hint.remove(id);
     }
@@ -213,7 +217,7 @@ public final class StoryRunner {
     // The door then owns the interpreter. It runs its original routes, sounds and transfer.
     private static boolean escapeThrough(ServerPlayer who, Found door) {
         if (!canAnswer(who) || !fieldEncounter(door.map)) return false;
-        int destination = EscapeDoor.destination(door.page);
+        int destination = EscapeDoor.exit(door.page, who.getDirection() == net.minecraft.core.Direction.NORTH);
         if (destination == 0 || destination == door.map) return false;
         MinecraftServer server = who.level().getServer();
         var story = StoryState.get(server);
@@ -241,7 +245,8 @@ public final class StoryRunner {
     }
 
     private static boolean prepareDoor(ServerPlayer who, StoryData.Page page, int destination) {
-        var transfer = page.list().get(page.list().size() - 2);
+        var transfer = page.list().stream().filter(c -> c.code() == 201).findFirst().orElse(null);
+        if (transfer == null || transfer.i(0) != 0 || transfer.i(1) != destination) return false;
         try {
             var arrival = MapWorld.ensure((ServerLevel) who.level(), destination);
             int x = transfer.i(2), y = transfer.i(3);
@@ -271,7 +276,7 @@ public final class StoryRunner {
             }
         }
         var target = find(map.mapId(), StoryState.get(who.level().getServer()), x, y, true);
-        if (target != null && EscapeDoor.destination(target.page) > 0) escapeThrough(who, target);
+        if (target != null && target.page.trigger() == 1) escapeThrough(who, target);
     }
 
     /** MapWorld suppresses touches at the destination. Seed the previous cell explicitly so
@@ -287,16 +292,17 @@ public final class StoryRunner {
         return ((long) map.mapId() << 40) | ((long) x << 20) | y;
     }
 
-    /** On 52 the party must first answer e22, then cross e23. CE40 fades the fog for 40 ticks.
+    /** A CE40 fog choice precedes the boss trigger (52/e22 → e23 and 85/e2 → e9).
      * Minecraft restores walking as soon as the choice closes, long before the event interpreter is free.
-     * Keep the approach side of the threshold solid for everyone until e22 finishes, even during a jump.
-     * Afterward the normal touch path selects the first or rematch page, including its S56 empty page. */
+     * Keep the approach side of the threshold solid for everyone until the fade finishes, even during a jump.
+     * Afterward the normal touch path selects the first or rematch page, including the empty page after a victory. */
     public static boolean arenaThreshold(ServerPlayer player, MapLayout map, int x, int y) {
-        if (map.mapId() != 52) return false;
-        var fog = StoryData.event(52, 22);
-        var fight = StoryData.event(52, 23);
+        int arena = map.mapId();
+        if (arena != 52 && arena != 85) return false;
+        var fog = StoryData.event(arena, arena == 52 ? 22 : 2);
+        var fight = StoryData.event(arena, arena == 52 ? 23 : 9);
         if (fog == null || fight == null || x != fog.x()) return false;
-        if (current != null && currentEvent == ((52L << 32) | fog.id()) && y == fight.y()) {
+        if (current != null && currentEvent == (((long) arena << 32) | fog.id()) && y == fight.y()) {
             double z = map.oz() + (fog.y() + 0.5) * MapLayout.BLOCKS;
             player.connection.teleport(player.getX(), player.getY(), z, player.getYRot(), player.getXRot());
         }
@@ -369,6 +375,8 @@ public final class StoryRunner {
         LOGGER.info("BS2 story: map {} region {} runs common event {}", mapId, region, call[0]);
     }
 
+    // A bumped lock stays one cell ahead. touch() clears blockedCell under the stationary player.
+    private static final Map<UUID, Long> heldLock = new HashMap<>();
     private static final Map<java.util.UUID, Long> lastBump = new java.util.HashMap<>();
     private static final Map<java.util.UUID, net.minecraft.world.phys.Vec3> lastPos = new java.util.HashMap<>();
 
@@ -382,7 +390,10 @@ public final class StoryRunner {
         if (fighting && !fieldEncounter(m.mapId())) return false;
         var in = player.getLastClientInput();
         double fw = (in.forward() ? 1 : 0) - (in.backward() ? 1 : 0), side = (in.left() ? 1 : 0) - (in.right() ? 1 : 0);
-        if (fw == 0 && side == 0) return false;
+        if (fw == 0 && side == 0) {
+            heldLock.remove(player.getUUID());
+            return false;
+        }
         double yaw = Math.toRadians(player.getYRot());
         double mx = -Math.sin(yaw) * fw + Math.cos(yaw) * side, mz = Math.cos(yaw) * fw + Math.sin(yaw) * side;
         double l = Math.sqrt(mx * mx + mz * mz);
@@ -397,6 +408,8 @@ public final class StoryRunner {
             break;
         }
         if (x < 0) return false;
+        Long held = heldLock.get(player.getUUID());
+        if (held != null && held != cellKey(m, x, y)) heldLock.remove(player.getUUID());
         // ... and only while one is held back (keys down, but hardly moving since the last tick: not walking past it)
         var was = lastPos.put(player.getUUID(), player.position());
         if (was == null || was.distanceToSqr(player.position()) > 0.0025) return false;
@@ -414,6 +427,11 @@ public final class StoryRunner {
                 return escapeThrough(player, new Found(m.mapId(), e, p));
             }
             long cell = cellKey(m, x, y);
+            if (e.pages().stream().anyMatch(q -> q.cond().item() && q.cond().itemId() == 47)
+                    && !p.cond().item() && !p.cond().selfSwitch() && !dev.bs2mc.combat.PlaytestMode.active(player)) {
+                if (held != null && held == cell) return false;
+                heldLock.put(player.getUUID(), cell);
+            }
             Long blocked = blockedCell.put(player.getUUID(), cell);
             if (blocked != null && blocked == cell) return false;
             lastBump.put(player.getUUID(), now);
@@ -610,14 +628,25 @@ public final class StoryRunner {
                 return;
             }
             var passage = PlaytestDoor.passage(mapId, e, p, god, fighting);
+            boolean north = who.getDirection() == net.minecraft.core.Direction.NORTH;
+            if (passage == null) passage = PlaytestDoor.cityPassage(mapId, e, p, god, fighting, north);
+            int destMap = PlaytestDoor.keyedDestination(mapId, e);
             if (passage != null) {
-                if (!prepareDoor(who, passage, EscapeDoor.destination(passage))) {
+                if (!prepareDoor(who, passage, destMap)) {
                     who.sendSystemMessage(net.minecraft.network.chat.Component.translatable("message.bs2mc.god_key_missing"));
                     return;
                 }
                 who.sendSystemMessage(net.minecraft.network.chat.Component.translatable("message.bs2mc.god_key"));
                 p = passage;
+            } else if (destMap > 0 && p != null && p.cond().item() && p.cond().itemId() == 47
+                    && (mapId == 51 || north) && !prepareDoor(who, p, destMap)) {
+                // In a partial map pack, fail before commands 123 and 126 can spend the shared key.
+                who.sendSystemMessage(net.minecraft.network.chat.Component.translatable("command.bs2mc.no_map", destMap));
+                return;
             }
+            if (e != null && e.pages().stream().anyMatch(q -> q.cond().item() && q.cond().itemId() == 47))
+                LOGGER.info("BS2 lock: map={} event={} page={} I47={} A={} C={} god={}", mapId, e.id(),
+                        e.pages().indexOf(p), story.count('i', 47), story.self(mapId, e.id(), "A"), story.self(mapId, e.id(), "C"), god);
         }
         List<StoryData.Cmd> list = p == null ? List.of() : p.list();
         int page = e == null ? -1 : e.pages().indexOf(p);
@@ -663,6 +692,27 @@ public final class StoryRunner {
 
     // ---- parallel events -------------------------------------------------------------------------------------------
 
+    private static final Set<UUID> streetViewers = new HashSet<>();
+    private static int streetRequest, streetDeadline;
+
+    public static void streetReady(ServerPlayer player, int request) {
+        if (request == streetRequest && streetViewers.remove(player.getUUID()))
+            LOGGER.debug("BS2 flyover: street rendered, waiting for {} viewer(s)", streetViewers.size());
+    }
+
+    private static void prepareStreet(MinecraftServer server) {
+        streetViewers.clear();
+        streetDeadline = server.getTickCount() + 120;
+        var packet = new dev.bs2mc.net.ScreenPayload("flyover_ready", List.of(++streetRequest), "", false);
+        for (var player : server.getPlayerList().getPlayers()) {
+            var map = mapOf(player);
+            if (map == null || map.mapId() != 2 || player.isSpectator()
+                    || player.connection == null || !player.connection.hasChannel(packet.type())) continue;
+            streetViewers.add(player.getUUID());
+            PacketDistributor.sendToPlayer(player, packet);
+        }
+    }
+
     private static final ParallelCommons PARALLEL_COMMONS = new ParallelCommons();
 
     /** The parallel pages (trigger 4) running on the party's map, by event (map << 32 | event), with the page each runs. */
@@ -685,13 +735,21 @@ public final class StoryRunner {
             on.add(key);
             Interpreter in = PARALLEL.get(key);
             if (in == null || !in.running() || PARALLEL_PAGE.get(key) != p) {
-                in = Interpreter.parallelPage(new ParallelHost(server), mapId, e.id(), p);
+                in = Interpreter.parallelPage(new ParallelHost(server), mapId, e.id(), p, server.getPlayerCount() > 1);
                 PARALLEL.put(key, in);
                 PARALLEL_PAGE.put(key, p);
+                if (mapId == 2 && e.id() == 88 && server.getPlayerCount() > 1) prepareStreet(server);
+            }
+            // Only hold this parallel page. A late viewer must never block the party indefinitely.
+            if (mapId == 2 && e.id() == 88 && !streetViewers.isEmpty()) {
+                if (server.getTickCount() < streetDeadline) continue;
+                LOGGER.debug("BS2 flyover: street readiness timed out for {} viewer(s)", streetViewers.size());
+                streetViewers.clear();
             }
             in.tick();
             if (in.awaiting()) in.answer(0);
         }
+        if (mapId != 2) streetViewers.clear();
         PARALLEL.keySet().retainAll(on);
         PARALLEL_PAGE.keySet().retainAll(on);
         PARALLEL_COMMONS.tick(mapId, StoryBattle.active(), StoryData.commons(), new ParallelHost(server));
@@ -875,7 +933,7 @@ public final class StoryRunner {
         }
         patrols.tick();
         current.tick();
-        if (current.running() && !patrols.restored(story) && !story.sw(6) && fieldEncounter(51))
+        if (current.running() && !patrols.restored(story) && !story.sw(6) && fieldEncounter(current.mapId))
             restorePatrols(server, story);
         story.checkpointOutcome(current);
         story.checkpointPrologue(current);
@@ -906,7 +964,7 @@ public final class StoryRunner {
     private static void restorePatrols(MinecraftServer server, StoryState state) {
         for (var saved : state.additionalBattles()) {
             if (patrols.contains(saved.map(), saved.event())) continue;
-            var event = PatrolGroup.valid(state, saved)
+            var event = saved.map() == current.mapId && PatrolGroup.valid(state, saved)
                     ? Interpreter.resumeBattle(new ServerHost(server, saved.source()), saved, saved.root()) : null;
             if (event != null) {
                 patrols.add(event);
@@ -1709,7 +1767,7 @@ public final class StoryRunner {
         public void battleOver(int result, int map, int event) {
             boolean background = patrols.contains(map, event);
             var saved = state().battleFor(map, event);
-            if (map == 51 && saved != null)
+            if (saved != null && PatrolGroup.valid(state(), saved))
                 PerformanceLog.record("story_patrol", "map=%d event=%d troop=%d result=%d", map, event, saved.troop(), result);
             var forms = background ? PatrolGroup.finish(state(), map, event, result) : state().finishBattle(result);
             if (!forms.isEmpty()) {

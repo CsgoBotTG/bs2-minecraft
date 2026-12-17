@@ -217,7 +217,7 @@ public final class EventMotion {
             int type = s.wanderFreq > 0 ? 1 : s.page == null ? 0 : s.page.moveType();
             if (s.locked || type == 0) continue;
             // A contact patrol can join without a symbol lock. The saved battle owns its cell.
-            if (mapId == 51 && s.eventId >= 13 && s.eventId <= 16 && story.battleFor(mapId, s.eventId) != null) continue;
+            if (story.battleFor(mapId, s.eventId) != null && PatrolGroup.accepts(mapId, s.eventId, s.page)) continue;
             if (player == null || Math.abs(player[0] - s.tx) + Math.abs(player[1] - s.ty) > 24) continue;   // (the game: near the screen)
             s.stopTicks++;
             int freq = s.wanderFreq > 0 ? s.wanderFreq : s.page.moveFrequency();

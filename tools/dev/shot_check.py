@@ -69,6 +69,9 @@ def check_step(step, maps):
         float(x), float(y)
     elif verb == "pick":
         number(re.sub(r"^(item|spirit) +", "", value), 0)
+    elif verb == "ring":
+        if value not in {"on", "off", "next", "prev"}:
+            raise ValueError("unknown ring action")
     elif verb == "travel":
         if value not in {"up", "down", "go", "cancel"}:
             raise ValueError("unknown travel key")

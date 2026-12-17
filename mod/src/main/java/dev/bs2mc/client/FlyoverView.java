@@ -14,6 +14,24 @@ final class FlyoverView {
     private int age, release;
     private boolean dismissed;
 
+    private int request, remaining;
+
+    void prepare(int id) {
+        request = id;
+        remaining = 160;
+    }
+
+    private void reportReady(Minecraft mc, MapLayout map) {
+        if (mc.screen != null || mc.levelRenderer.countRenderedSections() < 2) return;
+        // The player and the street in front belong to two different render sections.
+        var street = new net.minecraft.core.BlockPos(map.ox() + 141, map.oy(), map.oz() + 41);
+        if (!mc.levelRenderer.isSectionCompiledAndVisible(street)
+                || !mc.levelRenderer.isSectionCompiledAndVisible(street.south(12))) return;
+        net.neoforged.neoforge.client.network.ClientPacketDistributor.sendToServer(
+                new dev.bs2mc.net.FlyoverReadyPayload(request));
+        remaining = 0;
+    }
+
     boolean active() { return bird != null && !dismissed; }
 
     void clear() {
@@ -33,10 +51,12 @@ final class FlyoverView {
 
     void tick(boolean otherScene) {
         var mc = Minecraft.getInstance();
+        if (remaining > 0) remaining--;
         var p = mc.player;
         if (p == null || p.level().dimension() != MapWorld.WONDERLAND) { clear(); return; }
         var map = ClientMaps.find(2);
         if (map == null || !map.covers(p.getBlockX(), p.getBlockZ())) { clear(); return; }
+        if (remaining > 0) reportReady(mc, map);
         if (bird == null) {
             if ((p.tickCount & 1) != 0 || mc.screen != null || !mc.options.getCameraType().isFirstPerson()) return;
             var actors = p.level().getEntitiesOfClass(MapEventEntity.class, p.getBoundingBox().inflate(48), FlyoverView::visible);

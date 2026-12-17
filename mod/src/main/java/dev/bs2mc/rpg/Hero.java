@@ -46,6 +46,9 @@ public final class Hero extends SavedData {
         final int[] plus = new int[8];
         /** Herbal flasks left (item 1 of the game: 50% HP); -1 until the first refill. */
         int flasks = -1;
+        long lastShortcutTick = Long.MIN_VALUE; // only guard against two inputs in the same tick
+        final int[] shortcuts = new int[9];
+        { shortcuts[8] = Shortcuts.FLASK; }
         /** The covenant: the spirit this hero is pledged to (the game's 誓約 partner; 0: none). Each player's own. */
         int partner;
         /** MP left (-1: full); skills the story taught (318) or took away, beyond the class's at its level. */
@@ -63,10 +66,15 @@ public final class Hero extends SavedData {
                 Codec.INT.optionalFieldOf("partner", 0).forGetter(d -> d.partner),
                 Codec.INT.optionalFieldOf("mp", -1).forGetter(d -> d.mp),
                 Codec.INT.listOf().optionalFieldOf("learned", List.of()).forGetter(d -> List.copyOf(d.learned)),
-                Codec.INT.listOf().optionalFieldOf("forgotten", List.of()).forGetter(d -> List.copyOf(d.forgotten))
-        ).apply(i, (a, l, e, g, eq, fl, pl, pa, mp, le, fo) -> {
+                Codec.INT.listOf().optionalFieldOf("forgotten", List.of()).forGetter(d -> List.copyOf(d.forgotten)),
+                Codec.INT.listOf().optionalFieldOf("shortcuts", List.of()).forGetter(d -> java.util.Arrays.stream(d.shortcuts).boxed().toList())
+        ).apply(i, (a, l, e, g, eq, fl, pl, pa, mp, le, fo, bar) -> {
             Data d = new Data();
             d.actor = a; d.level = l; d.exp = e; d.gold = g; d.flasks = fl; d.partner = pa; d.mp = mp;
+            if (bar.size() == 9) {
+                java.util.Arrays.fill(d.shortcuts, 0);
+                for (int k = 0; k < 9; k++) if (bar.get(k) > 0) Shortcuts.assign(d.shortcuts, k, bar.get(k));
+            }
             d.learned.addAll(le);
             d.forgotten.addAll(fo);
             for (int k = 0; k < Math.min(SLOTS, eq.size()); k++) d.equips[k] = eq.get(k);
@@ -473,6 +481,7 @@ public final class Hero extends SavedData {
         Data d = of(p);
         int[] ps = params(p);
         int next = d.level >= Db.maxLevel(d.actor) ? -1 : expFor(d.actor, d.level + 1);
+        Shortcuts.sync(p);
         PacketDistributor.sendToPlayer(p, new dev.bs2mc.net.HeroPayload(d.level, ps[0], ps[1], d.gold, d.exp, next, ps[2], ps[3], flasks(p), mp(p)));
     }
 

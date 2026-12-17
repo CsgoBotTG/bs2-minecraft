@@ -319,6 +319,24 @@ export async function voxelizeMap(mapId, arrivals) {
       for (let y = bottom; y < top; y++) solid[vi(i, y, j)] = 1;
   });
 
+  // MapBuilder omits interior blocks. A floor or chassis anchored inside a wagon core
+  // would disappear with its block, even though its edges show through the wheel wells.
+  if (mapId === 5) {
+    const buried = (x, y, z) => isSolid(x, y, z)
+      && DIRS.every(([a, b, c]) => isSolid(x + a, y + b, z + c));
+    for (const q of free) {
+      const [x, y, z] = q.o;
+      if (x < 178 || z < 36 || z >= 52 || !buried(x, y, z)) continue;
+      for (let d = 1; d <= 3; d++) {
+        const shift = DIRS.slice(2).find(([a, , c]) => !buried(x + d * a, y, z + d * c));
+        if (!shift) continue;
+        q.o = [x + d * shift[0], y, z + d * shift[2]];
+        q.p = q.p.map(([u, v, w]) => [u - d * shift[0], v, w - d * shift[2]]);
+        break;
+      }
+    }
+  }
+
   // ---- where one stands on each cell (the top of the solid under the VR mod's floor there), for arrivals and exits
   const tops = new Int32Array(grid.w * grid.h).fill(NO_TOP);
   for (let cy = 0; cy < grid.h; cy++) for (let cx = 0; cx < grid.w; cx++) {
@@ -477,7 +495,11 @@ async function eventPictures(map, view, quads, living) {
     if (sg?.character_name && !sg.tile_id && (!/篝火/.test(sg.character_name) || changingTorch)) {
       const door0 = /door|ドア|扉|門|gate/i.test(sg.character_name);
       const someone = !/^!/.test(sg.character_name) && !door0;
-      if (looks.size > 1 || !page || conditional(page.condition) || someone || moves) {
+      // Broken armour and dropped weapons use a low entity footprint instead of a static cross.
+      const debris = (map.__id === 51 || map.__id === 5 || map.__id === 2)
+        && ((sg.character_name === '!Map1_a' && [2, 3].includes(sg.character_index) && sg.direction === 8)
+          || (sg.character_name === '!Other3' && sg.character_index === 3 && sg.direction === 4));
+      if (looks.size > 1 || !page || conditional(page.condition) || someone || moves || debris) {
         living.push(placeEvent(ev, shown, view, door0, someone));
         continue;
       }
@@ -512,7 +534,7 @@ async function eventPictures(map, view, quads, living) {
     const add = q => quads.push(q);
     const X = ev.x, Y = ev.y;
     if ((view.onSideWall(X, Y) || view.isSolid(X, Y)) && !(door && !view.isSolid(X, Y))) {
-      const s = view.spotOnSolid(X, Y, page.priority_type === 0 && !view.onSideWall(X, Y));
+      const s = eventSpot(view, X, Y, page);
       if (s && FACING[s.side]) {
         const [n, r] = FACING[s.side];
         add(picture([s.x * 2 + n[0] * 0.03, s.y * 2, s.z * 2 + n[2] * 0.03], r, [0, 1, 0], n, w, h, px, 2));
@@ -539,6 +561,13 @@ async function eventPictures(map, view, quads, living) {
   return c;
 }
 
+// A light attached to a rotating standee has a pivot (about), not an x/z pair.
+// The voxel standee is fixed, so use its front view and the original column.
+function eventSpot(view, x, y, page) {
+  const spot = view.spotOnSolid(x, y, page.priority_type === 0 && !view.onSideWall(x, y), page.priority_type === 2);
+  return spot?.about ? { x: x + 0.5, y: spot.y, z: spot.about[1] + 0.06 } : spot;
+}
+
 // Where a living event stands and how the mod draws it (MapEventEntity: 0 billboard, 1 upright plane by yaw, 2 lying) -
 // the same places as the pictures above: on a wall, in a doorway, on the floor, upright on its cell.
 function placeEvent(ev, page, view, door, someone) {
@@ -546,7 +575,7 @@ function placeEvent(ev, page, view, door, someone) {
   const out = { id: ev.id, x: X * 2 + 1, y: 0, z: Y * 2 + 1, mode: 0, yaw: 0, scale: 1.0, priority: page.priority_type };
   const yawOf = { S: 0, N: 180, E: -90, W: 90 };
   if ((view.onSideWall(X, Y) || view.isSolid(X, Y)) && !(door && !view.isSolid(X, Y))) {
-    const s = view.spotOnSolid(X, Y, page.priority_type === 0 && !view.onSideWall(X, Y));
+    const s = eventSpot(view, X, Y, page);
     if (s && FACING[s.side]) {
       const n = FACING[s.side][0];
       // flat on the face, as sprites.js flatSpot (someone too: turned to the camera it went half into the wall - Cheshire

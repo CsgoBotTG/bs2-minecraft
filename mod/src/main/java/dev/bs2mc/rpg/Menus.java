@@ -128,11 +128,11 @@ public final class Menus {
                 && StoryState.get(p.level().getServer()).flag("noMenu") == null;
     }
 
-    private static boolean heroAllowed(ServerPlayer p) {
+    static boolean heroAllowed(ServerPlayer p) {
         return menusAllowed(p) && !StoryRunner.busy();
     }
 
-    private static boolean combatItemsAllowed(ServerPlayer p) {
+    static boolean combatItemsAllowed(ServerPlayer p) {
         return menusAllowed(p) && StoryRunner.combatItemsAllowed(p);
     }
 
@@ -165,12 +165,14 @@ public final class Menus {
         StoryState bag = StoryState.get(p.level().getServer());
         List<MenuPayload.Entry> entries = new ArrayList<>();
         List<Act> actions = new ArrayList<>();
+        flask(p, entries, actions);
         for (int id : bag.owned('i')) {
+            if (id == 1) continue;
             RObject item = Hero.dbItem('i', id);
             if (!canUseInBattle(item)) continue;
             boolean usable = combatItemWouldHelp(p, item);
             entries.add(new MenuPayload.Entry(item.s("name"), description(item), "×" + bag.count('i', id),
-                    usable, false, item.i("icon_index")));
+                    usable, false, item.i("icon_index"), Shortcuts.code('i', id)));
             actions.add(usable ? new Act("use", id) : null);
         }
         if (entries.isEmpty()) {
@@ -192,7 +194,7 @@ public final class Menus {
         }
         Act action = view.pick(token, index);
         if (action == null) return;
-        if (useInBattle(p, action.id)) closeHero(p);
+        if (useItem(p, action.id)) closeHero(p);
         else if (combatItemsAllowed(p)) openCombatItems(p);
         else closeHero(p);
     }
@@ -240,7 +242,7 @@ public final class Menus {
             e.add(new MenuPayload.Entry(Component.translatable("screen.bs2mc.bag").getString(), "", "", true, false));
             acts.add(new Act("slot", -1));
         } else {
-            bag(s, d, e, acts);
+            bag(p, s, d, e, acts);
         }
         var view = View.create("hero", acts);
         HERO.put(p.getUUID(), view);
@@ -252,14 +254,42 @@ public final class Menus {
         PacketDistributor.sendToPlayer(p, new MenuPayload(view.token(), title, footer, e));
     }
 
-    private static void bag(StoryState s, Hero.Data d, List<MenuPayload.Entry> e, List<Act> acts) {
+    private static void flask(ServerPlayer p, List<MenuPayload.Entry> entries, List<Act> acts) {
+        RObject flask = Hero.dbItem('i', 1);
+        if (flask == null) return;
+        entries.add(new MenuPayload.Entry(flask.s("name"), description(flask), "×" + Hero.flasks(p),
+                Hero.flasks(p) > 0, false, flask.i("icon_index"), Shortcuts.FLASK));
+        acts.add(new Act("use", 1));
+    }
+
+    private static void bag(ServerPlayer p, StoryState s, Hero.Data d, List<MenuPayload.Entry> e, List<Act> acts) {
         e.add(header("screen.bs2mc.items")); acts.add(null);
+        flask(p, e, acts);
         for (int id : s.owned('i')) {
+            if (id == 1) continue;
             RObject o = Hero.dbItem('i', id);
             if (o == null) continue;
             boolean usable = canUseFromMenu(o);
-            e.add(new MenuPayload.Entry(o.s("name"), description(o), "×" + s.count('i', id), usable, false, o.i("icon_index")));
+            e.add(new MenuPayload.Entry(o.s("name"), description(o), "×" + s.count('i', id), usable, false, o.i("icon_index"), Shortcuts.code('i', id)));
             acts.add(new Act("use", id));
+        }
+        e.add(new MenuPayload.Entry(Component.translatable("screen.bs2mc.magic").getString(), "", "magic", false, true));
+        acts.add(null);
+        for (int id : Skills.known(p)) {
+            RObject magic = Skills.raw(id);
+            if (Skills.grant(d, id) != null || magic.i("occasion") == 3) continue;
+            e.add(new MenuPayload.Entry(magic.s("name"), description(magic), magic.i("mp_cost") + " MP",
+                    true, false, magic.i("icon_index"), Shortcuts.code('m', id)));
+            acts.add(new Act("magic", id));
+        }
+        e.add(header("screen.bs2mc.equipment")); acts.add(null);
+        for (char kind : new char[]{'w', 'a'}) for (int id : s.owned(kind)) {
+            RObject gear = Hero.dbItem(kind, id);
+            if (gear == null) continue;
+            Act equip = Act.putOn(d, kind, id, gear);
+            e.add(new MenuPayload.Entry(gear.s("name"), equip.preview(d, Hero.params(p), gear),
+                    "×" + s.count(kind, id), true, false, gear.i("icon_index"), Shortcuts.code(kind, id)));
+            acts.add(new Act("slot", equip.slot));
         }
         List<Integer> spirits = s.owned('s');
         if (!spirits.isEmpty()) {                            // the covenant: whom this hero is pledged to (each their own)
@@ -297,6 +327,9 @@ public final class Menus {
                 if (a.exchange(s, d, id -> Hero.equip(p, a.slot, id)) && a.id != 0)
                     p.level().playSound(null, p.blockPosition(), SoundEvents.ARMOR_EQUIP_IRON.value(), SoundSource.PLAYERS, 0.8F, 1.0F);
             }
+            case "magic" -> {
+                if (!Skills.use(p, a.id) || StoryRunner.busy()) return;
+            }
             case "pledge" -> {                                // pledge to it, or (pledged already) break it
                 if (s.count('s', a.id) <= 0) return;
                 Hero.pledge(p, d.partner() == a.id ? 0 : a.id);
@@ -329,7 +362,7 @@ public final class Menus {
         return true;
     }
 
-    private static boolean combatItemWouldHelp(ServerPlayer p, RObject item) {
+    static boolean combatItemWouldHelp(ServerPlayer p, RObject item) {
         for (Object effect : item.list("effects")) {
             if (!(effect instanceof RObject e)) continue;
             switch (e.i("code")) {
@@ -362,6 +395,12 @@ public final class Menus {
 
     /** The hero of {@code p} uses item {@code id} from the party's bag, as from the menu. */
     public static boolean useItem(ServerPlayer p, int id) {
+        if (id == 1) {
+            if ((!heroAllowed(p) && !combatItemsAllowed(p)) || p.getHealth() >= p.getMaxHealth()) return false;
+            int before = Hero.flasks(p);
+            Hero.use(p, 1);
+            return Hero.flasks(p) < before;
+        }
         if (!heroAllowed(p)) return useInBattle(p, id);
         StoryState s = StoryState.get(p.level().getServer());
         RObject o = Hero.dbItem('i', id);
@@ -481,8 +520,6 @@ public final class Menus {
         switch (kind) {
             case "synth" -> Synthesis.pick(p, index);
             case "skills" -> { if (index == -2) Skills.open(p); }
-            case "skillcast" -> Skills.castQuick(p);
-            case "skillnext" -> Skills.cycle(p, index);
             case "hero" -> {
                 if (index == -2) openHero(p);
             }
@@ -490,6 +527,9 @@ public final class Menus {
                 if (kind.startsWith("hero#")) heroPick(p, kind, index);
                 else if (kind.startsWith("combat_items#")) combatItemPick(p, kind, index);
                 else if (kind.startsWith("skills#")) Skills.pick(p, kind, index);
+                else if (kind.startsWith("artcast#") || kind.startsWith("artpick#")) Skills.ringAction(p, kind, index);
+                else if (kind.startsWith("up:skills#")) Skills.moveArt(p, kind.substring(3), index, -1);
+                else if (kind.startsWith("down:skills#")) Skills.moveArt(p, kind.substring(5), index, 1);
             }
         }
     }

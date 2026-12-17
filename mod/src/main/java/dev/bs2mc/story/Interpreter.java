@@ -308,12 +308,13 @@ public final class Interpreter {
     }
 
     /** The street arrives after the transfer fade. Hold both the cry and the wing route until then. */
-    static Interpreter parallelPage(Host host, int mapId, int eventId, StoryData.Page page) {
+    static Interpreter parallelPage(Host host, int mapId, int eventId, StoryData.Page page, boolean multiplayer) {
         var in = new Interpreter(host, mapId, eventId, page.list());
         if (mapId == 2 && eventId == 88 && page.trigger() == 4 && page.list().size() > 1
                 && page.list().get(0).code() == 250 && page.list().get(1).code() == 205
                 && page.list().get(1).i(0) == 87)
-            in.waitTicks = TRANSFER_HOLD + TRANSFER_FADE + 18;
+            // In a group StoryRunner already waits for viewers to report the street ready.
+            in.waitTicks = TRANSFER_HOLD + TRANSFER_FADE + (multiplayer ? 8 : 18);
         return in;
     }
 
@@ -814,7 +815,9 @@ public final class Interpreter {
             case 213 -> {                                   // balloon icon
                 int on = f.characterMap(c.i(0), host.currentMap());
                 if (on < 0) break;
-                host.balloon(c.i(0), c.i(1), on, f.eventId);
+                // Edith's empty marker two rows above her has no entity. Anchor both signs to her head.
+                int target = on == 85 && f.eventId == 9 && c.i(0) == 10 ? 7 : c.i(0);
+                host.balloon(target, c.i(1), on, f.eventId);
                 if (c.b(2)) waitTicks = 26;                 // (8 frames of 8, and a little after: 76 frames)
             }
             case 322 -> {                                   // change actor graphic: kept, for the sprite and face

@@ -20,6 +20,15 @@ public final class Bs2ClientConfig {
                     "Atlas size also depends on other textures and packing. Restart or reload resources with F3+T.")
             .define("tileDetail", "auto");
 
+    static final ModConfigSpec.IntValue MENU_SCALE = BUILDER.defineInRange("menuScale", 100, 70, 140);
+
+    record HudSetting(ModConfigSpec.IntValue x, ModConfigSpec.IntValue y, ModConfigSpec.IntValue scale) {}
+
+    static final java.util.List<HudSetting> HUD = java.util.stream.Stream.of("health", "hotbar", "status", "ring", "art")
+            .map(key -> new HudSetting(BUILDER.defineInRange("hud." + key + ".x", 0, -1000, 1000),
+                    BUILDER.defineInRange("hud." + key + ".y", 0, -1000, 1000),
+                    BUILDER.defineInRange("hud." + key + ".scale", 100, 70, 140))).toList();
+
     public static final ModConfigSpec SPEC = BUILDER.build();
 
     private Bs2ClientConfig() {}

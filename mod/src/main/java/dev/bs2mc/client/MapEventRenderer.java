@@ -27,7 +27,7 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
         boolean single, rowsFixed, corpse, note;
         float drop;
         int cols, rows;
-        boolean shown, fountain;
+        boolean shown, fountain, gear;
         int balloon, balloonFrame;
     }
 
@@ -59,6 +59,10 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
         s.w = fw / 16.0F * e.scale();                 // 32 px = 1 tile = 2 blocks
         s.h = fh / 16.0F * e.scale();
         s.mode = layMode(e, bare);
+        s.gear = s.mode == MapEventEntity.LYING && e.corpse()
+                && (sheet.equals("!Map1_a") || sheet.equals("!Other3"));
+        // The sword and helmet occupy only the lower half of a 64-pixel frame.
+        if (s.gear && sheet.equals("!Other3")) s.h *= 0.5F;
         if (s.mode == MapEventEntity.PLANE && dev.bs2mc.entity.SpriteScale.shortDoor(sheet))
             s.h = dev.bs2mc.entity.SpriteScale.DOOR_HEIGHT;
         // a picture drawn high in its frame stands on its lowest drawn pixel (a corpse, a sword: not in the air)
@@ -129,6 +133,8 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
         int col = (s.single ? 0 : (s.index % 4) * 3) + Math.clamp(s.pattern, 0, 2);
         int row = (s.single ? 0 : (s.index / 4) * 4) + Math.clamp((dir - 2) / 2, 0, 3);
         float u0 = col / (float) s.cols, u1 = (col + 1) / (float) s.cols, v0 = row / (float) s.rows, v1 = (row + 1) / (float) s.rows;
+        float top = s.gear && s.rows == 8 && s.index == 3 && dir == 4 ? v0 + 0.375F / s.rows : v0;
+        float bottom = top != v0 ? v1 - 0.125F / s.rows : v1;
         poseStack.scale(s.w, s.h, 1.0F);
         if (s.mode == MapEventEntity.LYING) poseStack.translate(0.0F, -0.5F, 0.0F);   // (lying: centred on its spot)
         int light = s.note ? 0xF000F0 : s.lightCoords;    // (writing to read: never lost in the dark)
@@ -150,13 +156,18 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
         }
         int color = (s.opacity << 24) | 0xFFFFFF;
         var layer = s.opacity == 255 ? RenderTypes.entityCutout(s.texture) : RenderTypes.entityTranslucent(s.texture);
+        boolean gear = s.gear;
         collector.submitCustomGeometry(poseStack, layer, (pose, buffer) -> {
-            vertex(buffer, pose, -0.5F, 0.0F, u0, v1, light, color);
-            vertex(buffer, pose, 0.5F, 0.0F, u1, v1, light, color);
-            vertex(buffer, pose, 0.5F, 1.0F, u1, v0, light, color);
-            vertex(buffer, pose, -0.5F, 1.0F, u0, v0, light, color);
-            // (one face, drawn from both sides - seen from behind mirrored, as a picture through glass: a second face
-            // in the same plane fought it for every pixel, the flicker)
+            // In the floor plane local Z points up. Darken the rim under each piece of dropped armour.
+            int layers = gear ? 16 : 1;
+            for (int i = 0; i < layers; i++) {
+                float z = i / 80F;
+                int tint = i + 1 == layers ? color : (color & 0xFF000000) | 0x696969;
+                vertex(buffer, pose, -0.5F, 0, u0, bottom, light, tint, z, gear);
+                vertex(buffer, pose, 0.5F, 0, u1, bottom, light, tint, z, gear);
+                vertex(buffer, pose, 0.5F, 1, u1, top, light, tint, z, gear);
+                vertex(buffer, pose, -0.5F, 1, u0, top, light, tint, z, gear);
+            }
         });
         poseStack.popPose();
         if (s.balloon > 0 && s.mode != MapEventEntity.LYING) {
@@ -207,7 +218,12 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
     }
 
     private static void vertex(VertexConsumer buffer, PoseStack.Pose pose, float x, float y, float u, float v, int light, int color) {
-        buffer.addVertex(pose, x, y, 0.0F).setColor(color).setUv(u, v).setOverlay(OverlayTexture.NO_OVERLAY)
-                .setLight(light).setNormal(pose, 0.0F, 1.0F, 0.0F);
+        vertex(buffer, pose, x, y, u, v, light, color, 0, false);
+    }
+
+    private static void vertex(VertexConsumer buffer, PoseStack.Pose pose, float x, float y, float u, float v,
+                               int light, int color, float z, boolean gear) {
+        buffer.addVertex(pose, x, y, z).setColor(color).setUv(u, v).setOverlay(OverlayTexture.NO_OVERLAY)
+                .setLight(light).setNormal(pose, 0.0F, gear ? 0 : 1, gear ? 1 : 0);
     }
 }

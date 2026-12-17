@@ -131,7 +131,7 @@ public class Bs2EnemyRenderer extends EntityRenderer<Bs2Enemy, Bs2EnemyRenderSta
         // Opaque, depth-tested layers keep a farther enemy's warning from bleeding through a nearer one.
         collector.submitCustomGeometry(stack, RenderTypes.entityCutout(Telegraph.white()), (pose, buffer) -> {
             if (state.showBar) {
-                float width = Math.clamp(state.width * 0.48F, 0.56F, 1.04F);
+                float width = Math.clamp(state.width * 0.48F, 0.64F, 1.12F);
                 float left = -width / 2;
                 boolean groggy = state.groggy >= 0F && state.groggy < 1F;
                 float bottom = groggy ? 0.05F : 0.10F;
@@ -140,12 +140,12 @@ public class Bs2EnemyRenderer extends EntityRenderer<Bs2Enemy, Bs2EnemyRenderSta
                 if (!state.boss) {
                     boolean broken = state.phase == Bs2Enemy.Phase.STAGGER;
                     float fill = width * Math.min(1F, state.health);
-                    quad(buffer, pose, left, 0.117F, width, 0.056F, 0.002F, 0xFF41373A);
-                    quad(buffer, pose, left, 0.117F, fill, 0.056F, 0.004F, broken ? 0xFFEDAE3D : 0xFFAAA7A1);
-                    quad(buffer, pose, left, 0.157F, fill, 0.016F, 0.006F, broken ? 0xFFFFE799 : 0xFFDCD8CD);
+                    quad(buffer, pose, left, 0.117F, width, 0.056F, 0.002F, 0xFF363435);
+                    quad(buffer, pose, left, 0.117F, fill, 0.056F, 0.004F, broken ? 0xFFEDAE3D : 0xFFA8A6A3);
+                    quad(buffer, pose, left, 0.161F, fill, 0.012F, 0.006F, broken ? 0xFFFFE799 : 0xFFC9C6C1);
                 }
                 if (groggy) {
-                    quad(buffer, pose, left, 0.067F, width, 0.032F, 0.002F, 0xFF41373A);
+                    quad(buffer, pose, left, 0.067F, width, 0.032F, 0.002F, 0xFF363435);
                     quad(buffer, pose, left, 0.067F, width * state.groggy, 0.032F, 0.004F, 0xFFECE0B4);
                 }
             }
@@ -174,15 +174,16 @@ public class Bs2EnemyRenderer extends EntityRenderer<Bs2Enemy, Bs2EnemyRenderSta
                 .setLight(0xF000F0).setNormal(pose, 0.0F, 1.0F, 0.0F);
     }
 
-    /** Damage numbers: they jump up from the enemy's middle and fade (VR: popup), in the game's units. */
+    /** Damage numbers: they rise beside the shoulders and fade (VR: popup), in the game's units. */
     private static void submitPopups(Bs2EnemyRenderState state, PoseStack poseStack, SubmitNodeCollector collector, CameraRenderState camera) {
         var font = net.minecraft.client.Minecraft.getInstance().font;
         int i = 0;
         for (Bs2EnemyRenderState.Popup p : state.popups) {
             poseStack.pushPose();
             float rise = 1.0F - (1.0F - p.age()) * (1.0F - p.age());          // fast, then slowing
-            poseStack.translate((i % 3 - 1) * 0.25F, state.height * 0.6F + rise * Math.min(0.9F, state.height * 0.38F), 0.0F);
+            poseStack.translate(0, state.height * 0.65F + rise * Math.min(0.72F, state.height * 0.28F), 0);
             poseStack.mulPose(camera.orientation);
+            poseStack.translate((i % 2 == 0 ? 1 : -1) * Math.clamp(state.width * 0.4F, 0.48F, 1F), 0, 0);
             float scale = 0.035F * (p.age() < 0.15F ? 1.0F + (0.15F - p.age()) * 3F : 1.0F);
             poseStack.scale(scale, -scale, scale);
             var text = net.minecraft.network.chat.Component.literal(p.text()).getVisualOrderText();

@@ -36,5 +36,5 @@ test('the actual command switch includes partial and empty branches', () => {
 test('the start selection uses distinct valid IDs and includes the opening and hub', () => {
   assert.equal(new Set(START_MAPS).size, START_MAPS.length);
   assert.ok(START_MAPS.every(id => Number.isInteger(id) && id > 0 && id <= 999));
-  for (const id of [185, 7, 110, 1, 51, 52, 101, 2]) assert.ok(START_MAPS.includes(id));
+  for (const id of [185, 7, 110, 1, 51, 52, 101, 2, 5, 12, 66, 67, 68, 69, 22, 85, 20, 70, 50, 176]) assert.ok(START_MAPS.includes(id));
 });

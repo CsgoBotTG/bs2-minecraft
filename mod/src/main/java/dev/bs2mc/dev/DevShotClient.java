@@ -45,6 +45,8 @@ public final class DevShotClient {
         }
         // count only once the loading screen is gone (software rendering in the cloud loads slowly); give up after 2 min
         boolean blocking = mc.screen != null && !(mc.screen instanceof StoryScreen)
+                && !(mc.screen instanceof dev.bs2mc.client.HudLayout)
+                && !(mc.screen instanceof dev.bs2mc.client.HeroScreen)
                 && !(mc.screen instanceof dev.bs2mc.client.MenuScreen)
                 && !(mc.screen instanceof dev.bs2mc.client.TravelScreen);
         if (blocking && waited % 200 == 0) LOGGER.info("devShot: waiting on screen {}", mc.screen.getClass().getName());
@@ -156,6 +158,15 @@ public final class DevShotClient {
         var map = dev.bs2mc.client.ClientMaps.at(player.getBlockX(), player.getBlockZ());
         switch (args[0]) {
             case "wait" -> delay = Integer.parseInt(args[1]);
+            case "ring" -> {
+                switch (args[1]) {
+                    case "on" -> dev.bs2mc.client.QuickSkillHud.CAST.setDown(true);
+                    case "off" -> dev.bs2mc.client.QuickSkillHud.CAST.setDown(false);
+                    case "next" -> dev.bs2mc.client.QuickSkillHud.scroll(-1);
+                    case "prev" -> dev.bs2mc.client.QuickSkillHud.scroll(1);
+                    default -> throw playFailure(mc, "unknown ring action " + args[1]);
+                }
+            }
             case "sneak" -> mc.options.keyShift.setDown(true);
             case "stand" -> mc.options.keyShift.setDown(false);
             case "strike" -> {
@@ -257,6 +268,14 @@ public final class DevShotClient {
                         new dev.bs2mc.net.MenuPickPayload(args[0], -2));
             }
             case "key" -> {
+                if (mc.screen == null && args[1].equals("escape")) {
+                    mc.pauseGame(false);
+                    break;
+                }
+                if (mc.screen == null && (args[1].equals("f8") || args[1].equals("g") || args[1].matches("[1-9]"))) {
+                    net.minecraft.client.KeyMapping.click(com.mojang.blaze3d.platform.InputConstants.getKey("key.keyboard." + args[1]));
+                    break;
+                }
                 // Send the physical key, not a row number, so rebinding bugs are visible.
                 if (mc.screen == null) return;
                 if (mc.screen instanceof dev.bs2mc.client.MenuScreen menu && menu.displayed() == picked) return;

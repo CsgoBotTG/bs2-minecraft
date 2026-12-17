@@ -34,6 +34,22 @@ class EscapeDoorTest {
         for (var page : StoryData.event(52, 22).pages()) assertEquals(0, EscapeDoor.destination(page));
     }
 
+    @Test void freeExitsPreserveDirectionAndNeverAcceptLocksOrArenaScripts() {
+        var story = new StoryState();
+        for (int[] t : new int[][] {{51,19,1}, {53,14,51}, {2,22,5}, {2,66,5}, {12,6,5},
+                {66,27,67}, {67,5,66}, {67,7,66}, {67,24,69}, {67,34,68}}) {
+            var p = story.page(t[0], StoryData.event(t[0], t[1]));
+            assertEquals(t[2], EscapeDoor.exit(p, false), t[0] + "/" + t[1]);
+        }
+        for (int[] t : new int[][] {{5,23,12}, {68,2,69}, {69,2,68}}) {
+            var p = story.page(t[0], StoryData.event(t[0], t[1]));
+            assertEquals(0, EscapeDoor.exit(p, false));
+            assertEquals(t[2], EscapeDoor.exit(p, true), t[0] + "/" + t[1]);
+        }
+        for (int[] t : new int[][] {{51,33}, {52,22}, {2,60}, {5,21}, {6,3}, {85,2}})
+            for (var p : StoryData.event(t[0], t[1]).pages()) assertEquals(0, EscapeDoor.exit(p, true));
+    }
+
     @Test void aScriptInsideTheDoorRouteCannotHideBehindUnchangedContinuationLines() {
         var p = StoryData.event(51, 20).pages().getFirst();
         var list = new ArrayList<>(p.list());

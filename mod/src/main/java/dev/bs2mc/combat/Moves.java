@@ -109,6 +109,11 @@ public final class Moves {
         return boss || plan.shape() != AttackZone.Shape.SECTOR || distance <= plan.radius() + targetRadius;
     }
 
+    /** Mixed ranged fighters must step into their chosen swing, not just touch its far edge. */
+    public static double openingRange(Plan plan, boolean boss) {
+        return !boss && plan.shape() == AttackZone.Shape.SECTOR ? plan.radius() - 0.3 : plan.radius();
+    }
+
     /** Compress slow opening swings while retaining the skill and agility rhythm. */
     public static double openingTime(Plan plan, boolean boss, boolean execution, double seconds) {
         if (boss || execution || plan == null || plan.shape() != AttackZone.Shape.SECTOR || plan.heavy())

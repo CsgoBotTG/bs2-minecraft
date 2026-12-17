@@ -17,85 +17,189 @@ import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 import net.neoforged.neoforge.common.NeoForge;
 import org.lwjgl.glfw.GLFW;
 
-/**
- * The quick spell (dev.bs2mc.rpg.Skills#quick), as a souls game's attuned spell: tap Z to use it, X goes to the next one (the
- * skills menu V sets it too). Shown right of the hotbar: its name, MP cost, cool-down; grey when it cannot be used now.
- */
+/** Local wheel preview. Commit one ID on release, never cast a neighbour from a newer loadout. */
 public final class QuickSkillHud {
     public static final KeyMapping CAST = new KeyMapping("key.bs2mc.cast", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_Z, EvadeKey.CATEGORY);
+    private static final KeyMapping LAYOUT = new KeyMapping("key.bs2mc.layout", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_F8, EvadeKey.CATEGORY);
     public static final KeyMapping NEXT = new KeyMapping("key.bs2mc.next_skill", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_X, EvadeKey.CATEGORY);
 
-    private static String name = "";
-    private static int cost, coolTenths;
-    private static boolean ok, armed;
+    private static final int PAPER = 0xffe6dac5, GOLD = 0xffedc774, DIM = 0xff938981;
+    private static final int PER_PAGE = 8;
+    private record Art(int id, String name, int icon, int mp, int cd, int flags) {
+        boolean ready() { return (flags & 1) != 0; }
+        boolean armed() { return (flags & 2) != 0; }
+        String info() {
+            if (armed()) return Component.translatable("screen.bs2mc.skills_blade").getString();
+            if (cd > 0) return String.format("%.1fs", cd / 10.0);
+            return mp + " MP";
+        }
+    }
+
     private static final SkillGesture gesture = new SkillGesture();
+    private static java.util.List<Art> arts = java.util.List.of();
+    private static int revision, active, preview;
     private static long changedAt;
+    private static boolean canceled;
 
     private QuickSkillHud() {}
 
-    /** From the server (ScreenPayload "quickskill"): cost, cool-down tenths, usable, armed on the weapon; the name. */
-    static void set(String n, int c, int cd, boolean usable, boolean on) {
-        if (!java.util.Objects.equals(name, n)) changedAt = System.currentTimeMillis();
-        name = n; cost = c; coolTenths = cd; ok = usable; armed = on;
+    static void set(dev.bs2mc.net.ScreenPayload packet) {
+        int version = packet.arg(0);
+        if (revision != version) cancelSelection();
+        revision = version;
+        String[] names = packet.name().split("\n", -1);
+        var next = new java.util.ArrayList<Art>();
+        int selected = 0;
+        for (int k = 2; k + 4 < packet.args().size() && next.size() < names.length; k += 5) {
+            if (packet.arg(k) == packet.arg(1)) selected = next.size();
+            next.add(new Art(packet.arg(k), names[next.size()], packet.arg(k+1), packet.arg(k+2), packet.arg(k+3), packet.arg(k+4)));
+        }
+        arts = java.util.List.copyOf(next);
+        active = selected;
+        if (!gesture.held() || preview >= arts.size()) preview = active;
+    }
+
+    static boolean edit(dev.bs2mc.net.MenuPayload menu, int index, int direction) {
+        if (!menu.window().equals("skills") || !menu.footer().startsWith("↕ ") || index < 2) return false;
+        String prefix = direction == 0 ? "" : direction < 0 ? "up:" : "down:";
+        ClientPacketDistributor.sendToServer(new MenuPickPayload(prefix + menu.kind(), index));
+        return true;
+    }
+
+    static boolean cancelSelection() {
+        boolean held = gesture.held();
+        gesture.cancel();
+        preview = active;
+        canceled = CAST.isDown();
+        return held;
     }
 
     private static boolean active(Minecraft mc) {
         return mc.player != null && mc.player.isAlive() && !mc.player.isSpectator()
+                && mc.level != null && mc.level.dimension() == dev.bs2mc.map.MapWorld.WONDERLAND
                 && mc.screen == null && mc.isWindowActive();
     }
 
+    private static void send(boolean cast) {
+        if (arts.isEmpty()) return;
+        active = preview;
+        changedAt = net.minecraft.util.Util.getMillis();
+        ClientPacketDistributor.sendToServer(new MenuPickPayload((cast ? "artcast#" : "artpick#") + revision, arts.get(active).id));
+    }
+
+    public static void scroll(double delta) {
+        if (arts.isEmpty() || canceled) return;
+        int step = gesture.scroll(delta, net.minecraft.util.Util.getMillis());
+        preview = Math.floorMod(preview + step, arts.size());
+    }
+
     public static void register(IEventBus modEventBus) {
-        modEventBus.addListener((RegisterKeyMappingsEvent event) -> { event.register(CAST); event.register(NEXT); });
+        modEventBus.addListener((RegisterKeyMappingsEvent event) -> { event.register(CAST); event.register(NEXT); event.register(LAYOUT); });
         modEventBus.addListener((RegisterGuiLayersEvent event) ->
                 event.registerAboveAll(Identifier.fromNamespaceAndPath(Bs2Mc.MODID, "quick_skill"), QuickSkillHud::render));
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent.LoggingOut e) -> {
+            cancelSelection();
+            active = preview = revision = 0;
+            arts = java.util.List.of();
+        });
         NeoForge.EVENT_BUS.addListener((InputEvent.MouseScrollingEvent e) -> {
             Minecraft mc = Minecraft.getInstance();
-            if (!CAST.isDown() || !active(mc)) return;
-            if (e.getScrollDeltaY() == 0) return;
+            if (!CAST.isDown() || !active(mc) || e.getScrollDeltaY() == 0) return;
             e.setCanceled(true);
-            int step = gesture.scroll(e.getScrollDeltaY(), net.minecraft.util.Util.getMillis());
-            if (step != 0) ClientPacketDistributor.sendToServer(new MenuPickPayload("skillnext", step));
+            scroll(e.getScrollDeltaY());
         });
         NeoForge.EVENT_BUS.addListener((ClientTickEvent.Post e) -> {
             Minecraft mc = Minecraft.getInstance();
-            boolean active = active(mc);
+            while (LAYOUT.consumeClick()) if (active(mc)) mc.setScreen(new HudLayout());
+            boolean eligible = active(mc) && !arts.isEmpty();
             boolean clicked = false;
             while (CAST.consumeClick()) clicked = true;
             long now = net.minecraft.util.Util.getMillis();
-            if (!active) {
-                gesture.cancel();
-            } else {
-                if (clicked) gesture.press(now);
-                if (!CAST.isDown() && gesture.release(now))
-                    ClientPacketDistributor.sendToServer(new MenuPickPayload("skillcast", 0));
+            if (!eligible) cancelSelection();
+            else if (!canceled) {
+                if (clicked || CAST.isDown()) gesture.press(now);
+                if (!CAST.isDown() && gesture.held()) {
+                    if (gesture.release(now)) send(true);
+                    else if (active != preview) send(false);
+                }
             }
-            while (NEXT.consumeClick())
-                if (active) ClientPacketDistributor.sendToServer(new MenuPickPayload("skillnext", mc.hasShiftDown() ? -1 : 1));
+            if (!CAST.isDown()) canceled = false;
+            while (NEXT.consumeClick()) if (eligible && !gesture.held()) {
+                preview = Math.floorMod(active + (mc.hasShiftDown() ? -1 : 1), arts.size());
+                send(false);
+            }
         });
+    }
+
+    private static void icon(GuiGraphicsExtractor g, int x, int y, Art art, int size, boolean selected) {
+        int r = size / 2;
+        int edge = selected || art.armed() ? GOLD : 0xff766047;
+        g.fill(x-r-2, y-r-2, x+r+2, y+r+2, edge);
+        g.fill(x-r-1, y-r-1, x+r+1, y+r+1, 0xff181319);
+        var texture = BattlerTextures.system("IconSet");
+        var dim = BattlerTextures.size(texture);
+        int cols = dim[0] / 24;
+        if (art.icon > 0 && cols > 0 && art.icon < cols * (dim[1] / 24)) {
+            g.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, texture, x-r, y-r,
+                    (art.icon % cols) * 24, (art.icon / cols) * 24, size, size, 24, 24, dim[0], dim[1]);
+        } else {
+            g.centeredText(Minecraft.getInstance().font, CAST.getTranslatedKeyMessage(), x, y-4, PAPER);
+        }
+        if (!art.ready()) g.fill(x-r, y-r, x+r, y+r, 0x9f100f14);
+        if (selected) g.fill(x-r-2, y+r+2, x+r+2, y+r+4, GOLD);
+    }
+
+    private static void wheel(GuiGraphicsExtractor g, Art art) {
+        var font = Minecraft.getInstance().font;
+        int radius = Math.clamp(g.guiWidth() / 8, 41, 58);
+        int x = Math.max(radius+14, g.guiWidth()/2 - radius - 44);
+        int y = HudLayout.ringY(g.guiWidth(), g.guiHeight(), radius);
+        for (int i = -radius; i <= radius; i++) {
+            int dx = (int) Math.sqrt(radius*radius-i*i);
+            g.fill(x-dx, y+i, x+dx+1, y+i+1, 0xca100d14);
+            g.fill(x-dx, y+i, x-dx+1, y+i+1, 0xff947953);
+            g.fill(x+dx, y+i, x+dx+1, y+i+1, 0xff947953);
+        }
+        int page = preview / PER_PAGE, start = page * PER_PAGE;
+        int count = Math.min(PER_PAGE, arts.size()-start);
+        for (int i = 0; i < count; i++) {
+            double angle = 2 * Math.PI * i / count;
+            int ix = x + (int)Math.round(Math.sin(angle)*radius);
+            int iy = y - (int)Math.round(Math.cos(angle)*radius);
+            icon(g, ix, iy, arts.get(start+i), 18, start+i == preview);
+        }
+        int width = 2*radius - 32;
+        var lines = font.split(Component.literal(art.name), width);
+        int n = Math.min(3, lines.size());
+        for (int i = 0; i < n; i++)
+            g.centeredText(font, lines.get(i), x, y-10*n/2-5+i*10, art.ready() ? PAPER : DIM);
+        g.centeredText(font, font.plainSubstrByWidth(art.info(), width), x, y+5*n-2, art.ready() ? GOLD : 0xffff9084);
+        if (arts.size() > PER_PAGE) g.centeredText(font, (page+1) + " / " + ((arts.size()+7)/8), x, y-radius+14, GOLD);
     }
 
     private static void render(GuiGraphicsExtractor g, net.minecraft.client.DeltaTracker delta) {
         Minecraft mc = Minecraft.getInstance();
-        if (name.isEmpty() || mc.screen != null || mc.player == null || mc.player.isSpectator() || mc.options.hideGui || mc.level == null
+        if (arts.isEmpty() || mc.screen != null || mc.player == null || mc.player.isSpectator() || mc.options.hideGui || mc.level == null
                 || mc.level.dimension() != dev.bs2mc.map.MapWorld.WONDERLAND) return;
-        var font = mc.font;
-        int w = 104, h = 24;
-        int x = g.guiWidth() - w - 5, y = g.guiHeight() - h - 5 - StatesHud.lift(g.guiWidth());
-        g.fill(x, y, x + w, y + h, 0xD7100D14);
-        g.fill(x, y, x + w, y + 1, armed ? 0xFFE0B040 : 0xFF96774E);
-        g.fill(x, y + h - 1, x + w, y + h, 0xFF3A0808);
-        int color = ok ? (armed ? 0xFFF0D070 : 0xFFE8DCC8) : 0xFF807870;
-        g.text(font, Component.literal(font.plainSubstrByWidth(name, w - 8)), x + 4, y + 3, color, true);
-        String info = (cost > 0 ? cost + " MP" : "")
-                + (coolTenths > 0 ? (cost > 0 ? "  " : "") + String.format("%.1fs", coolTenths / 10.0) : "");
-        String keys = "[" + CAST.getTranslatedKeyMessage().getString() + "] [" + NEXT.getTranslatedKeyMessage().getString() + "]";
-        g.text(font, Component.literal(info), x + 4, y + 13, ok ? 0xFF7090E0 : 0xFF706870, true);
-        if (gesture.held() || (changedAt > 0 && System.currentTimeMillis() - changedAt < 1500)) {
-            int labelWidth = Math.min(160, font.width(name));
-            g.text(font, Component.literal(font.plainSubstrByWidth(name, labelWidth)), g.guiWidth() / 2 - labelWidth / 2,
-                    g.guiHeight() / 2 + 25, 0xFFE8DCC8, true);
+        var art = arts.get(preview);
+        long now = net.minecraft.util.Util.getMillis();
+        if (gesture.visible(now)) {
+            HudLayout.push(g, HudLayout.Group.RING);
+            wheel(g, art);
+            g.pose().popMatrix();
+            return;
         }
-        g.text(font, Component.literal(keys), x + w - 4 - font.width(keys), y + 13, 0xFF908070, true);
-        if (coolTenths > 0) g.fill(x, y + h - 2, x + Math.min(w, coolTenths * w / 60), y + h - 1, 0xFF4060C0);
+        int x = g.guiWidth()/2-32, y = g.guiHeight()/2;
+        HudLayout.push(g, HudLayout.Group.ART);
+        icon(g, x, y, art, 12, false);
+        var pose = g.pose();
+        pose.pushMatrix();
+        pose.translate(x, y+10);
+        pose.scale(0.75F, 0.75F);
+        g.centeredText(mc.font, art.info(), 0, 0, art.armed() ? GOLD : art.ready() ? PAPER : 0xffff9084);
+        pose.popMatrix();
+        pose.popMatrix();
+        if (now - changedAt < 1200 && changedAt != 0)
+            g.centeredText(mc.font, mc.font.plainSubstrByWidth(art.name, 150), g.guiWidth()/2, y+30, PAPER);
     }
 }

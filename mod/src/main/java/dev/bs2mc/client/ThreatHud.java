@@ -87,7 +87,7 @@ public final class ThreatHud {
     }
 
     private static void arrow(GuiGraphicsExtractor g, Minecraft mc, TelegraphData t, long now, float pt) {
-        if (t == null || t.none()) return;
+        if (t == null || !threatens(t, mc.player, now)) return;
         var me = mc.player;
         double dx = t.x() - me.getX(), dz = t.z() - me.getZ();
         double reach = t.radius() + t.width() + 1.5;
@@ -109,7 +109,7 @@ public final class ThreatHud {
         // The rotated chevron must fit even at a small GUI size.
         int edge = Math.min(g.guiWidth(), g.guiHeight());
         if (edge < 14) return;
-        int s = Math.min(4 + Math.round(2 * progress), (edge - 4) / 10);
+        int s = Math.min(3 + Math.round(progress), (edge - 4) / 10);
         float margin = 5 * s + 2;
         x = Math.clamp(x, margin, g.guiWidth() - margin);
         y = Math.clamp(y, margin, g.guiHeight() - margin);

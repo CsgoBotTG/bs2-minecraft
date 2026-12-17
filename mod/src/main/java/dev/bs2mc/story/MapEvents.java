@@ -129,7 +129,7 @@ public final class MapEvents {
                 else if (!hidden && !body && mode == MapEventEntity.BILLBOARD)
                     scale *= dev.bs2mc.entity.SpriteScale.fieldScale(sheet, index);
                 ent.place(body ? MapEventEntity.LYING : mode, scale);
-                ent.patrol(!hidden && PatrolGroup.accepts(mapId, e.id(), page));
+                ent.patrol(!hidden && PatrolGroup.strikeable(mapId, e.id(), page));
                 light(level, key, ent, !hidden && emitsLight(sheet, index, st.dir));
                 if (hidden) ent.show("", 0, 2, 1, false);
                 else {
@@ -158,6 +158,7 @@ public final class MapEvents {
     // Only the surveyed static drawings. Feeding scenes and the falling actor keep their own poses.
     static boolean floorBody(int map, int id, String sheet, int index, int mode) {
         if (mode == MapEventEntity.PLANE) return false;
+        if (dev.bs2mc.entity.BodyFootprint.debris(map, id, sheet, index)) return true;
         if (map == 1 && id == 9) return sheet.equals("Damage2") || sheet.equals("!Map1_a");
         return switch (map) {
             case 2, 3, 4, 5, 6, 8, 45, 51, 52, 56, 131, 161 ->
@@ -232,18 +233,18 @@ public final class MapEvents {
     }
 
     public static boolean strike(ServerPlayer player, MapEventEntity sprite) {
-        int id = sprite.eventId;
-        if (sprite.mapId != 51 || sprite != live(51, id) || !sprite.isPickable()
+        int map = sprite.mapId, id = sprite.eventId;
+        if (sprite != live(map, id) || !sprite.isPickable()
                 || player.level() != sprite.level() || player.isSpectator() || player.isCreative()
-                || StoryRunner.battling(51, id) || !player.isWithinEntityInteractionRange(sprite, 0)
+                || StoryRunner.battling(map, id) || !player.isWithinEntityInteractionRange(sprite, 0)
                 || !player.hasLineOfSight(sprite)) return false;
-        long key = ((long) 51 << 32) | id;
-        var event = StoryData.event(51, id);
+        long key = ((long) map << 32) | id;
+        var event = StoryData.event(map, id);
         if (event == null || NOTICED.containsKey(key)) return false;
-        var page = StoryState.get(player.level().getServer()).page(51, event);
-        if (!PatrolGroup.accepts(51, id, page) || !behind(sprite.dir(),
+        var page = StoryState.get(player.level().getServer()).page(map, event);
+        if (!PatrolGroup.strikeable(map, id, page) || !behind(sprite.dir(),
                 player.getX() - sprite.getX(), player.getZ() - sprite.getZ())) return false;
-        if (!StoryRunner.strikePatrol(player, event, page)) return false;
+        if (!StoryRunner.strikePatrol(player, map, event, page)) return false;
         sprite.patrol(false);
         return true;
     }
@@ -309,7 +310,7 @@ public final class MapEvents {
                 if (steps > (p.isSprinting() ? set.dashRange() : set.range())) continue;
                 net.minecraft.world.phys.Vec3 from = ent.position().add(0, 1.2, 0);
                 // Give a quiet approach from behind a melee window. Contact still starts the event.
-                if (mapId == 51 && p.isShiftKeyDown() && !p.isSprinting() && PatrolGroup.accepts(mapId, e.id(), page)
+                if (p.isShiftKeyDown() && !p.isSprinting() && ent.isPickable()
                         && behind(st.dir, p.getX() - ent.getX(), p.getZ() - ent.getZ()) && steps > 0) continue;
                 if (level.clip(new net.minecraft.world.level.ClipContext(from, p.getEyePosition(), net.minecraft.world.level.ClipContext.Block.OUTLINE,
                         net.minecraft.world.level.ClipContext.Fluid.NONE, ent)).getType() != net.minecraft.world.phys.HitResult.Type.MISS) continue;
@@ -421,6 +422,8 @@ public final class MapEvents {
                 JsonObject o = JsonParser.parseString(Files.readString(f, StandardCharsets.UTF_8)).getAsJsonObject();
                 for (JsonElement el : o.getAsJsonArray("events")) {
                     JsonObject e = el.getAsJsonObject();
+                    // Legacy exports of standee lights have null x/z. Do not lose later events.
+                    if (e.get("x").isJsonNull() || e.get("z").isJsonNull()) continue;
                     // Normalize the VR-only character multiplier in existing exports.
                     float scale = e.get("scale").getAsFloat();
                     out.add(new Place(e.get("id").getAsInt(), e.get("x").getAsDouble(), e.get("y").getAsDouble(), e.get("z").getAsDouble(),

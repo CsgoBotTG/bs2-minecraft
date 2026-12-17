@@ -22,14 +22,17 @@ public record MenuPayload(String kind, String title, String footer, List<Entry> 
         return hash < 0 ? kind : kind.substring(0, hash);
     }
 
-    public record Entry(String name, String about, String right, boolean enabled, boolean header, int icon) {
+    public record Entry(String name, String about, String right, boolean enabled, boolean header, int icon, int binding) {
+        public Entry(String name, String about, String right, boolean enabled, boolean header, int icon) {
+            this(name, about, right, enabled, header, icon, 0);
+        }
         public Entry(String name, String about, String right, boolean enabled, boolean header) {
             this(name, about, right, enabled, header, 0);
         }
         static final StreamCodec<RegistryFriendlyByteBuf, Entry> CODEC = StreamCodec.composite(
                 ByteBufCodecs.STRING_UTF8, Entry::name, ByteBufCodecs.STRING_UTF8, Entry::about, ByteBufCodecs.STRING_UTF8, Entry::right,
                 ByteBufCodecs.BOOL, Entry::enabled, ByteBufCodecs.BOOL, Entry::header,
-                ByteBufCodecs.VAR_INT, Entry::icon, Entry::new);
+                ByteBufCodecs.VAR_INT, Entry::icon, ByteBufCodecs.VAR_INT, Entry::binding, Entry::new);
     }
 
     public static final Type<MenuPayload> TYPE = new Type<>(Identifier.fromNamespaceAndPath(Bs2Mc.MODID, "menu"));
@@ -40,12 +43,15 @@ public record MenuPayload(String kind, String title, String footer, List<Entry> 
     /** Client side: set by the client's screen code (no client classes here). */
     public static volatile Consumer<MenuPayload> receiver = p -> {};
 
+    public static volatile List<Entry> hotbar = List.of();
+
     @Override
     public Type<MenuPayload> type() {
         return TYPE;
     }
 
     static void handle(MenuPayload payload, IPayloadContext context) {
-        receiver.accept(payload);
+        if (payload.kind.equals("hotbar")) hotbar = payload.entries;
+        else receiver.accept(payload);
     }
 }

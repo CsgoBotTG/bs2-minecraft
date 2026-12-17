@@ -47,7 +47,11 @@ class FlyoverTest {
         assertTrue(scene.list().stream().anyMatch(c -> c.code() == 121 && c.i(0) == 458 && c.i(2) == 0));
     }
 
-    @Test void northboundRouteDrivesTheDrawingUntilTheBlankPageWins() {
+    @Test void northboundRouteDrivesTheDrawingUntilTheBlankPageWins() { flight(false); }
+
+    @Test void multiplayerAfterReadinessUsesTheSameRoute() { flight(true); }
+
+    private void flight(boolean multiplayer) {
         Assumptions.assumeTrue(Files.isDirectory(Path.of(System.getProperty("bs2mc.gameDir", ""), "Data")));
         var state = new StoryState();
         state.setVar(38, 100);
@@ -66,8 +70,8 @@ class FlyoverTest {
                 return EventMotion.start(map, bird, state.page(map, bird), route);
             }
         };
-        var in = Interpreter.parallelPage(host, 2, 88, state.page(2, scene));
-        for (int tick = 0; tick < 32; tick++) {
+        var in = Interpreter.parallelPage(host, 2, 88, state.page(2, scene), multiplayer);
+        for (int tick = 0; tick < (multiplayer ? 22 : 32); tick++) {
             in.tick();
             assertNull(st.route);
             assertFalse(state.sw(458));

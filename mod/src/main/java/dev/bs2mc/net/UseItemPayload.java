@@ -9,10 +9,12 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
-/** Client to server: the player uses item {@code item} of the game (1: the herbal flask - the flask key). */
-public record UseItemPayload(int item) implements CustomPacketPayload {
+/** Use the shown binding (-1), clear it (0) or assign a new binding at the given position. */
+public record UseItemPayload(int slot, int expected, int binding) implements CustomPacketPayload {
     public static final Type<UseItemPayload> TYPE = new Type<>(Identifier.fromNamespaceAndPath(Bs2Mc.MODID, "use_item"));
-    public static final StreamCodec<ByteBuf, UseItemPayload> CODEC = ByteBufCodecs.VAR_INT.map(UseItemPayload::new, UseItemPayload::item);
+    public static final StreamCodec<ByteBuf, UseItemPayload> CODEC = StreamCodec.composite(
+            ByteBufCodecs.VAR_INT, UseItemPayload::slot, ByteBufCodecs.VAR_INT, UseItemPayload::expected,
+            ByteBufCodecs.VAR_INT, UseItemPayload::binding, UseItemPayload::new);
 
     @Override
     public Type<UseItemPayload> type() {
@@ -20,6 +22,6 @@ public record UseItemPayload(int item) implements CustomPacketPayload {
     }
 
     static void handle(UseItemPayload payload, IPayloadContext context) {
-        if (context.player() instanceof ServerPlayer sp) dev.bs2mc.rpg.Hero.use(sp, payload.item);
+        if (context.player() instanceof ServerPlayer sp) dev.bs2mc.rpg.Shortcuts.handle(sp, payload.slot, payload.expected, payload.binding);
     }
 }

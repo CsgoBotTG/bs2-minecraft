@@ -21,6 +21,7 @@ scenario.add_argument('--victory', action='store_true', help='also rejoin the fi
 scenario.add_argument('--patrols', action='store_true', help='trigger two independent patrols and one shared defeat')
 scenario.add_argument('--escape', action='store_true', help='guest takes both players through a door during combat')
 scenario.add_argument('--escape-both', action='store_true', help='guest escapes with two separate patrols active')
+scenario.add_argument('--flyover', action='store_true', help='look away from Jub-Jub on the guest only')
 options = args.parse_args()
 options.escape = options.escape or options.escape_both
 repo = options.repo.resolve()
@@ -38,8 +39,8 @@ if not (options.patrols or options.escape) and not (repo / 'out/maps/Map052.vox'
     raise SystemExit('The rejoin scenario needs map 52')
 if (options.loss or options.patrols) and not (repo / 'out/maps/Map101.vox').is_file():
     raise SystemExit('Defeat scenarios need the Library map (101)')
-if options.victory and not (repo / 'out/maps/Map002.vox').is_file():
-    raise SystemExit('The victory scenario needs Lutwidge (2)')
+if (options.victory or options.flyover) and not (repo / 'out/maps/Map002.vox').is_file():
+    raise SystemExit('The exit scenario needs Lutwidge (2)')
 if template.is_symlink() or any(f.is_symlink() for f in template.rglob('*')):
     raise SystemExit('The test world template must not include symlinks')
 # Use the cached distribution directly: gradlew itself may download before --offline takes effect.
@@ -83,6 +84,9 @@ def stage(role):
         shutil.copytree(template, run / 'saves/bs2shot')
         dev = project / 'src/main/java/dev/bs2mc/dev'
         shutil.copyfile(here / 'Pair.java', dev / 'Pair.java')
+        edit(dev.parent / 'client/ScreenFx.java', [
+            ('private static final FlyoverView flyover', 'public static boolean tracking() { return flyover.active(); }\n    private static final FlyoverView flyover')
+        ])
         # Reuse the backup prompt handling and PNG helper only in this temporary copy.
         condition = 'if (mc.level == null || mc.player == null) {'
         edit(dev / 'DevShotClient.java', [
@@ -95,6 +99,7 @@ def stage(role):
     extra = f"""
             programArguments.addAll '--username', 'Bs2{role}', '--width', '854', '--height', '480'
             systemProperty 'pair.dir', project.file('..').canonicalPath
+            systemProperty 'pair.flyover', '{str(options.flyover).lower()}'
             systemProperty 'pair.host', '{str(host).lower()}'
             systemProperty 'pair.loss', '{str(options.loss).lower()}'
             systemProperty 'pair.victory', '{str(options.victory).lower()}'
@@ -161,7 +166,10 @@ try:
         time.sleep(1)
     else:
         raise TimeoutError(root)
-    if options.escape:
+    if options.flyover:
+        required = ['hostTrack', 'guestTrack', 'guestTurn', 'guestFree', 'hostContinues', 'hostFree', 'flightVerified']
+        frames = {role: ['track', 'turn', 'free'] for role in ('Host', 'Guest')}
+    elif options.escape:
         required = ['troop3', 'hostCombat', 'guestCombat', 'guestExamine', 'guestDoor', 'host54', 'guest54', 'escapeVerified']
         if options.escape_both:
             required.append('twoPatrols')

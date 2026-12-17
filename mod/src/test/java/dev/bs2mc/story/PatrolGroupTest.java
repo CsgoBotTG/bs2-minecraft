@@ -38,11 +38,13 @@ class PatrolGroupTest implements Interpreter.Host {
                 : story.finishBattle(result));
     }
 
-    private void begin(int id) {
-        var page = story.page(51, StoryData.event(51, id));
-        assertTrue(PatrolGroup.accepts(51, id, page));
+    private void begin(int id) { begin(51, id); }
+
+    private void begin(int map, int id) {
+        var page = story.page(map, StoryData.event(map, id));
+        assertTrue(PatrolGroup.accepts(map, id, page));
         if (front != null) group.demote(story, front);
-        front = new Interpreter(this, 51, id, page.list());
+        front = new Interpreter(this, map, id, page.list());
         front.tick();
         assertTrue(PatrolGroup.valid(story, story.battle()));
     }
@@ -179,7 +181,48 @@ class PatrolGroupTest implements Interpreter.Host {
         assertEquals(0, story.var(39));
     }
 
-    @Test void onlyTheFourOriginalPatrolsCanOverlap() {
+    @Test void lutwidgePatrolsSurviveSaveAndResolveIndependently() {
+        begin(5, 35);
+        begin(5, 37);
+        assertTrue(group.contains(5, 35));
+        assertFalse(group.contains(51, 35));
+        var codec = StoryState.TYPE.codecFactory().create(null);
+        var ops = net.minecraft.nbt.NbtOps.INSTANCE;
+        var loaded = codec.parse(ops, codec.encodeStart(ops, story).getOrThrow()).getOrThrow();
+        for (int id : List.of(35, 37)) {
+            var cp = loaded.battleFor(5, id);
+            assertTrue(PatrolGroup.valid(loaded, cp));
+            assertNotNull(Interpreter.resumeBattle(this, cp, cp.root()));
+        }
+        story.updateBattle(story.battleFor(5, 35).defeated(0, 14));
+        results.put(35, 0);
+        group.tick();
+        assertTrue(story.self(5, 35, "D"));
+        assertEquals(List.of(14), drops);
+        assertNull(story.battleFor(5, 35));
+        results.put(37, 1);
+        front.tick();
+        assertTrue(story.self(5, 37, "B"));
+        assertFalse(story.self(5, 37, "D"));
+        assertFalse(story.pendingEncounter());
+    }
+
+    @Test void onlyVerifiedDirectSinglePatrolsCanBeStruck() {
+        for (int[] pos : List.of(new int[] {2, 68}, new int[] {2, 82}, new int[] {5, 35}, new int[] {53, 15})) {
+            int m = pos[0], e = pos[1];
+            var event = StoryData.event(m, e);
+            assertTrue(PatrolGroup.strikeable(m, e, story.page(m, event)), m + "/" + e);
+            story.setSelf(m, e, "D", true);
+            assertFalse(PatrolGroup.strikeable(m, e, story.page(m, event)));
+        }
+        var pair = story.page(5, StoryData.event(5, 119));
+        assertTrue(PatrolGroup.accepts(5, 119, pair));
+        assertFalse(PatrolGroup.strikeable(5, 119, pair));
+        assertFalse(PatrolGroup.accepts(5, 86, StoryData.event(5, 86).pages().getFirst()));
+        assertFalse(PatrolGroup.accepts(53, 36, StoryData.event(53, 36).pages().getFirst()));
+    }
+
+    @Test void rabbitHoleStillHasFourPatrols() {
         var ids = StoryData.events(51).stream()
                 .filter(e -> PatrolGroup.accepts(51, e.id(), story.page(51, e)))
                 .map(StoryData.Event::id).sorted().toList();

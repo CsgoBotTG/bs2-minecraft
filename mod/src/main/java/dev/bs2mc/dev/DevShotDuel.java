@@ -21,6 +21,7 @@ final class DevShotDuel {
     private boolean guarding, sidestepLeft;
     private TelegraphData charge = TelegraphData.NONE;
     private long nextSip;
+    private int restore = -1, sipSlot = -1;
     private int clicks, form, ticks, formStart;
     private String sample;
 
@@ -91,16 +92,31 @@ final class DevShotDuel {
         mc.options.keyUp.setDown(!avoiding && !block && distance > 2.5);
         if (DODGE_BOSS && form == 184 && !avoiding && !block && now >= nextSip && player.getHealth() <= player.getMaxHealth() / 2
                 && HeroPayload.shown != null && HeroPayload.shown.flasks() > 0) {
-            KeyMapping.click(FlaskKey.KEY.getKey());
+            var bar = dev.bs2mc.net.MenuPayload.hotbar;
+            for (int i = 0; i < bar.size(); i++) {
+                if (bar.get(i).binding() != dev.bs2mc.rpg.Shortcuts.FLASK) continue;
+                sipSlot = i;
+                restore = player.getInventory().getSelectedSlot();
+                KeyMapping.click(mc.options.keyHotbarSlots[i].getKey());
+                break;
+            }
             nextSip = now + 30;
-            LOGGER.info("devShot: flask at tick {} health {}", now, player.getHealth());
+        } else if (sipSlot >= 0) {
+            if (player.getInventory().getSelectedSlot() == sipSlot && !block && !player.isUsingItem()) {
+                KeyMapping.click(FlaskKey.KEY.getKey());
+                LOGGER.info("devShot: flask at tick {} health {}", now, player.getHealth());
+            }
+            sipSlot = -1;
+        } else if (restore >= 0) {
+            KeyMapping.click(mc.options.keyHotbarSlots[restore].getKey());
+            restore = -1;
         }
         // Match a mouse press plus hold. A held key alone can wait behind the client's use cooldown.
         if (block && !guarding) KeyMapping.click(mc.options.keyUse.getKey());
         mc.options.keyUse.setDown(block);
         boolean releasing = guarding && !block;
         guarding = block;
-        if (!avoiding && !block && !releasing && !player.isUsingItem() && StaminaPayload.shown.stamina() >= 0.32F
+        if (restore < 0 && !avoiding && !block && !releasing && !player.isUsingItem() && StaminaPayload.shown.stamina() >= 0.32F
                 && player.getAttackStrengthScale(0.5F) >= 0.99F
                 && mc.hitResult instanceof EntityHitResult hit && hit.getEntity() == target) {
             KeyMapping.click(mc.options.keyAttack.getKey());
@@ -116,6 +132,8 @@ final class DevShotDuel {
     }
 
     private void release(Minecraft mc) {
+        if (restore >= 0) KeyMapping.click(mc.options.keyHotbarSlots[restore].getKey());
+        restore = sipSlot = -1;
         mc.options.keyUp.setDown(false);
         mc.options.keyUse.setDown(false);
         mc.options.keyLeft.setDown(false);

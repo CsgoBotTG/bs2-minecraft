@@ -5,7 +5,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Only the Rabbit Hole's verified CE49 → direct 301 → D/B/CE11 encounters can overlap.
+ * Only verified CE49 → direct 301 → D/B/CE11 encounters can overlap.
  * The latest contact gets the foreground for its initial backstab check. Older troops
  * keep ticking their own event pages, but never start a second story or death dialogue.
  */
@@ -13,26 +13,42 @@ final class PatrolGroup {
     private final Map<Integer, Interpreter> others = new LinkedHashMap<>();
 
     static boolean accepts(int map, int event, StoryData.Page page) {
-        if (map != 51 || !EscapeDoor.ordinary(page) || (event != 15 && Symbols.symbolId(page) < 0)) return false;
-        int expected = switch (event) {
-            case 13, 14 -> 1;
-            case 15 -> 3;
-            case 16 -> 4;
-            default -> 0;
-        };
-        return expected != 0 && page.list().get(1).i(1) == expected;
+        if (!EscapeDoor.ordinary(page)) return false;
+        int id = page.list().get(1).i(1);
+        // The Rabbit Hole knight uses direct contact and has its own scripted combat pages.
+        boolean knight = map == 51 && event == 15 && id == 3;
+        if ((!knight && Symbols.symbolId(page) < 0) || page.characterName().isEmpty()) return false;
+        var source = StoryData.event(map, event);
+        if (source == null || source.pages().isEmpty() || source.pages().getFirst() != page) return false;
+        var condition = page.cond();
+        if (condition == null || condition.switch1() || condition.switch2() || condition.selfSwitch()
+                || condition.item() || condition.variable() || condition.actor()) return false;
+        var troop = StoryData.troop(id);
+        if (troop == null || troop.ownMusic() || troop.members().isEmpty()
+                || troop.members().stream().anyMatch(StoryData.Member::hidden)) return false;
+        // T4 has a known turn-zero transformation. Otherwise require precisely the same
+        // opening as T1, with no later dialogue, shared switches or scripted phase changes.
+        var plain = StoryData.troop(1);
+        return knight || id == 4 || plain != null && troop.pages().equals(plain.pages());
+    }
+
+    static boolean strikeable(int map, int event, StoryData.Page page) {
+        return accepts(map, event, page) && StoryData.troop(page.list().get(1).i(1)).members().size() == 1;
     }
 
     static boolean valid(StoryState state, BattleCheckpoint saved) {
-        if (saved == null || saved.map() != 51 || saved.arena() != 51
+        if (saved == null || saved.map() != saved.arena() || saved.event() <= 0
                 || saved.frames().size() != 1 || saved.frames().getFirst().index() != 1) return false;
-        var source = StoryData.event(51, saved.event());
-        var page = source == null ? null : state.page(51, source);
-        return accepts(51, saved.event(), page) && source.pages().indexOf(page) == saved.source()
+        var source = StoryData.event(saved.map(), saved.event());
+        var page = source == null ? null : state.page(saved.map(), source);
+        return accepts(saved.map(), saved.event(), page) && source.pages().indexOf(page) == saved.source()
                 && saved.troop() == page.list().get(1).i(1);
     }
 
-    boolean contains(int map, int event) { return map == 51 && others.containsKey(event); }
+    boolean contains(int map, int event) {
+        var running = others.get(event);
+        return running != null && running.mapId == map;
+    }
     boolean empty() { return others.isEmpty(); }
     void clear() { others.clear(); }
     void add(Interpreter event) { others.put(event.eventId, event); }

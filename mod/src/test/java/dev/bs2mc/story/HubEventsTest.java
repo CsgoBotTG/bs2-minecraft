@@ -115,6 +115,16 @@ class HubEventsTest implements Interpreter.Host {
     private final List<String> uses = new ArrayList<>();
     @Override public void itemUsed(int id, int count) { uses.add(id + "x" + count); }
 
+    @Test void travelPinsUseChartPositionsRatherThanLandingCells() {
+        var fires = Bonfires.all();
+        assertEquals(36, fires.size());
+        for (var fire : fires) assertNotNull(fire.pin(), fire.name());
+        assertEquals(new Bonfires.Pin(435, 50), fires.getFirst().pin());
+        assertEquals(new Bonfires.Pin(180, 150), fires.get(2).pin());
+        assertEquals(53, fires.get(2).mapId());
+        assertEquals(new Bonfires.Pin(440, 240), fires.getLast().pin());
+    }
+
     @Test void scriptReportsActualQuantityOnceAndSkipsEmptyUses() {
         state.add('i', 9, 3);
         for (int n : List.of(0, 2, 5, 1)) {

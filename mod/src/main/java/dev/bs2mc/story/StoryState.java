@@ -84,11 +84,12 @@ public class StoryState extends SavedData {
     /** Consume the active encounter once. A saved outcome may resume its text, never its loot. */
     List<Integer> finishBattle(int result) {
         var drops = result == 0 && battle != null ? battle.dropForms() : List.<Integer>of();
-        // Only the loss branch of a direct encounter needs to survive CE11 in the Rabbit Hole.
-        // The first boss also waits on the victory message before V11.
+        // Only the loss branch of a direct encounter needs to survive CE11 during a patrol wipe.
+        // The first boss and Edith both wait on CE12 before V11 and clearing S7.
         if (battle != null && (result == 0 || result == 2)
                 && ((battle.map() == 52 && battle.event() == 23 && battle.troop() == 174)
-                || (result == 2 && battle.map() == 51 && battle.endsInDeathEvent())))
+                || (battle.map() == 85 && battle.event() == 9 && battle.troop() == 181)
+                || (result == 2 && (battle.map() == 51 || PatrolGroup.valid(this, battle)) && battle.endsInDeathEvent())))
             afterBattle = battle;
         battle = null;
         setDirty();

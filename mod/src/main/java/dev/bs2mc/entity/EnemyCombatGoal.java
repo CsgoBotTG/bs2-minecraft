@@ -142,13 +142,13 @@ public class EnemyCombatGoal extends Goal {
             SkillData s = enemy.pending != null ? enemy.pending : chooseSkill(level);
             Moves.Style style = Moves.style(s);
             Moves.Plan melee = style == Moves.Style.MELEE ? Moves.plan(s, style, enemy.isBoss(), body / M) : null;
-            if (melee == null || melee.shape() != AttackZone.Shape.SECTOR || dist <= melee.radius() * M) {
+            if (melee == null || melee.shape() != AttackZone.Shape.SECTOR || dist <= Moves.openingRange(melee, enemy.isBoss()) * M) {
                 begin(level, target, s);
                 return;
             }
             // A ranged fighter may have picked a close swing. Close in instead of swinging at empty air.
             enemy.pending = s;
-            reach = melee.radius() * M;
+            reach = Moves.openingRange(melee, enemy.isBoss()) * M;
         }
         if (dist > reach - 0.2 * M) {
             if (--repath <= 0) {

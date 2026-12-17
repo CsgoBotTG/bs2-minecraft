@@ -33,6 +33,36 @@ final class PlaytestDoor {
         return open;
     }
 
+    // A tavern or upper-city entrance still executes its own facing check, travel and post-arrival events.
+    static int keyedDestination(int map, StoryData.Event event) {
+        if (event == null) return 0;
+        if (map == 51 && event.id() == 3) return 53;
+        if (map == 3 && event.id() == 13 && event.x() == 6 && event.y() == 3) return 59;
+        if (map == 8 && event.id() == 48 && event.x() == 41 && event.y() == 10) return 151;
+        return 0;
+    }
+
+    static StoryData.Page cityPassage(int map, StoryData.Event event, StoryData.Page active, boolean god, boolean fighting, boolean north) {
+        int destination = keyedDestination(map, event);
+        if (!god || fighting || !north || destination == 0 || map == 51 || event.pages().size() != 3) return null;
+        var keyed = event.pages().get(1);
+        var open = event.pages().getLast();
+        if (active != event.pages().getFirst() && active != keyed) return null;
+        for (var page : event.pages()) {
+            var c = page.cond();
+            if (page.trigger() != 0 || page.priority() != 0 || !page.characterName().equals("!_doors")
+                    || c == null || c.switch1() || c.switch2() || c.variable() || c.actor()
+                    || c.item() != (page == keyed) || c.selfSwitch() != (page == open)) return null;
+        }
+        if (keyed.cond().itemId() != 47 || !open.cond().selfSwitchCh().equals("C")) return null;
+        var list = open.list();
+        if (list.isEmpty() || !list.getFirst().equals(cmd(111, 6, -1, 8))
+                || list.stream().filter(c -> c.code() == 201).count() != 1
+                || list.stream().noneMatch(c -> c.code() == 201 && c.i(0) == 0 && c.i(1) == destination)
+                || list.stream().anyMatch(c -> c.code() == 123 || c.code() == 126 || c.code() == 301)) return null;
+        return open;
+    }
+
     // 2/e60p0 closes the gate behind the hero. Never skip that scene or its outstanding effects.
     static boolean gate(StoryState story, int map, StoryData.Event event, StoryData.Page active,
                         boolean god, boolean fighting) {
@@ -40,7 +70,8 @@ final class PlaytestDoor {
         boolean trap = map == 2 && event.id() == 60 && event.x() == 31 && event.y() == 44;
         if (trap) {
             if (!story.sw(179) || !story.sw(180) || story.sw(7) || story.flag("noMenu") != null) return false;
-        } else if (map != 5 || event.id() != 21 || event.x() != 64 || event.y() != 23) return false;
+        } else if (!(map == 5 && event.id() == 21 && event.x() == 64 && event.y() == 23)
+                && !(map == 6 && event.id() == 3 && event.x() == 37 && event.y() == 71)) return false;
         var pages = event.pages();
         if (pages.size() != (trap ? 4 : 3) || active != story.page(map, event)) return false;
         var locked = pages.get(trap ? 1 : 0);
@@ -70,7 +101,7 @@ final class PlaytestDoor {
         return new StoryData.Cmd(code, 0, List.of(params));
     }
 
-    // Both openings run north/south. Only cross one flat gate from an adjacent cell.
+    // These openings run north/south. Only cross one flat gate from an adjacent cell.
     static Vec3 landing(MapLayout map, StoryData.Event gate, Vec3 from) {
         int x = gate.x(), y = gate.y();
         if (map.cellX((int) Math.floor(from.x)) != x) return null;

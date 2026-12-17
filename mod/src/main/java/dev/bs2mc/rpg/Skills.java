@@ -248,7 +248,8 @@ public final class Skills {
     private static void send(ServerPlayer p, List<Integer> available, List<Integer> draft) {
         boolean edit = draft != null;
         var data = p.getPersistentData();
-        List<Integer> order = edit ? draft : SkillOrder.choices(data, available);
+        List<Integer> arts = arts(Hero.of(p), available);
+        List<Integer> order = edit ? draft : SkillOrder.choices(data, arts);
         List<MenuPayload.Entry> rows = new ArrayList<>();
         List<Integer> actions = new ArrayList<>();
         if (edit) {
@@ -263,7 +264,7 @@ public final class Skills {
         }
         int mp = Hero.mp(p);
         Armed armed = currentArm(p, available);
-        for (int id : available) {
+        for (int id : (edit ? arts : available)) {
             RObject s = raw(id);
             double cd = cooling(p, id);
             int cost = s.i("mp_cost");
@@ -276,17 +277,18 @@ public final class Skills {
                     + (weaponArt(s, Hero.of(p)) ? text("blade") + " • " : "")
                     + s.s("description").replace("\r", "").replace('\n', ' ');
             boolean ok = edit || (mp >= cost && cd <= 0);
-            rows.add(new MenuPayload.Entry(name, about, right.trim(), ok, false));
+            rows.add(new MenuPayload.Entry(name, about, right.trim(), ok, false, s.i("icon_index"),
+                    !edit && source == null ? Shortcuts.code('m', id) : 0));
             actions.add(ok ? id : null);
         }
-        if (available.isEmpty()) {
+        if (edit ? arts.isEmpty() : available.isEmpty()) {
             rows.add(new MenuPayload.Entry(text("none"), "", "", false, false));
             actions.add(null);
         }
         var view = Menus.View.create("skills", actions);
         OPEN.put(p.getUUID(), new Open(view, available, draft));
         String title = edit ? text("edit") : Component.translatable("screen.bs2mc.skills").getString();
-        String footer = edit ? text("edit_hint") : "MP " + mp + " / " + Hero.params(p)[1];
+        String footer = edit ? "↕ " + text("edit_hint") : "MP " + mp + " / " + Hero.params(p)[1];
         PacketDistributor.sendToPlayer(p, new MenuPayload(view.token(), title, footer, rows));
     }
 
@@ -294,6 +296,7 @@ public final class Skills {
         OPEN.remove(p.getUUID());
         ARMED.remove(p.getUUID());
         SHOWN.remove(p.getUUID());
+        RINGS.remove(p.getUUID());
     }
 
     /** A replayed index must not apply a different skill, commit a draft or close a newer menu. */
@@ -307,13 +310,13 @@ public final class Skills {
         var available = available(p);
         if (!menu.available.equals(available)) { send(p, available, null); return; }
         if (action == EDIT) {
-            send(p, available, SkillOrder.custom(data) ? SkillOrder.choices(data, available) : List.of());
+            send(p, available, SkillOrder.choices(data, arts(Hero.of(p), available)));
             return;
         }
         if (menu.draft != null) {
             if (action == AUTO) SkillOrder.automatic(data);
             else if (action == SAVE) {
-                if (!SkillOrder.save(data, menu.draft, available)) return;
+                if (!SkillOrder.save(data, menu.draft, arts(Hero.of(p), available))) return;
             } else {
                 send(p, available, SkillOrder.toggle(menu.draft, action));
                 return;
@@ -322,7 +325,7 @@ public final class Skills {
             send(p, available, null);
             return;
         }
-        if (SkillOrder.choices(data, available).contains(action)) SkillOrder.select(data, action);
+        if (SkillOrder.choices(data, arts(Hero.of(p), available)).contains(action)) SkillOrder.select(data, action);
         if (use(p, action)) {
             OPEN.remove(p.getUUID());
             PacketDistributor.sendToPlayer(p, new MenuPayload("skills", "", "", List.of()));
@@ -332,38 +335,49 @@ public final class Skills {
         sendQuick(p);
     }
 
-    // ---- the quick spell (keys Z: use, X: next, Shift+X: previous) ---------------------------------------------------
-
-    private static final Map<UUID, String> SHOWN = new HashMap<>();
-
-    private static int quick(ServerPlayer p, List<Integer> available, int offset) {
-        var data = p.getPersistentData();
-        return SkillOrder.at(data, SkillOrder.choices(data, available), offset);
+    static void moveArt(ServerPlayer p, String token, int index, int direction) {
+        Open menu = OPEN.get(p.getUUID());
+        if (menu == null || menu.draft == null || !canAct(p)) return;
+        Integer id = menu.view.pick(token, index);
+        if (id == null || !menu.draft.contains(id)) return;
+        var available = available(p);
+        if (!menu.available.equals(available)) { open(p); return; }
+        send(p, available, SkillOrder.move(menu.draft, id, direction));
     }
 
-    public static int quick(ServerPlayer p) {
-        return quick(p, available(p), 0);
+    // Only the two equipped hands feed the ring. Include buffs and counters granted by those items.
+    static List<Integer> arts(Hero.Data d, List<Integer> available) {
+        return available.stream().filter(id -> grant(d, id) != null).toList();
     }
 
-    private static void empty(ServerPlayer p) {
-        p.sendSystemMessage(Component.translatable(SkillOrder.custom(p.getPersistentData())
-                ? "screen.bs2mc.skills_unavailable" : "screen.bs2mc.skills_none"), true);
+    private record Ring(int main, int off, List<Integer> choices, int revision) {}
+    private static final Map<UUID, Ring> RINGS = new HashMap<>();
+    private static final Map<UUID, dev.bs2mc.net.ScreenPayload> SHOWN = new HashMap<>();
+    private static int revision;
+
+    private static Ring ring(ServerPlayer p, List<Integer> available) {
+        var d = Hero.of(p);
+        var choices = SkillOrder.choices(p.getPersistentData(), arts(d, available));
+        var last = RINGS.get(p.getUUID());
+        if (last == null || last.main != d.weapon() || last.off != d.equip(1) || !last.choices.equals(choices)) {
+            last = new Ring(d.weapon(), d.equip(1), choices, ++revision);
+            RINGS.put(p.getUUID(), last);
+        }
+        return last;
     }
 
-    public static void cycle(ServerPlayer p, int dir) {
-        if (!canAct(p)) return;
-        int id = quick(p, available(p), dir < 0 ? -1 : 1);
-        if (id == 0) { empty(p); return; }
-        SkillOrder.select(p.getPersistentData(), id);
-        sendQuick(p);
-        p.level().playSound(null, p.blockPosition(), SoundEvents.UI_BUTTON_CLICK.value(), SoundSource.PLAYERS, 0.3F, 1.6F);
-    }
-
-    public static void castQuick(ServerPlayer p) {
-        if (!canAct(p)) return;
-        int id = quick(p);
-        if (id == 0) { empty(p); return; }
-        use(p, id);
+    static void ringAction(ServerPlayer p, String kind, int id) {
+        if (!canAct(p) || p.level().dimension() != dev.bs2mc.map.MapWorld.WONDERLAND) return;
+        var ring = ring(p, available(p));
+        boolean casting = kind.equals("artcast#" + ring.revision);
+        if (!ring.choices.contains(id) || !(casting || kind.equals("artpick#" + ring.revision))) {
+            SHOWN.remove(p.getUUID());
+        } else if (casting) {
+            if (SkillOrder.at(p.getPersistentData(), ring.choices, 0) == id) use(p, id);
+        } else {
+            SkillOrder.select(p.getPersistentData(), id);
+            p.level().playSound(null, p.blockPosition(), SoundEvents.UI_BUTTON_CLICK.value(), SoundSource.PLAYERS, 0.3F, 1.6F);
+        }
         sendQuick(p);
     }
 
@@ -376,26 +390,33 @@ public final class Skills {
         return armed;
     }
 
-    /** The quick spell on the HUD: name, MP cost, cool-down left (tenths of a second), usable now; sent when it changes. */
+    /** Header: loadout revision and selected ID. Each row: ID, icon, MP, remaining tenths, flags. */
     public static void sendQuick(ServerPlayer p) {
         if (!p.connection.hasChannel(dev.bs2mc.net.ScreenPayload.TYPE)) return;
         var available = available(p);
-        int id = quick(p, available, 0);
-        RObject s = id == 0 ? null : raw(id);
-        String name = s == null ? "" : s.s("name");
-        int cost = s == null ? 0 : s.i("mp_cost");
-        int cd = s == null ? 0 : (int) Math.ceil(cooling(p, id) * 10);
-        boolean ok = s != null && canAct(p) && Hero.mp(p) >= cost && cd <= 0;
-        Armed armed = currentArm(p, available);
-        boolean on = armed != null && armed.skill == id;
-        String key = name + "|" + cost + "|" + cd + "|" + ok + "|" + on;
-        if (key.equals(SHOWN.get(p.getUUID()))) return;
-        SHOWN.put(p.getUUID(), key);
-        PacketDistributor.sendToPlayer(p, new dev.bs2mc.net.ScreenPayload("quickskill", List.of(cost, cd, ok ? 1 : 0, on ? 1 : 0), name, false));
+        var ring = ring(p, available);
+        var args = new ArrayList<Integer>();
+        args.add(ring.revision);
+        args.add(SkillOrder.at(p.getPersistentData(), ring.choices, 0));
+        var names = new java.util.StringJoiner("\n");
+        var armed = currentArm(p, available);
+        int mp = Hero.mp(p);
+        for (int id : ring.choices) {
+            var skill = raw(id);
+            int cost = skill.i("mp_cost");
+            int cd = (int) Math.ceil(cooling(p, id) * 10);
+            int flags = canAct(p) && mp >= cost && cd == 0 ? 1 : 0;
+            if (armed != null && armed.skill == id) flags |= 2;
+            args.addAll(List.of(id, skill.i("icon_index"), cost, cd, flags));
+            names.add(skill.s("name").replace('\n', ' '));
+        }
+        var packet = new dev.bs2mc.net.ScreenPayload("skillring", args, names.toString(), false);
+        if (!packet.equals(SHOWN.put(p.getUUID(), packet))) PacketDistributor.sendToPlayer(p, packet);
     }
 
     public static void reset() {
         SHOWN.clear();
+        RINGS.clear();
         OPEN.clear();
         COOLING.clear();
         ARMED.clear();

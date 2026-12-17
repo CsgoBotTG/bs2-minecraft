@@ -8,6 +8,8 @@ final class SkillGesture {
 
     boolean held() { return held; }
 
+    boolean visible(long now) { return held && (scrolled || now - started >= 200); }
+
     void press(long now) {
         if (held) return;
         started = now;

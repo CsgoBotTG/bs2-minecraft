@@ -32,11 +32,19 @@ final class SkillOrder {
         return List.copyOf(next);
     }
 
+    static List<Integer> move(List<Integer> draft, int id, int direction) {
+        int i = draft.indexOf(id);
+        if (i < 0 || direction == 0) return draft;
+        var next = new ArrayList<>(draft);
+        java.util.Collections.swap(next, i, Math.floorMod(i + Integer.signum(direction), draft.size()));
+        return List.copyOf(next);
+    }
+
     /** Only an explicit reset returns to automatic mode. A stale draft cannot replace the last valid order. */
     static boolean save(CompoundTag data, List<Integer> draft, List<Integer> available) {
         if (draft.isEmpty() || !available.containsAll(draft) || new HashSet<>(draft).size() != draft.size()) return false;
         data.putIntArray(ORDER, draft.stream().mapToInt(Integer::intValue).toArray());
-        select(data, draft.getFirst());
+        if (!draft.contains(data.getIntOr(QUICK, 0))) select(data, draft.getFirst());
         return true;
     }
 

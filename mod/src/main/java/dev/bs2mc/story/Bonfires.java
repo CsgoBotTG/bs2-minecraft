@@ -16,7 +16,7 @@ import java.util.regex.Pattern;
  */
 public final class Bonfires {
     public record Bonfire(int index, String name, int switchId, int selectSw, int eraseSw, int mapId, int x, int y, int dir,
-                          String desc1, String desc2, List<Integer> commons) {
+                          String desc1, String desc2, List<Integer> commons, Pin pin) {
         /** Shown in the list (as the original's window: one taken away is gone; else its switch, 0 always). */
         public boolean shown(StoryState s) {
             if (eraseSw > 0) return !s.sw(eraseSw);
@@ -27,6 +27,10 @@ public final class Bonfires {
             return selectSw == 0 || s.sw(selectSw);
         }
     }
+
+    /** Scene_ShortMove's marker on the route chart, independent of the landing coordinates. */
+    public record Pin(int x, int y) {}
+    private static final Pattern PIN = Pattern.compile("PLAYER_ICON\\s*\\[\\s*(\\d+)\\s*\\]\\s*=\\s*\\[\\s*\\d+\\s*,\\s*(\\d+)\\s*,\\s*(\\d+)");
 
     private static final String SQ = "(?:\"((?:\\\\.|[^\"\\\\])*)\"|'((?:\\\\.|[^'\\\\])*)')";
     private static final String STR = "(?:\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*')";
@@ -84,6 +88,9 @@ public final class Bonfires {
         Map<Integer, List<Integer>> calls = new HashMap<>();
         m = CALL.matcher(live);
         while (m.find()) calls.put(Integer.parseInt(m.group(1)), ints(m.group(2)).stream().filter(v -> v > 0).toList());
+        Map<Integer, Pin> pins = new HashMap<>();
+        m = PIN.matcher(live);
+        while (m.find()) pins.put(Integer.parseInt(m.group(1)), new Pin(Integer.parseInt(m.group(2)), Integer.parseInt(m.group(3))));
         List<Bonfire> out = new ArrayList<>();
         m = MOVE.matcher(live);
         while (m.find()) {
@@ -93,7 +100,7 @@ public final class Bonfires {
             String[] d = explan.getOrDefault(i, new String[] {"", ""});
             out.add(new Bonfire(i, unquote(m.group(2) != null ? m.group(2) : m.group(3)),
                     sw.size() > 0 ? sw.get(0) : 0, sw.size() > 1 ? sw.get(1) : 0, sw.size() > 2 ? sw.get(2) : 0,
-                    at.get(0), at.get(1), at.get(2), at.size() > 3 ? at.get(3) : 2, d[0], d[1], calls.getOrDefault(i, List.of())));
+                    at.get(0), at.get(1), at.get(2), at.size() > 3 ? at.get(3) : 2, d[0], d[1], calls.getOrDefault(i, List.of()), pins.get(i)));
         }
         out.sort((a, b) -> Integer.compare(a.index(), b.index()));
         return List.copyOf(out);

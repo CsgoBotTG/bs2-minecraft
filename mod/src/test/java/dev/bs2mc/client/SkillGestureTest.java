@@ -6,6 +6,18 @@ import static org.junit.jupiter.api.Assertions.*;
 class SkillGestureTest {
     private final SkillGesture input = new SkillGesture();
 
+    @Test void revealOnlyAfterHoldOrScrollAndDiscardOnCancel() {
+        input.press(80);
+        assertFalse(input.visible(279));
+        assertTrue(input.visible(280));
+        input.cancel();
+        assertFalse(input.visible(300));
+        input.scroll(-0.2, 400);
+        assertTrue(input.visible(400));
+        assertFalse(input.release(405));
+        assertFalse(input.visible(406));
+    }
+
     @Test void onlyOneShortTapCasts() {
         input.press(0);
         assertTrue(input.release(199));

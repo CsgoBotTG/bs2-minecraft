@@ -20,7 +20,7 @@ public final class StatesHud {
     private StatesHud() {}
 
     private static final int PANEL_TOP_FROM_BOTTOM = 40;
-    private static final int FLASK_OFFSET = 14;
+    private static final int LABEL_OFFSET = 14;
 
     public static void register(IEventBus modEventBus) {
         NeoForge.EVENT_BUS.addListener(StatesHud::chat);
@@ -74,7 +74,15 @@ public final class StatesHud {
                     g.fill(x + 1, y + 18, x + 1 + ready, y + 19, 0xFFF1B765);
                 }
             }
-            if (!stack.isEmpty()) {
+            if (Hotbar.draw(g, i, x, y, selected, true)) {
+                if (!stack.isEmpty()) {
+                    g.pose().pushMatrix();
+                    g.pose().translate(x, y);
+                    g.pose().scale(0.5F, 0.5F);
+                    g.item(stack, 0, 0, i + 1);
+                    g.pose().popMatrix();
+                }
+            } else if (!stack.isEmpty()) {
                 g.item(stack, x + 2, y + 2, i + 1);
                 g.itemDecorations(mc.font, stack, x + 2, y + 2);
             } else {
@@ -105,15 +113,16 @@ public final class StatesHud {
 
     static int chatY(int height, int current, double scale) {
         int vanilla = height - 40;
-        int gap = PANEL_TOP_FROM_BOTTOM + FLASK_OFFSET + 4 - 40;
+        int gap = PANEL_TOP_FROM_BOTTOM + LABEL_OFFSET + 4 - 40;
         return Math.min(current, vanilla - (int) Math.ceil(gap * scale));
     }
 
     private static void render(GuiGraphicsExtractor g, net.minecraft.client.DeltaTracker delta) {
         var list = StatesPayload.shown;
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || mc.options.hideGui) return;
+        if (mc.player == null || mc.options.hideGui || mc.screen instanceof StoryScreen || mc.screen instanceof HeroScreen || mc.screen instanceof HudLayout) return;
         var font = mc.font;
+        HudLayout.push(g, HudLayout.Group.STATUS);
         int y = 6;
         // the stamina bar (VR: green, red while winded), hidden when full out of a fight
         var st = dev.bs2mc.net.StaminaPayload.shown;
@@ -123,8 +132,7 @@ public final class StatesHud {
             g.fill(5, 5, 5 + fillW, 10, st.winded() ? 0xFFC04030 : 0xFF50C050);
             y = 16;
         }
-        if (mc.screen == null && customBar(mc)) hotbar(g, mc);
-        hero(g, mc);
+
         for (StatesPayload.Entry e : list) {
             var line = e.seconds() >= 0
                     ? net.minecraft.network.chat.Component.translatable("hud.bs2mc.state_seconds", e.name(), e.seconds())
@@ -134,6 +142,15 @@ public final class StatesHud {
             g.text(font, line, 7, y, 0xFF000000 | e.color(), true);
             y += font.lineHeight + 4;
         }
+        g.pose().popMatrix();
+        if (mc.screen == null && customBar(mc)) {
+            HudLayout.push(g, HudLayout.Group.BAR);
+            hotbar(g, mc);
+            g.pose().popMatrix();
+        }
+        HudLayout.push(g, HudLayout.Group.HEALTH);
+        hero(g, mc);
+        g.pose().popMatrix();
     }
 
     /**
@@ -149,10 +166,6 @@ public final class StatesHud {
         g.fill(x - 2, y - 2, x + w + 2, y + 34, 0xD7100D14);
         g.fill(x - 2, y - 3, x + w + 2, y - 2, 0xFF96774E);
         g.text(font, net.minecraft.network.chat.Component.translatable("hud.bs2mc.hero_level", h.level()), x, y, 0xFFE8D8B0, true);
-        // the flasks above the panel: [G] x3
-        var fl = net.minecraft.network.chat.Component.translatable("hud.bs2mc.flasks", FlaskKey.KEY.getTranslatedKeyMessage(), h.flasks());
-        g.fill(x - 2, y - FLASK_OFFSET, x + font.width(fl) + 2, y - 3, 0x90000000);
-        g.text(font, fl, x, y - 12, h.flasks() > 0 ? 0xFF90E090 : 0xFF909090, true);
         String souls = net.minecraft.network.chat.Component.translatable("hud.bs2mc.hero_souls", h.souls()).getString();
         g.text(font, souls, x + w - font.width(souls), y, 0xFFB8D8F0, true);
         int bar = Math.round(w * Math.clamp(hp / (float) Math.max(1, h.mhp()), 0F, 1F));

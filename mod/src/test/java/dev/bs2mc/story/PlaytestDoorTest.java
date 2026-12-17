@@ -93,6 +93,19 @@ class PlaytestDoorTest {
         assertRejected(3, new StoryData.Cmd(205, 0, List.of(0, route)));
     }
 
+    @Test void cityPassageKeepsTheOriginalOpenPageWithoutConsumingAKey() {
+        for (int[] t : new int[][] {{3,13,59}, {8,48,151}}) {
+            var event = StoryData.event(t[0], t[1]);
+            assertEquals(t[2], PlaytestDoor.keyedDestination(t[0], event));
+            for (var active : event.pages().subList(0, 2)) {
+                assertSame(event.pages().getLast(), PlaytestDoor.cityPassage(t[0], event, active, true, false, true));
+                assertNull(PlaytestDoor.cityPassage(t[0], event, active, false, false, true));
+                assertNull(PlaytestDoor.cityPassage(t[0], event, active, true, true, true));
+                assertNull(PlaytestDoor.cityPassage(t[0], event, active, true, false, false));
+            }
+        }
+    }
+
     private void assertRejected(int index, StoryData.Cmd replacement) {
         var p = red.pages().get(1);
         var list = new ArrayList<>(p.list());

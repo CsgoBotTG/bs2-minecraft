@@ -22,11 +22,11 @@ import java.util.List;
  * reads along (Esc closes it for them). The world goes on behind it (no pause, no blur).
  */
 public class StoryScreen extends Screen {
-    private static final int FACE = 40, PAD = 5, LINES = 2;
+    private static final int FACE = 32, PAD = 4, LINES = 1;
     private StoryPayload msg;
     private int selected;
     private boolean sent;
-    private int choiceTop = -1;
+    private int choiceTop = -1, choiceLeft, choiceRight;
     private long number;                  // a number input (103): the number being entered
     private net.minecraft.client.gui.components.EditBox nameBox;   // a name input (303): where the name is typed
 
@@ -39,6 +39,7 @@ public class StoryScreen extends Screen {
     public void show(StoryPayload msg) {
         this.msg = msg;
         this.selected = 0;
+        this.choiceTop = -1;
         this.sent = false;
         this.number = numberInput() ? range()[0] : 0;
         if (font != null) nameBox();
@@ -99,7 +100,7 @@ public class StoryScreen extends Screen {
     @Override
     public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float a) {
         var font = this.font;
-        int w = Math.min(width - 40, Math.max(240, width * 3 / 5));   // a strip at the bottom, not over the whole screen
+        int w = Math.min(width - 18, Math.max(274, width * 7 / 10));   // a strip at the bottom, not over the whole screen
         // (an adult scene's line, for a player who chose not to see those: "…", no face)
         boolean veiled = msg.adult() && Bs2ClientConfig.HIDE_ADULT.get() && !msg.text().isEmpty();
         boolean face = !msg.face().isEmpty() && !veiled;
@@ -114,8 +115,8 @@ public class StoryScreen extends Screen {
         int textH = Math.max(lines.size(), msg.text().isEmpty() ? 0 : LINES) * (font.lineHeight + 1);
         if (nameInput()) {                           // a name input: its box (a widget) and how to confirm it
             int bx = (width - 200) / 2, by = height - 116;
-            g.fill(bx, by, bx + 200, by + 56, 0xD0101018);
-            g.fill(bx, by, bx + 200, by + 1, 0xFF8C7A5A);
+            g.fill(bx, by, bx + 200, by + 56, 0xDA14191F);
+            g.fill(bx, by, bx + 200, by + 1, 0xFF9E907A);
             g.centeredText(font, Component.translatable("hud.bs2mc.name_input"), width / 2, by + 6, 0xFFF0E8D8);
             if (!msg.canAnswer()) g.centeredText(font, Component.translatable("hud.bs2mc.story_other"), width / 2, by + 30, 0xFF909090);
             super.extractRenderState(g, mouseX, mouseY, a);
@@ -131,10 +132,10 @@ public class StoryScreen extends Screen {
         if (!msg.canAnswer()) choicesH += font.lineHeight + 4;
         int h = PAD * 2 + Math.max(face ? FACE : 0, textH) + (choicesH > 0 ? choicesH + (textH > 0 ? PAD : 0) : 0);
         int x = (width - w) / 2;
-        int y = height - h - 26;                     // always at the bottom, just above the hotbar (the scene stays visible)
-        g.fill(x, y, x + w, y + h, 0xD0101018);
-        g.fill(x, y, x + w, y + 1, 0xFF8C7A5A);
-        g.fill(x, y + h - 1, x + w, y + h, 0xFF8C7A5A);
+        int y = Math.max(3, height - h - 7);
+        g.fill(x, y, x + w, y + h, 0xDA14191F);
+        g.fill(x, y, x + w, y + 1, 0xFF9E907A);
+        g.fill(x, y + h - 1, x + w, y + h, 0xFF9E907A);
         if (face) {
             Identifier tex = BattlerTextures.face(msg.face());
             int[] size = BattlerTextures.size(tex);
@@ -160,6 +161,8 @@ public class StoryScreen extends Screen {
         } else if (!msg.choices().isEmpty()) {
             int cy = y + PAD + Math.max(face && textH > 0 ? FACE : 0, textH) + (textH > 0 ? PAD : 0);
             choiceTop = cy;
+            choiceLeft = x + textX0 - 4;
+            choiceRight = x + w - PAD;
             for (int k = 0; k < msg.choices().size(); k++) {
                 boolean on = k == selected && msg.canAnswer();
                 if (on) g.fill(x + textX0 - 4, cy - 2, x + w - PAD, cy + font.lineHeight + 2, 0x60C8B070);
@@ -220,7 +223,7 @@ public class StoryScreen extends Screen {
         if (nameInput()) return super.mouseClicked(e, doubleClick);
         if (numberInput()) { send((int) number); return true; }
         if (n == 0) { send(0); return true; }
-        if (choiceTop >= 0) {
+        if (choiceTop >= 0 && e.x() >= choiceLeft && e.x() < choiceRight) {
             int k = (int) Math.floor((e.y() - choiceTop + 2) / (font.lineHeight + 4));
             if (k >= 0 && k < n) { send(k); return true; }
         }

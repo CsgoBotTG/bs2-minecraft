@@ -15,6 +15,32 @@ class MovesTest {
     }
 
     @Test
+    void streetEnemiesAndFirstBossKeepTheAdvertisedAttackGeometry() {
+        org.junit.jupiter.api.Assumptions.assumeTrue(java.nio.file.Files.isDirectory(
+                java.nio.file.Path.of(System.getProperty("bs2mc.gameDir", ""), "Data")));
+        for (int[] pair : new int[][]{{1,58}, {13,58}, {14,58}, {5,57}, {7,57}, {184,59}, {184,164}, {185,1}}) {
+            var enemy = dev.bs2mc.data.Bs2Game.enemy(pair[0]);
+            assertTrue(enemy.actions().stream().anyMatch(a -> a.skillId() == pair[1]));
+            var skill = dev.bs2mc.data.Bs2Game.skill(pair[1]);
+            boolean boss = pair[0] >= 184;
+            var plan = Moves.plan(skill, Moves.style(skill), boss, 0.4);
+            var zone = new AttackZone(plan.shape(), 0, 0, 0, plan.radius(), plan.half(), plan.width());
+            if (pair[1] == 57) {
+                assertEquals(AttackZone.Shape.LINE, plan.shape());
+                assertTrue(zone.contains(6, 0, 0.25));
+                assertFalse(zone.contains(6, 1.2, 0.25));
+            } else {
+                assertEquals(AttackZone.Shape.SECTOR, plan.shape());
+                double range = Moves.openingRange(plan, boss);
+                assertTrue(zone.contains(range, 0, 0.25));
+                assertFalse(zone.contains(range + 0.8, 0, 0.25));
+                assertFalse(zone.contains(0, range, 0.25));
+                assertEquals(boss ? 0 : 0.3, plan.radius() - range, 1e-8);
+            }
+        }
+    }
+
+    @Test
     void styles() {
         assertEquals(Moves.Style.MELEE, Moves.style(Moves.PLAIN_ATTACK));
         assertEquals(Moves.Style.GUARD, Moves.style(skill(2, 0, "0", 0, 11, 2000, 1)));

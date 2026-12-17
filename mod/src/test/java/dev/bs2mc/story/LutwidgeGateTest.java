@@ -57,8 +57,8 @@ class LutwidgeGateTest {
 
     @Test void onlyOneSharedKeyIsSpentAcrossVisitsAndReloads() {
         var codec = StoryState.TYPE.codecFactory().create(null);
-        for (int map : List.of(5, 2)) for (int keys = 0; keys <= 2; keys++) {
-            var gate = StoryData.event(map, map == 5 ? 21 : 60);
+        for (int map : List.of(5, 2, 6)) for (int keys = 0; keys <= 2; keys++) {
+            var gate = StoryData.event(map, map == 5 ? 21 : map == 6 ? 3 : 60);
             var story = closed(map, keys);
             story.setSw(Interpreter.INFO_SWITCH, keys == 2);
             for (int visit = 0; visit < 3; visit++) {
@@ -81,8 +81,8 @@ class LutwidgeGateTest {
 
     @Test void onlyTheGodInitiatorMayCrossWithoutChangingTheLockOrTheBag() {
         var codec = StoryState.TYPE.codecFactory().create(null);
-        for (int map : List.of(5, 2)) for (int keys = 0; keys <= 2; keys++) {
-            var gate = StoryData.event(map, map == 5 ? 21 : 60);
+        for (int map : List.of(5, 2, 6)) for (int keys = 0; keys <= 2; keys++) {
+            var gate = StoryData.event(map, map == 5 ? 21 : map == 6 ? 3 : 60);
             var story = closed(map, keys);
             var before = codec.encodeStart(NbtOps.INSTANCE, story).getOrThrow();
             var active = story.page(map, gate);

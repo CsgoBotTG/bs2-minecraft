@@ -40,6 +40,24 @@ class BodyFootprintTest {
         assertNull(BodyFootprint.frame("犬死体", 4, 4, 2));
     }
 
+    @Test void floorEquipmentUsesTheSameSheetButNeverClassifiesFurnitureOrGateArtAsDebris() {
+        Assumptions.assumeTrue(Files.isDirectory(Path.of(System.getProperty("bs2mc.gameDir", ""), "Data")));
+        for (int[] group : new int[][]{{2, 39, 40, 45}, {5, 137, 138}, {51, 23, 24, 25, 26, 27, 29, 47, 48}}) {
+            for (int i = 1; i < group.length; i++) {
+                var event = StoryData.event(group[0], group[i]);
+                assertEquals(1, event.pages().size());
+                var page = event.pages().getFirst();
+                assertTrue(BodyFootprint.debris(group[0], group[i], page.characterName(), page.characterIndex()));
+                var shape = BodyFootprint.frame(page.characterName(), page.characterIndex(), page.direction(), page.pattern());
+                assertNotNull(shape);
+                assertTrue(shape.span(1) < 2);
+            }
+        }
+        assertFalse(BodyFootprint.debris(2, 43, "!Other3", 6));
+        assertFalse(BodyFootprint.debris(5, 24, "!Other3", 6));
+        assertFalse(BodyFootprint.debris(51, 23, "!Map1_a", 1));
+    }
+
     @Test void allThreeOriginalSoldierPagesFitInsideTheDrawing() {
         Assumptions.assumeTrue(Files.isDirectory(Path.of(System.getProperty("bs2mc.gameDir", ""), "Data")));
         var pages = StoryData.event(1, 9).pages();

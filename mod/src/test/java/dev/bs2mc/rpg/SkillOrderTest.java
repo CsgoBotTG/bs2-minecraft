@@ -90,6 +90,19 @@ class SkillOrderTest {
     }
 
     @Test
+    void ringOmitsSpellsButIncludesTheSawBuffAndPreservesSelectionOnReorder() {
+        var d = hunter();
+        var arts = Skills.arts(d, Skills.available(d, List.of()));
+        assertEquals(List.of(20, 117, 118), arts);
+        SkillOrder.select(player, 117);
+        var moved = SkillOrder.move(arts, 20, -1);
+        assertEquals(List.of(118, 117, 20), moved);
+        assertTrue(SkillOrder.save(player, moved, arts));
+        assertEquals(117, SkillOrder.at(player, moved, 0));
+        assertEquals(arts, SkillOrder.move(moved, 20, 1));
+    }
+
+    @Test
     void bothHandsSupplyArtsButTheSawBuffDoesNotWaitForABlow() {
         var d = hunter();
         assertEquals(HUNTER, Skills.available(d, List.of()));

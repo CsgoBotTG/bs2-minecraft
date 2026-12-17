@@ -6,7 +6,6 @@ import dev.bs2mc.net.MenuPickPayload;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
@@ -18,17 +17,54 @@ import net.neoforged.neoforge.common.NeoForge;
 import org.lwjgl.glfw.GLFW;
 
 /**
- * A list menu from the server (dev.bs2mc.rpg.Menus): the game's shop, the hero's menu (B). Movement keys / arrows / mouse to choose,
+ * A list menu from the server (dev.bs2mc.rpg.Menus): the game's shop, the hero's menu (Esc). Movement keys / arrows / mouse to choose,
  * Enter / click to pick (the list stays: the server sends it again as it changes), Esc to close. Under the list: the
  * line about the one chosen.
  */
-public class MenuScreen extends Screen {
-    public static final KeyMapping KEY = new KeyMapping("key.bs2mc.hero", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_B, EvadeKey.CATEGORY);
+public class MenuScreen extends ScaledMenu {
+    public static final KeyMapping KEY = new KeyMapping("key.bs2mc.hero", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_I, EvadeKey.CATEGORY);
     /** The hero's skills (dev.bs2mc.rpg.Skills): V. */
     public static final KeyMapping SKILLS = new KeyMapping("key.bs2mc.skills", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_V, EvadeKey.CATEGORY);
     private static final int ROW = 14, PAD = 8;
     private MenuPayload menu;
     private int selected = -1, top;
+    private HeroScreen parent;
+    private boolean bagOnly, gearOnly;
+    private int drag = -1;
+    private boolean activateOnRelease;
+    private int previewRemoval = -1;
+    private int previousX = -1, previousY = -1;
+    private int hover = -1;
+
+    private void fromHero(HeroScreen home) {
+        parent = home;
+        if (!inventory()) return;
+        gearOnly = home.section == 0;
+        bagOnly = !gearOnly;
+        if (bagOnly) {
+            selected = -1;
+            top = bagStart();
+            for (int i = top; i < bagEnd(); i++) if (!menu.entries().get(i).header()) { selected = i; break; }
+        }
+    }
+
+    private boolean magic() { return bagOnly && parent.section == HeroScreen.MAGIC; }
+
+    private int bagStart() {
+        if (magic()) for (int i = GEAR_END; i < menu.entries().size(); i++)
+            if (menu.entries().get(i).header() && menu.entries().get(i).right().equals("magic")) return i;
+        return magic() ? menu.entries().size() : GEAR_END;
+    }
+
+    private int bagEnd() {
+        if (magic()) for (int i = bagStart() + 1; i < menu.entries().size(); i++)
+            if (menu.entries().get(i).header()) return i;
+        return menu.entries().size();
+    }
+
+    private boolean shortcuts() {
+        return combatItems() || menu.window().equals("skills") || inventory() && !gearOnly && filteredSlot() < 0;
+    }
 
     public MenuScreen(MenuPayload menu) {
         super(Component.literal("BS2 menu"));
@@ -39,13 +75,23 @@ public class MenuScreen extends Screen {
 
     private void show(MenuPayload m) {
         rows.clear();
+        drag = -1;
+        hover = -1;
         int previousSlot = filteredSlot();
         this.menu = m;
         if (inventory()) {
             top = GEAR_END;
+            if (filteredSlot() > 0) bagOnly = false;
+            else if (parent != null && !gearOnly) bagOnly = true;
+            if (bagOnly) {
+                if (previousSlot > 0 || selected < bagStart() || selected >= bagEnd() || m.entries().get(selected).header()) fromHero(parent);
+                return;
+            }
             if (filteredSlot() > 0) {
                 selected = GEAR_END;
                 move(1);
+                if (previewRemoval == filteredSlot() && unequipIndex() >= 0) selected = unequipIndex();
+                previewRemoval = -1;
                 return;
             }
             // Do not leave focus on a consumable after changing equipment.
@@ -65,13 +111,26 @@ public class MenuScreen extends Screen {
                 if (mc.screen instanceof MenuScreen s && (p.kind().equals("close") || s.menu.window().equals(p.window())))
                     mc.setScreen(null);
             } else if (mc.screen instanceof MenuScreen s && s.menu.window().equals(p.window())) s.show(p);
-            else mc.setScreen(new MenuScreen(p));
+            else if (mc.screen instanceof HeroScreen home && home.accept(p.window())) {
+                MenuScreen next = new MenuScreen(p);
+                next.fromHero(home);
+                mc.setScreen(next);
+            } else if (mc.screen == null || !(p.window().equals("hero") || p.window().equals("skills")
+                    || p.window().equals("combat_items"))) mc.setScreen(new MenuScreen(p));
         });
+        NeoForge.EVENT_BUS.addListener(HeroScreen::opening);
+        NeoForge.EVENT_BUS.addListener(HeroScreen::releaseEscape);
         modEventBus.addListener((RegisterKeyMappingsEvent event) -> { event.register(KEY); event.register(SKILLS); });
         NeoForge.EVENT_BUS.addListener((ClientTickEvent.Post e) -> {
             Minecraft mc = Minecraft.getInstance();
             while (KEY.consumeClick())
-                if (mc.player != null && mc.screen == null) ClientPacketDistributor.sendToServer(new MenuPickPayload("hero", -2));
+                if (mc.player != null && mc.screen == null) {
+                    if (mc.level != null && mc.level.dimension() == dev.bs2mc.map.MapWorld.WONDERLAND) {
+                        var home = new HeroScreen();
+                        mc.setScreen(home);
+                        home.inventory();
+                    } else ClientPacketDistributor.sendToServer(new MenuPickPayload("hero", -2));
+                }
             while (SKILLS.consumeClick())
                 if (mc.player != null && mc.screen == null) ClientPacketDistributor.sendToServer(new MenuPickPayload("skills", -2));
         });
@@ -87,7 +146,7 @@ public class MenuScreen extends Screen {
         g.fill(0, 0, width, height, combatItems() ? 0x30000000 : 0x80000000);
     }
 
-    private static final int GOLD = 0xFFD9B778, INK = 0xF3110E15, PAPER = 0xFFF4E7CF, DIM = 0xFF93887F;
+    private static final int GOLD = 0xFFD9B778, INK = 0xE413181D, PAPER = 0xFFF4E7CF, DIM = 0xFF93887F;
     private static final int GEAR_END = 9; // header, eight equipment slots, then the bag header
     private record Row(int index, int left, int top, int right, int bottom) {
         boolean contains(double x, double y) { return x >= left && x < right && y >= top && y < bottom; }
@@ -111,7 +170,7 @@ public class MenuScreen extends Screen {
     }
 
     private void frame(GuiGraphicsExtractor g, int x, int y, int w, int h) {
-        g.fill(x, y, x + w, y + h, 0xFF776047);
+        g.fill(x, y, x + w, y + h, 0xDE787971);
         g.fill(x + 1, y + 1, x + w - 1, y + h - 1, INK);
         for (int l : new int[]{x, x + w - 6}) {
             g.fill(l, y, l + 6, y + 1, GOLD);
@@ -127,12 +186,12 @@ public class MenuScreen extends Screen {
     private int row(GuiGraphicsExtractor g, int i, int x, int y, int w, int h) {
         var e = menu.entries().get(i);
         rows.add(new Row(i, x, y, x + w, y + h));
-        g.fill(x, y, x + w, y + h - 1, selected == i ? 0xFF52242B : 0xFF211A22);
+        g.fill(x, y, x + w, y + h - 1, selected == i ? 0xFF344A59 : 0xAB212830);
         if (selected == i) g.fill(x, y, x + 2, y + h - 1, GOLD);
         return e.enabled() ? PAPER : DIM;
     }
 
-    private static int icon(GuiGraphicsExtractor g, int index, int x, int y, int size) {
+    static int icon(GuiGraphicsExtractor g, int index, int x, int y, int size) {
         if (index <= 0) return 0;
         var image = BattlerTextures.system("IconSet");
         int[] dim = BattlerTextures.size(image);
@@ -152,11 +211,16 @@ public class MenuScreen extends Screen {
             int sx = x + 4 + k % 2 * (cell + 2), sy = y + 17 + k / 2 * slot;
             int color = row(g, k + 1, sx, sy, cell, slot);
             if (!entry.right().isEmpty()) g.fill(sx, sy + slot - 2, sx + cell, sy + slot - 1, GOLD);
+            if (!entry.name().endsWith("—") && cell > 66 && slot >= 22) {
+                int remove = sx + cell - 14;
+                rows.addFirst(new Row(-10 - k, remove, sy, sx + cell, sy + 12));
+                g.text(font, "×", remove + 3, sy + 2, PAPER, false);
+            }
             int pad = icon(g, entry.icon(), sx + 4, sy + (slot - 16) / 2, 16);
             String name = entry.name();
             int split = name.indexOf(": ");
             if (split > 0) {
-                g.text(font, fit(name.substring(0, split), cell - 8 - pad), sx + 5 + pad, sy + 2, GOLD, false);
+                g.text(font, fit(name.substring(0, split), cell - 19 - pad), sx + 5 + pad, sy + 2, GOLD, false);
                 name = name.substring(split + 2);
             }
             g.text(font, fit(name, cell - 8 - pad), sx + 5 + pad, sy + slot - 11, color, false);
@@ -165,7 +229,7 @@ public class MenuScreen extends Screen {
 
     private void list(GuiGraphicsExtractor g, int first, int end, int x, int y, int w, int h) {
         frame(g, x, y, w, h);
-        int listHeight = end < menu.entries().size() ? h - 21 : h;
+        int listHeight = filteredSlot() > 0 ? h - 21 : h;
         int visible = Math.max(1, (listHeight - 8) / ROW);
         var entries = menu.entries();
         top = Math.clamp(top, first, Math.max(first, end - visible));
@@ -220,7 +284,7 @@ public class MenuScreen extends Screen {
         boolean focus = selected == index;
         rows.add(new Row(index, x, y, x + w, y + 18));
         g.fill(x, y, x + w, y + 18, focus ? GOLD : 0xFF574C46);
-        g.fill(x + 1, y + 1, x + w - 1, y + 17, back ? 0xFF29242C : 0xFF52242B);
+        g.fill(x + 1, y + 1, x + w - 1, y + 17, back ? 0xFF222A2E : 0xFF344A59);
         String label = Component.translatable(back ? "screen.bs2mc.bag" : "screen.bs2mc.unequip").getString();
         if (back && font.width(label + "  Esc") <= w - 8) label += "  Esc";
         int color = menu.entries().get(index).enabled() ? (focus ? GOLD : PAPER) : DIM;
@@ -244,7 +308,7 @@ public class MenuScreen extends Screen {
         for (int i = 0; i < 4; i++) {
             int sx = cx + (i < 2 ? i - 3 : i - 1) * cell;
             rows.add(new Row(-i - 1, sx, cy - 10, sx + cell - 1, cy + 10));
-            g.fill(sx, cy - 10, sx + cell - 1, cy + 10, 0xFF2C1F27);
+            g.fill(sx, cy - 10, sx + cell - 1, cy + 10, 0xFF242E35);
             boolean enabled = i < 2 ? selected > 0 : selected < last - 1;
             g.centeredText(font, steps[i], sx + cell / 2, cy - 4, enabled ? GOLD : DIM);
         }
@@ -258,8 +322,9 @@ public class MenuScreen extends Screen {
 
     private void details(GuiGraphicsExtractor g, int x, int y, int w, int h) {
         frame(g, x, y, w, h);
-        if (selected < 0) return;
-        var item = menu.entries().get(selected);
+        int preview = hover >= 0 ? hover : selected;
+        if (preview < 0) return;
+        var item = menu.entries().get(preview);
         int tx = x + PAD, ty = y + 6;
         g.text(font, fit(item.name(), w - PAD * 2), tx, ty, GOLD, true);
         ty += 13;
@@ -288,13 +353,14 @@ public class MenuScreen extends Screen {
     private static final java.util.regex.Pattern CHANGE = java.util.regex.Pattern.compile("[A-Z]+ (-?[0-9]+) → (-?[0-9]+)");
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float a) {
+    void drawMenu(GuiGraphicsExtractor g, int mouseX, int mouseY, float a) {
         rows.clear();
         boolean combat = combatItems();
-        int w = Math.min(width - 18, combat ? Math.clamp(width / 2 - 12, 132, 215) : 492);
-        int h = Math.min(height - 12, combat ? 88 + Math.min(5, menu.entries().size()) * ROW : 309);
-        int x = combat ? 9 : (width - w) / 2;
-        int y = (height - h) / 2;
+        int viewport = menuHeight() - (shortcuts() ? 24 : 0);
+        int w = Math.min(menuWidth() - 18, combat ? Math.clamp(menuWidth() / 2 - 12, 132, 215) : 492);
+        int h = Math.min(viewport - 12, combat ? 88 + Math.min(5, menu.entries().size()) * ROW : 309);
+        int x = combat ? 9 : (menuWidth() - w) / 2;
+        int y = (viewport - h) / 2;
         frame(g, x, y, w, 20);
         g.centeredText(font, fit(menu.title(), w - 12), x + w / 2, y + 6, GOLD);
         int footer = 0;
@@ -311,19 +377,40 @@ public class MenuScreen extends Screen {
         int detail = combat ? Math.min(h / 3 + 6, 48) : Math.clamp(h / 3, 60, 85);
         if (inventory()) detail = Math.clamp(h - footer - 137, 54, detail);
         int body = h - footer - detail - 25;
-        if (quantity()) quantity(g, x, y + 22, w, body);
-        else if (inventory() && body >= 108) {
+        if (bagOnly) {
+            if (bagStart() < bagEnd()) list(g, bagStart(), bagEnd(), x, y + 22, w, body);
+            if (selected < 0) g.centeredText(font, Component.translatable("screen.bs2mc.empty"), x + w / 2, y + 22 + body / 2, DIM);
+        } else if (gearOnly && filteredSlot() < 0) equipment(g, x, y + 22, w, body);
+        else if (quantity()) quantity(g, x, y + 22, w, body);
+        else if (inventory() && (gearOnly || body >= 108)) {
             int gear = w / 2;
             equipment(g, x, y + 22, gear, body);
             if (filteredSlot() > 0) choices(g, x + gear + 3, y + 22, w - gear - 3, body);
             else list(g, GEAR_END, menu.entries().size(), x + gear + 3, y + 22, w - gear - 3, body);
         } else list(g, 0, menu.entries().size(), x, y + 22, w, body);
+        if (mouseX != previousX || mouseY != previousY) {
+            previousX = mouseX;
+            previousY = mouseY;
+            hover = rowAt(mouseX, mouseY);
+            if (hover <= -10 && -hover - 9 == filteredSlot()) hover = unequipIndex();
+        }
         details(g, x, y + 25 + body, w, detail);
+        if (shortcuts()) Hotbar.render(g, menu, selected, menuWidth(), menuHeight());
+        if (drag >= 0 && hover != drag) icon(g, menu.entries().get(drag).icon(), mouseX - 7, mouseY - 7, 15);
     }
 
     private void move(int d) {
         if (quantity()) { adjust(d); return; }
         var entries = menu.entries();
+        if (bagOnly || gearOnly && filteredSlot() < 0) {
+            int from = bagOnly ? bagStart() : 1, to = bagOnly ? bagEnd() : GEAR_END;
+            int k = selected < from ? from : selected;
+            for (int i = from; i < to; i++) {
+                k = from + Math.floorMod(k - from + d, to - from);
+                if (!entries.get(k).header()) { selected = k; return; }
+            }
+            return;
+        }
         int n = entries.size(), k = selected;
         for (int i = 0; i < n; i++) {
             k = (k + d + n) % n;
@@ -333,10 +420,13 @@ public class MenuScreen extends Screen {
 
     private void navigate(MenuDirection direction) {
         if (quantity()) { adjust(direction.quantityStep); return; }
-        if (!inventory()) { move(direction.step); return; }
+        if (!inventory() || bagOnly) { move(direction.step); return; }
         if (selected > 0 && selected < GEAR_END) {
             selected = direction.gearSlot(selected, GEAR_END);
-            if (selected == GEAR_END) move(1);
+            if (selected == GEAR_END) {
+                if (gearOnly && filteredSlot() < 0) selected = 1;
+                else move(1);
+            }
             return;
         }
         int slot = filteredSlot();
@@ -350,6 +440,9 @@ public class MenuScreen extends Screen {
 
     @Override
     public boolean keyPressed(KeyEvent e) {
+        if (e.isEscape() && HeroScreen.repeatEscape()) return true;
+        if (shortcuts() && selected >= 0 && Hotbar.key(menu, selected, e)) return true;
+        hover = -1;
         var direction = MenuDirection.from(e);
         if (direction != MenuDirection.NONE) { navigate(direction); return true; }
         if (e.isSelection() || TalkKey.KEY.matches(e)) { pick(selected); return true; }
@@ -358,13 +451,38 @@ public class MenuScreen extends Screen {
         return super.keyPressed(e);
     }
 
+    private void removal(int slot) {
+        if (filteredSlot() != slot) {
+            previewRemoval = slot;
+            pick(slot);
+        } else if (unequipIndex() >= 0) {
+            selected = unequipIndex();
+            hover = -1;
+        }
+    }
+
     @Override
     public boolean mouseClicked(MouseButtonEvent e, boolean doubleClick) {
+        e = local(e);
+        if (shortcuts() && Hotbar.click(e, menuWidth(), menuHeight())) return true;
         // A bound side button activates the highlighted row, wherever the pointer last rested.
         if (e.button() != 0 && TalkKey.KEY.matchesMouse(e)) { pick(selected); return true; }
+        if (e.button() == 1) {
+            int over = rowAt(e.x(), e.y());
+            if (over >= 0 && menu.window().equals("skills") && QuickSkillHud.edit(menu, over, 0)) return true;
+            if (over <= -10) over = -over - 9;
+            if (inventory() && over > 0 && over < GEAR_END) {
+                removal(over);
+                return true;
+            }
+            if (filteredSlot() > 0) pick(menu.entries().size() - 1);
+            else close();
+            return true;
+        }
         if (e.button() != 0) return false;
         for (Row row : rows) if (row.contains(e.x(), e.y())) {
-            if (quantity() && row.index < 0) adjust(switch (row.index) {
+            if (inventory() && row.index <= -10) removal(-row.index - 9);
+            else if (quantity() && row.index < 0) adjust(switch (row.index) {
                 case -1 -> -10;
                 case -2 -> -1;
                 case -3 -> 1;
@@ -372,15 +490,41 @@ public class MenuScreen extends Screen {
             });
             else if (quantity() && row.index == menu.entries().size() - 1) close();
             else if (inventory() && row.index > 0 && row.index < GEAR_END) pick(row.index);
-            else if (row.index == selected) pick(selected); else selected = row.index;
+            else if (shortcuts() || filteredSlot() > 0) {
+                drag = row.index;
+                activateOnRelease = selected == drag || doubleClick || filteredSlot() > 0 && drag == menu.entries().size() - 1;
+                selected = drag;
+            } else if (row.index == selected) pick(selected); else selected = row.index;
             return true;
         }
         return false;
     }
 
+    private int rowAt(double x, double y) {
+        for (Row row : rows) if (row.contains(x, y)) return row.index;
+        return -1;
+    }
+
+    @Override
+    public boolean mouseReleased(MouseButtonEvent e) {
+        e = local(e);
+        if (shortcuts() && drag < 0 && Hotbar.drop(menu, -1, e, menuWidth(), menuHeight())) return true;
+        if (e.button() != 0 || drag < 0) return super.mouseReleased(e);
+        int start = drag, end = rowAt(e.x(), e.y());
+        drag = -1;
+        if (shortcuts() && Hotbar.drop(menu, start, e, menuWidth(), menuHeight())) return true;
+        if (start == end && activateOnRelease) pick(start);
+        else if (start > GEAR_END && start < menu.entries().size() - 1 && end > 0 && end == filteredSlot()) pick(start);
+        return true;
+    }
+
     @Override
     public boolean mouseScrolled(double x, double y, double scrollX, double scrollY) {
         if (scrollY == 0) return false;
+        hover = -1;
+        int over = rowAt(local(x), local(y));
+        if (minecraft.hasShiftDown() && over >= 0 && menu.window().equals("skills")
+                && QuickSkillHud.edit(menu, over, scrollY < 0 ? 1 : -1)) return true;
         move(scrollY < 0 ? 1 : -1);
         return true;
     }
@@ -397,6 +541,9 @@ public class MenuScreen extends Screen {
 
     private void close() {
         ClientPacketDistributor.sendToServer(new MenuPickPayload(menu.kind(), -1));
-        if (!menu.window().startsWith("shop")) onClose();
+        if (menu.window().equals("skills") && menu.footer().startsWith("↕")) {
+            ClientPacketDistributor.sendToServer(new MenuPickPayload("skills", -2));
+        } else if (parent != null) minecraft.setScreen(parent);
+        else if (!menu.window().startsWith("shop")) onClose();
     }
 }
