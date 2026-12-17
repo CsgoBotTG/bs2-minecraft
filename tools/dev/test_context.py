@@ -12,7 +12,7 @@ class HandoffTest(unittest.TestCase):
         return patch.object(context, "lines", lambda path: changed if path == context.PLAN else original(path))
 
     def test_inventory(self):
-        self.assertGreaterEqual(context.check_queue(), 121)
+        self.assertGreaterEqual(context.check_queue(), 124)
         for key in ("A1", "A10", "A20", "W19", "W51", "D20", "P06", "V05", "U06"):
             self.assertIn(key, next(context.select(key)))
         self.assertIn("W06–08", "\n".join(context.select("W07")))
@@ -33,7 +33,7 @@ class HandoffTest(unittest.TestCase):
         with self.plan(lambda rows: [r.replace("П4-14–18", "П4-14–17") for r in rows]):
             with self.assertRaisesRegex(ValueError, "П4"):
                 context.check_queue()
-        for key in ("W59", "W60"):
+        for key in ("W59", "W60", "W61", "W62", "W63"):
             with self.plan(lambda rows: [r for r in rows if key not in r]):
                 with self.assertRaisesRegex(ValueError, key):
                     context.check_queue()

@@ -86,7 +86,7 @@ def reminders(topics):
 
 def check_queue():
     # Keep baseline IDs even if someone removes a finding and its queue row together.
-    counts = dict(W=60, D=20, P=6, V=9, U=6, A=20)
+    counts = dict(W=63, D=20, P=6, V=9, U=6, A=20)
     expected = {f"{prefix}{n}" if prefix == "A" else f"{prefix}{n:02d}"
                 for prefix, total in counts.items() for n in range(1, total + 1)}
     # Also pick up newly added findings directly from the source reports.
