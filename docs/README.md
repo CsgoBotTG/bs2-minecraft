@@ -8,7 +8,7 @@
 | [Планы](plan/) | [Ближайшие задачи](plan/ROADMAP.md#ближайшие-приоритеты) · [Весь проект](plan/PROJECT-SCOPE.md) · [Улучшения разработки](plan/IMPROVEMENTS.md) |
 | [Геймдизайн](design/) | [Бой](design/combat-design.md) · [Интерфейс](design/INTERFACE.md) · [Макет HTML](design/interface.html) · [Решения владельца](../CLAUDE.md#9-решения-по-дизайну-пользователь-09122026) |
 | [Разработка](dev/) | [Как вести сессию](dev/DEVELOPMENT.md) · [Сборка и проверки](dev/CODEX-CLOUD.md) · [Устройство мода](dev/ARCHITECTURE.md) · [Производительность](dev/PERFORMANCE.md) |
-| [Отчёты](reports/) | Плейтесты [13 декабря](reports/PLAYTEST-2026-12-13.md), [14 декабря](reports/PLAYTEST-2026-12-14.md) и [до Лютвиджа](reports/PLAYTEST-2026-12-14-LUTWIDGE.md) · [Разбор сессии 15 декабря](reports/REVIEW-2026-12-15.md) · [Аудит](reports/AUDIT.md) · [Отличия от оригинала](reports/ORIGINAL_FIDELITY_AUDIT.md) |
+| [Отчёты](reports/) | [Плейтест 4 от 17 декабря · 34 кадра](reports/PLAYTEST-2026-12-17.md) · Плейтесты [13 декабря](reports/PLAYTEST-2026-12-13.md), [14 декабря](reports/PLAYTEST-2026-12-14.md) и [до Лютвиджа](reports/PLAYTEST-2026-12-14-LUTWIDGE.md) · [Разбор сессии 15 декабря](reports/REVIEW-2026-12-15.md) · [Аудит](reports/AUDIT.md) · [Отличия от оригинала](reports/ORIGINAL_FIDELITY_AUDIT.md) |
 | [Оригинал](reference/) | [Справочник](reference/00_INDEX.md) · [Сцены](reference/20_Scene_Reference_Index.md) · [Карты](reference/bs2-atlas/maps.md) · [Атлас](../tools/atlas/README.md). Есть спойлеры |
 | [Архив](archive/) | История проверок и прежние передачи. [Текущее состояние](../PROGRESS.md) |
 
