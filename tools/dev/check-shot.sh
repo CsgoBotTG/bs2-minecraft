@@ -76,6 +76,13 @@ reject_before_launch() {
 reject_before_launch tools/dev/check-opening.sh --overlap --max-workers=4 --verify .
 reject_before_launch tools/dev/check-opening.sh --overlap --verify=.
 reject_before_launch tools/dev/shot.sh 53
+reject_before_launch tools/dev/shot.sh new '-PshotCmd=bs2 hero;bs2 enter 53 5 4'
+grep -Fq 'missing or empty map 53' result
+reject_before_launch tools/dev/shot.sh new '-PshotPlay=cmd bs2 enter 53'
+reject_before_launch tools/dev/shot.sh new '-PshotCmd=bs2 enter 51 18 1000'
+reject_before_launch tools/dev/shot.sh new '-PshotCmd=bs2 tune'
+grep -Fq 'use bs2 dev tune' result
+python3 tools/dev/shot_check.py new '-PshotCmd=bs2 dev tune;bs2 enter 51 18 29'
 reject_before_launch tools/dev/shot.sh -1 -PshotSideTck=500
 grep -Fq 'unknown Gradle property' result
 reject_before_launch tools/dev/shot.sh -1 -PshotAt=cell:1

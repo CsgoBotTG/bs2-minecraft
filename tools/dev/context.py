@@ -10,7 +10,8 @@ QUEUE = "docs/plan/IMPROVEMENTS.md"
 AUDIT = "docs/reports/AUDIT.md"
 FIRST = "docs/reports/PLAYTEST-2026-12-13.md"
 SECOND = "docs/reports/PLAYTEST-2026-12-14.md"
-LAST = "docs/reports/PLAYTEST-2026-12-14-LUTWIDGE.md"
+LUTWIDGE = "docs/reports/PLAYTEST-2026-12-14-LUTWIDGE.md"
+FOURTH = "docs/reports/PLAYTEST-2026-12-17.md"
 
 
 @lru_cache(None)
@@ -85,12 +86,12 @@ def reminders(topics):
 
 def check_queue():
     # Keep baseline IDs even if someone removes a finding and its queue row together.
-    counts = dict(W=58, D=20, P=6, V=9, U=6, A=20)
+    counts = dict(W=60, D=20, P=6, V=9, U=6, A=20)
     expected = {f"{prefix}{n}" if prefix == "A" else f"{prefix}{n:02d}"
                 for prefix, total in counts.items() for n in range(1, total + 1)}
     # Also pick up newly added findings directly from the source reports.
     expected.update(key for key, *_ in improvements())
-    for path in (FIRST, SECOND, LAST, PLAN, AUDIT):
+    for path in (FIRST, SECOND, LUTWIDGE, PLAN, AUDIT):
         for row in lines(path):
             found = re.match(r"(?:### |\| |\*\*)([WVPUD]\d{2,3}|A\d+)\b(?= ·|\.| \|)", row)
             if found and not (path == PLAN and row.startswith(f"| {found[1]} |")):
@@ -109,6 +110,10 @@ def check_queue():
         raise ValueError(f"{PLAN}: проверь очередь и источники {sorted(missing)}")
     for key in sorted(expected):
         list(select(key))
+    cases = [part.splitlines()[0] for n in range(52, 58) for part in select(f"W{n}")
+             if part.startswith(f"[{FOURTH}:")]
+    if len(cases) != 21 or len(set(cases)) != 21:
+        raise ValueError(f"{PLAN}: проверь привязки П4-01–21 к W52–57")
     return len(expected)
 
 
@@ -132,7 +137,7 @@ def startup():
     yield excerpt("PROGRESS.md", r"^# ", True)
     yield from open_tasks()
     decisions = excerpt("CLAUDE.md", r"## 9\. ", True)
-    for n in range(1, 18):
+    for n in range(1, 19):
         if not re.search(rf"^{n}\. ", decisions, re.M):
             raise ValueError(f"CLAUDE.md: проверь решение §9.{n}")
     yield decisions
@@ -146,8 +151,16 @@ def startup():
         yield from select(key)
     for keys, state, note, _ in followups():
         if state == "Очередь":
-            yield f"[{PLAN} · возврат к задачам]\nПервая проверка · {' '.join(keys)} — {note}"
+            yield f"[{PLAN} · возврат к задачам]\nПовторная проверка из очереди · {' '.join(keys)} — {note}"
             break
+
+
+def playtest_cases(row):
+    """Expand only the cases named by this W row, in the same order as ROADMAP."""
+    for first, last in re.findall(r"П4-(\d+)(?:–(\d+))?", row):
+        for number in range(int(first), int(last or first) + 1):
+            marker = rf"(?:### |\| |(?:- )?\*\*)П4-{number:02d}\b"
+            yield excerpt(FOURTH, marker, section=number <= 8 or number == 21)
 
 
 def select(key):
@@ -173,9 +186,12 @@ def select(key):
     elif number == 19:
         yield excerpt(SECOND, rf"\*\*{key} ·", True)
     elif number <= 44:
-        yield excerpt(LAST, rf"### {key} ·", True)
+        yield excerpt(LUTWIDGE, rf"### {key} ·", True)
     else:
-        yield excerpt(PLAN, rf"(?:###|\|) {key} ·", True)
+        row = excerpt(PLAN, rf"(?:###|\|) {key} ·", True)
+        yield row
+        if 52 <= number <= 57:
+            yield from playtest_cases(row)
     if number <= 19:
         # Keep follow-ups such as "W06–08" and "W15, W19" with the original report.
         for i, row in enumerate(lines(SECOND), 1):

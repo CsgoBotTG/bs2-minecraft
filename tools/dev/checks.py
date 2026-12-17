@@ -66,7 +66,7 @@ def suggest(paths):
         elif p in {"docs/design/interface.html", "docs/interface.html", "tools/dev/check-interface.py"}:
             commands.add("python3 tools/dev/check-interface.py")
         elif p.endswith(".md") or p in {".cursorrules", ".github/copilot-instructions.md"}:
-            commands.update(["python3 tools/dev/context.py --check", "Вручную сверить ссылки и команды."])
+            commands.update(["python3 tools/dev/context.py --check", "python3 tools/atlas/check_docs.py"])
         elif p in {"tools/dev/context.py", "tools/dev/test_context.py"}:
             commands.update(["python3 tools/dev/context.py --check", "python3 -B tools/dev/test_context.py"])
         elif p in {"tools/dev/checks.py", "tools/dev/test_checks.py"}:
@@ -75,12 +75,16 @@ def suggest(paths):
             commands.add("bash tools/dev/check-shot.sh")
         elif p in {"tools/dev/Pair.java", "tools/dev/pair.py"}:
             commands.add("Сверить Pair.java и pair.py, сценарии двух клиентов в tools/dev/PAIR.md.")
+        elif p.startswith("tools/atlas/"):
+            commands.add("python3 tools/atlas/check_docs.py")
+            if p.endswith(".mjs"):
+                commands.add("node --test tools/atlas/*.test.mjs")
         elif p.startswith(("tools/inspect/", "tools/lib/")) and p.endswith(".mjs"):
             commands.add("node --test tools/inspect/*.test.mjs")
         else:
             unknown.add(p)
     classes = {Path(p).stem for p in java}
-    if classes & {"DevShot", "DevShotDuel", "DevShotClient"} or "mod/build.gradle" in paths:
+    if classes & {"DevShot", "DevShotDuel", "DevShotClient", "Bs2Commands", "Catalog"} or "mod/build.gradle" in paths:
         commands.add("bash tools/dev/check-shot.sh")
     yield from sorted(commands)
     if java:

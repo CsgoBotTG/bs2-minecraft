@@ -12,11 +12,31 @@ class HandoffTest(unittest.TestCase):
         return patch.object(context, "lines", lambda path: changed if path == context.PLAN else original(path))
 
     def test_inventory(self):
-        self.assertGreaterEqual(context.check_queue(), 119)
+        self.assertGreaterEqual(context.check_queue(), 121)
         for key in ("A1", "A10", "A20", "W19", "W51", "D20", "P06", "V05", "U06"):
             self.assertIn(key, next(context.select(key)))
         self.assertIn("W06–08", "\n".join(context.select("W07")))
         self.assertIn("Статус A8 и A9", "\n".join(context.select("A9")))
+
+    def test_playtest_evidence_for_current_work(self):
+        blockers = "\n".join(context.select("W52"))
+        self.assertIn("9/e25", blockers)
+        self.assertIn("152/e2", blockers)
+        self.assertNotIn("П4-03", blockers)
+        decor = "\n".join(context.select("W55"))
+        for case in ("П4-13", "П4-19", "П4-20", "П4-21"):
+            self.assertIn(case, decor)
+        self.assertIn("StoryRunner.facing", decor)
+        self.assertNotIn("П4-14", decor)
+
+    def test_missing_case_or_whole_design_task(self):
+        with self.plan(lambda rows: [r.replace("П4-14–18", "П4-14–17") for r in rows]):
+            with self.assertRaisesRegex(ValueError, "П4"):
+                context.check_queue()
+        for key in ("W59", "W60"):
+            with self.plan(lambda rows: [r for r in rows if key not in r]):
+                with self.assertRaisesRegex(ValueError, key):
+                    context.check_queue()
 
     def test_summary_tracks_open_groups(self):
         summary = "\n".join(context.open_tasks())
@@ -52,8 +72,8 @@ class HandoffTest(unittest.TestCase):
             self.skipTest("Fewer than two pending groups")
         with self.plan(rotate):
             start = "\n".join(context.startup())
-            self.assertEqual(start.count("Первая проверка ·"), 1)
-            self.assertIn("Первая проверка · " + " ".join(pending[1]) + " —", start)
+            self.assertEqual(start.count("Повторная проверка из очереди ·"), 1)
+            self.assertIn("Повторная проверка из очереди · " + " ".join(pending[1]) + " —", start)
 
     def test_related_and_retired(self):
         self.assertTrue(any("A20" in x for x in context.reminders({"W51"})))

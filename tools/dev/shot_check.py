@@ -39,6 +39,21 @@ def number(text, minimum=1):
     raise ValueError(f"expected integer >= {minimum}, got {text!r}")
 
 
+def check_command(command, maps):
+    fields = command.split()
+    if len(fields) < 2 or fields[0] != "bs2":
+        return
+    if fields[1] in {"enemy", "enemies", "anim", "tune", "build", "reload", "eventcheck", "rubycheck", "effect"}:
+        raise ValueError(f"moved command: use bs2 dev {fields[1]}")
+    if fields[1] == "enter":
+        if len(fields) not in {3, 5}:
+            raise ValueError("expected bs2 enter MAP [X Y]")
+        map_id = number(fields[2])
+        if map_id > 999 or any(number(field, 0) > 999 for field in fields[3:]):
+            raise ValueError("expected bs2 enter MAP [X Y], MAP 1..999 and X Y 0..999")
+        maps.add(map_id)
+
+
 def check_step(step, maps):
     verb, _, value = step.partition(" ")
     value = value.lstrip(" ")
@@ -81,7 +96,9 @@ def check_step(step, maps):
     elif verb == "travel":
         if value not in {"up", "down", "go", "cancel"}:
             raise ValueError("unknown travel key")
-    elif verb not in {"cmd", "menu", "key", "name"}:
+    elif verb == "cmd":
+        check_command(value, maps)
+    elif verb not in {"menu", "key", "name"}:
         raise ValueError("unknown action")
     return 0
 
@@ -110,6 +127,8 @@ def preflight(start, *options):
     deadline = max(230, number(props.get("shotSideTick", "200")) + 30)
     if props.get("shotCmd") and number(props.get("shotCmdTick", "2")) > deadline:
         raise ValueError(f"shotCmdTick after closing tick {deadline}")
+    for command in props.get("shotCmd", "").split(";"):
+        check_command(command, maps)
     # DevShotClient.play runs once per tick. Conditional waits may take longer.
     if "shotPlay" in props:
         steps = props["shotPlay"].rstrip(";").split(";")

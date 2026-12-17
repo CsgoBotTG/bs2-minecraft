@@ -38,6 +38,7 @@ class ChecksTest(unittest.TestCase):
     def test_docs_and_tools(self):
         lines = "\n".join(checks.suggest({"README.md", "tools/dev/check-opening.sh", "new file"}))
         self.assertIn("context.py --check", lines)
+        self.assertIn("tools/atlas/check_docs.py", lines)
         self.assertIn("check-shot.sh", lines)
         self.assertIn("new file", lines)
         self.assertNotIn("gradlew", lines)
