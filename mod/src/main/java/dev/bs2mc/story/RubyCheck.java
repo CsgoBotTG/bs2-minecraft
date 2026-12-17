@@ -5,7 +5,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * A developer's check (/bs2 rubycheck): every Ruby line (355 + 655) of every map's events and every common event, run
+ * A developer's check (/bs2 dev rubycheck): every Ruby line (355 + 655) of every map's events and every common event, run
  * dry through {@link Ruby}; what it does not know is counted (numbers made N) - the list of what is left to port.
  */
 public final class RubyCheck {

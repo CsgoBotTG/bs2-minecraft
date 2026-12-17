@@ -7,7 +7,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.IntConsumer;
 import java.util.regex.Pattern;
-import net.minecraft.network.chat.Component;
 
 /** A single event's shop, owned by its initiating player. Only the server knows the offers behind a row. */
 final class Shop {
@@ -78,7 +77,10 @@ final class Shop {
     private Menus.View<Choice> view;
     private Choice back;
 
-    Shop(List<int[]> commands, boolean purchaseOnly, StoryState bag) {
+    private final MenuText ui;
+
+    Shop(List<int[]> commands, boolean purchaseOnly, StoryState bag, MenuText ui) {
+        this.ui = ui;
         this.purchaseOnly = purchaseOnly;
         this.compose = bag.sw(COMPOSE);
         for (int[] g : commands) {
@@ -87,8 +89,8 @@ final class Shop {
         }
     }
 
-    private static String text(String key, Object... args) {
-        return Component.translatable("screen.bs2mc." + key, args).getString();
+    private String text(String key, Object... args) {
+        return ui.get("screen.bs2mc." + key, args);
     }
 
     /** Rows and actions must stay in lockstep. Disabled rows have no underlying action. */
@@ -111,7 +113,7 @@ final class Shop {
         if (cancel.mode != Mode.CLOSE) panel.add(text("trade_back"), "", "", cancel);
         else panel.add(text("trade_exit"), "", "", EXIT);
         view = Menus.View.create(window, panel.actions);
-        return new MenuPayload(view.token(), title, Component.translatable("hud.bs2mc.hero_souls", souls).getString(), panel.rows);
+        return new MenuPayload(view.token(), title, ui.get("hud.bs2mc.hero_souls", souls), panel.rows);
     }
 
     MenuPayload open(StoryState bag, Hero.Data hero, boolean personal) {
@@ -148,7 +150,7 @@ final class Shop {
         for (Offer offer : offers.subList(start, end)) {
             RObject o = Hero.dbItem(offer.kind, offer.id);
             String about = !sell && offer.kind != 'i'
-                    ? Menus.Act.putOn(hero, offer.kind, offer.id, o).preview(hero, ps, o) : Menus.description(o);
+                    ? Menus.Act.putOn(hero, offer.kind, offer.id, o).preview(hero, ps, o, ui) : Menus.description(o);
             int owned = bag.count(offer.kind, offer.id);
             int max = offer.limit(bag, hero.gold(), personal, sell);
             if (sell && offer.price <= 0) about = text("trade_unsellable");

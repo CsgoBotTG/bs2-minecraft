@@ -288,7 +288,7 @@ public final class Interpreter {
     private int numberMin = 0, numberMax = -1;   // its range, as the game's script set_number_range sets it (-1: by digits)
     private int answer;
     private int skipped;
-    /** What was passed over, by kind ("cmd 283", "if 6" a condition's type, "var 3/4" game data): for /bs2 eventcheck. */
+    /** What was passed over, by kind ("cmd 283", "if 6" a condition's type, "var 3/4" game data): for /bs2 dev eventcheck. */
     private final java.util.Map<String, Integer> skippedKinds = new java.util.TreeMap<>();
 
     private void skip(String kind) {

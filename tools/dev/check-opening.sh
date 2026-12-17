@@ -69,6 +69,10 @@ require_value() {
   fi
 }
 
+# Keep saved logs untouched. Assertions also accept pre-localization command output.
+normalized=$(mktemp)
+trap 'rm -f -- "$normalized"' EXIT
+
 run_stage() {
   log="$logs/$1.log"
   shift
@@ -79,6 +83,13 @@ run_stage() {
   else
     python3 "$here/shot_check.py" --logs "$log"
   fi
+  sed -E '
+    s/\[CHAT\] V([0-9]+)  .* = (-?[0-9]+)$/[CHAT] variable \1 = \2/
+    s/\[CHAT\] S([0-9]+)  .* = (on|off)$/[CHAT] switch \1 = \2/
+    s/\[CHAT\] .* \(item ([0-9]+)\) · (shared bag|в общей сумке) [0-9]+ → ([0-9]+) \((max|предел) 99\)$/[CHAT] BS2: item \1 x\3/
+    s/\[CHAT\] Герой: актёр ([0-9]+), ур. ([0-9]+) \(опыт ([0-9]+)\), души ([0-9]+);/[CHAT] Hero: actor \1, Lv \2 (EXP \3), souls \4;/
+  ' "$log" > "$normalized"
+  log=$normalized
 }
 
 if [[ $resume == swing ]]; then
@@ -571,7 +582,7 @@ if [[ $resume == room-fast ]]; then
   play+=";$unlock_play;cmd ${unlock_cmd//;/;cmd };wait 30;stop"
   run_stage room -1 -PshotSideTick=1150 "-PshotPlay=$play"
   parts=$(mktemp -d)
-  trap 'rm -f -- "$parts/door.log" "$parts/search.log" "$parts/unlock.log"; rmdir -- "$parts"' EXIT
+  trap 'rm -f -- "$normalized" "$parts/door.log" "$parts/search.log" "$parts/unlock.log"; rmdir -- "$parts"' EXIT
   awk -v dir="$parts" '
     BEGIN {split("door search unlock", name, " ")}
     /devShot: action [0-9]+\/[0-9]+ map at tick [0-9]+ map 1 cell / {

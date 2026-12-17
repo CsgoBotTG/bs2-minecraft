@@ -6,7 +6,7 @@ import java.util.Map;
 import java.util.TreeMap;
 
 /**
- * A developer's check (/bs2 eventcheck): every page of every event of the given maps (and every common event) run
+ * A developer's check (/bs2 dev eventcheck): every page of every event of the given maps (and every common event) run
  * through the interpreter on a scratch story state - messages answered with the first choice, battles won at once,
  * transfers and the world left alone - to find what breaks on the game's real data: an exception, a page that never
  * ends, commands passed over (not ported). Nothing of the real story changes.

@@ -4,7 +4,6 @@ import dev.bs2mc.data.RObject;
 import dev.bs2mc.net.MenuPayload;
 import dev.bs2mc.story.GameScripts;
 import dev.bs2mc.story.StoryState;
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
@@ -112,9 +111,10 @@ public final class Synthesis {
             String right = s.count(r.kind, r.id) > 0 ? "(" + s.count(r.kind, r.id) + ")" : "";
             e.add(new MenuPayload.Entry(o.s("name"), need + (r.price > 0 ? "; " + r.price : ""), right, canMake(p, s, r), false));
         }
-        if (e.isEmpty()) e.add(new MenuPayload.Entry(Component.translatable("screen.bs2mc.synth_none").getString(), "", "", false, false));
-        PacketDistributor.sendToPlayer(p, new MenuPayload("synth", Component.translatable("screen.bs2mc.synth").getString(),
-                Component.translatable("hud.bs2mc.hero_souls", Hero.of(p).gold()).getString(), e));
+        var ui = MenuText.forPlayer(p);
+        if (e.isEmpty()) e.add(new MenuPayload.Entry(ui.get("screen.bs2mc.synth_none"), "", "", false, false));
+        PacketDistributor.sendToPlayer(p, new MenuPayload("synth", ui.get("screen.bs2mc.synth"),
+                ui.get("hud.bs2mc.hero_souls", Hero.of(p).gold()), e));
     }
 
     /** A pick on the screen: index of the recipe, or below 0 to close. */

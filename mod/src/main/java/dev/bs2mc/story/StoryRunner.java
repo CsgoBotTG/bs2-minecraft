@@ -1064,7 +1064,7 @@ public final class StoryRunner {
     /** Sounds of animations still to come: {tick, the SE}. */
     private static final List<Object[]> animationSounds = new java.util.ArrayList<>();
 
-    /** /bs2 anim: an animation on the player (event -1) or on an event of the party's map. */
+    /** /bs2 dev anim: an animation on the player (event -1) or on an event of the party's map. */
     public static int debugAnimation(MinecraftServer server, int animationId, int event) {
         return animation(server, event, animationId, partyMap(server), Math.max(event, 0));
     }

@@ -581,6 +581,16 @@ public final class Hero extends SavedData {
         return l != null && id > 0 && id < l.size() && l.get(id) instanceof RObject o ? o : null;
     }
 
+    /** Snapshot of named records for command completion. */
+    public static java.util.Map<Integer, String> itemNames(char kind) {
+        Db.load();
+        List<?> rows = kind == 'w' ? Db.weapons : kind == 'a' ? Db.armors : Db.items;
+        var names = new java.util.LinkedHashMap<Integer, String>();
+        if (rows != null) for (int id = 1; id < rows.size(); id++)
+            if (rows.get(id) instanceof RObject o && !o.s("name").isBlank()) names.put(id, o.s("name"));
+        return names;
+    }
+
     /** For a fresh database (config changed): read again. */
     public static synchronized void reload() {
         Db.loaded = false;

@@ -177,6 +177,16 @@ for change in '/action 40/d' '/event 9 (repeat)/d' 's/x1/x2/' '/item 68 x1/d; /i
   sed "$change" baseline >room.log
   if verify_room; then echo "Accepted broken room log: $change" >&2; exit 1; fi
 done
+sed -E '
+  s/variable ([0-9]+) =/V\1  СЕН (пороги 70, 30, 0) =/
+  s/switch ([0-9]+) =/S\1  Flag =/
+  s/BS2: item 68 x1/Key (item 68) · shared bag 1 → 1 (max 99)/
+  s/BS2: item 68 x0/Ключ (item 68) · в общей сумке 0 → 0 (предел 99)/
+  s/Hero: actor 3, Lv 1 \(EXP 0\), souls 1000;/Герой: актёр 3, ур. 1 (опыт 0), души 1000;/
+' baseline >room.log
+verify_room || { cat result; exit 1; }
+sed -i 's/→ 1 /→ 2 /' room.log
+if verify_room; then echo 'Accepted wrong localized item count' >&2; exit 1; fi
 echo 'Room log checks passed'
 
 # Missing, duplicated and misplaced escape markers must fail without a client.

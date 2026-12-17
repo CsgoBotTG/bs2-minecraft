@@ -78,7 +78,7 @@ public final class Ruby {
         }
     }
 
-    /** As {@link #eval}, but what it cannot work out throws (for /bs2 rubycheck). */
+    /** As {@link #eval}, but what it cannot work out throws (for /bs2 dev rubycheck). */
     static Object evalStrict(String code, World w) {
         Ruby r = new Ruby(w, s -> {});
         r.toks = lex(code);

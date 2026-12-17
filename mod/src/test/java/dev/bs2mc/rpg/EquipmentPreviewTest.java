@@ -16,8 +16,8 @@ class EquipmentPreviewTest {
     void showsOnlyChangedTotalsInDatabaseOrder() {
         int[] before = {300, 30, 2, 4, 6, 8, 10, 12};
         int[] after = {300, 33, 2, 4, 0, 9, 10, 2};
-        assertEquals("MP 30 → 33  MAT 6 → 0  MDF 8 → 9  LUK 12 → 2", Menus.changes(before, after));
-        assertFalse(Menus.changes(before, before).isBlank());
+        assertEquals("MP 30 → 33  MAT 6 → 0  MDF 8 → 9  LUK 12 → 2", Menus.changes(before, after, MenuText.EN));
+        assertFalse(Menus.changes(before, before, MenuText.EN).isBlank());
     }
 
     @Test
@@ -52,18 +52,18 @@ class EquipmentPreviewTest {
         int[] saved = hero.equips.clone();
         var sword = Hero.dbItem('w', 255);
         var on = Menus.Act.putOn(hero, 'w', 255, sword);
-        String preview = on.preview(hero, before, sword);
+        String preview = on.preview(hero, before, sword, MenuText.EN);
         assertEquals("ATK 45 → 33  AGI 45 → 40", preview.lines().findFirst().orElseThrow());
         assertEquals(sword.s("description").replace("\r", "").replace('\n', ' '), preview.split("\n", 2)[1]);
         var off = new Menus.Act(hero, 0, 0);
-        assertTrue(off.preview(hero, before, Hero.dbItem('w', 222)).startsWith("ATK 45 → 26  AGI 45 → 40\n"));
+        assertTrue(off.preview(hero, before, Hero.dbItem('w', 222), MenuText.EN).startsWith("ATK 45 → 26  AGI 45 → 40\n"));
         assertArrayEquals(saved, hero.equips);
 
         StoryState bag = new StoryState();
         bag.add('w', 255, 1);
         assertTrue(on.exchange(bag, hero, id -> hero.equips[on.slot()] = id));
         assertEquals(65, hero.equip(1));
-        assertEquals(Menus.changes(before, Hero.params(hero, hero.equips)), preview.lines().findFirst().orElseThrow());
+        assertEquals(Menus.changes(before, Hero.params(hero, hero.equips), MenuText.EN), preview.lines().findFirst().orElseThrow());
     }
 
     @Test
@@ -76,7 +76,7 @@ class EquipmentPreviewTest {
         int[] before = Hero.params(hero, hero.equips);
         var ring = Hero.dbItem('a', 94); // +50 DEF
         var on = Menus.Act.putOn(hero, 'a', 94, ring);
-        assertTrue(on.preview(hero, before, ring).lines().findFirst().orElseThrow()
+        assertTrue(on.preview(hero, before, ring, MenuText.EN).lines().findFirst().orElseThrow()
                 .endsWith("  ATK 95 → 45  DEF 10 → 60"));
         assertEquals(91, hero.equip(4));
     }
@@ -90,7 +90,7 @@ class EquipmentPreviewTest {
         hero.partner = 1;    // Nod, HP x1.1
         int[] before = Hero.params(hero, hero.equips);
         var off = new Menus.Act(hero, 7, 0);
-        String preview = off.preview(hero, before, Hero.dbItem('a', 104));
+        String preview = off.preview(hero, before, Hero.dbItem('a', 104), MenuText.EN);
         assertEquals("HP 1699 → 599  MP 200 → 100  ATK 145 → 95  DEF 60 → 10  MAT 60 → 10  MDF 60 → 10  AGI 95 → 45  LUK 60 → 10",
                 preview.lines().findFirst().orElseThrow());
         assertEquals(104, hero.equip(7));

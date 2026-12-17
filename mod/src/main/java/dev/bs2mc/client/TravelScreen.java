@@ -24,7 +24,7 @@ public class TravelScreen extends ScaledMenu {
     private int left, split, lastX = -1, lastY = -1;
 
     public TravelScreen(List<TravelPayload.Entry> entries) {
-        super(Component.literal("BS2 travel"));
+        super(Component.translatable("screen.bs2mc.travel"));
         this.entries = entries;
     }
 

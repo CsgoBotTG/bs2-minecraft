@@ -79,7 +79,7 @@ public final class GameAudio {
     public static void load(Consumer<Pack> out) {
         GameFiles files = Bs2Game.files();
         if (files == null) return;
-        PackLocationInfo info = new PackLocationInfo("bs2mc_game_audio", Component.literal("BLACK SOULS II music and sounds"), PackSource.BUILT_IN, Optional.empty());
+        PackLocationInfo info = new PackLocationInfo("bs2mc_game_audio", Component.translatable("pack.bs2mc.audio"), PackSource.BUILT_IN, Optional.empty());
         Pack.ResourcesSupplier supplier = new Pack.ResourcesSupplier() {
             @Override
             public PackResources openPrimary(PackLocationInfo location) {

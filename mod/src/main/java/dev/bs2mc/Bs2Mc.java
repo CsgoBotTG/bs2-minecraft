@@ -84,7 +84,7 @@ public class Bs2Mc {
             p -> p.mapColor(MapColor.PODZOL).strength(-1.0F, 3600000.0F)    // unbreakable, like bedrock (adventure world)
                     .sound(SoundType.WOOD).lightLevel(state -> state.getValue(dev.bs2mc.block.BonfireBlock.LIT) ? 15 : 6).noOcclusion());
     public static final DeferredItem<BlockItem> BONFIRE_ITEM = ITEMS.registerSimpleBlockItem("bonfire", BONFIRE);
-    /** A block of a map built from the game (/bs2 build): its look comes from the player's copy of the game. */
+    /** A block of a map built from the game (/bs2 dev build): its look comes from the player's copy of the game. */
     public static final DeferredBlock<dev.bs2mc.block.TileBlock> TILE = BLOCKS.registerBlock("tile", dev.bs2mc.block.TileBlock::new,
             p -> p.mapColor(MapColor.STONE).strength(1.5F, 6.0F).sound(SoundType.STONE));
     /** A picture standing on a map (a tree, a stump): solid only over cells the game does not let one into, drawn by {@code client.TileModel}. */

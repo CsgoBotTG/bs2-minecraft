@@ -63,6 +63,9 @@ public final class Bs2McGameTests {
     private static final DeferredRegister<Consumer<GameTestHelper>> FUNCTIONS =
             DeferredRegister.create(Registries.TEST_FUNCTION, Bs2Mc.MODID);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> COMMANDS =
+            FUNCTIONS.register("command_catalog", () -> Bs2McGameTests::commandCatalog);
+
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> PARTY_WIPE =
             FUNCTIONS.register("party_wipe_reload", () -> Bs2McGameTests::partyWipeReload);
 
@@ -216,6 +219,9 @@ public final class Bs2McGameTests {
         event.registerTest(id("execution_spares_the_healthy"), new FunctionGameTestInstance(EXECUTION.getKey(),
                 new TestData<>(aloneExecution, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
         if (Bs2Game.files() != null) {
+            if (net.neoforged.neoforge.server.loading.ServerModLoader.isGameTestServer())
+                event.registerTest(id("command_catalog"), new FunctionGameTestInstance(COMMANDS.getKey(),
+                        new TestData<>(event.registerEnvironment(id("alone_commands")), Identifier.withDefaultNamespace("empty"), 40, 0, true)));
             // A real party transfer affects every connected player. Never register it for /test in a dev world.
             if (net.neoforged.neoforge.server.loading.ServerModLoader.isGameTestServer())
                 event.registerTest(id("party_wipe_reload"), new FunctionGameTestInstance(PARTY_WIPE.getKey(),
@@ -447,6 +453,37 @@ public final class Bs2McGameTests {
         helper.assertTrue(enemy.save(out), "field enemy no longer persistent");
         enemy.onStoryDeath(() -> {});
         helper.assertFalse(enemy.save(out), "story enemy leaked into chunk data");
+        helper.succeed();
+    }
+
+    private static void commandCatalog(GameTestHelper helper) {
+        var server = helper.getLevel().getServer();
+        var source = server.createCommandSourceStack().withSuppressedOutput();
+        var state = StoryState.get(server);
+        var dispatcher = server.getCommands().getDispatcher();
+        int oldSen = state.var(38);
+        int oldCount = state.count('i', 26);
+        try {
+            var matches = dispatcher.getCompletionSuggestions(dispatcher.parse("bs2 var сен", source)).join().getList();
+            helper.assertTrue(matches.stream().anyMatch(s -> s.getText().equals("38") && s.getTooltip() != null),
+                    "SEN missing from localized completion");
+            server.getCommands().performPrefixedCommand(source, "bs2 sen 30");
+            helper.assertTrue(state.var(38) == 30 && state.sw(15) && !state.sw(14), "SEN alias missed thresholds");
+            server.getCommands().performPrefixedCommand(source, "bs2 var 38 -1");
+            helper.assertTrue(state.var(38) == -1 && state.sw(14), "numeric var failed");
+            state.add('i', 26, -oldCount);
+            server.getCommands().performPrefixedCommand(source, "bs2 find item 26");
+            helper.assertTrue(state.count('i', 26) == 0, "search modified bag");
+            server.getCommands().performPrefixedCommand(source, "bs2 give item 26 5");
+            helper.assertTrue(state.count('i', 26) == 5, "grant failed");
+            server.getCommands().performPrefixedCommand(source, "bs2 item 26 -2");
+            helper.assertTrue(state.count('i', 26) == 3, "legacy command failed");
+            server.getCommands().performPrefixedCommand(source, "bs2 give item 9999");
+            helper.assertTrue(state.count('i', 9999) == 0, "invalid item created");
+        } finally {
+            state.setVar(38, oldSen);
+            state.add('i', 26, oldCount - state.count('i', 26));
+        }
         helper.succeed();
     }
 

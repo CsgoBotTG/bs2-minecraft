@@ -33,7 +33,7 @@ class ShopTest implements Interpreter.Host {
     }
 
     @Override public BooleanSupplier shop(List<int[]> commands, boolean purchaseOnly) {
-        shop = new Shop(commands, purchaseOnly, bag);
+        shop = new Shop(commands, purchaseOnly, bag, MenuText.EN);
         menu = shop.open(bag, hero, personal);
         return () -> menu.entries().isEmpty();
     }

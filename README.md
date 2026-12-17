@@ -54,5 +54,5 @@ cd mod
 - Настройка `hideAdultScenes` в `config\bs2mc-client.toml` — личное скрытие 18+ сцен.
 
 ## Команды
-`/bs2 newgame`, `/bs2 enter <карта>`, `/bs2 hero`, `/bs2 menu`, `/bs2 souls <n>`, `/bs2 switch <id> [on|off]`,
-`/bs2 var <id> [n]`, `/bs2 build <карта>`.
+
+`/bs2` — памятка, `/bs2 help` — управление. [Язык, поиск предметов, выдача и переменные](docs/play/run-guide.md#язык-и-команды).

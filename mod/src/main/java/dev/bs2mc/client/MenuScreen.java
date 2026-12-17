@@ -69,7 +69,7 @@ public class MenuScreen extends ScaledMenu {
     }
 
     public MenuScreen(MenuPayload menu) {
-        super(Component.literal("BS2 menu"));
+        super(Component.translatable("screen.bs2mc.hero"));
         show(menu);
     }
 

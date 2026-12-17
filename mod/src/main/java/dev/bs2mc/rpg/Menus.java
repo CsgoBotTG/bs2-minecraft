@@ -40,11 +40,11 @@ public final class Menus {
         }
 
         /** Window_EquipItem#update_help: change just this slot on a copy, then compare the hero's totals. */
-        String preview(Hero.Data d, int[] before, RObject o) {
+        String preview(Hero.Data d, int[] before, RObject o, MenuText ui) {
             int[] projected = d.equips().clone();
             projected[slot] = id;
-            String delta = changes(before, Hero.params(d, projected));
-            if (id != 0 && slot >= 4) delta = slotName(slot) + "  " + delta;
+            String delta = changes(before, Hero.params(d, projected), ui);
+            if (id != 0 && slot >= 4) delta = slotName(ui, slot) + "  " + delta;
             return delta + "\n" + description(o);
         }
 
@@ -89,7 +89,7 @@ public final class Menus {
     /** Hold 302 until this player's entire shop closes, including nested quantity and list screens. */
     public static BooleanSupplier openShop(ServerPlayer p, List<int[]> goods, boolean purchaseOnly, BooleanSupplier active) {
         StoryState bag = StoryState.get(p.level().getServer());
-        Shop shop = new Shop(goods, purchaseOnly, bag);
+        Shop shop = new Shop(goods, purchaseOnly, bag, MenuText.forPlayer(p));
         Session session = new Session(shop, active);
         UUID id = p.getUUID();
         SHOPS.put(id, session);
@@ -118,9 +118,9 @@ public final class Menus {
 
     private static final String[] SLOTS = {"slot.bs2mc.weapon", "slot.bs2mc.shield", "slot.bs2mc.head", "slot.bs2mc.body"};
 
-    private static String slotName(int slot) {
-        return slot >= 4 ? Component.translatable("slot.bs2mc.accessory", slot - 3).getString()
-                : Component.translatable(SLOTS[slot]).getString();
+    private static String slotName(MenuText ui, int slot) {
+        return slot >= 4 ? ui.get("slot.bs2mc.accessory", slot - 3)
+                : ui.get(SLOTS[slot]);
     }
 
     private static boolean menusAllowed(ServerPlayer p) {
@@ -162,6 +162,7 @@ public final class Menus {
     }
 
     private static void openCombatItems(ServerPlayer p) {
+        var ui = MenuText.forPlayer(p);
         StoryState bag = StoryState.get(p.level().getServer());
         List<MenuPayload.Entry> entries = new ArrayList<>();
         List<Act> actions = new ArrayList<>();
@@ -176,12 +177,12 @@ public final class Menus {
             actions.add(usable ? new Act("use", id) : null);
         }
         if (entries.isEmpty()) {
-            entries.add(header("screen.bs2mc.no_combat_items"));
+            entries.add(header(ui, "screen.bs2mc.no_combat_items"));
             actions.add(null);
         }
         var view = View.create("combat_items", actions);
         HERO.put(p.getUUID(), view);
-        String title = Component.translatable("screen.bs2mc.combat_items").getString();
+        String title = ui.get("screen.bs2mc.combat_items");
         PacketDistributor.sendToPlayer(p, new MenuPayload(view.token(), title, "", entries));
     }
 
@@ -205,29 +206,30 @@ public final class Menus {
     }
 
     private static void openHero(ServerPlayer p, int filter) {
+        var ui = MenuText.forPlayer(p);
         if (!heroAllowed(p)) return;
         StoryState s = StoryState.get(p.level().getServer());
         Hero.Data d = Hero.of(p);
         int[] ps = Hero.params(p);
         List<MenuPayload.Entry> e = new ArrayList<>();
         List<Act> acts = new ArrayList<>();
-        e.add(header("screen.bs2mc.equipment")); acts.add(null);
+        e.add(header(ui, "screen.bs2mc.equipment")); acts.add(null);
         for (int k = 0; k < Hero.SLOTS; k++) {
             RObject o = Hero.dbItem(k == 0 ? 'w' : 'a', d.equip(k));
-            e.add(new MenuPayload.Entry(slotName(k) + ": " + (o == null ? "—" : o.s("name")),
+            e.add(new MenuPayload.Entry(slotName(ui, k) + ": " + (o == null ? "—" : o.s("name")),
                     o == null ? "" : description(o), k == filter ? "▶" : "", true, false, o == null ? 0 : o.i("icon_index")));
             acts.add(new Act("slot", k == filter ? -1 : k));
         }
         if (filter >= 0) {
             char kind = filter == 0 ? 'w' : 'a';
-            e.add(new MenuPayload.Entry(slotName(filter), "", "", false, true));
+            e.add(new MenuPayload.Entry(slotName(ui, filter), "", "", false, true));
             acts.add(null);
             for (int id : s.owned(kind)) {
                 RObject o = Hero.dbItem(kind, id);
                 if (o == null || !fitsSlot(filter, kind, o.i("etype_id"))) continue;
                 Act on = new Act(d, filter, id);
                 boolean enabled = on.canEquip(s, d);
-                e.add(new MenuPayload.Entry(o.s("name"), on.preview(d, ps, o), "×" + s.count(kind, id),
+                e.add(new MenuPayload.Entry(o.s("name"), on.preview(d, ps, o, ui), "×" + s.count(kind, id),
                         enabled, false, o.i("icon_index")));
                 acts.add(enabled ? on : null);
             }
@@ -235,21 +237,21 @@ public final class Menus {
             if (old != null) {
                 Act off = new Act(d, filter, 0);
                 boolean enabled = off.canEquip(s, d);
-                e.add(new MenuPayload.Entry(Component.translatable("screen.bs2mc.unequip").getString(),
-                        off.preview(d, ps, old), "", enabled, false));
+                e.add(new MenuPayload.Entry(ui.get("screen.bs2mc.unequip"),
+                        off.preview(d, ps, old, ui), "", enabled, false));
                 acts.add(enabled ? off : null);
             }
-            e.add(new MenuPayload.Entry(Component.translatable("screen.bs2mc.bag").getString(), "", "", true, false));
+            e.add(new MenuPayload.Entry(ui.get("screen.bs2mc.bag"), "", "", true, false));
             acts.add(new Act("slot", -1));
         } else {
             bag(p, s, d, e, acts);
         }
         var view = View.create("hero", acts);
         HERO.put(p.getUUID(), view);
-        String footer = Component.translatable("screen.bs2mc.hero_line", d.level(), Hero.hp(p), ps[0], ps[2], ps[3], ps[6], d.gold()).getString()
+        String footer = ui.get("screen.bs2mc.hero_line", d.level(), Hero.hp(p), ps[0], ps[2], ps[3], ps[6], d.gold())
                 + "   SEN " + s.var(38);
-        String title = Component.translatable("screen.bs2mc.hero").getString() + "   ·   "
-                + Component.translatable("screen.bs2mc.covenant").getString() + "  "
+        String title = ui.get("screen.bs2mc.hero") + "   ·   "
+                + ui.get("screen.bs2mc.covenant") + "  "
                 + (d.partner() > 0 ? Hero.spiritName(d.partner()) : "—");
         PacketDistributor.sendToPlayer(p, new MenuPayload(view.token(), title, footer, e));
     }
@@ -263,7 +265,8 @@ public final class Menus {
     }
 
     private static void bag(ServerPlayer p, StoryState s, Hero.Data d, List<MenuPayload.Entry> e, List<Act> acts) {
-        e.add(header("screen.bs2mc.items")); acts.add(null);
+        var ui = MenuText.forPlayer(p);
+        e.add(header(ui, "screen.bs2mc.items")); acts.add(null);
         flask(p, e, acts);
         for (int id : s.owned('i')) {
             if (id == 1) continue;
@@ -273,7 +276,7 @@ public final class Menus {
             e.add(new MenuPayload.Entry(o.s("name"), description(o), "×" + s.count('i', id), usable, false, o.i("icon_index"), Shortcuts.code('i', id)));
             acts.add(new Act("use", id));
         }
-        e.add(new MenuPayload.Entry(Component.translatable("screen.bs2mc.magic").getString(), "", "magic", false, true));
+        e.add(new MenuPayload.Entry(ui.get("screen.bs2mc.magic"), "", "magic", false, true));
         acts.add(null);
         for (int id : Skills.known(p)) {
             RObject magic = Skills.raw(id);
@@ -282,31 +285,31 @@ public final class Menus {
                     true, false, magic.i("icon_index"), Shortcuts.code('m', id)));
             acts.add(new Act("magic", id));
         }
-        e.add(header("screen.bs2mc.equipment")); acts.add(null);
+        e.add(header(ui, "screen.bs2mc.equipment")); acts.add(null);
         for (char kind : new char[]{'w', 'a'}) for (int id : s.owned(kind)) {
             RObject gear = Hero.dbItem(kind, id);
             if (gear == null) continue;
             Act equip = Act.putOn(d, kind, id, gear);
-            e.add(new MenuPayload.Entry(gear.s("name"), equip.preview(d, Hero.params(p), gear),
+            e.add(new MenuPayload.Entry(gear.s("name"), equip.preview(d, Hero.params(p), gear, ui),
                     "×" + s.count(kind, id), true, false, gear.i("icon_index"), Shortcuts.code(kind, id)));
             acts.add(new Act("slot", equip.slot));
         }
         List<Integer> spirits = s.owned('s');
         if (!spirits.isEmpty()) {                            // the covenant: whom this hero is pledged to (each their own)
-            e.add(header("screen.bs2mc.covenant")); acts.add(null);
+            e.add(header(ui, "screen.bs2mc.covenant")); acts.add(null);
             for (int n : spirits) {
                 String name = Hero.spiritName(n);
                 if (name.isEmpty()) continue;
                 boolean mine = d.partner() == n;
-                e.add(new MenuPayload.Entry((mine ? "▶ " : "") + name, Component.translatable(mine ? "screen.bs2mc.covenant_off" : "screen.bs2mc.covenant_on").getString(),
+                e.add(new MenuPayload.Entry((mine ? "▶ " : "") + name, ui.get(mine ? "screen.bs2mc.covenant_off" : "screen.bs2mc.covenant_on"),
                         "", true, false));
                 acts.add(new Act("pledge", n));
             }
         }
     }
 
-    private static MenuPayload.Entry header(String key) {
-        return new MenuPayload.Entry(Component.translatable(key).getString(), "", "", false, true);
+    private static MenuPayload.Entry header(MenuText ui, String key) {
+        return new MenuPayload.Entry(ui.get(key), "", "", false, true);
     }
 
     private static void heroPick(ServerPlayer p, String kind, int index) {
@@ -497,11 +500,11 @@ public final class Menus {
 
     private static final String[] PARAMS = {"HP", "MP", "ATK", "DEF", "MAT", "MDF", "AGI", "LUK"};
 
-    static String changes(int[] before, int[] after) {
+    static String changes(int[] before, int[] after, MenuText ui) {
         StringJoiner line = new StringJoiner("  ");
         for (int i = 0; i < PARAMS.length; i++)
             if (before[i] != after[i]) line.add(PARAMS[i] + " " + before[i] + " → " + after[i]);
-        return line.length() == 0 ? Component.translatable("screen.bs2mc.stats_unchanged").getString() : line.toString();
+        return line.length() == 0 ? ui.get("screen.bs2mc.stats_unchanged") : line.toString();
     }
 
     // ---- picks from the client -------------------------------------------------------------------------------------

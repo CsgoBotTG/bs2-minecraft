@@ -236,16 +236,13 @@ public final class Skills {
         return p.isAlive() && !p.isSpectator() && !PartyDeath.ghost(p) && !PartyDeath.downed(p);
     }
 
-    private static String text(String key) {
-        return Component.translatable("screen.bs2mc.skills_" + key).getString();
-    }
-
     public static void open(ServerPlayer p) {
         if (canAct(p)) send(p, available(p), null);
     }
 
     /** Null draft means normal casting. An editor only becomes persistent on Save or Default. */
     private static void send(ServerPlayer p, List<Integer> available, List<Integer> draft) {
+        var ui = MenuText.forPlayer(p);
         boolean edit = draft != null;
         var data = p.getPersistentData();
         List<Integer> arts = arts(Hero.of(p), available);
@@ -253,13 +250,13 @@ public final class Skills {
         List<MenuPayload.Entry> rows = new ArrayList<>();
         List<Integer> actions = new ArrayList<>();
         if (edit) {
-            rows.add(new MenuPayload.Entry(text("save"), text("edit_help"), Integer.toString(order.size()), !order.isEmpty(), false));
+            rows.add(new MenuPayload.Entry(ui.get("screen.bs2mc.skills_save"), ui.get("screen.bs2mc.skills_edit_help"), Integer.toString(order.size()), !order.isEmpty(), false));
             actions.add(order.isEmpty() ? null : SAVE);
-            rows.add(new MenuPayload.Entry(text("auto"), text("auto_help"), "", true, false));
+            rows.add(new MenuPayload.Entry(ui.get("screen.bs2mc.skills_auto"), ui.get("screen.bs2mc.skills_auto_help"), "", true, false));
             actions.add(AUTO);
         } else {
-            rows.add(new MenuPayload.Entry(text("edit"), text("edit_help"),
-                    SkillOrder.custom(data) ? Integer.toString(order.size()) : text("all"), true, false));
+            rows.add(new MenuPayload.Entry(ui.get("screen.bs2mc.skills_edit"), ui.get("screen.bs2mc.skills_edit_help"),
+                    SkillOrder.custom(data) ? Integer.toString(order.size()) : ui.get("screen.bs2mc.skills_all"), true, false));
             actions.add(EDIT);
         }
         int mp = Hero.mp(p);
@@ -274,7 +271,7 @@ public final class Skills {
                     + (armed != null && armed.skill == id ? "  ⚔" : "");
             RObject source = grant(Hero.of(p), id);
             String about = (source == null ? "" : source.s("name") + " • ")
-                    + (weaponArt(s, Hero.of(p)) ? text("blade") + " • " : "")
+                    + (weaponArt(s, Hero.of(p)) ? ui.get("screen.bs2mc.skills_blade") + " • " : "")
                     + s.s("description").replace("\r", "").replace('\n', ' ');
             boolean ok = edit || (mp >= cost && cd <= 0);
             rows.add(new MenuPayload.Entry(name, about, right.trim(), ok, false, s.i("icon_index"),
@@ -282,13 +279,13 @@ public final class Skills {
             actions.add(ok ? id : null);
         }
         if (edit ? arts.isEmpty() : available.isEmpty()) {
-            rows.add(new MenuPayload.Entry(text("none"), "", "", false, false));
+            rows.add(new MenuPayload.Entry(ui.get("screen.bs2mc.skills_none"), "", "", false, false));
             actions.add(null);
         }
         var view = Menus.View.create("skills", actions);
         OPEN.put(p.getUUID(), new Open(view, available, draft));
-        String title = edit ? text("edit") : Component.translatable("screen.bs2mc.skills").getString();
-        String footer = edit ? "↕ " + text("edit_hint") : "MP " + mp + " / " + Hero.params(p)[1];
+        String title = edit ? ui.get("screen.bs2mc.skills_edit") : ui.get("screen.bs2mc.skills");
+        String footer = edit ? "↕ " + ui.get("screen.bs2mc.skills_edit_hint") : "MP " + mp + " / " + Hero.params(p)[1];
         PacketDistributor.sendToPlayer(p, new MenuPayload(view.token(), title, footer, rows));
     }
 

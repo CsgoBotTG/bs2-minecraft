@@ -10,7 +10,7 @@ import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.level.saveddata.SavedDataType;
 
 /**
- * Balance knobs for a playtest, set in the game with {@code /bs2 tune <key> <value>} (operator) and kept with the world:
+ * Balance knobs for a playtest, set in the game with {@code /bs2 dev tune <key> <value>} (operator) and kept with the world:
  * multipliers over the numbers the game's database and the combat code give. 1 = as made.
  */
 public final class Tune extends SavedData {

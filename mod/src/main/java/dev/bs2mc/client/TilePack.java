@@ -51,7 +51,7 @@ public final class TilePack {
             return;
         }
         Pack pack = Pack.readMetaAndCreate(
-                new PackLocationInfo("bs2mc_game_tiles", Component.literal("BLACK SOULS II tiles"), PackSource.BUILT_IN, Optional.empty()),
+                new PackLocationInfo("bs2mc_game_tiles", Component.translatable("pack.bs2mc.tiles"), PackSource.BUILT_IN, Optional.empty()),
                 new PathPackResources.PathResourcesSupplier(root), PackType.CLIENT_RESOURCES,
                 new PackSelectionConfig(true, Pack.Position.TOP, false));
         if (pack != null) out.accept(pack);

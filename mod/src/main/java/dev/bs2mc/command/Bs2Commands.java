@@ -23,17 +23,7 @@ import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.EntitySpawnReason;
 
-/**
- * Chat commands (Brigadier is Minecraft's command parser: literal("x") is a fixed word, argument(...) a value):
- * <pre>
- * /bs2 game              where the game copy is and whether it was read
- * /bs2 enemies [text]    enemies whose name contains the text (id, name, HP)
- * /bs2 enemy &lt;id&gt; [boss] spawn that enemy where you stand (operators only); "boss": with a boss's areas and health bar
- * /bs2 reload            read the game folder again (operators only)
- * /bs2 enter &lt;map&gt; [x y]  the whole party to map &lt;map&gt; in the Wonderland dimension (built there the first time)
- * /bs2 build &lt;map&gt;       build map &lt;map&gt; of the game with its north-west corner here (operators only)
- * </pre>
- */
+/** Player commands and operator-only playtest tools under /bs2. */
 public final class Bs2Commands {
     private Bs2Commands() {}
 
@@ -54,7 +44,8 @@ public final class Bs2Commands {
         src.sendSystemMessage(Component.translatable("help.bs2mc.bonfire"));
         src.sendSystemMessage(Component.translatable("help.bs2mc.death"));
         src.sendSystemMessage(Component.translatable("help.bs2mc.story"));
-        if (Commands.hasPermission(Commands.LEVEL_GAMEMASTERS).test(src)) src.sendSystemMessage(Component.translatable("help.bs2mc.god"));
+        if (Commands.hasPermission(Commands.LEVEL_GAMEMASTERS).test(src)) hint(src, "god");
+        summary(src);
         return 1;
     }
 
@@ -67,124 +58,133 @@ public final class Bs2Commands {
     }
 
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
-        dispatcher.register(Commands.literal("bs2")
-                .executes(ctx -> help(ctx.getSource()))
-                .then(Commands.literal("help").executes(ctx -> help(ctx.getSource())))
-                .then(Commands.literal("god")
-                        .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
-                        .executes(ctx -> god(ctx.getSource(), null))
-                        .then(Commands.literal("on").executes(ctx -> god(ctx.getSource(), true)))
-                        .then(Commands.literal("off").executes(ctx -> god(ctx.getSource(), false))))
-                .then(Commands.literal("game").executes(ctx -> game(ctx.getSource())))
+        java.util.function.Predicate<CommandSourceStack> op = Commands.hasPermission(Commands.LEVEL_GAMEMASTERS);
+        var find = Commands.literal("find").requires(op).executes(c -> hint(c.getSource(), "find"));
+        var give = Commands.literal("give").requires(op).executes(c -> hint(c.getSource(), "give"));
+        for (Catalog catalog : Catalog.values()) {
+            find.then(Commands.literal(catalog.word)
+                    .executes(c -> catalog.find(c.getSource(), ""))
+                    .then(Commands.argument("text", StringArgumentType.greedyString())
+                            .executes(c -> catalog.find(c.getSource(), StringArgumentType.getString(c, "text")))));
+            if (catalog.gearOrItem()) give.then(Commands.literal(catalog.word)
+                    .executes(c -> hint(c.getSource(), "give"))
+                    .then(grant(catalog, 1, 99)));
+        }
+
+        var diagnostics = Commands.literal("dev").requires(op).executes(c -> hint(c.getSource(), "dev"))
                 .then(Commands.literal("enemies")
                         .executes(ctx -> enemies(ctx.getSource(), ""))
                         .then(Commands.argument("text", StringArgumentType.greedyString())
                                 .executes(ctx -> enemies(ctx.getSource(), StringArgumentType.getString(ctx, "text")))))
                 .then(Commands.literal("enemy")
-                        .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                        .requires(op)
                         .then(Commands.argument("id", IntegerArgumentType.integer(1))
                                 .executes(ctx -> spawn(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "id"), false))
                                 .then(Commands.literal("boss")
                                         .executes(ctx -> spawn(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "id"), true)))))
                 .then(Commands.literal("anim")                    // one of the game's animations: on you, or on an event of the party's map
-                        .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                        .requires(op)
                         .then(Commands.argument("id", IntegerArgumentType.integer(1))
                                 .executes(ctx -> dev.bs2mc.story.StoryRunner.debugAnimation(ctx.getSource().getServer(), IntegerArgumentType.getInteger(ctx, "id"), -1))
                                 .then(Commands.argument("event", IntegerArgumentType.integer(1))
                                         .executes(ctx -> dev.bs2mc.story.StoryRunner.debugAnimation(ctx.getSource().getServer(),
                                                 IntegerArgumentType.getInteger(ctx, "id"), IntegerArgumentType.getInteger(ctx, "event"))))))
                 .then(Commands.literal("tune")                    // balance knobs for a playtest (combat.Tune), kept with the world
-                        .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                        .requires(op)
                         .executes(ctx -> tune(ctx.getSource(), null, 0))
                         .then(Commands.argument("key", StringArgumentType.word())
                                 .suggests((c, b) -> net.minecraft.commands.SharedSuggestionProvider.suggest(dev.bs2mc.combat.Tune.KEYS.keySet(), b))
                                 .then(Commands.argument("value", com.mojang.brigadier.arguments.DoubleArgumentType.doubleArg(0.05, 20))
                                         .executes(ctx -> tune(ctx.getSource(), StringArgumentType.getString(ctx, "key"),
                                                 com.mojang.brigadier.arguments.DoubleArgumentType.getDouble(ctx, "value"))))))
+                .then(Commands.literal("build")
+                        .requires(op)
+                        .then(Commands.literal("all").executes(ctx -> {      // every voxelized map now (a check: ~0.2 s a map)
+                            int n = dev.bs2mc.map.MapBuilder.buildAll();
+                            ctx.getSource().sendSuccess(() -> Component.translatable("command.bs2mc.build_all", n), true);
+                            return n;
+                        }))
+                        .then(Commands.argument("map", IntegerArgumentType.integer(1, 999))
+                                .executes(ctx -> build(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "map")))))
+                .then(Commands.literal("reload")
+                        .requires(op)
+                        .executes(ctx -> reload(ctx.getSource())))
+                .then(Commands.literal("eventcheck")
+                        .requires(op)
+                        .then(Commands.argument("maps", com.mojang.brigadier.arguments.StringArgumentType.greedyString())
+                                .executes(ctx -> eventCheck(ctx.getSource(),
+                                        com.mojang.brigadier.arguments.StringArgumentType.getString(ctx, "maps").trim()))))
+                .then(Commands.literal("rubycheck")
+                        .requires(op)
+                        .executes(ctx -> {
+                            var list = dev.bs2mc.story.RubyCheck.unknown(410);
+                            var log = com.mojang.logging.LogUtils.getLogger();
+                            log.info("BS2 rubycheck: {} kinds of statements not run", list.size());
+                            for (var e : list) log.info("BS2 rubycheck: {} x {}", e.getValue(), e.getKey().replace('\n', ' '));
+                            ctx.getSource().sendSuccess(() -> Component.translatable("command.bs2mc.ruby", list.size()), false);
+                            return list.size();
+                        }))
+                .then(Commands.literal("effect")
+                        .requires(op)
+                        .then(Commands.argument("line", com.mojang.brigadier.arguments.StringArgumentType.greedyString())
+                                .executes(ctx -> dev.bs2mc.story.StoryRunner.effects(ctx.getSource().getServer(),
+                                        com.mojang.brigadier.arguments.StringArgumentType.getString(ctx, "line")) ? 1 : 0)));
+
+        dispatcher.register(Commands.literal("bs2")
+                .executes(c -> summary(c.getSource()))
+                .then(Commands.literal("help").executes(c -> help(c.getSource())))
+                .then(diagnostics).then(find).then(give)
+                .then(Commands.literal("item").requires(op).executes(c -> hint(c.getSource(), "give"))
+                        .then(grant(Catalog.ITEM, -999, 999)))
+                .then(Commands.literal("sen").requires(op)
+                        .executes(c -> flag(c.getSource(), 'v', StoryState.SEN, null))
+                        .then(Commands.argument("value", IntegerArgumentType.integer())
+                                .executes(c -> flag(c.getSource(), 'v', StoryState.SEN, IntegerArgumentType.getInteger(c, "value")))))
+                .then(Commands.literal("god")
+                        .requires(op)
+                        .executes(ctx -> god(ctx.getSource(), null))
+                        .then(Commands.literal("on").executes(ctx -> god(ctx.getSource(), true)))
+                        .then(Commands.literal("off").executes(ctx -> god(ctx.getSource(), false))))
+                .then(Commands.literal("game").executes(ctx -> game(ctx.getSource())))
                 .then(Commands.literal("story")
                         .executes(ctx -> {
                             String w = dev.bs2mc.story.StoryRunner.where();
                             ctx.getSource().sendSuccess(() -> Component.literal("BS2: " + w), false);
                             return 1;
                         }))
-                .then(Commands.literal("build")
-                        .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
-                        .then(Commands.literal("all").executes(ctx -> {      // every voxelized map now (a check: ~0.2 s a map)
-                            int n = dev.bs2mc.map.MapBuilder.buildAll();
-                            ctx.getSource().sendSuccess(() -> Component.literal("BS2: " + n + " maps to build, one each half a second (see the log)"), true);
-                            return n;
-                        }))
-                        .then(Commands.argument("map", IntegerArgumentType.integer(1, 999))
-                                .executes(ctx -> build(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "map")))))
                 .then(Commands.literal("enter")
-                        .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                        .requires(op)
                         .then(Commands.argument("map", IntegerArgumentType.integer(1, 999))
                                 .executes(ctx -> enter(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "map"), -1, -1))
                                 .then(Commands.argument("x", IntegerArgumentType.integer(0, 999))
                                         .then(Commands.argument("y", IntegerArgumentType.integer(0, 999))
                                                 .executes(ctx -> enter(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "map"),
                                                         IntegerArgumentType.getInteger(ctx, "x"), IntegerArgumentType.getInteger(ctx, "y")))))))
-                .then(Commands.literal("reload")
-                        .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
-                        .executes(ctx -> reload(ctx.getSource())))
-                // a new game: the story from its start (the game's start map: its prologue runs by itself)
                 .then(Commands.literal("newgame")
-                        .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                        .requires(op)
                         .executes(ctx -> newGame(ctx.getSource(), false))
                         .then(Commands.literal("confirm").executes(ctx -> newGame(ctx.getSource(), true))))
-                // the player's hero: what it is; souls by hand (testing)
                 .then(Commands.literal("hero").executes(ctx -> hero(ctx.getSource())))
                 .then(Commands.literal("menu").executes(ctx -> {
                     dev.bs2mc.rpg.Menus.pick(ctx.getSource().getPlayerOrException(), "hero", -2);
                     return 1;
                 }))
                 .then(Commands.literal("souls")
-                        .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                        .requires(op)
                         .then(Commands.argument("amount", IntegerArgumentType.integer(-99_999_999, 99_999_999))
                                 .executes(ctx -> {
                                     var p = ctx.getSource().getPlayerOrException();
                                     dev.bs2mc.rpg.Hero.addGold(p, IntegerArgumentType.getInteger(ctx, "amount"));
                                     return hero(ctx.getSource());
                                 })))
-                // the game's items by hand (testing): into the party's bag; or used by the hero as from the menu
-                .then(Commands.literal("item")
-                        .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
-                        .then(Commands.argument("id", IntegerArgumentType.integer(1, 9999))
-                                .executes(ctx -> item(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "id"), 1))
-                                .then(Commands.argument("count", IntegerArgumentType.integer(-999, 999))
-                                        .executes(ctx -> item(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "id"),
-                                                IntegerArgumentType.getInteger(ctx, "count"))))))
-                // developers: every event of the maps (and the common events) run on a scratch state - what breaks (to the log)
-                .then(Commands.literal("eventcheck")
-                        .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
-                        .then(Commands.argument("maps", com.mojang.brigadier.arguments.StringArgumentType.greedyString())
-                                .executes(ctx -> eventCheck(ctx.getSource(),
-                                        com.mojang.brigadier.arguments.StringArgumentType.getString(ctx, "maps").trim()))))
-                // developers: which of the game's Ruby lines the mod does not run yet (to the log)
-                .then(Commands.literal("rubycheck")
-                        .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
-                        .executes(ctx -> {
-                            var list = dev.bs2mc.story.RubyCheck.unknown(410);
-                            var log = com.mojang.logging.LogUtils.getLogger();
-                            log.info("BS2 rubycheck: {} kinds of statements not run", list.size());
-                            for (var e : list) log.info("BS2 rubycheck: {} x {}", e.getValue(), e.getKey().replace('\n', ' '));
-                            ctx.getSource().sendSuccess(() -> Component.literal("BS2: " + list.size() + " kinds of Ruby lines not run (see the log)"), false);
-                            return list.size();
-                        }))
-                // the game's screen effects by hand (rich_fog_start, start_noise, brain_noise_start, ..._stop / end_)
-                .then(Commands.literal("effect")
-                        .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
-                        .then(Commands.argument("line", com.mojang.brigadier.arguments.StringArgumentType.greedyString())
-                                .executes(ctx -> dev.bs2mc.story.StoryRunner.effects(ctx.getSource().getServer(),
-                                        com.mojang.brigadier.arguments.StringArgumentType.getString(ctx, "line")) ? 1 : 0)))
                 .then(Commands.literal("use")
-                        .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                        .requires(op)
                         .then(Commands.argument("id", IntegerArgumentType.integer(1, 9999))
+                                .suggests((c, b) -> Catalog.ITEM.suggest(b))
                                 .executes(ctx -> dev.bs2mc.rpg.Menus.useItem(ctx.getSource().getPlayerOrException(),
                                         IntegerArgumentType.getInteger(ctx, "id")) ? 1 : 0)))
-                // the hero's skills: list them / learn one / use one as if picked in the V menu
                 .then(Commands.literal("skill")
-                        .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                        .requires(op)
                         .executes(ctx -> {
                             var p = ctx.getSource().getPlayerOrException();
                             var ids = dev.bs2mc.rpg.Skills.known(p);
@@ -198,20 +198,52 @@ public final class Bs2Commands {
                         .then(Commands.argument("id", IntegerArgumentType.integer(1, 9999))
                                 .executes(ctx -> dev.bs2mc.rpg.Skills.use(ctx.getSource().getPlayerOrException(),
                                         IntegerArgumentType.getInteger(ctx, "id")) ? 1 : 0)))
-                // the story's flags by hand (testing a scene, getting past one that does not run yet)
                 .then(Commands.literal("switch")
-                        .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                        .requires(op)
+                        .executes(c -> hint(c.getSource(), "switch"))
                         .then(Commands.argument("id", IntegerArgumentType.integer(1, 9999))
+                                .suggests((c, b) -> Catalog.SWITCH.suggest(b))
                                 .executes(ctx -> flag(ctx.getSource(), 's', IntegerArgumentType.getInteger(ctx, "id"), null))
                                 .then(Commands.literal("on").executes(ctx -> flag(ctx.getSource(), 's', IntegerArgumentType.getInteger(ctx, "id"), 1)))
                                 .then(Commands.literal("off").executes(ctx -> flag(ctx.getSource(), 's', IntegerArgumentType.getInteger(ctx, "id"), 0)))))
                 .then(Commands.literal("var")
-                        .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                        .requires(op)
+                        .executes(c -> {
+                            hint(c.getSource(), "var");
+                            for (int id : new int[]{38, 11, 29, 30, 31, 34}) flag(c.getSource(), 'v', id, null);
+                            return 1;
+                        })
                         .then(Commands.argument("id", IntegerArgumentType.integer(1, 9999))
+                                .suggests((c, b) -> Catalog.VAR.suggest(b))
                                 .executes(ctx -> flag(ctx.getSource(), 'v', IntegerArgumentType.getInteger(ctx, "id"), null))
                                 .then(Commands.argument("value", IntegerArgumentType.integer())
                                         .executes(ctx -> flag(ctx.getSource(), 'v', IntegerArgumentType.getInteger(ctx, "id"),
                                                 IntegerArgumentType.getInteger(ctx, "value")))))));
+    }
+
+    private static com.mojang.brigadier.builder.RequiredArgumentBuilder<CommandSourceStack, Integer> grant(
+            Catalog catalog, int min, int max) {
+        return Commands.argument("id", IntegerArgumentType.integer(1, 9999))
+                .suggests((c, b) -> catalog.suggest(b))
+                .executes(c -> item(c.getSource(), catalog, IntegerArgumentType.getInteger(c, "id"), 1))
+                .then(Commands.argument("count", IntegerArgumentType.integer(min, max))
+                        .executes(c -> item(c.getSource(), catalog, IntegerArgumentType.getInteger(c, "id"),
+                                IntegerArgumentType.getInteger(c, "count"))));
+    }
+
+    private static int hint(CommandSourceStack src, String topic) {
+        src.sendSystemMessage(Component.translatable("help.bs2mc." + topic));
+        return 1;
+    }
+
+    private static int summary(CommandSourceStack src) {
+        hint(src, "commands");
+        if (Commands.hasPermission(Commands.LEVEL_GAMEMASTERS).test(src)) {
+            hint(src, "give");
+            hint(src, "var");
+            hint(src, "admin");
+        }
+        return 1;
     }
 
     /** Restart the shared story only. Heroes and other world data belong to the save. */
@@ -252,7 +284,9 @@ public final class Bs2Commands {
             if (kind == 's') st.setSw(id, value != 0); else st.setVar(id, value);
         }
         String now = kind == 's' ? (st.sw(id) ? "on" : "off") : String.valueOf(st.var(id));
-        source.sendSuccess(() -> Component.literal((kind == 's' ? "switch " : "variable ") + id + " = " + now), false);
+        Catalog catalog = kind == 's' ? Catalog.SWITCH : Catalog.VAR;
+        source.sendSuccess(() -> Component.literal((kind == 's' ? "S" : "V") + id + "  ")
+                .append(catalog.label(id)).append(" = " + now), false);
         return 1;
     }
 
@@ -391,19 +425,27 @@ public final class Bs2Commands {
         return 1;
     }
 
-    private static int item(CommandSourceStack source, int id, int count) {
-        var st = dev.bs2mc.story.StoryState.get(source.getServer());
-        st.add('i', id, Math.max(count, -st.count('i', id)));
-        source.sendSuccess(() -> Component.literal("BS2: item " + id + " x" + st.count('i', id)), false);
+    private static int item(CommandSourceStack source, Catalog catalog, int id, int count) {
+        var row = dev.bs2mc.rpg.Hero.dbItem(catalog.kind, id);
+        if (row == null || row.s("name").isBlank()) {
+            source.sendFailure(Component.translatable("command.bs2mc.unknown_item", catalog.word, id));
+            return 0;
+        }
+        var st = StoryState.get(source.getServer());
+        int before = st.count(catalog.kind, id);
+        int after = Math.clamp(before + count, 0, 99);
+        if (before != after) st.add(catalog.kind, id, after - before);
+        source.sendSuccess(() -> Component.translatable("command.bs2mc.bag", row.s("name"),
+                catalog.word, id, before, after), false);
         return 1;
     }
 
-    /** {@code /bs2 tune [key value]}: the knobs listed, or one set (enemies about re-read their HP and speed). */
+    /** {@code /bs2 dev tune [key value]}: the knobs listed, or one set (enemies about re-read their HP and speed). */
     private static int tune(CommandSourceStack src, String key, double value) {
         var server = src.getServer();
         if (key != null) {
             if (!dev.bs2mc.combat.Tune.KEYS.containsKey(key)) {
-                src.sendFailure(Component.literal("BS2: no knob " + key + " (" + String.join(", ", dev.bs2mc.combat.Tune.KEYS.keySet()) + ")"));
+                src.sendFailure(Component.translatable("command.bs2mc.unknown_tune", key, String.join(", ", dev.bs2mc.combat.Tune.KEYS.keySet())));
                 return 0;
             }
             dev.bs2mc.combat.Tune.set(server, key, value);
@@ -411,13 +453,14 @@ public final class Bs2Commands {
             for (var level : server.getAllLevels())
                 for (var e : level.getEntities(dev.bs2mc.Bs2Mc.ENEMY.get(), x -> true)) { e.retune(); n++; }
             int m = n;
-            src.sendSuccess(() -> Component.literal("BS2: " + key + " = " + value + " (" + m + " enemies updated)"), true);
+            src.sendSuccess(() -> Component.translatable("command.bs2mc.tuned", key, value, m), true);
             return 1;
         }
-        StringBuilder b = new StringBuilder("BS2 tune (1 = as made):");
-        for (var e : dev.bs2mc.combat.Tune.KEYS.entrySet())
-            b.append("\n  ").append(e.getKey()).append(" = ").append(dev.bs2mc.combat.Tune.get(e.getKey())).append(" - ").append(e.getValue());
-        src.sendSuccess(() -> Component.literal(b.toString()), false);
+        var lines = Component.translatable("command.bs2mc.tune");
+        for (String name : dev.bs2mc.combat.Tune.KEYS.keySet())
+            lines.append("\n  " + name + " = " + dev.bs2mc.combat.Tune.get(name) + " · ")
+                    .append(Component.translatable("command.bs2mc.tune." + name));
+        src.sendSuccess(() -> lines, false);
         return 1;
     }
 }
