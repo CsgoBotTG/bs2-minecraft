@@ -220,7 +220,7 @@ public final class TileModel implements DynamicBlockStateModel {
                 key -> Optional.ofNullable(buildVoxPart(cached.map, cached.sprites, key))).orElse(null);
     }
 
-    private Part buildVoxPart(VoxMap v, TextureAtlasSprite[] sprites, long key) {
+    private Part buildVoxPart(VoxMap v, ClientVox.Region[] sprites, long key) {
         VoxMap.Look look = v.looks().get(key);
         if (look == null) return null;
         Map<Direction, List<BakedQuad>> quads = new EnumMap<>(Direction.class);
@@ -230,7 +230,7 @@ public final class TileModel implements DynamicBlockStateModel {
             List<BakedQuad> list = new ArrayList<>(f.layers().length);
             for (int l = 0; l < f.layers().length; l++) {
                 VoxMap.Layer layer = f.layers()[l];
-                TextureAtlasSprite s = layer.sprite() < sprites.length ? sprites[layer.sprite()] : null;
+                ClientVox.Region s = layer.sprite() < sprites.length ? sprites[layer.sprite()] : null;
                 if (s == null) continue;
                 float lift = l * 0.002F;
                 float[][] c = CUBE[d.ordinal()];
@@ -246,7 +246,7 @@ public final class TileModel implements DynamicBlockStateModel {
         }
         List<BakedQuad> inside = new ArrayList<>();
         for (VoxMap.Free q : look.free()) {
-            TextureAtlasSprite s = q.sprite() < sprites.length ? sprites[q.sprite()] : null;
+            ClientVox.Region s = q.sprite() < sprites.length ? sprites[q.sprite()] : null;
             if (s == null) continue;
             Vector3f[] vs = new Vector3f[4];
             for (int i = 0; i < 4; i++) vs[i] = new Vector3f(q.pos()[i * 3], q.pos()[i * 3 + 1], q.pos()[i * 3 + 2]);
@@ -270,16 +270,16 @@ public final class TileModel implements DynamicBlockStateModel {
     };
 
     /** A quad with corners {@code v} showing pixels {@code uv} (u, v per corner) of a VR atlas of size {@code size}; back: the same, seen from behind. */
-    private static BakedQuad pixelQuad(Vector3f[] v, float[] uv, TextureAtlasSprite sprite, int[] size, Direction d, boolean back) {
+    private static BakedQuad pixelQuad(Vector3f[] v, float[] uv, ClientVox.Region region, int[] size, Direction d, boolean back) {
         int[] order = back ? new int[] {3, 2, 1, 0} : new int[] {0, 1, 2, 3};
         long[] packed = new long[4];
         Vector3f[] p = new Vector3f[4];
         for (int i = 0; i < 4; i++) {
             int k = order[i];
-            packed[i] = UVPair.pack(sprite.getU(uv[k * 2] / size[0]), sprite.getV(uv[k * 2 + 1] / size[1]));
+            packed[i] = UVPair.pack(region.u(uv[k * 2] / size[0]), region.v(uv[k * 2 + 1] / size[1]));
             p[i] = v[k];
         }
-        BakedQuad.MaterialInfo info = new BakedQuad.MaterialInfo(sprite, ChunkSectionLayer.CUTOUT, Sheets.cutoutBlockItemSheet(), -1, true, 0);
+        BakedQuad.MaterialInfo info = new BakedQuad.MaterialInfo(region.sprite(), ChunkSectionLayer.CUTOUT, Sheets.cutoutBlockItemSheet(), -1, true, 0);
         return new BakedQuad(p[0], p[1], p[2], p[3], packed[0], packed[1], packed[2], packed[3], d, info);
     }
 

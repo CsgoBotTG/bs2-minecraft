@@ -1,5 +1,6 @@
 package dev.bs2mc.client;
 
+import com.mojang.blaze3d.platform.NativeImage;
 import dev.bs2mc.Bs2Mc;
 import dev.bs2mc.diagnostics.PerformanceLog;
 import dev.bs2mc.data.Bs2Game;
@@ -61,7 +62,7 @@ public final class TilePack {
      * The pictures of the maps voxelized on this computer (tools/voxelize-map.mjs, beside the MapNNN.vox files): the
      * tiles of all of them in {@code tiles/} (one picture a tile, named by its pixels, so maps share them; an animated
      * one as a strip of frames with its .mcmeta) and each map's own {@code MapNNN_vox2.png} (the events' pictures) and
-     * {@code _vox3.png} (a parallax floor): as {@code bs2mc:block/vox/t/<hash>} and {@code bs2mc:block/vox/mapNNN_k},
+     * {@code _vox3.png} (a parallax floor): as sheet regions, individual {@code bs2mc:block/vox/t/<hash>} or {@code bs2mc:block/vox/mapNNN_k},
      * which {@link TileModel} draws the blocks of those maps with.
      */
     private static int voxPictures(Path root) throws IOException {
@@ -91,13 +92,17 @@ public final class TilePack {
         LOGGER.info("BS2: tile pack .vox headers={} ms, file scan={} ms, PNG headers={}/{} in {} ms",
                 mapMs, cache.scanMs, cache.headersRead, cache.pictures, cache.headersMs);
         TileCache.Result result = cache.update(TilePack::copyHalf);
+        var layout = cache.layout();
+        ClientVox.install(layout);
+        LOGGER.info("BS2: grouped {} static tiles into {} sheets", layout.size(), layout.size() / TileCache.COUNT);
         LOGGER.info("BS2: tile pack wrote {} files with {} workers in {} ms, removed {}, cleanup/index={} ms, total={} ms",
                 result.written(), result.workers(), result.writeMs(), result.removed(), result.cleanupMs(), (System.nanoTime() - start) / 1_000_000);
         PerformanceLog.record("tile_cache",
-                "maps=%d/%d source_pixels=%d detail=%s vox_ms=%d scan_ms=%d png_headers=%d/%d png_ms=%d written=%d workers=%d write_ms=%d removed=%d cleanup_ms=%d missing=%d total_ms=%d",
+                "maps=%d/%d source_pixels=%d detail=%s vox_ms=%d scan_ms=%d png_headers=%d/%d png_ms=%d written=%d workers=%d write_ms=%d removed=%d cleanup_ms=%d missing=%d total_ms=%d grouped=%d sheets=%d",
                 readable, found, cache.sourcePixels, cache.half ? "half" : "full", mapMs, cache.scanMs, cache.headersRead,
                 cache.pictures, cache.headersMs, result.written(), result.workers(), result.writeMs(), result.removed(),
-                result.cleanupMs(), Math.max(0, want.size() - cache.pictures), (System.nanoTime() - start) / 1_000_000);
+                result.cleanupMs(), Math.max(0, want.size() - cache.pictures), (System.nanoTime() - start) / 1_000_000,
+                layout.size(), layout.size() / TileCache.COUNT);
         int n = cache.pictures;
         long pixels = result.pixels();
         LOGGER.info("BS2: {} pictures of voxelized maps in the pack ({} Mpx{})", n, pixels / 1_000_000, cache.half ? ", half detail: tileDetail in bs2mc-client.toml" : "");
@@ -114,10 +119,10 @@ public final class TilePack {
      * tiles shimmered. The tiles' pixels stay where they were (TileModel reads the sprite's size).
      */
     private static void writePadded(byte[] bytes, Path png) throws IOException {
-        try (com.mojang.blaze3d.platform.NativeImage img = com.mojang.blaze3d.platform.NativeImage.read(bytes)) {
+        try (NativeImage img = NativeImage.read(bytes)) {
             int w = img.getWidth(), h = img.getHeight(), pw = (w + 15) / 16 * 16, ph = (h + 15) / 16 * 16;
             if (pw == w && ph == h) { Files.write(png, bytes); return; }
-            try (com.mojang.blaze3d.platform.NativeImage out = new com.mojang.blaze3d.platform.NativeImage(pw, ph, true)) {
+            try (NativeImage out = new NativeImage(pw, ph, true)) {
                 for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) out.setPixel(x, y, img.getPixel(x, y));
                 out.writeToFile(png);
             }
@@ -150,26 +155,47 @@ public final class TilePack {
 
     /** The picture at half its size (each 2 x 2 pixels one, their colours weighed by how opaque they are). */
     private static void copyHalf(Path from, Path to) throws IOException {
-        try (var img = com.mojang.blaze3d.platform.NativeImage.read(Files.readAllBytes(from))) {
+        try (var img = NativeImage.read(Files.readAllBytes(from))) {
             int w = Math.max(1, img.getWidth() / 2), h = Math.max(1, img.getHeight() / 2);
-            try (var out = new com.mojang.blaze3d.platform.NativeImage(w, h, true)) {
-                for (int y = 0; y < h; y++)
-                    for (int x = 0; x < w; x++) {
-                        long a = 0, r = 0, g = 0, b = 0;
-                        for (int k = 0; k < 4; k++) {
-                            int c = img.getPixel(Math.min(img.getWidth() - 1, x * 2 + (k & 1)), Math.min(img.getHeight() - 1, y * 2 + (k >> 1)));
-                            int ca = c >>> 24;
-                            a += ca;
-                            r += (long) ((c >> 16) & 0xFF) * ca;
-                            g += (long) ((c >> 8) & 0xFF) * ca;
-                            b += (long) (c & 0xFF) * ca;
-                        }
-                        int pa = (int) (a / 4);
-                        int c = a == 0 ? 0 : pa << 24 | (int) (r / a) << 16 | (int) (g / a) << 8 | (int) (b / a);
-                        out.setPixel(x, y, c);
-                    }
+            try (var out = new NativeImage(w, h, true)) {
+                downsample(img, out, 0, 0, w, h);
                 out.writeToFile(to);
             }
+        }
+    }
+
+    private static void downsample(NativeImage img, NativeImage out, int dx, int dy, int w, int h) {
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++) {
+                long a = 0, r = 0, g = 0, b = 0;
+                for (int k = 0; k < 4; k++) {
+                    int c = img.getPixel(Math.min(img.getWidth() - 1, x * 2 + (k & 1)), Math.min(img.getHeight() - 1, y * 2 + (k >> 1)));
+                    int ca = c >>> 24;
+                    a += ca;
+                    r += (long) ((c >> 16) & 0xFF) * ca;
+                    g += (long) ((c >> 8) & 0xFF) * ca;
+                    b += (long) (c & 0xFF) * ca;
+                }
+                int pa = (int) (a / 4);
+                int c = a == 0 ? 0 : pa << 24 | (int) (r / a) << 16 | (int) (g / a) << 8 | (int) (b / a);
+                out.setPixel(dx + x, dy + y, c);
+            }
+    }
+
+    static void writeSheet(Path maps, java.util.List<String> tiles, boolean half, Path to) throws IOException {
+        int edge = half ? 16 : 32;
+        int size = TileCache.SIDE * edge;
+        try (var sheet = new NativeImage(size, size, false)) {
+            for (int i = 0; i < tiles.size(); i++) {
+                Path png = maps.resolve(TileCache.sourceName(tiles.get(i)));
+                int dx = i % TileCache.SIDE * edge, dy = i / TileCache.SIDE * edge;
+                try (var img = NativeImage.read(Files.readAllBytes(png))) {
+                    if (img.getWidth() != 32 || img.getHeight() != 32) throw new IOException("Tile changed: " + png);
+                    if (half) downsample(img, sheet, dx, dy, edge, edge);
+                    else img.copyRect(sheet, 0, 0, dx, dy, edge, edge, false, false);
+                }
+            }
+            sheet.writeToFile(to);
         }
     }
 

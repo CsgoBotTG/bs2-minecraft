@@ -52,7 +52,21 @@ final class TileCache {
     }
 
     private record Index(boolean half, Map<String, Entry> files) {}
-    private record Job(String name, Path from, boolean resize) {}
+    private record Job(String name, List<String> tiles) {}
+    record Slot(String sheet, int index) {
+        float u(float local) { return (index % SIDE + local) / SIDE; }
+        float v(float local) { return (index / SIDE + local) / SIDE; }
+    }
+    static final int SIDE = 16;
+    static final int COUNT = SIDE * SIDE;
+    private final Map<String, Slot> slots = new HashMap<>();
+
+    Map<String, Slot> layout() { return Map.copyOf(slots); }
+
+    private String outputName(String name) {
+        Slot slot = slots.get(name);
+        return slot == null ? name : slot.sheet + ".png";
+    }
     record Result(long pixels, int written, int removed, int workers, long writeMs, long cleanupMs) {}
 
     private final Path maps;
@@ -96,8 +110,6 @@ final class TileCache {
                     entry = new Entry(source, existing.get(name), size[0], size[1]);
                     headers++;
                 }
-            } else if (!entry.output.equals(existing.get(name))) {
-                entry = new Entry(source, existing.get(name), entry.width, entry.height);
             }
             count++;
             pixels += entry.pixels(false);
@@ -117,7 +129,7 @@ final class TileCache {
     }
 
     /** Source names differ from the pack's lower-case resource paths. */
-    private static String sourceName(String name) {
+    static String sourceName(String name) {
         return name.startsWith("t/") ? "tiles/" + name.substring(2) : "Map" + name.substring(3, 6) + "_vox" + name.substring(7);
     }
 
@@ -135,19 +147,52 @@ final class TileCache {
         });
     }
 
+    /** Only complete square sheets. Leave animation strips, large pictures and the tail alone. */
+    private void groupTiles(List<Job> jobs) {
+        var names = wanted.entrySet().stream()
+                .filter(e -> e.getKey().startsWith("t/") && e.getValue().width == 32 && e.getValue().height == 32
+                        && !wanted.containsKey(e.getKey() + ".mcmeta"))
+                .map(Map.Entry::getKey).sorted().toList();
+        for (int i = 0; i + COUNT <= names.size(); i += COUNT) {
+            var members = names.subList(i, i + COUNT);
+            // The order is part of the key: a newly installed map can shift every UV on this sheet.
+            String sheet = "sheet_" + java.util.UUID.nameUUIDFromBytes(
+                    String.join("\n", members).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            String file = sheet + ".png";
+            Stamp stamp = existing.remove(file);
+            boolean dirty = stamp == null || previous.half != half;
+            for (int j = 0; j < COUNT; j++) {
+                String name = members.get(j);
+                slots.put(name, new Slot(sheet, j));
+                Entry e = wanted.get(name);
+                dirty |= !e.equals(previous.files.get(name)) || !java.util.Objects.equals(e.output, stamp);
+            }
+            if (dirty) jobs.add(new Job(file, members));
+        }
+    }
+
     Result update(Resize resize) throws IOException {
+        return update(resize, !Boolean.getBoolean("bs2mc.looseTiles"));
+    }
+
+    Result update(Resize resize, boolean pack) throws IOException {
         long start = System.nanoTime();
         long pixels = 0;
         List<Job> jobs = new ArrayList<>();
+        if (pack) groupTiles(jobs);
         for (var pair : wanted.entrySet()) {
             String name = pair.getKey();
             Entry e = pair.getValue();
             pixels += e.pixels(half);
-            existing.remove(name);
-            if ((!e.png() || previous.half == half) && e.equals(previous.files.get(name))) continue;
-            jobs.add(new Job(name, maps.resolve(sourceName(name)), half && e.png()));
+            if (slots.containsKey(name)) continue;
+            Stamp stamp = existing.remove(name);
+            if ((!e.png() || previous.half == half) && e.equals(previous.files.get(name))
+                    && e.output.equals(stamp)) continue;
+            jobs.add(new Job(name, List.of()));
         }
-        int workers = jobs.isEmpty() ? 0 : jobs.size() < 64 ? 1 : Math.min(4, Runtime.getRuntime().availableProcessors());
+        // Each sheet job already decodes COUNT tiles, even if only a few sheets changed.
+        boolean parallel = jobs.size() >= 64 || jobs.stream().anyMatch(job -> !job.tiles.isEmpty());
+        int workers = Math.min(jobs.size(), parallel ? Math.min(4, Runtime.getRuntime().availableProcessors()) : 1);
         if (workers == 1) copy(jobs, 0, 1, resize);
         if (workers > 1) copyParallel(jobs, workers, resize);
         long written = System.nanoTime();
@@ -185,8 +230,13 @@ final class TileCache {
         for (int i = offset; i < jobs.size(); i += workers) {
             Job job = jobs.get(i);
             Path out = dir.resolve(job.name);
-            if (job.resize) resize.half(job.from, out);
-            else Files.copy(job.from, out, StandardCopyOption.REPLACE_EXISTING);
+            if (!job.tiles.isEmpty()) {
+                TilePack.writeSheet(maps, job.tiles, half, out);
+                continue;
+            }
+            Path from = maps.resolve(sourceName(job.name));
+            if (half && wanted.get(job.name).png()) resize.half(from, out);
+            else Files.copy(from, out, StandardCopyOption.REPLACE_EXISTING);
         }
     }
 
@@ -230,7 +280,7 @@ final class TileCache {
                 for (var pair : wanted.entrySet()) {
                     String name = pair.getKey();
                     Entry file = pair.getValue();
-                    Stamp stamp = outputs.getOrDefault(name, file.output);
+                    Stamp stamp = outputs.getOrDefault(outputName(name), file.output);
                     if (stamp == null) throw new IOException("Tile pack file missing: " + name);
                     out.writeBoolean(true);
                     out.writeUTF(name);

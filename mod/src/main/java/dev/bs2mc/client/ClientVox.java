@@ -25,17 +25,31 @@ public final class ClientVox {
     private record Store(TextureAtlas atlas, LoadingCache<Integer, Optional<ClientVox>> maps) {}
     private static volatile Store store;
 
+    record Region(TextureAtlasSprite sprite, TileCache.Slot slot) {
+        float u(float local) { return sprite.getU(slot == null ? local : slot.u(local)); }
+        float v(float local) { return sprite.getV(slot == null ? local : slot.v(local)); }
+    }
+    private static volatile Map<String, TileCache.Slot> layout = Map.of();
+
     final VoxMap map;
-    final TextureAtlasSprite[] sprites;
+    final Region[] sprites;
     final Map<Long, Optional<BlockStateModelPart>> parts = new ConcurrentHashMap<>();
+
+    static synchronized void install(Map<String, TileCache.Slot> next) {
+        layout = next;
+        clear();
+    }
 
     private ClientVox(VoxMap map, TextureAtlas atlas) {
         this.map = map;
         map.looks();
-        sprites = new TextureAtlasSprite[map.sprites.length];
+        var slots = layout;
+        sprites = new Region[map.sprites.length];
         for (int k = 0; k < sprites.length; k++) {
-            TextureAtlasSprite s = atlas.getSprite(Identifier.fromNamespaceAndPath(Bs2Mc.MODID, "block/vox/" + map.sprites[k]));
-            sprites[k] = s == atlas.missingSprite() ? null : s;
+            var slot = slots.get(map.sprites[k] + ".png");
+            String name = slot == null ? map.sprites[k] : slot.sheet();
+            TextureAtlasSprite s = atlas.getSprite(Identifier.fromNamespaceAndPath(Bs2Mc.MODID, "block/vox/" + name));
+            sprites[k] = s == atlas.missingSprite() ? null : new Region(s, slot);
         }
     }
 

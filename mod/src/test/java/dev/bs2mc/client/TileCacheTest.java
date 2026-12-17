@@ -145,4 +145,52 @@ class TileCacheTest {
         assertEquals(0, update(new TileCache(maps, dir, names, "half")).written());
         assertThrows(IOException.class, () -> new TileCache(maps, dir, Set.of("t/../../other"), "full"));
     }
+
+    @Test void sheetsPreservePixelsAndInvalidateOnlyAffectedOutputs() throws IOException {
+        var names = new HashSet<String>();
+        var image = new java.awt.image.BufferedImage(32, 32, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        for (int i = 0; i < TileCache.COUNT + 1; i++) {
+            String id = "tile" + (1000 + i);
+            names.add("t/" + id);
+            image.setRGB(0, 0, 0xff000000 | i);
+            image.setRGB(31, 31, 0xff123456);
+            javax.imageio.ImageIO.write(image, "png", maps.resolve("tiles/" + id + ".png").toFile());
+        }
+        var first = new TileCache(maps, dir, names, "full");
+        assertEquals(2, first.update((a, b) -> fail(), true).written());
+        var layout = first.layout();
+        assertEquals(TileCache.COUNT, layout.size());
+        assertFalse(layout.containsKey("t/tile1256.png"));
+        Path page = dir.resolve(layout.get("t/tile1000.png").sheet() + ".png");
+        var pixels = javax.imageio.ImageIO.read(page.toFile());
+        for (int i = 0; i < TileCache.COUNT; i++) {
+            var slot = layout.get("t/tile" + (1000 + i) + ".png");
+            assertEquals(0xff000000 | i, pixels.getRGB((int)(slot.u(0) * pixels.getWidth()), (int)(slot.v(0) * pixels.getHeight())));
+            assertEquals(0xff123456, pixels.getRGB((int)(slot.u(1) * pixels.getWidth()) - 1, (int)(slot.v(1) * pixels.getHeight()) - 1));
+        }
+        var warm = new TileCache(maps, dir, names, "full");
+        assertEquals(0, warm.headersRead);
+        assertEquals(0, warm.update((a, b) -> fail(), true).written());
+        assertEquals(layout, warm.layout());
+        Files.writeString(page, "broken");
+        assertEquals(1, new TileCache(maps, dir, names, "full").update((a, b) -> fail(), true).written());
+        Files.setLastModifiedTime(maps.resolve("tiles/tile1020.png"), FileTime.fromMillis(12345678));
+        assertEquals(1, new TileCache(maps, dir, names, "full").update((a, b) -> fail(), true).written());
+
+        var half = new TileCache(maps, dir, names, "half");
+        assertEquals(2, half.update((a, b) -> Files.writeString(b, "reduced"), true).written());
+        var smaller = javax.imageio.ImageIO.read(page.toFile());
+        assertEquals(256, smaller.getWidth());
+        assertEquals(0x3f123456, smaller.getRGB(255, 255));
+
+        Files.writeString(maps.resolve("tiles/tile1000.png.mcmeta"), "animation");
+        var animated = new TileCache(maps, dir, names, "full");
+        assertEquals(3, animated.update((a, b) -> fail(), true).written());
+        assertFalse(animated.layout().containsKey("t/tile1000.png"));
+        assertTrue(Files.exists(dir.resolve("t/tile1000.png.mcmeta")));
+        assertFalse(Files.exists(page));
+        var loose = new TileCache(maps, dir, names, "full");
+        assertEquals(TileCache.COUNT, loose.update((a, b) -> fail(), false).written());
+        assertTrue(loose.layout().isEmpty());
+    }
 }
