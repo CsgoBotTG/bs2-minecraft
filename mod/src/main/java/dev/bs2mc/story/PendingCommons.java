@@ -7,7 +7,9 @@ import java.util.function.IntPredicate;
 
 /** Server-thread queue. Each common event keeps its own initiator until the interpreter is free. */
 final class PendingCommons {
-    record Request(int id, UUID who) {}
+    record Request(int id, UUID who, int itemId) {
+        Request(int id, UUID who) { this(id, who, 0); }
+    }
 
     private final ArrayDeque<Request> waiting = new ArrayDeque<>();
 
@@ -30,8 +32,12 @@ final class PendingCommons {
     }
 
     boolean item(List<Integer> ids, UUID who, boolean running, IntPredicate exists) {
+        return item(ids, who, running, exists, 0);
+    }
+
+    boolean item(List<Integer> ids, UUID who, boolean running, IntPredicate exists, int itemId) {
         if (running || !isEmpty() || ids.isEmpty() || !ids.stream().allMatch(exists::test)) return false;
-        for (int id : ids) waiting.addLast(new Request(id, who));
+        for (int id : ids) waiting.addLast(new Request(id, who, itemId));
         return true;
     }
 }

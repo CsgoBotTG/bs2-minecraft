@@ -418,6 +418,14 @@ public final class Hero extends SavedData {
         sync(p);
     }
 
+    /** Call only at the point of use. Inventory deltas also include sales, equipment and restocking. */
+    public static void itemUsed(ServerPlayer player, char kind, int id, int count) {
+        if (count <= 0) return;
+        var item = dbItem(kind, id);
+        String name = item == null || item.s("name").isBlank() ? "#" + id : item.s("name");
+        player.sendSystemMessage(Component.translatable("message.bs2mc.used_item", name, count));
+    }
+
     /** The player uses item {@code item} (1: a sip of the herbal flask: 50% HP, as the game's item 1). */
     public static void use(ServerPlayer p, int item) {
         if (item != 1 || p.isSpectator() || !p.isAlive() || SIPPING.containsKey(p.getUUID())) return;
@@ -426,6 +434,7 @@ public final class Hero extends SavedData {
             return;
         }
         of(p).flasks--;
+        itemUsed(p, 'i', 1, 1);
         get(p.level().getServer()).setDirty();
         SIPPING.put(p.getUUID(), p.level().getGameTime() + SIP_TICKS);
         p.addEffect(new net.minecraft.world.effect.MobEffectInstance(net.minecraft.world.effect.MobEffects.SLOWNESS, SIP_TICKS, 2, false, false));
@@ -437,6 +446,7 @@ public final class Hero extends SavedData {
     public static void spendFlask(ServerPlayer p) {
         if (flasks(p) <= 0) return;
         of(p).flasks--;
+        itemUsed(p, 'i', 1, 1);
         get(p.level().getServer()).setDirty();
         sync(p);
     }

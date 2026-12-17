@@ -113,8 +113,8 @@ public final class MapEvents {
                 // (off its own cell - the beast stepping out of Lutwidge's mirror - it stands as a figure, not flat on the
                 // wall it was drawn on)
                 boolean away = st.cellX() != e.x() || st.cellY() != e.y();
-                ent.place(away && pl.mode() == MapEventEntity.PLANE && !DOOR.matcher(page == null ? "" : page.characterName()).find()
-                        ? MapEventEntity.BILLBOARD : pl.mode(), flying ? pl.scale() * 1.35F : pl.scale());
+                int mode = away && pl.mode() == MapEventEntity.PLANE && !DOOR.matcher(page == null ? "" : page.characterName()).find()
+                        ? MapEventEntity.BILLBOARD : pl.mode();
                 String sheet = st.graphic != null ? st.graphic : page == null ? "" : page.characterName();
                 int index = st.graphic != null ? st.graphicIndex : page == null ? 0 : page.characterIndex();
                 if (StoryRunner.battling(mapId, pl.id())) ent.setCustomName(null);   // (in its fight: the enemies stand for it)
@@ -122,20 +122,24 @@ public final class MapEvents {
                 // was standing twice, as an event and as the enemy; doors stay)
                 boolean arena = StoryBattle.bossOn(mapId) && !sheet.isEmpty() && !DOOR.matcher(sheet).find();
                 boolean hidden = page == null || arena || StoryRunner.battling(mapId, pl.id()) || Symbols.beaten(e, page) || st.transparent || (st.graphic == null && page.tileId() > 0) || sheet.isEmpty();
+                boolean moving = away || page != null && page.moveType() > 0;
+                boolean body = !hidden && !moving && floorBody(mapId, e.id(), sheet, index, mode);
+                float scale = pl.scale();
+                if (flying) scale *= 1.35F;
+                else if (!hidden && !body && mode == MapEventEntity.BILLBOARD)
+                    scale *= dev.bs2mc.entity.SpriteScale.fieldScale(sheet, index);
+                ent.place(body ? MapEventEntity.LYING : mode, scale);
                 ent.patrol(!hidden && PatrolGroup.accepts(mapId, e.id(), page));
                 light(level, key, ent, !hidden && emitsLight(sheet, index, st.dir));
                 if (hidden) ent.show("", 0, 2, 1, false);
                 else {
-                    boolean moving = page.moveType() > 0 || st.cellX() != e.x() || st.cellY() != e.y();
-                    boolean body = !moving && floorBody(mapId, e.id(), sheet, index, pl.mode());
-                    if (body) ent.place(MapEventEntity.LYING, pl.scale());
                     if (flying) {
                         // Left-facing white wing against the night sky, including the first frame.
                         ent.show(sheet, index, 4, wingPattern(flightSteps(e, st)), false);
                         ent.look(page.priority(), st.through, true, true);
                         continue;
                     }
-                    ent.show(sheet, index, st.dir, page.pattern(), blocksPassage(mapId, e.id(), body, page, st.through));
+                    ent.show(sheet, index, st.dir, page.pattern(), blocksPassage(page, st.through, sheet, index));
                     ent.look(page.priority(), st.through, moving, page.directionFix() && (!moving || drop != null) && st.graphic == null,
                             body || !moving && (CORPSE_NAME.matcher(e.name()).find() || CORPSE_NAME.matcher(sheet).find()),
                             page.priority() == 0 && page.trigger() == 0 && NOTE_SHEET.matcher(sheet).find()
@@ -145,22 +149,23 @@ public final class MapEvents {
         }
     }
 
-    static boolean blocksPassage(int map, int id, boolean floorBody, StoryData.Page page, boolean through) {
-        if (page == null || through || page.priority() != 1 || page.trigger() != 0) return false;
-        String sheet = page.characterName();
-        int index = page.characterIndex();
-        if (sheet.equals("死体・血・サイン") && (index == 1 || index == 2)) return false;
-        if (!floorBody) return true;
-        return (map == 1 && id == 9) || (map == 51 && id == 44);
+    static boolean blocksPassage(StoryData.Page page, boolean through, String sheet, int index) {
+        if (page == null || through || sheet.isEmpty() || page.priority() != 1 || page.trigger() != 0) return false;
+        // A route can replace the page graphic. Blood and messages remain walkable even at character priority.
+        return !sheet.equals("死体・血・サイン") || index == 0;
     }
 
-    // A mixed sheet: index 0 is a body, 1 blood and 2 a message. The feeding scenes have
-    // separate, solid actors (e.g. 51/e9 + e11). The falling soldier's e8 must also stay upright.
+    // Only the surveyed static drawings. Feeding scenes and the falling actor keep their own poses.
     static boolean floorBody(int map, int id, String sheet, int index, int mode) {
-        if (mode == MapEventEntity.PLANE || (map != 1 && map != 51 && map != 52 && map != 2)) return false;
+        if (mode == MapEventEntity.PLANE) return false;
         if (map == 1 && id == 9) return sheet.equals("Damage2") || sheet.equals("!Map1_a");
-        return sheet.equals("Damage2") || sheet.equals("Damage3")
-                || (index == 0 && sheet.equals("死体・血・サイン"));
+        return switch (map) {
+            case 2, 3, 4, 5, 6, 8, 45, 51, 52, 56, 131, 161 ->
+                    sheet.equals("Damage1") || sheet.equals("Damage2") || sheet.equals("Damage3")
+                    || (index == 0 && sheet.equals("死体・血・サイン"))
+                    || (index == 4 && sheet.equals("犬死体"));
+            default -> false;
+        };
     }
 
     /** A dead body by its event's name or its sheet's (死体 corpse, 遺体, 骸 bones, Damage sheets: the fallen). */
@@ -177,16 +182,25 @@ public final class MapEvents {
         return LIGHT_SHEET.matcher(sheet).find() && !(sheet.contains("Flame") && index >= 6);
     }
 
+    private static boolean libraryLamp(MapEventEntity ent) {
+        return ent.mapId == 101 && ent.eventId >= 21 && ent.eventId <= 30;
+    }
+
     /** A light block (invisible, no collision) where a fire of the game burns; taken away when it goes out. */
     private static void light(ServerLevel level, long key, MapEventEntity ent, boolean on) {
         net.minecraft.core.BlockPos was = LIGHTS.get(key);
         net.minecraft.core.BlockPos at = null;
         if (on) {
-            net.minecraft.core.BlockPos b = net.minecraft.core.BlockPos.containing(ent.getX(), ent.getY() + 0.5, ent.getZ());
+            net.minecraft.core.BlockPos b = net.minecraft.core.BlockPos.containing(ent.getX(), ent.getY() + (libraryLamp(ent) ? 2.25 : 0.5), ent.getZ());
             for (int k = 0; k < 3 && at == null; k++, b = b.above()) {
                 var bs = level.getBlockState(b);
                 if (bs.isAir() || bs.is(net.minecraft.world.level.block.Blocks.LIGHT)) at = b;
             }
+        }
+        if (!on && was == null && libraryLamp(ent)) {
+            // Light blocks survive a restart, the in-memory ownership table does not.
+            var saved = net.minecraft.core.BlockPos.containing(ent.getX(), ent.getY() + 2.25, ent.getZ());
+            if (level.getBlockState(saved).is(net.minecraft.world.level.block.Blocks.LIGHT)) was = saved;
         }
         if (java.util.Objects.equals(was, at)) return;
         if (was != null && level.getBlockState(was).is(net.minecraft.world.level.block.Blocks.LIGHT))
@@ -363,6 +377,8 @@ public final class MapEvents {
     private static void moveTo(MapEventEntity ent, MapLayout m, Place pl, StoryData.Event e, EventMotion.State st) {
         double x = m.ox() + pl.x() + (st.x - e.x()) * MapLayout.BLOCKS, z = m.oz() + pl.z() + (st.y - e.y()) * MapLayout.BLOCKS;
         double y = m.oy() + pl.y();
+        // The original basin extends north of the event. Keep 5/e86 one cell south clear.
+        if (m.mapId() == 5 && e.id() == 3) z -= 2;
         if (flyover(m.mapId(), e.id())) {
             Place flight = flightAt(pl, flightSteps(e, st));
             x = m.ox() + flight.x();
@@ -379,22 +395,41 @@ public final class MapEvents {
         if (Math.abs(ent.getX() - x) > 1e-3 || Math.abs(ent.getY() - y) > 1e-3 || Math.abs(ent.getZ() - z) > 1e-3) ent.setPos(x, y, z);
     }
 
+    /** Older exports skipped all bonfire graphics, including the ten progress lamps on this wall. */
+    static void libraryTorches(List<Place> out) {
+        for (int id = 21; id <= 30; id++) {
+            var e = StoryData.event(101, id);
+            if (e == null || e.x() != id - 4 || e.y() != 8 || e.pages().size() != 2
+                    || !e.pages().getFirst().characterName().equals("!_篝火")) continue;
+            int torch = id;
+            out.removeIf(place -> place.id() == torch);
+            // Wall face at z=24. Keep the flames below the cornice and the holders clear of the shelves.
+            out.add(new Place(id, 2 * e.x() + 1, 8.25, 24.08, MapEventEntity.PLANE, 0, 1.6F));
+        }
+    }
+
     /** Where map {@code mapId}'s living events stand (empty when it was voxelized before they were written). */
     static List<Place> places(int mapId) {
         return PLACES.computeIfAbsent(mapId, id -> {
             Path f = MapBuilder.mapsDir().resolve(String.format("Map%03d_events.json", id));
             List<Place> out = new ArrayList<>();
-            if (!Files.exists(f)) return out;
+            if (!Files.exists(f)) {
+                if (id == 101) libraryTorches(out);
+                return out;
+            }
             try {
                 JsonObject o = JsonParser.parseString(Files.readString(f, StandardCharsets.UTF_8)).getAsJsonObject();
                 for (JsonElement el : o.getAsJsonArray("events")) {
                     JsonObject e = el.getAsJsonObject();
+                    // Normalize the VR-only character multiplier in existing exports.
+                    float scale = e.get("scale").getAsFloat();
                     out.add(new Place(e.get("id").getAsInt(), e.get("x").getAsDouble(), e.get("y").getAsDouble(), e.get("z").getAsDouble(),
-                            e.get("mode").getAsInt(), e.get("yaw").getAsFloat(), e.get("scale").getAsFloat()));
+                            e.get("mode").getAsInt(), e.get("yaw").getAsFloat(), scale == 1.25F ? 1F : scale));
                 }
             } catch (Exception ex) {
                 com.mojang.logging.LogUtils.getLogger().warn("BS2: bad {}: {}", f, ex.toString());
             }
+            if (id == 101) libraryTorches(out);
             return out;
         });
     }

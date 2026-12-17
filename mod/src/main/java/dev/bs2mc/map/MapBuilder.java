@@ -45,11 +45,19 @@ public final class MapBuilder {
      */
     public static final int BUILD = 3;
 
+    // New street geometry and free-quad anchors only affect the revised areas.
+    private static int revision(int mapId) {
+        return switch (mapId) {
+            case 1, 2, 5, 51, 101 -> 4;
+            default -> BUILD;
+        };
+    }
+
     /** Whether map layout {@code m} was built the way maps are built now. */
     public static boolean current(MapLayout m) {
         if (DreamMeadow.isMeadow(m.mapId()))
             return !m.vox() && m.tilesetId() == DreamMeadow.TILESET && m.standees().length == 0;
-        return !m.vox() || m.tilesetId() >= BUILD;
+        return !m.vox() || m.tilesetId() >= revision(m.mapId());
     }
 
     private MapBuilder() {}
@@ -340,7 +348,7 @@ public final class MapBuilder {
         }
         com.mojang.logging.LogUtils.getLogger().info("BS2: map {} built from its .vox: {} blocks ({} ms chunks, {} ms blocks)",
                 mapId, placed, (t1 - t0) / 1_000_000, (System.nanoTime() - t1) / 1_000_000);
-        MapLayout layout = new MapLayout(mapId, BUILD, ox, oy, oz, v.width, v.height, new int[v.width * v.height * 3], tops, new int[0], true);
+        MapLayout layout = new MapLayout(mapId, revision(mapId), ox, oy, oz, v.width, v.height, new int[v.width * v.height * 3], tops, new int[0], true);
         MapPlacements.get(level).add(layout);
         for (ServerPlayer pl : level.players()) added(pl, layout);
         return layout;

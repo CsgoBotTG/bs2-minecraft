@@ -33,6 +33,10 @@ public class Bs2EnemyRenderer extends EntityRenderer<Bs2Enemy, Bs2EnemyRenderSta
         state.texture = BattlerTextures.get(enemy.battler(), enemy.hue());
         state.width = enemy.pictureWidth();
         state.height = enemy.pictureHeight();
+        var trim = BattlerTextures.trim(state.texture);
+        state.vTop = enemy.isBoss() ? 0 : trim.top();
+        state.vBottom = enemy.isBoss() ? 1 : trim.bottom();
+        state.width /= state.vBottom - state.vTop;
         state.hurt = enemy.hurtTime > 0;
         state.phase = enemy.phase();
         state.health = enemy.getMaxHealth() > 0 ? Math.max(0F, enemy.getHealth() / enemy.getMaxHealth()) : 0F;
@@ -84,10 +88,11 @@ public class Bs2EnemyRenderer extends EntityRenderer<Bs2Enemy, Bs2EnemyRenderSta
         int overlay = OverlayTexture.pack(0.0F, state.hurt);
         int light = state.lightCoords;
         int color = tint(state);
-        float vTop = state.dying;                        // cut the picture from the top as it sinks
+        float vBottom = state.vBottom;
+        float vTop = state.vTop + (vBottom - state.vTop) * state.dying;                        // cut the picture from the top as it sinks
         collector.submitCustomGeometry(poseStack, RenderTypes.entityCutout(state.texture), (pose, buffer) -> {
-            vertex(buffer, pose, -0.5F, 0.0F, 0.0F, 1.0F, color, overlay, light);
-            vertex(buffer, pose, 0.5F, 0.0F, 1.0F, 1.0F, color, overlay, light);
+            vertex(buffer, pose, -0.5F, 0.0F, 0.0F, vBottom, color, overlay, light);
+            vertex(buffer, pose, 0.5F, 0.0F, 1.0F, vBottom, color, overlay, light);
             vertex(buffer, pose, 0.5F, 1.0F, 1.0F, vTop, color, overlay, light);
             vertex(buffer, pose, -0.5F, 1.0F, 0.0F, vTop, color, overlay, light);
         });

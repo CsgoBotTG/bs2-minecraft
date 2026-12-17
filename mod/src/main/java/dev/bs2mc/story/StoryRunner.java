@@ -594,8 +594,22 @@ public final class StoryRunner {
         StoryState story = StoryState.get(server);
         if (story.pendingEncounter() || story.prologue() != null) return;
         if (key == null && canAnswer(who)) {
-            var passage = PlaytestDoor.passage(mapId, e, p, dev.bs2mc.combat.PlaytestMode.active(who),
-                    busy() || StoryBattle.active());
+            boolean god = dev.bs2mc.combat.PlaytestMode.active(who);
+            boolean fighting = busy() || StoryBattle.active();
+            if (PlaytestDoor.gate(story, mapId, e, p, god, fighting)) {
+                MapLayout map = mapOf(who);
+                Vec3 dest = map == null || map.mapId() != mapId ? null : PlaytestDoor.landing(map, e, who.position());
+                if (dest == null || !MapWorld.hasStandingRoom(who, (ServerLevel) who.level(), dest)
+                        || !who.level().noCollision(who, who.getDimensions(net.minecraft.world.entity.Pose.STANDING).makeBoundingBox(dest))) {
+                    who.sendSystemMessage(net.minecraft.network.chat.Component.translatable("message.bs2mc.god_gate_blocked"));
+                    return;
+                }
+                who.connection.teleport(dest.x, dest.y, dest.z, who.getYRot(), who.getXRot());
+                arrived(who, map, map.cellX(who.getBlockX()), map.cellY(who.getBlockZ()));
+                who.sendSystemMessage(net.minecraft.network.chat.Component.translatable("message.bs2mc.god_gate"));
+                return;
+            }
+            var passage = PlaytestDoor.passage(mapId, e, p, god, fighting);
             if (passage != null) {
                 if (!prepareDoor(who, passage, EscapeDoor.destination(passage))) {
                     who.sendSystemMessage(net.minecraft.network.chat.Component.translatable("message.bs2mc.god_key_missing"));
@@ -838,6 +852,7 @@ public final class StoryRunner {
                 // Only interruptForWipe queues an ownerless CE11. A 603 branch runs inside the original story.
                 boolean wipe = next.who() == null && next.id() == PartyDeath.DEATH_EVENT;
                 startCommon(server, who != null && party.contains(who) ? who : party.getFirst(), common, null, wipe);
+                if (current != null) current.sourceItem(next.itemId());
                 return;
             }
             autorun(server);
@@ -1261,7 +1276,7 @@ public final class StoryRunner {
     private static final PendingCommons pendingCommons = new PendingCommons();
 
     /** Reserve all event effects together, before the item is spent or any other effect is applied. */
-    public static boolean queueItem(ServerPlayer player, List<Integer> ids) {
+    public static boolean queueItem(ServerPlayer player, List<Integer> ids, int itemId) {
         if (!canAnswer(player)) return false;
         MinecraftServer server = player.level().getServer();
         if (server.getPlayerList().getPlayer(player.getUUID()) != player) return false;
@@ -1270,7 +1285,7 @@ public final class StoryRunner {
         return pendingCommons.item(ids, player.getUUID(), running, id -> {
             StoryData.Common ce = StoryData.common(id);
             return ce != null && !ce.list().isEmpty();
-        });
+        }, itemId);
     }
 
     /** Only the game's party wipe can interrupt the current event. */
@@ -1767,6 +1782,11 @@ public final class StoryRunner {
         @Override
         public boolean pressed(int b) {
             return StoryRunner.pressed(server, b);
+        }
+
+        @Override
+        public void itemUsed(int id, int count) {
+            for (var reader : party(server)) dev.bs2mc.rpg.Hero.itemUsed(reader, 'i', id, count);
         }
 
         @Override

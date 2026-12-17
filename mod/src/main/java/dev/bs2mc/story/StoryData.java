@@ -127,6 +127,7 @@ public final class StoryData {
         MAPS.clear();
         PASSAGE.clear();
         Symbols.clear();
+        dev.bs2mc.entity.SpriteScale.clear();
         GameScripts.clear();
         dev.bs2mc.rpg.Synthesis.clear();
         Bonfires.clear();

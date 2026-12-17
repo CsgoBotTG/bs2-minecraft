@@ -356,6 +356,7 @@ public final class Menus {
         if (bag.count('i', id) <= 0 || !canUseInBattle(item) || !combatItemWouldHelp(p, item) || !applyEffects(p, item, true))
             return false;
         bag.add('i', id, -1);
+        Hero.itemUsed(p, 'i', id, 1);
         return true;
     }
 
@@ -365,7 +366,13 @@ public final class Menus {
         StoryState s = StoryState.get(p.level().getServer());
         RObject o = Hero.dbItem('i', id);
         if (!canUseFromMenu(o) || s.count('i', id) <= 0 || !reserveEvents(p, o) || !applyEffects(p, o)) return false;
-        if (o.b("consumable")) s.add('i', id, -1);
+        if (o.b("consumable")) {
+            s.add('i', id, -1);
+            // CE3 refunds the bone on either refusal. Wait for its transfer.
+            if (id != 18) Hero.itemUsed(p, 'i', id, 1);
+        } else if (o.list("effects").stream().noneMatch(v -> v instanceof RObject e && e.i("code") == 44)) {
+            Hero.itemUsed(p, 'i', id, 1);
+        }
         return true;
     }
 
@@ -374,7 +381,7 @@ public final class Menus {
         List<Integer> events = new ArrayList<>();
         for (Object eo : item.list("effects"))
             if (eo instanceof RObject ef && ef.i("code") == 44) events.add(ef.i("data_id"));
-        return events.isEmpty() || StoryRunner.queueItem(p, events);
+        return events.isEmpty() || StoryRunner.queueItem(p, events, item.i("id"));
     }
 
     /**

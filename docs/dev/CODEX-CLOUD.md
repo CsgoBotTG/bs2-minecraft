@@ -259,7 +259,7 @@ tools/dev/check-opening.sh --swing --verify "$logs"
 
 ```bash
 tools/dev/shot.sh -1 --from-save "$save" -PshotSideTick=490 \
-  '-PshotPlay=sneak;wait 7;cmd bs2 enter 51 18 45;map 51;wait 20;look 0 7;wait 5;shot;strike;stand;wait 8;shot;cmd bs2 story;cmd bs2 switch 6;wait 20;shot;wait 35;shot;stop' --max-workers=4
+  '-PshotPlay=sneak;wait 7;cmd bs2 enter 51 18 45;map 51;wait 66;look 0 26;wait 6;shot;strike;stand;wait 8;shot;cmd bs2 story;cmd bs2 switch 6;wait 20;shot;wait 35;shot;stop' --max-workers=4
 ```
 
 В журнале сверить `strike sprite` (dir=2, дистанция 2), 51/e13, T1, одну строку «Удар в спину!» или Backstab! и выключенный S6. На последнем кадре видны HP врага и чат. Для исходного события с S72 отдельно проверить исполнение CE50.

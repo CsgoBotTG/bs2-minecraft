@@ -50,6 +50,23 @@ public final class BattlerTextures {
         }
     }
 
+    record Trim(float top, float bottom) {}
+    private static final Trim FULL = new Trim(0, 1);
+    private static final Map<Identifier, Trim> TRIM = new HashMap<>();
+
+    static Trim trim(Identifier id) { return TRIM.getOrDefault(id, FULL); }
+
+    private static Trim measure(NativeImage img) {
+        int h = img.getHeight(), top = h, end = 0;
+        for (int y = 0; y < h; y++) for (int x = 0; x < img.getWidth(); x++) {
+            if ((img.getPixel(x, y) >>> 24) <= 40) continue;
+            top = Math.min(top, y);
+            end = y + 1;
+            break;
+        }
+        return end > top ? new Trim((float) top / h, (float) end / h) : FULL;
+    }
+
     private static final Map<Identifier, CharInfo> CHAR_INFO = new HashMap<>();
 
     public static CharInfo charInfo(Identifier id) {
@@ -154,6 +171,7 @@ public final class BattlerTextures {
                         image.setPixel(x, y, Pictures.rotateHue(image.getPixel(x, y), hue));
             }
             Identifier id = Identifier.fromNamespaceAndPath(Bs2Mc.MODID, prefix + safe(battler) + "_" + hue);
+            if (prefix.equals("battler/")) TRIM.put(id, measure(image));
             SIZES.put(id, new int[] {image.getWidth(), image.getHeight()});
             if (prefix.equals("character/")) CHAR_INFO.put(id, readChars(image, battler));
             if (prefix.equals("character/")) Minecraft.getInstance().getTextureManager().register(id, new DynamicTexture(() -> "bs2mc character " + battler, image));
@@ -179,6 +197,8 @@ public final class BattlerTextures {
             if (!id.equals(MissingTextureAtlasSprite.getLocation())) textures.release(id);
         LOADED.clear();
         CHAR_INFO.clear();
+        TRIM.clear();
+        SIZES.clear();
     }
 
     /** The battle pictures are painted, not pixel art: smooth (linear) filtering instead of Minecraft's nearest. */

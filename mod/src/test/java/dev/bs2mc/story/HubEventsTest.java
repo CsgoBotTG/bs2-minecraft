@@ -112,6 +112,20 @@ class HubEventsTest implements Interpreter.Host {
         assertEquals(0, in.skipped(), () -> in.skippedKinds().toString());
     }
 
+    private final List<String> uses = new ArrayList<>();
+    @Override public void itemUsed(int id, int count) { uses.add(id + "x" + count); }
+
+    @Test void scriptReportsActualQuantityOnceAndSkipsEmptyUses() {
+        state.add('i', 9, 3);
+        for (int n : List.of(0, 2, 5, 1)) {
+            state.setVar(204, n);
+            var cmd = new StoryData.Cmd(355, 0, List.of("$game_party.gain_item($data_items[9], -$game_variables[204])"));
+            run(101, new Interpreter(this, 101, 0, List.of(cmd)));
+        }
+        assertEquals(List.of("9x2", "9x1"), uses);
+        assertEquals(0, state.count('i', 9));
+    }
+
     private final List<String> notices = new ArrayList<>();
 
     @Override public void info(char kind, int id, int count) { notices.add("" + kind + id + ":" + count); }
@@ -148,6 +162,7 @@ class HubEventsTest implements Interpreter.Host {
         assertEquals(3, state.count('i', 1));
         assertEquals(2, state.count('i', 2));
         assertTrue(state.sw(22));
+        assertTrue(uses.isEmpty());
         assertEquals(List.of(), notices);
         answers.add(0);
         run(1, new Interpreter(this, 1, 9, StoryData.event(1, 9).pages().getFirst().list()));
@@ -162,13 +177,19 @@ class HubEventsTest implements Interpreter.Host {
         var ashes = StoryData.common(36).list();
         for (int blocked : List.of(675, 518)) {
             state.setSw(blocked, true);
-            run(2, new Interpreter(this, 2, 0, ashes));
+            var attempt = new Interpreter(this, 2, 0, ashes);
+            attempt.sourceItem(67);
+            run(2, attempt);
+            assertTrue(uses.isEmpty());
             assertNull(destination);
             assertEquals(6434, gold());
             assertFalse(state.sw(28));
             state.setSw(blocked, false);
         }
-        run(2, new Interpreter(this, 2, 0, ashes));
+        var use = new Interpreter(this, 2, 0, ashes);
+        use.sourceItem(67);
+        run(2, use);
+        assertEquals(List.of("67x1"), uses);
         assertEquals(List.of(101, 21, 32, 2), destination);
         assertEquals(0, gold());
         assertTrue(state.sw(28));
@@ -208,6 +229,11 @@ class HubEventsTest implements Interpreter.Host {
 
     @Test
     void libraryTorchPagesKeepTheirBasesAndLightInProgressOrder() {
+        var old = new ArrayList<MapEvents.Place>();
+        MapEvents.libraryTorches(old);
+        MapEvents.libraryTorches(old);
+        assertEquals(10, old.size());
+        assertEquals(10, old.stream().map(MapEvents.Place::x).distinct().count());
         for (int progress = 0; progress <= 10; progress++) {
             state.setVar(11, progress);
             for (int id = 21; id <= 30; id++) {

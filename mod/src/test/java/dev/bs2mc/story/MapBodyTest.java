@@ -15,6 +15,24 @@ class MapBodyTest {
         return MapEvents.floorBody(map, id, p.characterName(), p.characterIndex(), MapEventEntity.BILLBOARD);
     }
 
+    private static boolean blocks(StoryData.Page page, boolean through) {
+        return MapEvents.blocksPassage(page, through, page.characterName(), page.characterIndex());
+    }
+
+    @Test void streetBodiesAndRabbitHoleNeighboursUseLowObstaclesOnTheirOwnPages() {
+        for (int[] event : new int[][]{{51, 43}, {51, 49}, {51, 54}, {52, 19}, {2, 21}, {2, 32}, {3, 27},
+                {4, 29}, {5, 13}, {5, 14}, {5, 136}, {5, 142}, {6, 37}, {8, 35}, {8, 59}}) {
+            assertTrue(flat(event[0], event[1], 0));
+            var p = StoryData.event(event[0], event[1]).pages().getFirst();
+            assertTrue(blocks(p, p.through()));
+            assertFalse(blocks(p, true));
+        }
+        assertTrue(flat(2, 30, 0));
+        assertFalse(blocks(StoryData.event(2, 30).pages().getFirst(), false));
+        assertFalse(flat(5, 132, 0));
+        assertFalse(flat(5, 134, 0));
+    }
+
     @Test void landingAndLootAreLowButFallingActorIsNot() {
         assertFalse(flat(1, 8, 0));
         assertTrue(flat(1, 9, 0));
@@ -28,15 +46,15 @@ class MapBodyTest {
         var state = new StoryState();
         var soldier = StoryData.event(1, 9);
         assertNull(state.page(1, soldier));
-        assertFalse(MapEvents.blocksPassage(1, 9, true, null, false));
+        assertFalse(MapEvents.blocksPassage(null, false, "", 0));
         state.setSw(27, true);
         for (int i = 0; i < 3; i++) {
             if (i == 1) state.setSelf(1, 9, "A", true);
             if (i == 2) state.setSw(515, true);
             var active = state.page(1, soldier);
             assertSame(soldier.pages().get(i), active);
-            assertTrue(MapEvents.blocksPassage(1, 9, flat(1, 9, i), active, active.through()));
-            assertFalse(MapEvents.blocksPassage(1, 9, true, active, true));
+            assertTrue(blocks(active, active.through()));
+            assertFalse(blocks(active, true));
             assertEquals(i < 2, active.list().stream().anyMatch(c -> c.code() == 101));
         }
     }
@@ -46,7 +64,7 @@ class MapBodyTest {
             assertFalse(flat(51, id, 0));
             var blood = StoryData.event(51, id).pages().getFirst();
             assertEquals(1, blood.priority());
-            assertFalse(MapEvents.blocksPassage(51, id, false, blood, false));
+            assertFalse(blocks(blood, false));
         }
     }
 
@@ -55,9 +73,10 @@ class MapBodyTest {
         var pages = StoryData.event(51, 44).pages();
         for (int i = 0; i < pages.size(); i++) {
             var page = pages.get(i);
-            assertEquals(i < 2, MapEvents.blocksPassage(51, 44, true, page, page.through()));
-            assertFalse(MapEvents.blocksPassage(51, 44, true, page, true));
-            assertFalse(MapEvents.blocksPassage(51, 43, true, page, false));
+            assertEquals(i < 2, blocks(page, page.through()));
+            assertFalse(blocks(page, true));
+            assertFalse(MapEvents.blocksPassage(page, false, "", 0));
+            assertFalse(MapEvents.blocksPassage(page, false, "死体・血・サイン", 1));
         }
     }
 

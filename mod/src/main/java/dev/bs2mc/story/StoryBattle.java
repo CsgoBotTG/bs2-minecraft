@@ -40,6 +40,7 @@ final class StoryBattle implements Interpreter.Battle {
     private Vec3 ahead = Vec3.ZERO;
     private float yaw;
     private boolean boss;
+    private float fieldHeight;
     /** Its battle events (Game_Troop's pages): the one running, what has run, ticks of fighting, the turn seen. */
     private Interpreter troopEvent;
     private final java.util.Set<String> pageDone = new java.util.HashSet<>();
@@ -159,6 +160,9 @@ final class StoryBattle implements Interpreter.Battle {
         b.ahead = ahead;
         b.yaw = who.getYRot() + 180.0F;
         b.boss = boss || troop.ownMusic();
+        if (!b.boss && shown != null && troop.members().size() == 1 && (shown.trigger() == 1 || shown.trigger() == 2)
+                && shown.list().stream().anyMatch(c -> c.code() == 301 && c.i(0) == 0 && c.i(1) == troop.id()))
+            b.fieldHeight = dev.bs2mc.entity.SpriteScale.height(shown.characterName(), shown.characterIndex());
         if (b.boss) { bossFight = b; bossMap = m.mapId(); }
         // Equal members can occupy different slots. Only their original indices are stable across reloads.
         BattleCheckpoint saved = host == null || event == null ? null : host.state().battleFor(m.mapId(), event.id());
@@ -214,6 +218,7 @@ final class StoryBattle implements Interpreter.Battle {
         e.snapTo(at.x, at.y, at.z, yaw, 0.0F);
         e.setEnemy(m.enemyId(), true);
         e.setBoss(boss);
+        e.matchFieldHeight(dev.bs2mc.entity.SpriteScale.battleHeight(m.enemyId(), fieldHeight));
         e.setPersistenceRequired();
         e.onStoryDeath(() -> {
             if (host == null || result >= 0 || !ACTIVE.contains(this)) return;

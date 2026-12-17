@@ -176,14 +176,10 @@ public final class MapWorld {
     }
 
     /**
-     * Proportions. The maps are 2 blocks a tile, and the game's hero is about 1.45 tiles tall (furniture 1-2 tiles, walls
-     * 2-4): a 1.8-block player stood below a tile and everything looked huge. On a map the player is 1.6 times bigger
-     * (2.9 blocks, 1 wide: through a one-tile way), steps up 2 blocks without jumping (a stair step, a one-tile ledge;
-     * step height does not grow with the scale) and goes 1.6 times as fast (the hero's ~3.5 tiles a second). Off the
-     * maps all of it goes away. Textures, maps, combat numbers and saves stay as they are.
+     * The hero's 32 px frame is one tile tall. Keep the existing step and travel speed independent of size.
      */
     static final Identifier SIZE = Identifier.fromNamespaceAndPath(Bs2Mc.MODID, "map_scale");
-    static final double SIZE_UP = 0.6, STEP_UP = 1.5, PACE_UP = 0.6;
+    static final double SIZE_UP = MapLayout.BLOCKS / 1.8 - 1, STEP_UP = 1.5, PACE_UP = 0.6;
 
     private static void proportions(ServerPlayer player, boolean on) {
         var scale = player.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.SCALE);

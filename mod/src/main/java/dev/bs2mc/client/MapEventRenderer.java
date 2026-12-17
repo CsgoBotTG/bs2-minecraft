@@ -27,7 +27,7 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
         boolean single, rowsFixed, corpse, note;
         float drop;
         int cols, rows;
-        boolean shown;
+        boolean shown, fountain;
         int balloon, balloonFrame;
     }
 
@@ -45,6 +45,7 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
     public void extractRenderState(MapEventEntity e, State s, float partialTicks) {
         super.extractRenderState(e, s, partialTicks);
         String sheet = e.sheet();
+        s.fountain = e.fountain();
         s.opacity = e.opacity();
         s.shown = !sheet.isEmpty() && s.opacity > 0;
         if (!s.shown) return;
@@ -58,6 +59,8 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
         s.w = fw / 16.0F * e.scale();                 // 32 px = 1 tile = 2 blocks
         s.h = fh / 16.0F * e.scale();
         s.mode = layMode(e, bare);
+        if (s.mode == MapEventEntity.PLANE && dev.bs2mc.entity.SpriteScale.shortDoor(sheet))
+            s.h = dev.bs2mc.entity.SpriteScale.DOOR_HEIGHT;
         // a picture drawn high in its frame stands on its lowest drawn pixel (a corpse, a sword: not in the air)
         BattlerTextures.CharInfo info = BattlerTextures.charInfo(s.texture);
         int ci = s.single ? 0 : Math.clamp(e.index(), 0, 7);
@@ -94,6 +97,10 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
     @Override
     public void submit(State s, PoseStack poseStack, SubmitNodeCollector collector, CameraRenderState camera) {
         if (!s.shown) return;
+        if (s.fountain) {
+            FountainRenderer.submit(s, poseStack, collector);
+            return;
+        }
         int dir = s.dir;
         poseStack.pushPose();
         if (s.mode == MapEventEntity.BILLBOARD) {

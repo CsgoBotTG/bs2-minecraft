@@ -15,6 +15,7 @@
 //  MapNNN.vox (gzip, big-endian; read by the Minecraft mod, dev.bs2mc.map.VoxMap) and MapNNN_vox0.png / _vox1.png
 //  (the VR mod's atlases: static tiles, and frame 0 of the animated ones), which the mod puts in its generated pack;
 //  and MapNNN.json as export-map.mjs writes it (the mod reads entrances and bonfires from it).
+import { street, streetCores, wagon } from './lib/lutwidge.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -34,7 +35,7 @@ const { buildMeshes } = await import(SRC + 'mapgen/meshes.js');
 const { loadImage } = await import(SRC + 'assets.js');
 const { sheetInfo } = await import(SRC + 'sprites.js');
 await import('./lib/atlas-fix.mjs');            // (the atlas built right in Node - see there)
-const { analyzeMapState } = await import('./lib/mapstate.mjs');
+const { analyzeMapState, shortDoor } = await import('./lib/mapstate.mjs');
 const { scanArrivals, exportMap } = await import('./export-map.mjs');
 const { loadScriptData } = await import(SRC + 'scriptdata.js');
 
@@ -149,7 +150,8 @@ export async function voxelizeMap(mapId, arrivals) {
   const { M, report: rep } = await analyzeMapState({ map, grid, mapId, events, seeds });
   buildGeometry(M);
   const view = await buildMeshes(M);              // (builds the atlases; and says where the VR mod sets its sprites)
-  const quads = sceneQuads(M);
+  let quads = sceneQuads(M);
+  if (mapId === 2 || mapId === 5) quads = street(mapId, grid, quads, picture, prepare);
   // more atlases: [2] the events' pictures (never a face's layer: always free quads), [3] the parallax floor
   const nScene = quads.length;
   const living = [];
@@ -172,9 +174,12 @@ export async function voxelizeMap(mapId, arrivals) {
 
   // ---- solids: the surfaces each column crosses (facing up or down), filled down from each top
   const surf = Array.from({ length: sx * sz }, () => []);
+  // The Fall Room's brick flights have two-block drops between some treads.
+  // Show the actual stepped outline, including those risers, instead of an open slope.
+  const steps = new Map();
   const rampY = new Float32Array(sx * sz).fill(-Infinity);
   for (const q of quads) {
-    if (Math.abs(q.n[1]) < 0.3) continue;            // walls: they bound solids, they do not fill them
+    if (q.detail || Math.abs(q.n[1]) < 0.3) continue;            // walls: they bound solids, they do not fill them
     if (!q.solid && q.n[1] < 0) continue;             // (a picture's underside)
     const xs = q.p.map(v => v[0]), zs = q.p.map(v => v[2]);
     const xa = Math.max(0, Math.floor(Math.min(...xs))), xb = Math.min(sx - 1, Math.ceil(Math.max(...xs)));
@@ -186,7 +191,10 @@ export async function voxelizeMap(mapId, arrivals) {
       const st = paramOf(q, [c[0], k, c[2]]);
       if (!st || st[0] < -1e-4 || st[0] > 1 + 1e-4 || st[1] < -1e-4 || st[1] > 1 + 1e-4) continue;
       surf[x + z * sx].push({ y: k, up: q.n[1] > 0 });
-      if (q.ramp) rampY[x + z * sx] = Math.max(rampY[x + z * sx], k);
+      if (mapId === 1 && q.ramp) {
+        steps.set(x + z * sx, q);
+        q.used = true;
+      } else if (q.ramp) rampY[x + z * sx] = Math.max(rampY[x + z * sx], k);
     }
   }
   for (let z = 0; z < sz; z++) for (let x = 0; x < sx; x++) {
@@ -254,6 +262,16 @@ export async function voxelizeMap(mapId, arrivals) {
           if (nx >= 0 && nz >= 0 && nx < sx && nz < sz && rampY[nx + nz * sx] > -Infinity) continue;
         }
       }
+      const step = steps.get(x + z * sx);
+      if (step && (d === 1 || d === 3) && Math.abs(y + 1 - step.c[1]) < 2.6) {
+        const uv = CORNERS[d].map(([i, j, k]) => {
+          const pt = [x + i, 0, d === 1 ? z + k : z + 1 - j * 0.5];
+          pt[1] = hitAlong(step, pt, [0, 1, 0]);
+          return uvAt(step, ...paramOf(step, pt));
+        });
+        faces.push({ x, y, z, d, layers: [{ atlas: step.atlas, uv }] });
+        continue;
+      }
       const cen = [x + 0.5 + D[0] * 0.5, y + 0.5 + D[1] * 0.5, z + 0.5 + D[2] * 0.5];
       const [, a, b] = AX[d];
       const cand = index[d].get(Math.floor(cen[a]) * 65536 + Math.floor(cen[b])) || [];
@@ -295,6 +313,11 @@ export async function voxelizeMap(mapId, arrivals) {
     const o = [Math.floor(q.c[0] + q.n[0] * 0.01), Math.floor(q.c[1] + q.n[1] * 0.01), Math.floor(q.c[2] + q.n[2] * 0.01)];
     free.push({ o, p: q.p.map(v => [v[0] - o[0], v[1] - o[1], v[2] - o[2]]), uv: q.uv, n: q.n, atlas: q.atlas, both: q.both });
   }
+
+  if (mapId === 5) streetCores(grid, (x, z, width, depth, bottom, top) => {
+    for (let i = x; i < x + width; i++) for (let j = z; j < z + depth; j++)
+      for (let y = bottom; y < top; y++) solid[vi(i, y, j)] = 1;
+  });
 
   // ---- where one stands on each cell (the top of the solid under the VR mod's floor there), for arrivals and exits
   const tops = new Int32Array(grid.w * grid.h).fill(NO_TOP);
@@ -482,8 +505,8 @@ async function eventPictures(map, view, quads, living) {
   for (const f of frames) {
     g2.drawImage(f.img, f.sx, f.sy, f.info.fw, f.info.fh, f.ax, f.ay, f.info.fw, f.info.fh);
     const { ev, page, info } = f;
-    const scale = info.object ? 1.0 : 1.25;
-    const w = info.fw / 16 * scale, h = info.fh / 16 * scale;          // blocks: 32 px = 1 tile = 2 blocks
+    if (map.__id === 5 && f.g.character_name === '!$vardo' && wagon(f, frames, picture, quads)) continue;
+    const w = info.fw / 16, h = shortDoor(f.g.character_name) ? 3 : info.fh / 16;
     const px = [f.ax, f.ay, f.ax + info.fw, f.ay + info.fh];
     const door = /door|ドア|扉|門|gate/i.test(f.g.character_name);
     const add = q => quads.push(q);
@@ -520,7 +543,7 @@ async function eventPictures(map, view, quads, living) {
 // the same places as the pictures above: on a wall, in a doorway, on the floor, upright on its cell.
 function placeEvent(ev, page, view, door, someone) {
   const X = ev.x, Y = ev.y;
-  const out = { id: ev.id, x: X * 2 + 1, y: 0, z: Y * 2 + 1, mode: 0, yaw: 0, scale: someone ? 1.25 : 1.0, priority: page.priority_type };
+  const out = { id: ev.id, x: X * 2 + 1, y: 0, z: Y * 2 + 1, mode: 0, yaw: 0, scale: 1.0, priority: page.priority_type };
   const yawOf = { S: 0, N: 180, E: -90, W: 90 };
   if ((view.onSideWall(X, Y) || view.isSolid(X, Y)) && !(door && !view.isSolid(X, Y))) {
     const s = view.spotOnSolid(X, Y, page.priority_type === 0 && !view.onSideWall(X, Y));

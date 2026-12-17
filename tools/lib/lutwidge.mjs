@@ -1,0 +1,148 @@
+// Fixed scenery for the two City_TileB streets. Coordinates below are in half tiles (blocks).
+// Keep the event frame in atlas 2. Sample the painted side, planks and canvas separately.
+export function wagon(frame, frames, picture, quads) {
+  const { ev, ax, ay } = frame;
+  // x, floor, z, length, width, end-on. The eastern row has just two cells up to the map edge.
+  const layout = {
+    2: [183, 0, 42, 5.9, 3.8], 25: [189, 0, 37, 5.9, 1.94],
+    // On the raised landing, between the passable approach at row 22 and chest 11 at row 25.
+    4: [189, 4, 48, 3.94, 1.94, true],
+    29: [202, 0, 37, 3.94, 1.94], 31: [202, 0, 42, 3.94, 3.7],
+    30: [202, 0, 47, 3.94, 3.7, true], 32: [202, 0, 51, 3.94, 1.94],
+  }[ev.id];
+  if (!layout) return false;
+  const [x, y, z, length, width, end] = layout;
+  const dx = (end ? width : length) / 2, dz = (end ? length : width) / 2;
+  const height = length * 0.96;
+  const texture = (...a) => a.map((v, i) => v + (i % 2 ? ay : ax));
+  // The east and west frames include a transparent 48 px margin and a 16 px shaft.
+  const side = end ? frames.find(f => f.ev.id === 2) : frame;
+  const front = end ? frame : frames.find(f => f.ev.id === 30);
+  if (!side || !front) return false;
+  const left = side.ax + (side.g.direction === 4 ? 16 : 0);
+  const body = [left, side.ay + 48, left + 96, side.ay + 144];
+  const panel = [front.ax + 27, front.ay, front.ax + 85, front.ay + 107];
+  const wood = end ? texture(32, 102, 41, 118) : texture(45, 114, 68, 128);
+  const canvas = end ? texture(34, 18, 78, 64) : texture(36, 53, 78, 84);
+  const up = [0, 1, 0];
+  const face = (...args) => quads.push({ ...picture(...args, 2), detail: true });
+  const sill = height * 0.27;
+  // Recessed chassis behind the cutouts in the side art.
+  const insetX = dx * (end ? 0.70 : 0.90), insetZ = dz * (end ? 0.90 : 0.70);
+  for (const sign of [-1, 1]) {
+    const east = [sign, 0, 0], south = [0, 0, sign];
+    face([x, y + height * 0.10, z + sign * insetZ], east, up, south, 2 * insetX, height * 0.17, wood);
+    face([x + sign * insetX, y + height * 0.10, z], [0, 0, -sign], up, east, 2 * insetZ, height * 0.17, wood);
+    face([x, y + (end ? sill : 0), z + sign * dz], east, up, south, dx * 2,
+      end ? height - sill : height, end ? panel : body);
+    face([x + sign * dx, y + (end ? 0 : sill), z], [0, 0, -sign], up, east, dz * 2,
+      end ? height : height - sill, end ? body : panel);
+  }
+  face([x, y + height, z], [1, 0, 0], [0, 0, -1], up, dx * 2, dz * 2, canvas);
+  face([x, y + sill, z], [1, 0, 0], [0, 0, -1], up, dx * 2, dz * 2, wood);
+  return true;
+}
+
+// The invisible 336 tiles behind the carts are blockers in the original. VR interpreted them
+// as tall buildings. Replace only this yard's stacks with street paving under the wheels.
+export function yard(grid, quads, prepare) {
+  const ground = quads.find(q => q.c[0] === 193 && q.c[2] === 41 && q.n[1] === 1);
+  if (!ground) return quads;
+  const cells = new Set();
+  for (let z = 18; z <= 25; z++) for (let x = 89; x <= 101; x++) {
+    if (grid.tile(x, z, 2) === 336) cells.add(x + z * grid.w);
+  }
+  const result = quads.filter(q => {
+    const x = Math.floor((q.c[0] - q.n[0] * 0.1) / 2);
+    const z = Math.floor((q.c[2] - q.n[2] * 0.1) / 2);
+    return !cells.has(x + z * grid.w);
+  });
+  for (const cell of cells) {
+    const x = cell % grid.w, z = Math.floor(cell / grid.w);
+    const paving = ground.p.map(([u, v, w]) => [u + 2 * x - 192, v, w + 2 * z - 40]);
+    result.push(prepare({ ...ground, p: paving }));
+    // The wagon cores hide the floor block faces. Keep the paving visible between the wheels.
+    result.push(prepare({ ...ground, solid: false, detail: true, decal: true,
+      p: paving.map(([u, v, w]) => [u, v + 0.02, w]) }));
+  }
+  return result;
+}
+
+// Give the passable upper-layer shop fronts a lintel above head level and narrow end posts.
+// Their texture stays on the VR box. None of the posts take a full block out of the street.
+export function street(mapId, grid, input, picture, prepare) {
+  const quads = mapId === 5 ? yard(grid, input, prepare) : input;
+  const detail = (...args) => quads.push(prepare({ ...picture(...args, 0), decal: true, detail: true }));
+  const post = (x, z, y, h, width, tex) => {
+    for (const sign of [-1, 1]) {
+      detail([x, y, z + sign * width / 2], [sign, 0, 0], [0, 1, 0], [0, 0, sign], width, h, tex);
+      detail([x + sign * width / 2, y, z], [0, 0, -sign], [0, 1, 0], [sign, 0, 0], width, h, tex);
+    }
+  };
+  const spans = mapId === 2 ? [[57, 60, 58, 1], [61, 61, 60, 1]]
+    : [[19, 20, 36, 1], [18, 18, 38, 1], [43, 48, 10, 3], [43, 48, 24, 3]];
+  for (const [left, right, row, lift] of spans) {
+    const group = quads.filter(q => !q.solid && !q.detail && q.c[0] > left * 2 && q.c[0] < right * 2 + 2
+      && q.c[2] > row * 2 && q.c[2] < row * 2 + 2 && q.n[1] === 0);
+    if (!group.length) continue;
+    for (const q of group) {
+      for (const p of q.p) p[1] += lift;
+      prepare(q).decal = true;
+    }
+    const [u, v] = (group.find(q => q.n[2] === 1) ?? group[0]).uv[0];
+    const trim = lift === 3 ? [u + 6, v + 22, u + 20, v + 30] : [u + 2, v + 2, u + 5, v + 28];
+    for (const x of [left * 2 + 0.2, right * 2 + 1.8]) post(x, row * 2 + 1, 0, 3.1, 0.4, trim);
+    detail([left + right + 1, 3, row * 2 + 2], [1, 0, 0], [0, 0, -1], [0, 1, 0],
+      (right - left + 1) * 2, 2, trim);
+  }
+
+  // City_TileB 126/127 with 118/119 and 110/111 above. Only replace complete billboard stacks.
+  const removed = new Set();
+  for (let z = 2; z < grid.h; z++) for (let x = 0; x < grid.w; x++) {
+    const id = grid.tile(x, z, 2);
+    if ((id !== 126 && id !== 127) || grid.tile(x, z - 1, 2) !== id - 8 || grid.tile(x, z - 2, 2) !== id - 16) continue;
+    const X = 2 * x + 1, Z = 2 * z + 1;
+    const stack = quads.filter(q => !q.solid && !q.detail && q.c[0] === X && q.c[2] === Z);
+    const front = stack.filter(q => q.n[2] === 1).sort((a, b) => a.c[1] - b.c[1]);
+    if (stack.length !== 6 || front.length !== 3) continue;
+    for (const q of stack) removed.add(q);
+    const [u, v] = front[1].uv[0];
+    const iron = [u + 15, v + 11, u + 17, v + 26];
+    // Sink the foot by the original 1/16 block, preserving the map's minimum Y.
+    post(X, Z, -0.0625, 0.3925, 0.44, iron);
+    post(X, Z, 0.33, 3.98, 0.14, iron);
+    const [a, b] = front[2].uv[0];
+    const glass = [a + 11, b + 9, a + 21, b + 18];
+    const roof = [a + 12, b + 5, a + 20, b + 9];
+    const lantern = (x0, y) => {
+      post(x0, Z, y, 0.16, 0.54, iron);
+      post(x0, Z, y + 0.16, 0.62, 0.52, glass);
+      post(x0, Z, y + 0.78, 0.18, 0.7, roof);
+      post(x0, Z, y + 0.96, 0.16, 0.3, iron);
+      detail([x0, y + 1.12, Z + 0.15], [1, 0, 0], [0, 0, -1], [0, 1, 0], 0.3, 0.3, iron);
+    };
+    lantern(X, 4.31);
+    if (id === 127) {
+      for (const sign of [-1, 1]) {
+        detail([X, 3.51, Z + sign * 0.06], [sign, 0, 0], [0, 1, 0], [0, 0, sign], 1.82, 0.15, iron);
+        lantern(X + sign * 0.76, 3.66);
+      }
+    }
+  }
+  return quads.filter(q => !removed.has(q));
+}
+
+// Solid cores inside painted scenery. Do not let the face sampler pull their outsides into
+// nearby walls, or seal the arches above the walkable street.
+export function streetCores(grid, fill) {
+  for (const [x, z, height] of [[84, 55, 12], [85, 55, 12], [97, 54, 8], [100, 54, 8],
+    [101, 54, 8], [96, 59, 8], [96, 65, 8]]) {
+    if (grid.anyPassable(x, z)) continue;
+    const floor = z === 55 ? 0 : -4;
+    fill(x * 2, z * 2, 2, 2, floor, floor + height);
+  }
+  fill(188, 46, 2, 4, 4, 7);
+  fill(180, 40, 6, 4, 0, 4);
+  fill(186, 36, 6, 2, 0, 4);
+  for (const [z, depth] of [[36, 2], [40, 4], [46, 4], [50, 2]]) fill(200, z, 4, depth, 0, 3);
+}

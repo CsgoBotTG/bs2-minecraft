@@ -15,6 +15,9 @@ const { applyFalls } = await import(SRC + 'mapgen/falls.js');
 const { placeStandees } = await import(SRC + 'mapgen/standees.js');
 const { analysisReport } = await import(SRC + 'mapgen/report.js');
 
+// Short VX door sheets, including secret bookcases. Match SpriteScale.DOOR_HEIGHT in the client.
+export function shortDoor(name) { return /^!door1?$/i.test(name); }
+
 // -> { M, report, ana, walk }  (report: what buildMapMesh(..., { analysisOnly: true }) returns)
 export async function analyzeMapState({ map, grid, mapId, events, pageOf, seeds = [], open = null, extra = {} }) {
   // --- mapbuild.js buildMapView
@@ -24,7 +27,8 @@ export async function analyzeMapState({ map, grid, mapId, events, pageOf, seeds 
   const ana = pageOf ? analyzeMap(map, grid, pageOf) : analyzeMap(map, grid);
   const walk = seeds.length ? reachableCells(map, laid, ana, [...seeds, ...H.walkedTo(mapId)]) : null;
   const doorH = new Map();
-  await Promise.all([...ana.doorPics].map(async ([i, d]) => doorH.set(i, await doorPictureHeight(d.name, d.index).catch(() => 0))));
+  await Promise.all([...ana.doorPics].map(async ([i, d]) => doorH.set(i,
+    shortDoor(d.name) ? 1.5 : await doorPictureHeight(d.name, d.index).catch(() => 0))));
   const opts = {
     pits: ana.pits, gaps: ana.gaps, isDoorCell: (x, y) => ana.doors.has(x + y * grid.w), falls: ana.falls, lifts: ana.lifts, reach: walk?.reach,
     eventPieces: eventPieces(grid, events, pageOf),

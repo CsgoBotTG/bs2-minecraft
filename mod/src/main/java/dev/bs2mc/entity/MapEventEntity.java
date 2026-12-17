@@ -122,16 +122,17 @@ public class MapEventEntity extends Entity {
     public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
         super.onSyncedDataUpdated(key);
         if (BALLOON.equals(key)) balloonStart = tickCount;
-        if (MODE.equals(key) || SOLID.equals(key) || SHEET.equals(key) || INDEX.equals(key)
-                || mode() == LYING && (DIR.equals(key) || PATTERN.equals(key) || SCALE.equals(key))) refreshDimensions();
+        if (MODE.equals(key) || LOOK.equals(key) || SCALE.equals(key) || SOLID.equals(key) || SHEET.equals(key) || INDEX.equals(key)
+                || mode() == LYING && (DIR.equals(key) || PATTERN.equals(key))) refreshDimensions();
     }
 
     private BodyFootprint footprint() {
-        return mode() == LYING && solid() ? BodyFootprint.frame(sheet(), index(), dir(), pattern()) : null;
+        return mode() == LYING && solid() && !rabbitBody() ? BodyFootprint.frame(sheet(), index(), dir(), pattern()) : null;
     }
 
     private boolean rabbitBody() {
-        return sheet().equals("死体・血・サイン") && index() == 0;
+        // Preserve the existing raised obstacle on the feeding scene's 51/e44 drawing.
+        return sheet().equals("死体・血・サイン") && index() == 0 && dir() == 4 && pattern() == 1;
     }
 
     @Override
@@ -146,6 +147,14 @@ public class MapEventEntity extends Entity {
         if (body != null) return net.minecraft.world.entity.EntityDimensions.fixed(body.span(scale()), BodyFootprint.HEIGHT);
         if (mode() == LYING && solid() && rabbitBody())
             return net.minecraft.world.entity.EntityDimensions.fixed(1.0F, 0.75F);
+        if (mode() == PLANE && SpriteScale.shortDoor(sheet()))
+            return net.minecraft.world.entity.EntityDimensions.fixed(1.8F, SpriteScale.DOOR_HEIGHT);
+        if (mode() == BILLBOARD && (solid() || isPickable())) {
+            float height = SpriteScale.height(sheet(), index()) * scale();
+            if (height > 0) return net.minecraft.world.entity.EntityDimensions.fixed(1.8F, height);
+        }
+        // Include the pedestal so the normal two-block stair assist cannot walk through the statue.
+        if (fountain()) return net.minecraft.world.entity.EntityDimensions.fixed(5.32F, 2.4F);
         return super.getDimensions(pose);
     }
 
@@ -153,6 +162,8 @@ public class MapEventEntity extends Entity {
         entityData.set(MODE, mode);
         entityData.set(SCALE, scale);
     }
+
+    public boolean fountain() { return "!$_fountain".equals(sheet()); }
 
     public String sheet() { return entityData.get(SHEET); }
     public int index() { return entityData.get(INDEX); }

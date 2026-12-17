@@ -127,7 +127,10 @@ public final class Synthesis {
         StoryState s = StoryState.get(p.level().getServer());
         if (!canMake(p, s, r)) return;
         Hero.addGold(p, -r.price);
-        for (Part q : r.parts) s.add(q.kind, q.id, -q.count);
+        for (Part q : r.parts) {
+            s.add(q.kind, q.id, -q.count);
+            Hero.itemUsed(p, q.kind, q.id, q.count);
+        }
         s.add(r.kind, r.id, 1);
         p.level().playSound(null, p.blockPosition(), SoundEvents.SMITHING_TABLE_USE, SoundSource.PLAYERS, 0.8F, 1.0F);
         send(p);

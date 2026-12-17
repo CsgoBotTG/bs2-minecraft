@@ -15,7 +15,7 @@ class BodyFootprintTest {
         var body = BodyFootprint.frame("!Map1_a", 2, 8, 1);
         assertSame(BodyFootprint.REMAINS, body);
         assertNull(BodyFootprint.frame("!Map1_a", 2, 6, 1));
-        assertNull(BodyFootprint.frame("Damage2", 3, 6, 0));
+        assertSame(BodyFootprint.SOLDIER, BodyFootprint.frame("Damage2", 3, 6, 0));
         assertNull(BodyFootprint.frame("死体・血・サイン", 1, 8, 0));
         var straight = body.bounds(feet, 1.25F, 0);
         var turned = body.bounds(feet, 1.25F, -90);
@@ -27,6 +27,17 @@ class BodyFootprintTest {
         assertEquals(80.375, straight.maxY);
         assertFalse(straight.contains(feet.add(0.8, 0.1, 0)));
         assertEquals(0.5, body.bounds(feet, 0.5F, 0).getXsize(), 0.001);
+    }
+
+    @Test void tallMixedSheetAndDogUseTheirOwnFrameSizes() {
+        var body = BodyFootprint.frame("死体・血・サイン", 0, 6, 1);
+        var bounds = body.bounds(Vec3.ZERO, 1.25F, 0);
+        assertEquals(22 * 1.94 / 48, bounds.getXsize(), 0.001);
+        assertEquals(34 * 1.94 / 48, bounds.getZsize(), 0.001);
+        assertEquals(0.375, bounds.getYsize(), 0.001);
+        assertNull(BodyFootprint.frame("死体・血・サイン", 2, 2, 0));
+        assertSame(BodyFootprint.HOUND, BodyFootprint.frame("犬死体", 4, 4, 0));
+        assertNull(BodyFootprint.frame("犬死体", 4, 4, 2));
     }
 
     @Test void allThreeOriginalSoldierPagesFitInsideTheDrawing() {

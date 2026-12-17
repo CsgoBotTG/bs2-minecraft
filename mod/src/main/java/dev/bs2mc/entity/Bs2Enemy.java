@@ -172,6 +172,7 @@ public class Bs2Enemy extends Monster {
 
     public Bs2Enemy(EntityType<? extends Bs2Enemy> type, Level level) {
         super(type, level);
+        xpReward = 0; // Monster defaults to five vanilla XP, separate from the RPG reward.
     }
 
     /** Defaults before {@link #setEnemy}: a man-sized monster. */
@@ -272,6 +273,14 @@ public class Bs2Enemy extends Monster {
             }
         }
         return new float[] {w * BLOCKS_PER_METER, h * BLOCKS_PER_METER};
+    }
+
+    /** A roaming encounter replaces its field sprite in place. Keep the relative size of the original actor. */
+    public void matchFieldHeight(float height) {
+        if (height <= 0 || pictureHeight() <= 0 || isBoss()) return;
+        float width = pictureWidth() * height / pictureHeight();
+        entityData.set(PICTURE_W, width);
+        entityData.set(PICTURE_H, height);
     }
 
     // ---- real-time HP --------------------------------------------------------------------------------------------
@@ -609,7 +618,8 @@ public class Bs2Enemy extends Monster {
             if (p.isSpectator() || !p.isAlive() || p.distanceToSqr(this) > 32 * 32) continue;
             if (e.gold() > 0) dev.bs2mc.rpg.Hero.addGold(p, e.gold());
             if (e.exp() > 0) dev.bs2mc.rpg.Hero.gainExp(p, e.exp());
-            p.sendSystemMessage(Component.translatable("message.bs2mc.reward", e.gold(), e.exp()), true);
+            p.sendSystemMessage(e.exp() == 0 ? Component.translatable("message.bs2mc.souls_only", e.gold())
+                    : Component.translatable("message.bs2mc.reward", e.gold(), e.exp()), true);
         }
         level.sendParticles(ParticleTypes.SOUL, getX(), getY() + getBbHeight() * 0.5, getZ(), 20, 0.4, 0.6, 0.4, 0.02);
     }

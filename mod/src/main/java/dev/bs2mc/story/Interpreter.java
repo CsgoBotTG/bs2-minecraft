@@ -109,6 +109,7 @@ public final class Interpreter {
          * получен! name"): kind 'i' item, 'w' weapon, 'a' armour, 'g' souls; n how many (below 0: lost).
          */
         default void info(char kind, int id, int n) {}
+        default void itemUsed(int id, int count) {}
         /** Whether a player holds the game's button {@code b} (2/4/6/8 arrows, 11 A, 13 C...). */
         default boolean pressed(int b) { return false; }
 
@@ -218,6 +219,15 @@ public final class Interpreter {
 
     /** Commands at most in one tick (a loop that never waits must not hang the server). */
     static final int PER_TICK = 2000;
+
+    // Delayed item actions can be cancelled or refunded. Announce them on their success branch.
+    private int sourceItem;
+    void sourceItem(int id) { sourceItem = id; }
+
+    private void usedTool() {
+        host.itemUsed(sourceItem, 1);
+        sourceItem = 0;
+    }
 
     private static final class Frame {
         final List<Cmd> list;
@@ -600,7 +610,10 @@ public final class Interpreter {
                     s.setSw(id, c.i(2) == 0);
                 }
             }
-            case 122 -> variables(f, c, s);
+            case 122 -> {
+                variables(f, c, s);
+                if (sourceItem == 88 && c.i(0) == 38) usedTool(); // CE234 sets SEN unless cancelled
+            }
             case 123 -> {
                 if (f.eventId > 0) s.setSelf(f.mapId, f.eventId, c.s(0), c.i(1) == 0);
             }
@@ -639,11 +652,16 @@ public final class Interpreter {
             case 126, 127, 128 -> {
                 char kind = c.code() == 126 ? 'i' : c.code() == 127 ? 'w' : 'a';
                 int n = (c.i(1) == 0 ? 1 : -1) * operand(c.i(2), c.i(3), s);
-                s.add(kind, c.i(0), n);
-                // CE1 and CE11 rebuild the flask stacks with the game's acquisition window switched off.
-                if (s.sw(INFO_SWITCH) && n != 0) host.info(kind, c.i(0), n);
+                int id = c.i(0), before = s.count(kind, id);
+                s.add(kind, id, n);
+                int delta = s.count(kind, id) - before;
+                // Bulk removal of 99 clears stacks during rest, a wipe or a story reset.
+                if (kind == 'i' && delta < 0) {
+                    if (c.i(2) != 0 || c.i(3) != 99) host.itemUsed(id, -delta);
+                } else if (s.sw(INFO_SWITCH) && delta != 0) host.info(kind, id, delta);
             }
             case 201 -> {
+                if (sourceItem == 18 || sourceItem == 55 || sourceItem == 67) usedTool(); // CE3 / CE36, past both refusal branches
                 boolean direct = c.i(0) == 0;
                 int map = direct ? c.i(1) : s.var(c.i(1)), x = direct ? c.i(2) : s.var(c.i(2)), y = direct ? c.i(3) : s.var(c.i(3));
                 f.index++;
@@ -890,7 +908,12 @@ public final class Interpreter {
             public void setVar(int id, int value) { st.setVar(id, value); }
             public int gold() { return host.gold(); }
             public int items(int id) { return st.count('i', id); }
-            public void gainItem(int id, int n) { st.add('i', id, Math.max(n, -st.count('i', id))); }
+            public void gainItem(int id, int n) {
+                int before = st.count('i', id);
+                st.add('i', id, n);
+                int spent = before - st.count('i', id);
+                if (spent > 0) host.itemUsed(id, spent);
+            }
             public int actor(int id, int what) {
                 if (what == -2) return host.actorMaxLevel(id);
                 return host.gameData(3, id, what == -1 ? 0 : 4 + what, mapId, eventId);

@@ -501,6 +501,9 @@ public final class Bs2McGameTests {
         helper.setBlock(BlockPos.ZERO, Blocks.STONE);
         var enemy = helper.spawnWithNoFreeWill(Bs2Mc.ENEMY.get(), new Vec3(0.5, 1, 0.5));
         enemy.setEnemy(1, true);
+        enemy.matchFieldHeight(2F);
+        helper.assertTrue(enemy.getBbHeight() == 2F && enemy.pictureHeight() == 2F, "field size lost on battle start");
+        helper.assertTrue(enemy.getExperienceReward(helper.getLevel(), null) == 0, "vanilla XP on an RPG enemy");
         int[] callbacks = {0};
         enemy.onStoryDeath(() -> callbacks[0]++);
         enemy.addGameHp(-99999, false);
