@@ -59,16 +59,32 @@ public final class ScreenFx {
     private static int flashColor;
     private static final Map<Integer, Picture> pictures = new TreeMap<>();
 
+    private static int telescope;
+
     private ScreenFx() {}
+
+    static boolean viewingTelescope() { return telescope != 0; }
+
+    public static boolean cancelTelescope() {
+        if (telescope == 0 || Minecraft.getInstance().screen != null) return false;
+        net.neoforged.neoforge.client.network.ClientPacketDistributor.sendToServer(
+                dev.bs2mc.net.StoryInputPayload.cancelTelescope(telescope));
+        return true;
+    }
 
     public static void register(IEventBus modEventBus) {
         ScreenPayload.receiver = p -> Minecraft.getInstance().execute(() -> apply(p));
         modEventBus.addListener((RegisterGuiLayersEvent event) ->
                 event.registerAboveAll(Identifier.fromNamespaceAndPath(Bs2Mc.MODID, "screen_fx"), ScreenFx::render));
         net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.ClientTickEvent.Post e) -> tick());
+        // GLFW_PRESS excludes key repeat, including a key held while accepting e25.
+        net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.InputEvent.Key e) -> {
+            if (e.getAction() == org.lwjgl.glfw.GLFW.GLFW_PRESS
+                    && e.getKeyEvent().key() == org.lwjgl.glfw.GLFW.GLFW_KEY_BACKSPACE) cancelTelescope();
+        });
         // The reticle would cover the speaker at the far end of the corridor.
         net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.RenderGuiLayerEvent.Pre e) -> {
-            if ((pan != null || abyssFall != null || flyover.active())
+            if ((viewingTelescope() || pan != null || abyssFall != null || flyover.active())
                     && e.getName().equals(net.neoforged.neoforge.client.gui.VanillaGuiLayers.CROSSHAIR)) e.setCanceled(true);
         });
         // Shake Screen (225): the camera sways side to side (RPG Maker moves the picture; here the view turns)
@@ -94,6 +110,7 @@ public final class ScreenFx {
         transferHold = 0;
         for (Ramp r : tone) r.go(0, 0);
         flash.go(0, 0);
+        telescope = 0;
         pictures.clear();
     }
 
@@ -112,6 +129,7 @@ public final class ScreenFx {
                     if (p.arg(2) == 8 && pan != null) pan.back(p.arg(4), p.arg(5));
                 }
             }
+            case "arrived" -> EvadeKey.arrived();
             case "transfer" -> {
                 pan = null;
                 endAbyssFall();
@@ -127,8 +145,16 @@ public final class ScreenFx {
                 flash.now = p.arg(3);
                 flash.go(0, p.arg(4));
             }
-            case "pic" -> {
+            case "telescope_end" -> {
+                telescope = 0;
+                pictures.remove(Integer.MAX_VALUE);
+            }
+            case "pic", "telescope" -> {
                 int n = p.arg(0), ticks = p.arg(8);
+                if (p.op().equals("telescope")) {
+                    telescope = p.arg(9);
+                    n = Integer.MAX_VALUE;
+                }
                 Picture pic = pictures.get(n);
                 if (!p.name().isEmpty()) {                       // shown anew: there at once
                     pic = new Picture();
@@ -314,6 +340,13 @@ public final class ScreenFx {
             }
         }
         renderEffects(g, gw, gh);
+        if (telescope != 0) {
+            var font = Minecraft.getInstance().font;
+            var hint = net.minecraft.network.chat.Component.translatable("hud.bs2mc.telescope_exit");
+            int x = (gw - font.width(hint)) / 2, y = gh - font.lineHeight - 34;
+            g.fill(x - 4, y - 3, gw - x + 4, y + font.lineHeight + 3, 0xC0000000);
+            g.text(font, hint, x, y, 0xFFE8DCC0, true);
+        }
         // the flash, then the fade over everything
         if (flash.now > 1) g.fill(0, 0, gw, gh, (int) Math.clamp(flash.now, 0, 255) << 24 | flashColor);
         if (transferOpacity.now > 0) g.fill(0, 0, gw, gh, (int) transferOpacity.now << 24 | transferColor);

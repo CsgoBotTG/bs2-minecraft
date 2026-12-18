@@ -1,5 +1,7 @@
 package dev.bs2mc.test;
 import dev.bs2mc.combat.PlaytestMode;
+import dev.bs2mc.rpg.Hero;
+import dev.bs2mc.rpg.Skills;
 
 import com.mojang.authlib.GameProfile;
 import net.minecraft.nbt.NbtOps;
@@ -145,6 +147,13 @@ public final class Bs2McGameTests {
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> RAISE =
             FUNCTIONS.register("ally_raises_the_dying", () -> Bs2McGameTests::allyRaisesTheDying);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> SPELL_GROUP =
+            FUNCTIONS.register("spell_group", () -> Bs2McGameTests::spellGroup);
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> DRAIN =
+            FUNCTIONS.register("spell_drain", () -> Bs2McGameTests::spellDrain);
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> PARTY_HEAL =
+            FUNCTIONS.register("party_heal", () -> Bs2McGameTests::partyHeal);
+
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> UNBREAKABLE =
             FUNCTIONS.register("unbreakable_charge", () -> Bs2McGameTests::unbreakableCharge);
 
@@ -223,6 +232,15 @@ public final class Bs2McGameTests {
         event.registerTest(id("execution_spares_the_healthy"), new FunctionGameTestInstance(EXECUTION.getKey(),
                 new TestData<>(aloneExecution, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
         if (Bs2Game.files() != null) {
+            if (net.neoforged.neoforge.server.loading.ServerModLoader.isGameTestServer())
+                event.registerTest(id("spell_group"), new FunctionGameTestInstance(SPELL_GROUP.getKey(),
+                        new TestData<>(event.registerEnvironment(id("alone_spell_group")), Identifier.withDefaultNamespace("empty"), 40, 0, true)));
+            if (net.neoforged.neoforge.server.loading.ServerModLoader.isGameTestServer())
+                event.registerTest(id("spell_drain"), new FunctionGameTestInstance(DRAIN.getKey(),
+                        new TestData<>(event.registerEnvironment(id("alone_drain")), Identifier.withDefaultNamespace("empty"), 40, 0, true)));
+            if (net.neoforged.neoforge.server.loading.ServerModLoader.isGameTestServer())
+                event.registerTest(id("party_heal"), new FunctionGameTestInstance(PARTY_HEAL.getKey(),
+                        new TestData<>(event.registerEnvironment(id("alone_heal")), Identifier.withDefaultNamespace("empty"), 40, 0, true)));
             if (net.neoforged.neoforge.server.loading.ServerModLoader.isGameTestServer())
                 event.registerTest(id("command_catalog"), new FunctionGameTestInstance(COMMANDS.getKey(),
                         new TestData<>(event.registerEnvironment(id("alone_commands")), Identifier.withDefaultNamespace("empty"), 40, 0, true)));
@@ -1314,6 +1332,120 @@ public final class Bs2McGameTests {
         } finally {
             helper.getLevel().getServer().getPlayerList().remove(down);
             helper.getLevel().getServer().getPlayerList().remove(ally);
+        }
+        helper.succeed();
+    }
+
+    private static void spellGroup(GameTestHelper helper) {
+        ServerPlayer caster = survivalPlayerInLevel(helper, new Vec3(0.5, 1, 0.5));
+        try {
+            Hero.addParam(caster, 4, 20);
+            Hero.addMp(caster, 100);
+            int mp = Hero.mp(caster);
+            Hero.learn(caster, 25, true);
+            Hero.learn(caster, 29, true);
+            caster.setYRot(0);
+            caster.setXRot(0);
+            var front = helper.spawnWithNoFreeWill(Bs2Mc.ENEMY.get(), new Vec3(0.5, 1, 5.5));
+            var side = helper.spawnWithNoFreeWill(Bs2Mc.ENEMY.get(), new Vec3(-4.5, 1, 1.5));
+            var hidden = helper.spawnWithNoFreeWill(Bs2Mc.ENEMY.get(), new Vec3(4.5, 1, 4.5));
+            for (var enemy : java.util.List.of(front, side, hidden)) enemy.setEnemy(13, true);
+            for (int y = 1; y <= 4; y++) helper.setBlock(new BlockPos(2, y, 2), Blocks.STONE);
+            double full = front.hp();
+            helper.assertTrue(Skills.use(caster, 25) && front.hp() < full && side.hp() < full
+                    && hidden.hp() == full && Hero.mp(caster) == mp - 12, "two visible foes, one behind wall");
+            double afterArea = side.hp();
+            front.recoverAll();
+            // Keep the target alive through four rolls (55 each, ±20% against E13).
+            Hero.addParam(caster, 4, 17 - Hero.params(caster)[4]);
+            helper.assertTrue(Skills.use(caster, 29) && front.isAlive() && full - front.hp() >= 175
+                    && full - front.hp() <= 265 && side.hp() == afterArea
+                    && hidden.hp() == full && Hero.mp(caster) == mp - 40, "four draws on one foe for one cost");
+            var effects = helper.getLevel().getEntitiesOfClass(dev.bs2mc.entity.AnimEntity.class,
+                    front.getBoundingBox().inflate(3), e -> e.targetId() == front.getId() && e.animation() == 296);
+            helper.assertTrue(effects.size() == 1, "one visual for repeated hits");
+        } finally {
+            helper.getLevel().getServer().getPlayerList().remove(caster);
+        }
+        helper.succeed();
+    }
+
+    private static void spellDrain(GameTestHelper helper) {
+        ServerPlayer caster = survivalPlayerInLevel(helper, new Vec3(0.5, 1, 0.5));
+        try {
+            Hero.addParam(caster, 1, 100);
+            Hero.addParam(caster, 4, 30);
+            Hero.addMp(caster, 40 - Hero.mp(caster));
+            for (int id : new int[]{49, 50, 25}) Hero.learn(caster, id, true);
+            caster.setYRot(0);
+            caster.setXRot(0);
+            var foe = helper.spawnWithNoFreeWill(Bs2Mc.ENEMY.get(), new Vec3(0.5, 1, 4.5));
+            foe.setEnemy(13, true);
+            helper.assertTrue(foe.mp() == 50, "E13 base MP");
+            foe.addGameMp(-43);
+            double hp = foe.hp();
+            helper.assertTrue(Skills.use(caster, 50) && foe.mp() == 0 && Hero.mp(caster) == 37
+                    && foe.hp() == hp, "only seven MP available after the ten MP cost");
+            var effects = helper.getLevel().getEntitiesOfClass(dev.bs2mc.entity.AnimEntity.class,
+                    foe.getBoundingBox().inflate(3), e -> e.targetId() == foe.getId() && e.animation() == 49);
+            helper.assertTrue(effects.size() == 1, "one animation attached to the target");
+            foe.recoverAll();
+            helper.assertTrue(foe.mp() == 50, "334 restores enemy MP");
+            caster.setHealth(2);
+            foe.addGameHp(20 - (int) foe.hp(), false);
+            float maxGain = 21F * caster.getMaxHealth() / Hero.params(caster)[0];
+            helper.assertTrue(Skills.use(caster, 49) && !foe.isAlive() && caster.getHealth() > 2
+                    && caster.getHealth() <= 2 + maxGain && Hero.mp(caster) == 27, "overkill must not heal beyond lost HP");
+            helper.assertFalse(Skills.use(caster, 25), "no live area target");
+            helper.assertTrue(Hero.mp(caster) == 27, "no cost for a failed cast");
+        } finally {
+            helper.getLevel().getServer().getPlayerList().remove(caster);
+        }
+        helper.succeed();
+    }
+
+    private static void partyHeal(GameTestHelper helper) {
+        ServerPlayer caster = survivalPlayerInLevel(helper, new Vec3(0.5, 1, 0.5));
+        ServerPlayer ally = null;
+        try {
+            Hero.addParam(caster, 1, 100);
+            Hero.addParam(caster, 4, 10);
+            Hero.addMp(caster, 100);
+            for (int id : new int[]{15, 31, 33, 34}) Hero.learn(caster, id, true);
+            int mp = Hero.mp(caster);
+            caster.setHealth(2);
+            helper.assertTrue(Skills.use(caster, 15) && caster.getHealth() > 2 && Hero.mp(caster) == mp - 12, "solo heal");
+            ally = survivalPlayerInLevel(helper, new Vec3(0.5, 1, 3.5));
+            int guestMp = Hero.mp(ally);
+            caster.setHealth(2);
+            ally.setHealth(2);
+            helper.assertTrue(Skills.use(caster, 15) && caster.getHealth() > 2 && ally.getHealth() > 2
+                    && Hero.mp(caster) == mp - 24 && Hero.mp(ally) == guestMp, "two wounds, one cost");
+            caster.setHealth(caster.getMaxHealth());
+            ally.setHealth(2);
+            helper.assertTrue(Skills.use(caster, 15) && ally.getHealth() > 2 && Hero.mp(caster) == mp - 36, "healthy caster");
+            ally.setHealth(ally.getMaxHealth());
+            helper.assertTrue(!Skills.use(caster, 15) && Hero.mp(caster) == mp - 36, "healthy party");
+
+            caster.setYRot(0);
+            caster.setXRot(0);
+            PlayerStates.add(helper.getLevel(), ally, Bs2Game.state(2), ally.getRandom());
+            PlayerStates.add(helper.getLevel(), caster, Bs2Game.state(2), caster.getRandom());
+            helper.assertTrue(Skills.use(caster, 31) && PlayerStates.has(caster, 2) && !PlayerStates.has(ally, 2)
+                    && Hero.mp(caster) == mp - 39, "cleanse the aimed ally only");
+            helper.assertTrue(!Skills.use(caster, 31) && Hero.mp(caster) == mp - 39, "no removable state");
+            caster.setYRot(180);
+            helper.assertTrue(Skills.use(caster, 31) && !PlayerStates.has(caster, 2), "self cleanse");
+            dev.bs2mc.story.PartyDeath.lieDown(ally);
+            helper.assertTrue(!Skills.use(caster, 15) && !Skills.use(caster, 33) && !Skills.use(caster, 34)
+                    && ally.getHealth() == 1 && dev.bs2mc.story.PartyDeath.downed(ally)
+                    && Hero.mp(caster) == mp - 42, "no revival or charge");
+            Hero.addMp(caster, 11 - Hero.mp(caster));
+            caster.setHealth(2);
+            helper.assertTrue(!Skills.use(caster, 15) && caster.getHealth() == 2 && Hero.mp(caster) == 11, "insufficient MP");
+        } finally {
+            if (ally != null) helper.getLevel().getServer().getPlayerList().remove(ally);
+            helper.getLevel().getServer().getPlayerList().remove(caster);
         }
         helper.succeed();
     }

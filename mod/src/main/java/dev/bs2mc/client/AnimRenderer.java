@@ -22,7 +22,7 @@ import net.minecraft.resources.Identifier;
  * Draws one of the game's animations (VX Ace Data/Animations) as the VR mod's screen.js AnimVisual does: each frame
  * is a set of cells, each a 192 px square of one of the two sheets (5 a row; pattern < 100 the first, else the
  * second), moved, zoomed, turned, mirrored and faded as its cell data says, blended normally or added (light).
- * The cells face the camera. A frame is 4 of 60 a second: 3 Minecraft ticks show 4 frames.
+ * The cells face the camera. A frame is 4 of 60 a second: 4 Minecraft ticks show 3 frames.
  */
 public class AnimRenderer extends EntityRenderer<AnimEntity, AnimRenderer.State> {
     /** VR mod: 1/105 m a pixel; a block is 0.75 m. */
@@ -34,6 +34,7 @@ public class AnimRenderer extends EntityRenderer<AnimEntity, AnimRenderer.State>
         RObject anim;
         int frame;
         float size;
+        boolean attached;
         Identifier[] sheets = new Identifier[2];
     }
 
@@ -76,6 +77,7 @@ public class AnimRenderer extends EntityRenderer<AnimEntity, AnimRenderer.State>
         if (s.anim == null) return;
         s.frame = (int) ((e.tickCount + partialTicks) * 0.75F);
         s.size = e.size();
+        s.attached = e.targetId() != -1;
         s.sheets[0] = BattlerTextures.animation(s.anim.s("animation1_name"), s.anim.i("animation1_hue"));
         s.sheets[1] = BattlerTextures.animation(s.anim.s("animation2_name"), s.anim.i("animation2_hue"));
     }
@@ -90,6 +92,8 @@ public class AnimRenderer extends EntityRenderer<AnimEntity, AnimRenderer.State>
         int n = Math.min(fr.i("cell_max"), cd.xsize());
         poseStack.pushPose();
         poseStack.mulPose(camera.orientation);                 // (facing the camera)
+        // Keep the cells just in front of the enemy billboard for each viewer.
+        if (s.attached) poseStack.translate(0.0F, 0.0F, 0.12F);
         poseStack.scale(s.size, s.size, s.size);
         for (int i = 0; i < n; i++) {
             int pattern = cd.get(i, 0, 0);

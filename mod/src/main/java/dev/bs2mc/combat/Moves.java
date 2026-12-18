@@ -125,6 +125,15 @@ public final class Moves {
     public static final double MIN_WINDUP = 0.6, MIN_COMBO_WINDUP = 0.4;
     /** A shot's line stops turning after the player this long before it flies (s): the time to step out of it. */
     public static final double SHOT_LOCK = 0.55;
+
+    /** Only an ordinary opener follows an early sidestep. Freeze for at least eight ticks before impact. */
+    public static double openingAim(Plan plan, boolean boss, int comboStep, double remaining,
+                                    double initial, double aim, double bearing) {
+        if (boss || comboStep != 0 || remaining <= 0.400001 || plan == null
+                || plan.shape() != AttackZone.Shape.SECTOR || plan.heavy() || plan.certain()) return aim;
+        double step = Math.clamp(AttackZone.angleDiff(bearing, aim), -0.10, 0.10);
+        return initial + Math.clamp(AttackZone.angleDiff(aim + step, initial), -0.65, 0.65);
+    }
     /** After a blow it stands open this long (s): a plain one, a heavy (pink) one, a sure heavy (crimson) one. */
     public static final double RECOVER_PLAIN = 0.8, RECOVER_HEAVY = 1.5, RECOVER_CRIMSON = 2.0;
     /** A "wait and see" (Cackle and the like): a gift of an opening, as long as a crimson one's. */

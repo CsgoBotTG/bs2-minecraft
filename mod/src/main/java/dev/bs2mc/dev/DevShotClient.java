@@ -289,6 +289,10 @@ public final class DevShotClient {
                 if (!actual.equals(args[1])) throw playFailure(mc, "unexpected hotbar " + actual);
             }
             case "key" -> {
+                if (mc.screen == null && args[1].equals("backspace")) {
+                    if (!dev.bs2mc.client.ScreenFx.cancelTelescope()) return;
+                    break;
+                }
                 if (mc.screen == null && args[1].equals("escape")) {
                     mc.pauseGame(false);
                     break;

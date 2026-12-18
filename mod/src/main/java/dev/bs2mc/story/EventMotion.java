@@ -163,6 +163,8 @@ public final class EventMotion {
     public static void wander(int mapId, int eventId, int speed, int freq) {
         State s = STATES.get(key(mapId, eventId));
         if (s == null) return;
+        // A stationary sentry can still use a symbol route for detection.
+        if (s.page == null || s.page.moveType() == 0) freq = 0;
         if (freq > 0 && s.wanderFreq == 0 && speed > 0) s.speed = speed;
         s.wanderFreq = freq;
     }

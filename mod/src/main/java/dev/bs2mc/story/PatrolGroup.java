@@ -5,7 +5,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Only verified CE49 → direct 301 → D/B/CE11 encounters can overlap.
+ * Only verified CE49 → ordinary 301 → D/B/CE11 encounters can overlap.
  * The latest contact gets the foreground for its initial backstab check. Older troops
  * keep ticking their own event pages, but never start a second story or death dialogue.
  */
@@ -14,36 +14,51 @@ final class PatrolGroup {
 
     static boolean accepts(int map, int event, StoryData.Page page) {
         if (!EscapeDoor.ordinary(page)) return false;
-        int id = page.list().get(1).i(1);
+        var first = page.list().get(1);
         // The Rabbit Hole knight uses direct contact and has its own scripted combat pages.
-        boolean knight = map == 51 && event == 15 && id == 3;
+        boolean knight = map == 51 && event == 15 && first.code() == 301 && first.i(1) == 3;
         if ((!knight && Symbols.symbolId(page) < 0) || page.characterName().isEmpty()) return false;
         var source = StoryData.event(map, event);
         if (source == null || source.pages().isEmpty() || source.pages().getFirst() != page) return false;
         var condition = page.cond();
         if (condition == null || condition.switch1() || condition.switch2() || condition.selfSwitch()
                 || condition.item() || condition.variable() || condition.actor()) return false;
+        if (first.code() == 301) return compatible(first.i(1), knight, true);
+        for (var c : page.list()) if (c.code() == 301 && !compatible(c.i(1), false, false)) return false;
+        return true;
+    }
+
+    private static boolean compatible(int id, boolean knight, boolean direct) {
         var troop = StoryData.troop(id);
         if (troop == null || troop.ownMusic() || troop.members().isEmpty()
                 || troop.members().stream().anyMatch(StoryData.Member::hidden)) return false;
         // T4 has a known turn-zero transformation. Otherwise require precisely the same
         // opening as T1, with no later dialogue, shared switches or scripted phase changes.
         var plain = StoryData.troop(1);
-        return knight || id == 4 || plain != null && troop.pages().equals(plain.pages());
+        return knight || direct && id == 4 || plain != null && troop.pages().equals(plain.pages());
     }
 
     static boolean strikeable(int map, int event, StoryData.Page page) {
         // Only verified hostile encounters. One field sprite may represent a whole troop.
-        return accepts(map, event, page);
+        if (accepts(map, event, page)) return true;
+        // The sentry at the note has no escape branch. Keep its original battle exclusive.
+        if (map != 5 || event != 127 || page == null || page != StoryData.event(map, event).pages().getFirst()
+                || Symbols.symbolId(page) != 3 || page.moveType() != 0) return false;
+        var list = page.list();
+        var troop = StoryData.troop(18);
+        return list.size() == 10 && list.getFirst().code() == 117 && list.getFirst().i(0) == 49
+                && list.get(1).code() == 301 && list.get(1).params().equals(List.of(0, 18, false, true))
+                && troop != null && !troop.ownMusic() && troop.members().size() == 1
+                && troop.members().getFirst().enemyId() == 13 && !troop.members().getFirst().hidden();
     }
 
     static boolean valid(StoryState state, BattleCheckpoint saved) {
         if (saved == null || saved.map() != saved.arena() || saved.event() <= 0
-                || saved.frames().size() != 1 || saved.frames().getFirst().index() != 1) return false;
+                || saved.frames().size() != 1) return false;
         var source = StoryData.event(saved.map(), saved.event());
         var page = source == null ? null : state.page(saved.map(), source);
         return accepts(saved.map(), saved.event(), page) && source.pages().indexOf(page) == saved.source()
-                && saved.troop() == page.list().get(1).i(1);
+                && EscapeDoor.matches(page, saved);
     }
 
     boolean contains(int map, int event) {

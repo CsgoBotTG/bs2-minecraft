@@ -46,6 +46,8 @@ final class Pair {
     private static final boolean loss = Boolean.getBoolean("pair.loss");
     private static final boolean victory = Boolean.getBoolean("pair.victory");
     private static final boolean patrols = Boolean.getBoolean("pair.patrols");
+    private static final boolean heal = Boolean.getBoolean("pair.heal");
+    private static int hostMp, guestMp, initialMp, healedTicks;
     private static final boolean escapeBoth = Boolean.getBoolean("pair.escapeBoth");
     private static final boolean escape = Boolean.getBoolean("pair.escape");
     private static int spawnedOne, spawnedFive, hostExp, guestExp, guestMovedAt;
@@ -90,6 +92,29 @@ final class Pair {
         }
         if (h == null) return;
         try {
+            if (heal && serverPhase >= 1) {
+                if (serverPhase == 1 && g != null && seen("guestWorld")) {
+                    h.setGameMode(GameType.ADVENTURE);
+                    g.setGameMode(GameType.ADVENTURE);
+                    MapWorld.transfer(server, 51, 31, 59, 6);
+                    Hero.learn(g, 15, true);
+                    Hero.addParam(g, 4, 10);
+                    Hero.addMp(g, 100);
+                    hostMp = Hero.mp(h);
+                    guestMp = Hero.mp(g);
+                    check(guestMp >= 12, "spell cost");
+                    h.setHealth(2);
+                    g.setHealth(2);
+                    signal("wounds");
+                    serverPhase++;
+                } else if (serverPhase == 2 && seen("hostHealed") && seen("guestHealed")) {
+                    check(h.getHealth() > 2 && g.getHealth() > 2, "both healed");
+                    check(Hero.mp(h) == hostMp && Hero.mp(g) == guestMp - 12, "one guest charge");
+                    signal("healVerified");
+                    serverPhase++;
+                }
+                return;
+            }
             if (flyover && serverPhase >= 1) {
                 var state = StoryState.get(server);
                 if (serverPhase == 1 && g != null && seen("guestWorld")) {
@@ -691,6 +716,31 @@ final class Pair {
         int id = map == null ? 0 : map.mapId();
         var msg = StoryPayload.latest;
         boolean story = mc.screen instanceof StoryScreen && msg != null && !msg.close();
+        if (heal && phase >= (host ? 1 : 2)) {
+            String role = host ? "host" : "guest";
+            var hud = dev.bs2mc.net.HeroPayload.shown;
+            var bar = dev.bs2mc.net.MenuPayload.hotbar;
+            if (id != 51 || hud == null || bar.size() != 9 || !seen("wounds")) return;
+            int slot = mc.player.getInventory().getSelectedSlot();
+            int current = bar.get(slot).binding();
+            if (!seen(role + "Wounded")) {
+                if (mc.player.getHealth() != 2 || (!host && hud.mp() < 12)) return;
+                initialMp = hud.mp();
+                signal(role + "Wounded");
+                if (!host) ClientPacketDistributor.sendToServer(new dev.bs2mc.net.UseItemPayload(slot, current, 63));
+            } else if (!host && !seen("cast") && current == 63 && seen("hostWounded")) {
+                ClientPacketDistributor.sendToServer(new dev.bs2mc.net.UseItemPayload(slot, current, -1));
+                signal("cast");
+            } else if (!seen(role + "Healed")) {
+                if (!seen("cast") || mc.player.getHealth() <= 2 || hud.mp() != initialMp - (host ? 0 : 12)) return;
+                if (++healedTicks < 10) return; // Give the HUD time to render the new values.
+                LogUtils.getLogger().info("PAIR {} HP 2 -> {}, MP {} -> {}", role, mc.player.getHealth(), initialMp, hud.mp());
+                DevShotClient.shot(mc, "healed");
+                signal(role + "Healed");
+                age = 0;
+            } else finishEncounter(mc, role, "healVerified");
+            return;
+        }
         if (flyover && phase >= (host ? 1 : 2)) {
             watchBird(mc, id);
             return;

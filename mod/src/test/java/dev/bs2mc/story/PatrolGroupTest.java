@@ -38,6 +38,21 @@ class PatrolGroupTest implements Interpreter.Host {
                 : story.finishBattle(result));
     }
 
+    public int gameData(int type, int a, int b, int on, int event) {
+        return type == 5 && b == 2 ? (a == -1 ? 8 : 2) : 0;
+    }
+
+    @Test void firstStrikeUsesFacingBeforeLockOnlyForUnnoticedRearHit() {
+        var page = story.page(5, StoryData.event(5, 119));
+        story.setSw(72, true);
+        for (int facing : new int[]{0, 2, 8}) {
+            front = new Interpreter(this, 5, 119, page.list());
+            front.tickOpening(facing);
+            assertEquals(facing == 8, story.sw(6));
+            story.finishBattle(1);
+        }
+    }
+
     private void begin(int id) { begin(51, id); }
 
     private void begin(int map, int id) {
@@ -207,8 +222,78 @@ class PatrolGroupTest implements Interpreter.Host {
         assertFalse(story.pendingEncounter());
     }
 
+    @Test void rolledPatrolAndItsNeighbourCanEscapeInEitherOrder() {
+        for (int[] pair : new int[][] {{9, 17, 22}, {9, 22, 17}, {69, 41, 35}, {69, 35, 41}}) {
+            int map = pair[0], older = pair[1], newer = pair[2];
+            begin(map, older);
+            begin(map, newer);
+            story.setVar(4, 3);
+            results.put(older, 1);
+            results.put(newer, 1);
+            group.tick();
+            front.tick();
+            assertTrue(group.empty());
+            assertFalse(front.running());
+            assertNull(story.battle());
+            assertTrue(story.additionalBattles().isEmpty());
+            assertTrue(drops.isEmpty());
+            for (int id : List.of(older, newer)) {
+                assertTrue(story.self(map, id, "B"));
+                assertFalse(story.self(map, id, "D"));
+                story.setSelf(map, id, "B", false);
+            }
+            front = null;
+            results.clear();
+        }
+    }
+
+    @Test void savedBranchOwnsTheResultEvenWhenAnotherPatrolRollsThree() {
+        for (int[] patrol : new int[][] {{9, 17, 243, 244, 245}, {69, 41, 146, 148, 147}}) {
+            int map = patrol[0], id = patrol[1];
+            var list = StoryData.event(map, id).pages().getFirst().list();
+            for (int roll = 0; roll < 3; roll++) for (int outcome = 0; outcome <= 2; outcome++) {
+                int troop = patrol[2 + roll];
+                var cursor = new BattleCheckpoint.Cursor(3 + 14 * roll, BattleCheckpoint.Cursor.layout(list),
+                        Map.of(0, 1), Map.of());
+                var checkpoint = new BattleCheckpoint(map, map, id, 0, troop, List.of(cursor),
+                        -1, 0, List.of(), List.of(), List.of());
+                var ops = net.minecraft.nbt.NbtOps.INSTANCE;
+                var encoded = BattleCheckpoint.CODEC.encodeStart(ops, checkpoint).getOrThrow();
+                var saved = BattleCheckpoint.CODEC.parse(ops, encoded).getOrThrow();
+                story.setBattle(saved);
+                story.setVar(4, 3);
+                story.setSw(69, true);
+                assertTrue(PatrolGroup.valid(story, saved));
+                assertTrue(saved.endsInDeathEvent());
+                front = Interpreter.resumeBattle(this, saved, saved.root());
+                assertNotNull(front);
+                if (outcome == 2) {
+                    assertTrue(front.resumeDefeat());
+                    front.tick();
+                    story.checkpointOutcome(front);
+                    assertFalse(story.sw(69)); // CE11
+                    assertNotNull(story.afterBattle());
+                    assertNotNull(Interpreter.resumeOutcome(this, story.afterBattle(), list));
+                } else {
+                    results.remove(id);
+                    front.tick();
+                    assertEquals(troop, story.battle().troop());
+                    results.put(id, outcome);
+                    front.tick();
+                    assertFalse(front.running());
+                }
+                assertNull(story.battle());
+                assertEquals(outcome == 0, story.self(map, id, "D"));
+                assertEquals(outcome == 1, story.self(map, id, "B"));
+                story.setSelf(map, id, "D", false);
+                story.setSelf(map, id, "B", false);
+            }
+        }
+    }
+
     @Test void onlyVerifiedOrdinaryPatrolsCanBeStruck() {
-        for (int[] pos : List.of(new int[] {2, 68}, new int[] {2, 82}, new int[] {5, 35}, new int[] {53, 15})) {
+        for (int[] pos : List.of(new int[] {2, 68}, new int[] {2, 82}, new int[] {5, 35}, new int[] {53, 15},
+                new int[] {9, 17}, new int[] {69, 41})) {
             int m = pos[0], e = pos[1];
             var event = StoryData.event(m, e);
             assertTrue(PatrolGroup.strikeable(m, e, story.page(m, event)), m + "/" + e);
@@ -219,13 +304,40 @@ class PatrolGroupTest implements Interpreter.Host {
         assertTrue(PatrolGroup.accepts(5, 119, pair));
         assertTrue(PatrolGroup.strikeable(5, 119, pair));
         for (int[] pos : List.of(new int[] {2, 20}, new int[] {51, 95}, new int[] {52, 23},
-                new int[] {5, 86}, new int[] {53, 36}, new int[] {9, 17})) {
+                new int[] {5, 86}, new int[] {53, 36})) {
             int m = pos[0], e = pos[1];
             for (var page : StoryData.event(m, e).pages())
                 assertFalse(PatrolGroup.strikeable(m, e, page), m + "/" + e);
         }
         assertFalse(PatrolGroup.accepts(5, 86, StoryData.event(5, 86).pages().getFirst()));
         assertFalse(PatrolGroup.accepts(53, 36, StoryData.event(53, 36).pages().getFirst()));
+    }
+
+    @Test void sentryHoldsItsPostAndStillAcceptsAStrikeWithoutJoiningAnotherFight() {
+        var guard = StoryData.event(5, 127);
+        var page = story.page(5, guard);
+        assertTrue(PatrolGroup.strikeable(5, 127, page));
+        assertFalse(PatrolGroup.accepts(5, 127, page));
+        try {
+            for (int pass = 0; pass < 2; pass++) {
+                EventMotion.forget(5);
+                var motion = EventMotion.of(5, guard, page);
+                EventMotion.wander(5, 127, 2, 5);
+                var players = List.of(new int[] {61, 69});
+                for (int i = 0; i < 1200; i++) EventMotion.tick(5, story, players);
+                assertEquals(61, motion.cellX());
+                assertEquals(64, motion.cellY());
+                assertEquals(0, motion.wanderFreq);
+            }
+            var walker = StoryData.event(5, 8);
+            var moving = EventMotion.of(5, walker, story.page(5, walker));
+            EventMotion.wander(5, 8, 2, 5);
+            assertEquals(5, moving.wanderFreq);
+            story.setSelf(5, 127, "D", true);
+            assertFalse(PatrolGroup.strikeable(5, 127, story.page(5, guard)));
+        } finally {
+            EventMotion.forget(5);
+        }
     }
 
     @Test void rabbitHoleStillHasFourPatrols() {

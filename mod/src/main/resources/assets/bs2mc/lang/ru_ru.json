@@ -45,6 +45,7 @@
   "key.bs2mc.talk": "Осмотреть / говорить",
   "screen.bs2mc.travel": "Переместиться к костру",
   "hud.bs2mc.in_combat": "Взаимодействие недоступно во время боя",
+  "hud.bs2mc.telescope_exit": "[Backspace] Выйти из телескопа",
   "hud.bs2mc.examine": "[%s] Осмотреть",
   "hud.bs2mc.story_other": "отвечает другой игрок",
   "message.bs2mc.you_died": "ВЫ ПОГИБЛИ",

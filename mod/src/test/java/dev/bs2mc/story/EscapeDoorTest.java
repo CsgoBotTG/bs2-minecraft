@@ -41,7 +41,7 @@ class EscapeDoorTest {
             var p = story.page(t[0], StoryData.event(t[0], t[1]));
             assertEquals(t[2], EscapeDoor.exit(p, false), t[0] + "/" + t[1]);
         }
-        for (int[] t : new int[][] {{5,23,12}, {68,2,69}, {69,2,68}}) {
+        for (int[] t : new int[][] {{5,23,12}, {9,13,155}, {68,2,69}, {69,2,68}}) {
             var p = story.page(t[0], StoryData.event(t[0], t[1]));
             assertEquals(0, EscapeDoor.exit(p, false));
             assertEquals(t[2], EscapeDoor.exit(p, true), t[0] + "/" + t[1]);

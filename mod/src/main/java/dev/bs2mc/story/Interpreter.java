@@ -251,6 +251,8 @@ public final class Interpreter {
         }
 
         /** Both a live call and a restored parent point just past 117. PartyDeath already charged a 603 loss. */
+        private int strikeFacing = -1;
+
         Frame child(StoryData.Common ce, int currentMap) {
             // Game_Interpreter#command_117 sets the child's map at call time. Keep the parent for self switches.
             Frame child = currentMap > 0 && currentMap != mapId
@@ -474,6 +476,16 @@ public final class Interpreter {
         }
     }
 
+    // Only CE49 in the opening tick sees the patrol before EventMotion.lock turns it.
+    // 0 cannot match a direction (alert or flank). -1 preserves ordinary event contact.
+    private int strikeFacing = -1;
+
+    void tickOpening(int facing) {
+        strikeFacing = facing;
+        try { tick(); }
+        finally { strikeFacing = -1; }
+    }
+
     /** Runs until it waits (a message, a wait command) or ends. */
     public void tick() {
         if (scrollTicks > 0 && --scrollTicks == 0) waitingForScroll = false;
@@ -594,8 +606,11 @@ public final class Interpreter {
             case 117 -> {
                 StoryData.Common ce = StoryData.common(c.i(0));
                 f.index++;
-                if (ce != null && stack.size() < 100 && (ce.id() != 1 || host.rest()))
-                    stack.push(f.child(ce, host.currentMap()));
+                if (ce != null && stack.size() < 100 && (ce.id() != 1 || host.rest())) {
+                    Frame child = f.child(ce, host.currentMap());
+                    if (ce.id() == 49) child.strikeFacing = strikeFacing;
+                    stack.push(child);
+                }
                 return;
             }
             case 119 -> {
@@ -872,7 +887,11 @@ public final class Interpreter {
             }
             case 331, 332, 333, 334, 335, 336, 337, 339, 340 -> { if (troop != null) troop.command(c.code(), c); }
             case 318 -> host.actorEffect(c.i(0) == 0 ? c.i(1) : s.var(c.i(1)), c.i(2) == 0 ? "learn" : "forget", c.i(3), 0);   // change skills: [kind, actor, op, skill]
-            case 352, 206, 604, 283, 284, 281, 138, 211, 216, 261 -> {}   // save screen, vehicles, battle end, battle
+            case 604 -> {
+                // A concurrent patrol or CE11 can overwrite V4. Never enter another roll after the result.
+                if (indent == 1 && EscapeDoor.rolled(f.list)) f.index = f.list.size() - 1;
+            }
+            case 352, 206, 283, 284, 281, 138, 211, 216, 261 -> {}   // save screen, vehicles, battle end, battle
                                                             // background, parallax, map name, window colour, transparency,
                                                             // followers, movie: nothing of them here                             // save screen (Minecraft saves itself); vehicles (none here)
             default -> skip("cmd " + c.code());
@@ -1109,7 +1128,8 @@ public final class Interpreter {
             }
             case 11 -> host.pressed(c.i(1));             // a button held (the player's moving keys as the game's arrows)
             case 12 -> Ruby.truthy(Ruby.eval(c.s(1), world()));   // a script
-            case 6 -> host.gameData(5, c.i(1), 2, f.mapId, f.eventId) == c.i(2);   // a character faces a direction (-1 the player)
+            case 6 -> (c.i(1) == 0 && f.strikeFacing >= 0 ? f.strikeFacing
+                    : host.gameData(5, c.i(1), 2, f.mapId, f.eventId)) == c.i(2);   // a character faces a direction (-1 the player)
             case 8 -> s.count('i', c.i(1)) > 0;
             case 9 -> s.count('w', c.i(1)) > 0 || (c.b(2) && host.wears('w', c.i(1)));     // (include equipped)
             case 10 -> s.count('a', c.i(1)) > 0 || (c.b(2) && host.wears('a', c.i(1)));

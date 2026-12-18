@@ -1,5 +1,6 @@
 package dev.bs2mc.entity;
 
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
@@ -17,8 +18,12 @@ import net.minecraft.world.level.storage.ValueOutput;
  * frames from its own copy of the game ({@link dev.bs2mc.client.AnimRenderer}). Not saved.
  */
 public class AnimEntity extends Entity {
+    private static final net.minecraft.core.particles.DustParticleOptions HEAL = new net.minecraft.core.particles.DustParticleOptions(0x71FFBD, 0.48F);
     private static final EntityDataAccessor<Integer> ANIM = SynchedEntityData.defineId(AnimEntity.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Float> SIZE = SynchedEntityData.defineId(AnimEntity.class, EntityDataSerializers.FLOAT);
+    private static final EntityDataAccessor<Integer> TARGET = SynchedEntityData.defineId(AnimEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Integer> POSITION = SynchedEntityData.defineId(AnimEntity.class, EntityDataSerializers.INT);
+
     /** Ticks it lives (the server's: its frames x 4/3). */
     public int life = 40;
 
@@ -35,12 +40,33 @@ public class AnimEntity extends Entity {
         this.life = life;
     }
 
+    public void follow(Entity target, int position) {
+        entityData.set(TARGET, target.getId());
+        entityData.set(POSITION, position);
+        anchor(target);
+    }
+
+    private void anchor(Entity target) {
+        if (target instanceof net.minecraft.world.entity.player.Player player && player.isLocalPlayer()) {
+            setPos(player.getEyePosition().add(player.getViewVector(1.0F).scale(1.7)).add(0, -0.33, 0));
+            return;
+        }
+        double height = target instanceof Bs2Enemy e && e.pictureHeight() > 0 ? e.pictureHeight() : target.getBbHeight();
+        double offset = switch (entityData.get(POSITION)) {
+            case 0 -> height;
+            case 2 -> 0;
+            default -> height / 2;
+        };
+        setPos(target.getX(), target.getY() + offset, target.getZ());
+    }
+
+    public int targetId() { return entityData.get(TARGET); }
     public int animation() { return entityData.get(ANIM); }
     public float size() { return entityData.get(SIZE); }
 
     @Override
     protected void defineSynchedData(SynchedEntityData.Builder b) {
-        b.define(ANIM, 0).define(SIZE, 1.0F);
+        b.define(ANIM, 0).define(SIZE, 1.0F).define(TARGET, -1).define(POSITION, 1);
     }
 
     /** Can this client draw the animation's pictures (set by the client: false when its sheets are not in the game or the RTP)? */
@@ -49,13 +75,39 @@ public class AnimEntity extends Entity {
     @Override
     public void tick() {
         super.tick();
+        // Follow locally on each viewer: the network update interval exceeds many animations' lifetimes.
+        if (targetId() != -1) {
+            Entity target = level().getEntity(targetId());
+            if (target != null && !target.isRemoved()) anchor(target);
+            else if (!level().isClientSide()) {
+                discard();
+                return;
+            }
+        }
         if (!level().isClientSide()) {
             if (tickCount > life + 2) discard();
         } else if (tickCount % 2 == 0 && !drawn.test(animation())) {
-            // (no pictures for it: a soft puff of mist where it plays, so something is seen)
+            // Keep the centre of the first-person view clear if the RTP sheet is missing.
+            if (targetId() != -1) {
+                if (animation() == 218) {
+                    if (tickCount == 2) level().addParticle(ParticleTypes.SWEEP_ATTACK, getX(), getY(), getZ(), 0, 0, 0);
+                    return;
+                }
+                boolean heal = animation() == 37;
+                double radius = size() * (heal ? 1.15 : 0.62);
+                for (int i = 0; i < 2; i++) {
+                    double angle = tickCount * 0.24 + i * Math.PI;
+                    double dx = Math.cos(angle) * radius, dz = Math.sin(angle) * radius;
+                    level().addParticle(heal ? HEAL : ParticleTypes.ENCHANTED_HIT,
+                            getX() + dx, getY() + size() * (tickCount % 16 / 12.0 - 0.5), getZ() + dz,
+                            -dx * 0.08, 0.05, -dz * 0.08);
+                }
+                return;
+            }
+            // Unattached map effects keep their original mist.
             var r = level().getRandom();
             for (int i = 0; i < 3; i++)
-                level().addParticle(net.minecraft.core.particles.ParticleTypes.CLOUD, getX() + r.nextGaussian() * 0.8 * size(),
+                level().addParticle(ParticleTypes.CLOUD, getX() + r.nextGaussian() * 0.8 * size(),
                         getY() + r.nextGaussian() * 0.6 * size(), getZ() + r.nextGaussian() * 0.8 * size(), 0.0, 0.01, 0.0);
         }
     }

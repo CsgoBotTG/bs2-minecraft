@@ -6,6 +6,26 @@ import dev.bs2mc.entity.Bs2Enemy;
 import org.junit.jupiter.api.Test;
 
 class Bs2EnemyRendererTest {
+    @Test void telegraphDrivesThePoseWithoutLeavingABrokenOrDeadEnemyInASwing() {
+        var state = new Bs2EnemyRenderState();
+        state.telegraph.shape = 1;
+        state.phase = Bs2Enemy.Phase.WINDUP;
+        assertEquals(0F, Bs2EnemyRenderer.lean(state));
+        state.telegraph.progress = 0.75F;
+        assertEquals(6F, Bs2EnemyRenderer.lean(state));
+        state.telegraph.progress = 0.95F;
+        assertEquals(-4F, Bs2EnemyRenderer.lean(state), 0.001F);
+        state.telegraph.progress = 1F;
+        assertEquals(0F, Bs2EnemyRenderer.lean(state), 0.001F);
+        state.recoil = 0.5F;
+        assertTrue(Bs2EnemyRenderer.lean(state) > 0);
+        state.phase = Bs2Enemy.Phase.STAGGER;
+        assertEquals(0F, Bs2EnemyRenderer.lean(state));
+        state.phase = Bs2Enemy.Phase.GUARD;
+        state.dying = 0.1F;
+        assertEquals(0F, Bs2EnemyRenderer.lean(state));
+    }
+
     @Test void woundedPatrolLosesItsBarButGroggyRemainsVisibleEvenForABoss() {
         var state = new Bs2EnemyRenderState();
         state.health = 0.6F;

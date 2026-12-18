@@ -289,6 +289,7 @@ final class StoryBattle implements Interpreter.Battle {
     private void command(int code, StoryData.Cmd c) {
         if (code == 340) { end(); result = 1; return; }              // abort battle
         if (code == 339 && c.i(0) != 0) return;                       // (force action of a party member: not here)
+        boolean sound = true;
         int at = code == 339 ? c.i(1) : c.i(0);
         for (int k = 0; k < byMember.size(); k++) {
             if (at >= 0 && k != at) continue;
@@ -301,20 +302,25 @@ final class StoryBattle implements Interpreter.Battle {
             if (e == null || e.isRemoved()) continue;
             com.mojang.logging.LogUtils.getLogger().info("BS2 story: troop command {} on member {} ({})", code, k, c.params());
             switch (code) {
-                case 331 -> {
+                case 331, 332 -> {
                     int v = c.i(2) == 0 ? c.i(3) : host.state().var(c.i(3));
-                    e.addGameHp(c.i(1) == 0 ? v : -v, c.b(4));
+                    if (c.i(1) != 0) v = -v;
+                    if (code == 331) e.addGameHp(v, c.b(4));
+                    else e.addGameMp(v);
                 }
                 case 333 -> e.eventState(c.i(2), c.i(1) == 0);
                 case 334 -> e.recoverAll();
                 case 336 -> e.transform(c.i(1));
+                case 337 -> {
+                    if (e.isAlive() && StoryRunner.animateSkill(e, c.i(1), sound)) sound = false;
+                }
                 case 339 -> {
                     var skill = dev.bs2mc.data.Bs2Game.skill(c.i(2));
                     ServerPlayer target = level.players().stream().filter(x -> !x.isSpectator() && x.isAlive())
                             .min(Comparator.comparingDouble(x -> x.distanceToSqr(e))).orElse(null);
                     if (skill != null && target != null && e.isAlive()) e.forceAction(target, skill);
                 }
-                default -> {}                                         // 332 MP, 337 an animation: nothing to show yet
+                default -> {}
             }
         }
     }

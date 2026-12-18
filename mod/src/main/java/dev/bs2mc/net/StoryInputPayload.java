@@ -17,6 +17,11 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
  * name, 303), empty otherwise.
  */
 public record StoryInputPayload(boolean talk, int choice, String text, long prompt) implements CustomPacketPayload {
+    /** A fresh cancel key press for the indicated view, independent of examine and dialogue replies. */
+    public static StoryInputPayload cancelTelescope(int token) {
+        return new StoryInputPayload(true, 0, "", token);
+    }
+
     public static StoryInputPayload examine() {
         return new StoryInputPayload(true, 0, "", 0);
     }
@@ -33,7 +38,8 @@ public record StoryInputPayload(boolean talk, int choice, String text, long prom
 
     static void handle(StoryInputPayload payload, IPayloadContext context) {
         if (!(context.player() instanceof ServerPlayer sp)) return;
-        if (payload.talk) StoryRunner.talk(sp);
+        if (payload.talk && payload.prompt != 0) StoryRunner.cancelTelescope(sp, (int) payload.prompt);
+        else if (payload.talk) StoryRunner.talk(sp);
         else StoryRunner.answer(sp, payload);
     }
 }

@@ -35,6 +35,23 @@ class MapBuilderTest {
     }
 
     @Test
+    void dungeonRebuildClearsOldWallsOnlyAtTheGates() {
+        assertFalse(MapBuilder.current(new MapLayout(152, 3, 0, 64, 0, 1, 1, new int[3], new int[1], new int[0], true)));
+        assertTrue(MapBuilder.current(new MapLayout(152, 4, 0, 64, 0, 1, 1, new int[3], new int[1], new int[0], true)));
+        org.junit.jupiter.api.Assumptions.assumeTrue(Files.isDirectory(Path.of(System.getProperty("bs2mc.gameDir", ""), "Data")));
+        var json = JsonParser.parseString("""
+                {"cells":[{"x":12,"y":13,"pass":false},{"x":13,"y":13,"pass":true},{"x":14,"y":13,"pass":false}]}
+                """).getAsJsonObject();
+        var result = MapBuilder.buildData(json, 152, 80, 65, StoryData.events(152));
+        assertTrue(result.blocked()[12 + 13 * 80]);
+        assertTrue(result.blocked()[14 + 13 * 80]);
+        for (int id : new int[]{2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 40, 41, 42, 77, 78}) {
+            var gate = StoryData.event(152, id);
+            assertFalse(result.blocked()[gate.x() + gate.y() * 80], "gate " + id);
+        }
+    }
+
+    @Test
     void noStaleCellsWhenRebuilding() {
         var json = JsonParser.parseString("{\"cells\":[]}").getAsJsonObject();
         assertTrue(MapBuilder.buildData(json, 1, 1, 1, List.of(event(0, 0, "!Crate"))).blocked()[0]);

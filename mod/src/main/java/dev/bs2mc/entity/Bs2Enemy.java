@@ -239,6 +239,7 @@ public class Bs2Enemy extends Monster {
         this.getAttribute(Attributes.ATTACK_DAMAGE).setBaseValue(e.atk() * STAT_SCALE);
         this.getAttribute(Attributes.ARMOR).setBaseValue(Math.min(30.0, e.def() * STAT_SCALE));
         this.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(moveSpeed(e.agi()));
+        mp = heal ? e.mmp() : Math.min(mp, e.mmp());
         applyHp(heal);
         this.refreshDimensions();
         return true;
@@ -339,6 +340,12 @@ public class Bs2Enemy extends Monster {
         else if (this.isAlive()) this.setHealth(Math.max(Float.MIN_VALUE, (float) (mc * frac)));
     }
 
+    private int mp;
+    public int mp() { return mp; }
+    public void addGameMp(int delta) {
+        mp = Math.clamp((long) mp + delta, 0, params()[1]);
+    }
+
     public int enemyId() { return this.entityData.get(ENEMY_ID); }
     public String battler() { return this.entityData.get(BATTLER); }
     public int hue() { return this.entityData.get(HUE); }
@@ -358,6 +365,7 @@ public class Bs2Enemy extends Monster {
     void releasedBlow() { entityData.set(BRACED, false); }
 
     void setPhase(Phase p) {
+        if (phase() == Phase.WINDUP && p == Phase.RECOVER) afflictions.endAction();
         if (phase() == Phase.STAGGER && p != Phase.STAGGER) groggyRefill();     // up again: the gauge is full
         this.entityData.set(PHASE, (byte) p.ordinal());
         if (p != Phase.WINDUP && !telegraph().none()) this.entityData.set(TELEGRAPH, TelegraphData.NONE);
@@ -433,18 +441,21 @@ public class Bs2Enemy extends Monster {
         }
     }
 
+    private final EnemyAfflictions afflictions = new EnemyAfflictions();
+
     /** States its own skills gave it (a charge, "unbreakable"): state id -> the game tick it wears off. Not saved. */
     private final java.util.Map<Integer, Long> buffs = new java.util.HashMap<>();
     /** BS2's states that keep a foe from being broken (VR bs2ids.js UNBREAKABLE_STATES: Forbidden Break, Unbreakable(Lie)). */
     static final java.util.Set<Integer> UNBREAKABLE_STATES = java.util.Set.of(33, 135);
 
-    /** Its states now: the battle events' and its own skills' (worn off ones dropped). */
+    /** Active states from battle events, its own skills and the hero. */
     public java.util.Set<Integer> statesNow() {
         long now = this.level().getGameTime();
         buffs.values().removeIf(until -> until <= now);
-        if (buffs.isEmpty()) return eventStates;
+        if (buffs.isEmpty() && afflictions.ids().isEmpty()) return eventStates;
         java.util.Set<Integer> all = new java.util.HashSet<>(eventStates);
         all.addAll(buffs.keySet());
+        all.addAll(afflictions.ids());
         return all;
     }
 
@@ -511,10 +522,12 @@ public class Bs2Enemy extends Monster {
         if (getHealth() <= 0 && level() instanceof ServerLevel) die(damageSources().generic());
     }
 
-    /** Recover All (334): full HP, its states gone. */
+    /** Recover All (334): full HP and MP, its states gone. */
     public void recoverAll() {
         eventStates.clear();
         buffs.clear();
+        afflictions.clear();
+        mp = params()[1];
         this.setHealth(this.getMaxHealth());
     }
 
@@ -551,6 +564,8 @@ public class Bs2Enemy extends Monster {
         party = 1;
         bossPhase = 0;
         roarUntil = 0;
+        afflictions.clear();
+        mp = params()[1];
         applyHp(true);
         grogOf = -1;
         this.setHealth(this.getMaxHealth());
@@ -697,7 +712,8 @@ public class Bs2Enemy extends Monster {
             dev.bs2mc.data.RObject art = p instanceof net.minecraft.server.level.ServerPlayer spl ? dev.bs2mc.rpg.Skills.takeArmed(spl) : null;
             game *= elementRate(p, art == null ? 1 : art.i("id"));      // a weakness (light on the hollow, fire on the beasts)
             if (art != null) {                                // a weapon art armed on the blade (rpg.Skills): its formula and states
-                double v = skillDamage(p, Bs2Game.skill(art.i("id")));
+                var technique = Bs2Game.skill(art.i("id"));
+                double v = technique == null || technique.damageType() == 6 ? -1 : skillDamage(p, technique) * technique.repeats();
                 if (v >= 0) game = v * power;
                 skillStates(art);
                 level.sendParticles(ParticleTypes.ENCHANTED_HIT, getX(), getY() + getBbHeight() * 0.6, getZ(), 16, 0.3, 0.4, 0.3, 0.2);
@@ -746,41 +762,71 @@ public class Bs2Enemy extends Monster {
     /** Damage of a spell about to land (game HP × hpScale), or -1. */
     private float spellDamage = -1;
 
-    /** A skill's damage from {@code p} on this enemy in game HP (formula × repeats, with its spread), or -1 if none. */
+    /** A skill's damage from {@code p} on this enemy in game HP (a single roll, with its spread), or -1 if none. */
     double skillDamage(Player p, dev.bs2mc.data.SkillData s) {
-        if (s == null || (s.damageType() != 1 && s.damageType() != 5)) return -1;
+        if (s == null || (s.damageType() != 1 && s.damageType() != 5 && s.damageType() != 6)) return -1;
         dev.bs2mc.combat.Formula f = dev.bs2mc.combat.Formula.parse(s.formula());
         if (f == null) return -1;
         double v = Math.max(0, f.eval(dev.bs2mc.combat.PlayerStates.withRates(playerParams(p), p), params()));
         v += (this.getRandom().nextDouble() * 2 - 1) * v * s.variance() / 100.0;
-        return v * Math.max(1, s.repeats());
+        return v;
     }
 
-    /** A skill's "add state" effects on this enemy (by chance): Break and the like stagger it (see eventState). */
+    /** Feature 14 grants immunity and 13 scales the chance, including features of current states. */
     void skillStates(dev.bs2mc.data.RObject s) {
-        for (Object o : s.list("effects"))
-            if (o instanceof dev.bs2mc.data.RObject e && e.i("code") == 21 && this.getRandom().nextDouble() < e.d("value1")) {
-                var st = Bs2Game.state(e.i("data_id"));
-                if (st != null && st.restriction() >= 4 && this.isAlive()) breakEnemy();
+        EnemyData enemy = Bs2Game.enemy(enemyId());
+        for (Object o : s.list("effects")) {
+            if (!(o instanceof dev.bs2mc.data.RObject e) || e.i("code") != 21 || e.i("data_id") <= 1) continue;
+            int id = e.i("data_id");
+            var st = Bs2Game.state(id);
+            if (st == null) continue;
+            double chance = e.d("value1") * (enemy == null ? 1 : enemy.stateRate(id));
+            for (int active : statesNow()) {
+                var state = Bs2Game.state(active);
+                if (state == null) continue;
+                for (var feature : state.features()) {
+                    if (feature.dataId() != id) continue;
+                    if (feature.code() == 14) chance = 0;
+                    if (feature.code() == 13) chance *= feature.value();
+                }
             }
-    }
-
-    /** A spell (or anything aimed at enemies that is not a weapon art) from {@code p} lands on it. */
-    public void skillHit(ServerLevel level, Player p, dev.bs2mc.data.SkillData sd, dev.bs2mc.data.RObject raw) {
-        double game = skillDamage(p, sd);
-        if (game >= 0) {
-            game *= elementRate(p, sd.id());
-            if (isBoss()) game = Math.min(game, maxHp() * BOSS_BIG_HIT_CAP);
-            spellDamage = (float) (Math.max(1, game) * hpScale());
-            this.invulnerableTime = 0;
-            boolean hurt = hurtServer(level, level.damageSources().indirectMagic(p, p), spellDamage);
-            spellDamage = -1;
-            if (hurt && this.isAlive()) {
-                if (this.getTarget() == null) this.setTarget(p);
-                groggyHit(level, playerParams(p)[4], 0, 1);
+            if (getRandom().nextDouble() >= chance) continue;
+            if (st.restriction() >= 4) breakEnemy();
+            else {
+                int turns = st.minTurns() + getRandom().nextInt(Math.max(1, st.maxTurns() - st.minTurns() + 1));
+                afflictions.apply(st, Math.max(1, turns), level().getGameTime());
             }
         }
-        skillStates(raw);
+    }
+
+    /** A spell rolls its formula and state chances separately for every hit on a living target. */
+    public void skillHit(ServerLevel level, Player p, dev.bs2mc.data.SkillData sd, dev.bs2mc.data.RObject raw) {
+        if (sd == null) return;
+        for (int i = 0; i < sd.repeats() && isAlive() && level.getGameTime() >= roarUntil; i++) {
+            double game = skillDamage(p, sd);
+            if (game >= 0) game *= elementRate(p, sd.id());
+            if (game > 0 && sd.damageType() == 6 && p instanceof ServerPlayer caster) {
+                int taken = Math.min(mp, (int) game);
+                mp -= taken;
+                if (taken > 0) dev.bs2mc.rpg.Hero.addMp(caster, taken);
+            } else if (game > 0 && sd.damageType() != 6) {
+                if (isBoss()) game = Math.min(game, maxHp() * BOSS_BIG_HIT_CAP);
+                double before = hp();
+                spellDamage = (float) (Math.max(1, game) * hpScale());
+                this.invulnerableTime = 0;
+                boolean hurt = hurtServer(level, level.damageSources().indirectMagic(p, p), spellDamage);
+                spellDamage = -1;
+                if (hurt && sd.damageType() == 5 && before > hp()) {
+                    double drained = Math.min(game, before - hp());
+                    p.heal((float) (drained * p.getMaxHealth() / Math.max(1, playerParams(p)[0])));
+                }
+                if (hurt && isAlive()) groggyHit(level, playerParams(p)[4], 0, 1);
+            }
+            if (isAlive()) {
+                if (getTarget() == null) setTarget(p);
+                skillStates(raw);
+            }
+        }
     }
 
     // ---- a boss's phases ------------------------------------------------------------------------------------------
@@ -850,7 +896,20 @@ public class Bs2Enemy extends Monster {
     double elementRate(Player p, int skillId) {
         EnemyData e = Bs2Game.enemy(enemyId());
         if (e == null || !(p instanceof net.minecraft.server.level.ServerPlayer sp) || sp.level().getServer() == null) return 1.0;
-        return e.elementsMaxRate(dev.bs2mc.rpg.Skills.elementsOf(sp, skillId));
+        var elements = dev.bs2mc.rpg.Skills.elementsOf(sp, skillId);
+        var states = statesNow();
+        if (states.isEmpty() || elements.isEmpty()) return e.elementsMaxRate(elements);
+        double best = 0;
+        for (int element : elements) {
+            double rate = e.elementRate(element);
+            for (int id : states) {
+                var state = Bs2Game.state(id);
+                if (state != null) for (var f : state.features())
+                    if (f.code() == 11 && f.dataId() == element) rate *= f.value();
+            }
+            best = Math.max(best, rate);
+        }
+        return best;
     }
 
     /** {@link #playerBlowBase} with the skill's spread (VX Ace: ± variance %). */
@@ -957,6 +1016,13 @@ public class Bs2Enemy extends Monster {
     @Override
     public void tick() {
         super.tick();
+        if (level() instanceof ServerLevel level && isAlive() && !afflictions.ids().isEmpty()) {
+            int slip = afflictions.tick(level.getGameTime(), Math.round(maxHp()));
+            if (slip > 0) {
+                addGameHp(-slip, true);
+                if (isAlive()) checkBossPhase(level);
+            }
+        }
         if (this.level().isClientSide()) {
             float hp = this.getHealth();
             if (lastHealth >= 0 && hp < lastHealth - 1e-3) {
@@ -1129,6 +1195,7 @@ public class Bs2Enemy extends Monster {
     protected void addAdditionalSaveData(ValueOutput output) {
         super.addAdditionalSaveData(output);
         output.putInt("EnemyId", enemyId());
+        output.putInt("EnemyMp", mp);
         output.putString("Battler", battler());
         output.putInt("BattlerHue", hue());
         output.putFloat("PictureW", pictureWidth());
@@ -1147,6 +1214,7 @@ public class Bs2Enemy extends Monster {
         this.entityData.set(BOSS, input.getBooleanOr("Boss", false));
         party = Math.max(1, input.getIntOr("Party", 1));
         int id = input.getIntOr("EnemyId", 0);
+        mp = Math.max(0, input.getIntOr("EnemyMp", Integer.MAX_VALUE));
         if (!setEnemy(id, false)) this.entityData.set(ENEMY_ID, id);   // no game here: keep what was saved
     }
 }

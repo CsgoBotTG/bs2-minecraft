@@ -2,6 +2,9 @@ package dev.bs2mc.story;
 
 import com.mojang.logging.LogUtils;
 import dev.bs2mc.diagnostics.PerformanceLog;
+import dev.bs2mc.data.RObject;
+import dev.bs2mc.entity.AnimEntity;
+import net.minecraft.world.entity.Entity;
 import dev.bs2mc.map.MapLayout;
 import dev.bs2mc.map.MapPlacements;
 import dev.bs2mc.map.MapWorld;
@@ -61,10 +64,30 @@ public final class StoryRunner {
     private static final Map<UUID, Boolean> hint = new HashMap<>();
     private static final Set<String> noted = new HashSet<>();
 
+    private static final Telescope telescope = new Telescope();
+
     private StoryRunner() {}
 
+    public static void cancelTelescope(ServerPlayer player, int token) {
+        if (!canAnswer(player) || !telescope.accepts(token)) return;
+        var server = player.level().getServer();
+        var story = StoryState.get(server);
+        if (!story.sw(394)) closeTelescope(server, story);
+    }
+
+    private static void closeTelescope(MinecraftServer server, StoryState story) {
+        if (telescope.active()) {
+            // A viewer may already have left Wonderland.
+            var end = new dev.bs2mc.net.ScreenPayload("telescope_end", List.of(), "", false);
+            for (var player : server.getPlayerList().getPlayers())
+                if (player.connection != null && player.connection.hasChannel(dev.bs2mc.net.ScreenPayload.TYPE))
+                    PacketDistributor.sendToPlayer(player, end);
+        }
+        telescope.close(story);
+    }
+
     public static boolean busy() {
-        return current != null || !pendingCommons.isEmpty() || PartyDeath.wipePending();
+        return telescope.active() || current != null || !pendingCommons.isEmpty() || PartyDeath.wipePending();
     }
 
     /** A troop message locks input for every reader, including the other patrol's target. */
@@ -97,6 +120,10 @@ public final class StoryRunner {
 
     /** A roaming monster noticed {@code player}: its event runs as if they had touched it (its fight begins). */
     public static boolean engage(ServerPlayer player, int mapId, StoryData.Event e, StoryData.Page p) {
+        return engage(player, mapId, e, p, -1);
+    }
+
+    private static boolean engage(ServerPlayer player, int mapId, StoryData.Event e, StoryData.Page p, int facing) {
         if (!canAnswer(player)) return false;
         var server = player.level().getServer();
         var state = StoryState.get(server);
@@ -114,7 +141,7 @@ public final class StoryRunner {
         currentEvent = ((long) mapId << 32) | e.id();
         current = new Interpreter(new ServerHost(server, e.pages().indexOf(p)), mapId, e.id(), p.list());
         LOGGER.info("BS2 story: map {} event {} ({}) starts", mapId, e.id(), e.name());
-        current.tick();
+        current.tickOpening(facing);
         if (!current.running()) {
             finishCurrent(server, state);
             return false;
@@ -124,14 +151,17 @@ public final class StoryRunner {
     }
 
     /** Enter the same patrol event as contact and resolve one strike on its own first member. */
-    static boolean strikePatrol(ServerPlayer player, int mapId, StoryData.Event event, StoryData.Page page, boolean surprise) {
+    static boolean strikePatrol(ServerPlayer player, int mapId, StoryData.Event event, StoryData.Page page, int facing) {
+        boolean surprise = facing > 0;
         var story = StoryState.get(player.level().getServer());
         if (story.sw(6)) return false; // Another event owns the pending hit.
         boolean joining = busy();
-        if (!engage(player, mapId, event, page)) return false;
-        if (!joining) current.tick();
+        if (!engage(player, mapId, event, page, facing)) return false;
+        if (!joining) current.tickOpening(facing);
         var fight = current == null ? null : current.activeBattle();
         if (fight == null) return false;
+        if (dev.bs2mc.dev.DevShot.ON)
+            LOGGER.info("devShot: opening strike map={} event={} surprise={} S6={}", mapId, event.id(), surprise, story.sw(6));
         // CE49 only compares facing. A flank hit or an alert must not trigger its turn-zero bonus.
         if (story.sw(6)) {
             if (surprise) return true;
@@ -153,6 +183,7 @@ public final class StoryRunner {
 
     /** Back to nothing running (the server stopped). */
     public static void reset() {
+        telescope.reset();
         StoryBattle.reset();
         patrols.clear();
         PlayerRoute.reset();
@@ -166,6 +197,7 @@ public final class StoryRunner {
         PARALLEL_PAGE.clear();
         streetViewers.clear();
         StoryAudio.reset();
+        animationSounds.clear();
         dark = false;
         abyssFallStarted = -1;
         travelFor = null;
@@ -183,6 +215,10 @@ public final class StoryRunner {
     }
 
     public static void leave(ServerPlayer player) {
+        if (telescope.active() && player.getUUID().equals(owner)) {
+            var server = player.level().getServer();
+            closeTelescope(server, StoryState.get(server));
+        }
         UUID id = player.getUUID();
         lastCell.remove(id);
         streetViewers.remove(id);
@@ -228,13 +264,13 @@ public final class StoryRunner {
         MinecraftServer server = who.level().getServer();
         var story = StoryState.get(server);
         var saved = story.battle();
-        if (saved == null || saved.frames().size() != 1 || saved.frames().getFirst().index() != 1
+        if (saved == null || saved.frames().size() != 1
                 || saved.arena() != door.map || saved.map() != door.map || saved.event() != current.eventId)
             return false;
         var source = StoryData.event(door.map, saved.event());
         var page = source == null ? null : story.page(door.map, source);
-        if (!EscapeDoor.ordinary(page) || source.pages().indexOf(page) != saved.source()
-                || page.list().get(1).i(1) != saved.troop()) return false;
+        if (!EscapeDoor.matches(page, saved) || source.pages().indexOf(page) != saved.source()
+                || (EscapeDoor.rolled(page.list()) && !PatrolGroup.valid(story, saved))) return false;
         // A missing export must not resolve the battle or spend a key.
         if (!prepareDoor(who, door.page, destination)) return false;
         var fight = current.fieldBattle();
@@ -891,6 +927,9 @@ public final class StoryRunner {
             EventMotion.unlockAll();
         }
         StoryState story = StoryState.get(server);
+        if (telescope.interrupted(story, telescope.active() ? partyMap(server) : 0)
+                || telescope.active() && (PartyDeath.wipePending() || !canAnswer(ownerPlayer(server))))
+            closeTelescope(server, story);
         // Do this even if a backstab prompt has no living reader. Only one 603 may run.
         if (PartyDeath.wipePending()) {
             patrols.abandon(story);
@@ -907,6 +946,14 @@ public final class StoryRunner {
         animationTick(server);
         undark(server);
         parallel(server);
+        if (telescope.active() && current == null) {
+            // e43p0 polls Cancel. Hold the view without spending the autorun or replaying picture 1.
+            if (story.sw(394)) {
+                var event = StoryData.event(9, 43);
+                start(server, ownerPlayer(server), 9, event, story.page(9, event), "e9:43:1");
+            }
+            return;
+        }
         if (current == null) {
             List<ServerPlayer> party = party(server);
             PendingCommons.Request next = party.isEmpty() ? null : pendingCommons.poll();
@@ -1067,15 +1114,16 @@ public final class StoryRunner {
     // ---- animations (Show Animation 212): their sounds at their frames, their pictures (AnimEntity) on the target ----
 
     private static List<?> animations;
-    /** Sounds of animations still to come: {tick, the SE}. */
-    private static final List<Object[]> animationSounds = new java.util.ArrayList<>();
+    private record AnimationSound(long tick, RObject se, AnimEntity effect) {}
+    private static final List<AnimationSound> animationSounds = new java.util.ArrayList<>();
 
     /** /bs2 dev anim: an animation on the player (event -1) or on an event of the party's map. */
     public static int debugAnimation(MinecraftServer server, int animationId, int event) {
         return animation(server, event, animationId, partyMap(server), Math.max(event, 0));
     }
 
-    static int animation(MinecraftServer server, int target, int animationId, int mapId, int eventId) {
+    private static RObject animationData(int animationId) {
+        if (animationId <= 0) return null;
         if (animations == null) {
             animations = List.of();
             try {
@@ -1085,12 +1133,38 @@ public final class StoryRunner {
                 LOGGER.warn("BS2: no animations: {}", e.toString());
             }
         }
-        if (animationId <= 0 || animationId >= animations.size() || !(animations.get(animationId) instanceof dev.bs2mc.data.RObject a)) return 0;
+        return animationId < animations.size() && animations.get(animationId) instanceof RObject a ? a : null;
+    }
+
+    private static void scheduleSounds(MinecraftServer server, RObject a, AnimEntity effect) {
         long now = server.getTickCount();
         for (Object t : a.list("timings")) {                // VX Ace: an animation frame is 4 of 60 a second
-            if (!(t instanceof dev.bs2mc.data.RObject tm) || tm.o("se") == null || tm.o("se").s("name").isEmpty()) continue;
-            animationSounds.add(new Object[] {now + tm.i("frame") * 4L / 3, tm.o("se")});
+            if (!(t instanceof RObject tm) || tm.o("se") == null || tm.o("se").s("name").isEmpty()) continue;
+            animationSounds.add(new AnimationSound(now + tm.i("frame") * 4L / 3, tm.o("se"), effect));
         }
+    }
+
+    /** One world effect per target. Only the first target of a group plays the party-wide SE track. */
+    public static boolean animateSkill(Entity target, int animationId, boolean sound) {
+        if (target == null || target.isRemoved() || !(target.level() instanceof ServerLevel level)) return false;
+        RObject a = animationData(animationId);
+        if (a == null) return false;
+        var effect = new AnimEntity(dev.bs2mc.Bs2Mc.ANIM.get(), level);
+        effect.set(animationId, target instanceof ServerPlayer ? 0.45F : 1.0F, animationLife(a));
+        effect.follow(target, a.i("position"));
+        if (!level.addFreshEntity(effect)) return false;
+        if (sound) scheduleSounds(level.getServer(), a, effect);
+        return true;
+    }
+
+    private static int animationLife(RObject a) {
+        return Math.max(1, a.i("frame_max") * 4 / 3);
+    }
+
+    static int animation(MinecraftServer server, int target, int animationId, int mapId, int eventId) {
+        RObject a = animationData(animationId);
+        if (a == null) return 0;
+        scheduleSounds(server, a, null);
         // where: before the player's eyes (small), or on the event - its picture if it is out, else its cell - at the
         // height of a person (1.6 m), its head or feet as the animation says (screen.js animAnchor)
         ServerLevel w = server.getLevel(MapWorld.WONDERLAND);
@@ -1118,24 +1192,28 @@ public final class StoryRunner {
             }
             if (at != null) at = at.add(0, h / 2 + (a.i("position") == 0 ? h / 2 : a.i("position") == 2 ? -h / 2 : 0), 0);
         }
-        int life = Math.max(1, a.i("frame_max") * 4 / 3);
+        int life = animationLife(a);
         if (at != null && w != null && p != null && p.level() == w) {
             var anim = new dev.bs2mc.entity.AnimEntity(dev.bs2mc.Bs2Mc.ANIM.get(), w);
             anim.setPos(at.x, at.y, at.z);
             anim.set(animationId, size, life);
             w.addFreshEntity(anim);
         }
-        return Math.max(1, a.i("frame_max") * 4 / 3);
+        return life;
     }
 
     private static void animationTick(MinecraftServer server) {
         if (animationSounds.isEmpty()) return;
         long now = server.getTickCount();
         for (var it = animationSounds.iterator(); it.hasNext(); ) {
-            Object[] t = it.next();
-            if ((long) t[0] > now) continue;
+            AnimationSound t = it.next();
+            if (t.effect() != null && t.effect().isRemoved()) {
+                it.remove();
+                continue;
+            }
+            if (t.tick() > now) continue;
             it.remove();
-            StoryAudio.play(server, "se", (dev.bs2mc.data.RObject) t[1], 0);
+            StoryAudio.play(server, "se", t.se(), 0);
         }
     }
 
@@ -1344,7 +1422,7 @@ public final class StoryRunner {
         if (!canAnswer(player)) return false;
         MinecraftServer server = player.level().getServer();
         if (server.getPlayerList().getPlayer(player.getUUID()) != player) return false;
-        boolean running = current != null || PartyDeath.wipePending() || StoryState.get(server).pendingEncounter()
+        boolean running = telescope.active() || current != null || PartyDeath.wipePending() || StoryState.get(server).pendingEncounter()
                 || StoryState.get(server).prologue() != null;
         return pendingCommons.item(ids, player.getUUID(), running, id -> {
             StoryData.Common ce = StoryData.common(id);
@@ -1815,7 +1893,14 @@ public final class StoryRunner {
 
         @Override
         public void screen(String op, int[] args, String name) {
-            StoryRunner.screen(server, op, args, name, current != null && current.adult());
+            if (current != null && current.mapId == 9 && current.eventId == 25 && op.equals("pic") && args[0] == 1) {
+                int[] view = java.util.Arrays.copyOf(args, 10);
+                view[9] = telescope.open();
+                StoryRunner.screen(server, "telescope", view, name, false);
+            } else if (current != null && current.mapId == 9 && current.eventId == 43 && op.equals("erase") && args[0] == 1) {
+                // Keep the original fade and transfer. Only the telescope owns this overlay.
+                closeTelescope(server, state());
+            } else StoryRunner.screen(server, op, args, name, current != null && current.adult());
         }
 
         @Override

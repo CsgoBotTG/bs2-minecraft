@@ -118,6 +118,7 @@ public final class StatesHud {
     }
 
     private static void render(GuiGraphicsExtractor g, net.minecraft.client.DeltaTracker delta) {
+        if (ScreenFx.viewingTelescope()) return;
         var list = StatesPayload.shown;
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.options.hideGui || mc.screen instanceof StoryScreen || mc.screen instanceof HeroScreen || mc.screen instanceof HudLayout) return;

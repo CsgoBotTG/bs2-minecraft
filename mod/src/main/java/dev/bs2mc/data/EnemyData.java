@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 /**
  * One enemy from {@code Data/Enemies.rvdata2} (RPG::Enemy), the numbers as the game stores them.
@@ -14,7 +15,19 @@ import java.util.List;
  */
 public record EnemyData(int id, String name, String battlerName, int battlerHue, int[] params,
                         int exp, int gold, int hit, int eva, String note, List<Action> actions,
-                        double breakRate, double stunRate, java.util.Map<Integer, Double> elementRates, List<Drop> drops) {
+                        Map<Integer, Double> stateRates, Map<Integer, Double> elementRates, List<Drop> drops) {
+    public EnemyData(int id, String name, String battlerName, int battlerHue, int[] params, int exp, int gold,
+                     int hit, int eva, String note, List<Action> actions, double breakRate, double stunRate,
+                     Map<Integer, Double> elementRates, List<Drop> drops) {
+        this(id, name, battlerName, battlerHue, params, exp, gold, hit, eva, note, actions,
+                Map.of(BREAK_STATE, breakRate, STUN_STATE, stunRate), elementRates, drops);
+    }
+
+    public double breakRate() { return stateRate(BREAK_STATE); }
+    public double stunRate() { return stateRate(STUN_STATE); }
+    public double stateRate(int id) { return stateRates.getOrDefault(id, 1.0); }
+
+
     /** How much element {@code el} hurts it (features code 11, multiplied; 1 when it says nothing). */
     public double elementRate(int el) {
         return elementRates.getOrDefault(el, 1.0);
@@ -87,7 +100,7 @@ public record EnemyData(int id, String name, String battlerName, int battlerHue,
         }
         return new EnemyData(e.i("id"), e.s("name"), e.s("battler_name"), e.i("battler_hue"), params,
                 e.i("exp"), e.i("gold"), e.i("hit"), e.i("eva"), e.s("note"), List.copyOf(actions),
-                stateRate(e, BREAK_STATE), stateRate(e, STUN_STATE), elementRates(e), drops(e));
+                stateRates(e), elementRates(e), drops(e));
     }
 
     static java.util.Map<Integer, Double> elementRates(RObject e) {
@@ -97,14 +110,14 @@ public record EnemyData(int id, String name, String battlerName, int battlerHue,
         return java.util.Map.copyOf(m);
     }
 
-    /** How readily it takes state {@code id}: features code 13 multiply the rate, code 14 makes it immune (0). */
-    static double stateRate(RObject e, int id) {
-        double rate = 1.0;
+    /** Feature 13 multiplies the rate, 14 makes it immune. */
+    private static Map<Integer, Double> stateRates(RObject e) {
+        Map<Integer, Double> rates = new java.util.HashMap<>();
         for (Object o : e.list("features")) {
-            if (!(o instanceof RObject f) || f.i("data_id") != id) continue;
-            if (f.i("code") == 14) return 0;
-            if (f.i("code") == 13) rate *= f.d("value");
+            if (!(o instanceof RObject f)) continue;
+            if (f.i("code") == 14) rates.put(f.i("data_id"), 0.0);
+            if (f.i("code") == 13) rates.merge(f.i("data_id"), f.d("value"), (a, b) -> a * b);
         }
-        return rate;
+        return Map.copyOf(rates);
     }
 }

@@ -51,6 +51,8 @@ public class EnemyCombatGoal extends Goal {
     private final Bs2Enemy enemy;
     private final Random rnd = new Random();
     private int repath;
+    private double initialAim;
+    private int initialTarget;
 
     public EnemyCombatGoal(Bs2Enemy enemy) {
         this.enemy = enemy;
@@ -262,6 +264,8 @@ public class EnemyCombatGoal extends Goal {
         enemy.timer = enemy.timer0;
         enemy.windupAge = 0;
         enemy.aim = Math.atan2(target.getZ() - enemy.getZ(), target.getX() - enemy.getX());
+        initialAim = enemy.aim;
+        initialTarget = target.getId();
         enemy.zone = zone(level, target);
         enemy.windupStart = level.getGameTime();
         enemy.windupEnd = enemy.windupStart + Math.round(enemy.timer0 * 20);
@@ -276,10 +280,11 @@ public class EnemyCombatGoal extends Goal {
         if (!dev.bs2mc.dev.DevShot.ON || target == null || z == null) return;
         double distance = Math.hypot(target.getX() - z.x(), target.getZ() - z.z());
         com.mojang.logging.LogUtils.getLogger().info(String.format(java.util.Locale.ROOT,
-                "devShot: swing %s E%d #%d skill=%d start=%d tick=%d duration=%.2fs %s radius=%.2f distance=%.2f inside=%s hp=%.2f spectator=%s",
+                "devShot: swing %s E%d #%d skill=%d start=%d tick=%d duration=%.2fs %s radius=%.2f distance=%.2f inside=%s hp=%.2f spectator=%s aim=%.3f offset=%.3f",
                 phase, enemy.enemyId(), enemy.getId(), enemy.skill.id(), enemy.windupStart, level.getGameTime(),
                 enemy.timer0, z.shape(), z.radius(), distance,
-                z.contains(target.getX(), target.getZ(), target.getBbWidth() / 2.0), target.getHealth(), target.isSpectator()));
+                z.contains(target.getX(), target.getZ(), target.getBbWidth() / 2.0), target.getHealth(), target.isSpectator(),
+                z.aim(), AttackZone.angleDiff(Math.atan2(target.getZ() - z.z(), target.getX() - z.x()), z.aim())));
     }
 
     /** The plan laid on the floor, in blocks: where the enemy stands now (or the target, for a spell on the floor). */
@@ -317,6 +322,14 @@ public class EnemyCombatGoal extends Goal {
             enemy.aim = Math.atan2(target.getZ() - enemy.getZ(), target.getX() - enemy.getX());
             enemy.zone = zone(level, target);
             publish(false);
+        } else if (target != null && target.getId() == initialTarget && enemy.style == Moves.Style.MELEE) {
+            double bearing = Math.atan2(target.getZ() - enemy.getZ(), target.getX() - enemy.getX());
+            double next = Moves.openingAim(p, enemy.isBoss(), enemy.comboStep, enemy.timer, initialAim, enemy.aim, bearing);
+            if (Math.abs(next - enemy.aim) > 0.001 && enemy.hasLineOfSight(target)) {
+                enemy.aim = next;
+                enemy.zone = zone(level, target);
+                publish(true);
+            }
         }
         if (p != null && p.look() == Moves.Look.LOB && enemy.zone != null && enemy.timer <= Moves.LOB_FLIGHT) lobFlight(level, enemy.zone);
         double lookX = enemy.getX() + Math.cos(enemy.aim) * 4, lookZ = enemy.getZ() + Math.sin(enemy.aim) * 4;

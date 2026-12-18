@@ -435,9 +435,10 @@ public final class Menus {
         return applyEffects(p, item, false);
     }
 
-    private static boolean applyEffects(ServerPlayer p, RObject item, boolean actualRecovery) {
+    static boolean applyEffects(ServerPlayer p, RObject item, boolean actualRecovery) {
         if (item == null) return false;
         boolean did = false;
+        boolean skill = "RPG::Skill".equals(item.className);
         int mhp = Hero.params(p)[0];
         for (Object eo : item.list("effects")) {
             if (!(eo instanceof RObject ef)) continue;
@@ -446,12 +447,13 @@ public final class Menus {
                     double hp = ef.d("value1") * mhp + ef.d("value2");
                     if (hp > 0) {
                         float before = p.getHealth();
-                        p.heal((float) (hp * Hero.pharmacology(p) / mhp * p.getMaxHealth()));
+                        p.heal((float) (hp * (skill ? Skills.recoveryRate(p) : Hero.pharmacology(p)) / mhp * p.getMaxHealth()));
                         did |= !actualRecovery || p.getHealth() > before;
                     }
                 }
                 case 12 -> {
-                    int mp = (int) Math.round(ef.d("value1") * Hero.params(p)[1] + ef.d("value2"));
+                    double base = ef.d("value1") * Hero.params(p)[1] + ef.d("value2");
+                    int mp = skill ? (int) Math.floor(base * Skills.recoveryRate(p)) : (int) Math.round(base);
                     if (mp > 0) {
                         int before = Hero.mp(p);
                         Hero.addMp(p, mp);
@@ -490,7 +492,7 @@ public final class Menus {
                 default -> {}
             }
         }
-        if (did) p.level().playSound(null, p.blockPosition(), SoundEvents.GENERIC_DRINK.value(), SoundSource.PLAYERS, 0.8F, 1.1F);
+        if (did && !skill) p.level().playSound(null, p.blockPosition(), SoundEvents.GENERIC_DRINK.value(), SoundSource.PLAYERS, 0.8F, 1.1F);
         return did;
     }
 

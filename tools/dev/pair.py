@@ -19,6 +19,7 @@ scenario = args.add_mutually_exclusive_group()
 scenario.add_argument('--loss', action='store_true', help='also rejoin a death prompt with personal souls')
 scenario.add_argument('--victory', action='store_true', help='also rejoin the first boss victory as a ghost')
 scenario.add_argument('--patrols', action='store_true', help='trigger two independent patrols and one shared defeat')
+scenario.add_argument('--heal', action='store_true', help='cast Soul Light from the guest hotbar')
 scenario.add_argument('--escape', action='store_true', help='guest takes both players through a door during combat')
 scenario.add_argument('--escape-both', action='store_true', help='guest escapes with two separate patrols active')
 scenario.add_argument('--flyover', action='store_true', help='look away from Jub-Jub on the guest only')
@@ -35,7 +36,7 @@ for path in (template / 'level.dat', mod / assets, repo / 'out/maps/Map051.vox',
         raise SystemExit(f'Missing {path}')
 if options.escape and not (repo / 'out/maps/Map054.vox').is_file():
     raise SystemExit('The escape scenario needs map 54')
-if not (options.patrols or options.escape) and not (repo / 'out/maps/Map052.vox').is_file():
+if not (options.patrols or options.escape or options.heal) and not (repo / 'out/maps/Map052.vox').is_file():
     raise SystemExit('The rejoin scenario needs map 52')
 if (options.loss or options.patrols) and not (repo / 'out/maps/Map101.vox').is_file():
     raise SystemExit('Defeat scenarios need the Library map (101)')
@@ -100,6 +101,7 @@ def stage(role):
             programArguments.addAll '--username', 'Bs2{role}', '--width', '854', '--height', '480'
             systemProperty 'pair.dir', project.file('..').canonicalPath
             systemProperty 'pair.flyover', '{str(options.flyover).lower()}'
+            systemProperty 'pair.heal', '{str(options.heal).lower()}'
             systemProperty 'pair.host', '{str(host).lower()}'
             systemProperty 'pair.loss', '{str(options.loss).lower()}'
             systemProperty 'pair.victory', '{str(options.victory).lower()}'
@@ -169,6 +171,9 @@ try:
     if options.flyover:
         required = ['hostTrack', 'guestTrack', 'guestTurn', 'guestFree', 'hostContinues', 'hostFree', 'flightVerified']
         frames = {role: ['track', 'turn', 'free'] for role in ('Host', 'Guest')}
+    elif options.heal:
+        required = ['hostWounded', 'guestWounded', 'cast', 'hostHealed', 'guestHealed', 'healVerified']
+        frames = {role: ['healed'] for role in ('Host', 'Guest')}
     elif options.escape:
         required = ['troop3', 'hostCombat', 'guestCombat', 'guestExamine', 'guestDoor', 'host54', 'guest54', 'escapeVerified']
         if options.escape_both:

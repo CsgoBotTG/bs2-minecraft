@@ -30,9 +30,36 @@ public final class EvadeKey {
     private static final int DASH_TICKS = 4;
     private static final double DASH_SPEED = 0.95;
 
-    private static int dashTicks;
-    private static double dashX, dashZ;
-    private static long readyAt = Long.MIN_VALUE;
+    private static final Dash dash = new Dash();
+
+    static final class Dash {
+        private int ticks;
+        private double x, z;
+        private long readyAt = Long.MIN_VALUE;
+
+        boolean ready(long now) { return now >= readyAt; }
+
+        void start(long now, double dx, double dz) {
+            double len = Math.hypot(dx, dz);
+            x = dx / len * DASH_SPEED;
+            z = dz / len * DASH_SPEED;
+            ticks = DASH_TICKS;
+            readyAt = now + PlayerCombat.EVADE_COOLDOWN;
+        }
+
+        Vec3 step(Vec3 velocity) {
+            if (ticks == 0) return velocity;
+            ticks--;
+            return new Vec3(x, velocity.y, z);
+        }
+
+        void cancel() { ticks = 0; }
+    }
+
+    static void arrived() {
+        dash.cancel();
+        while (KEY.consumeClick()) { /* queued before arrival */ }
+    }
 
     private EvadeKey() {}
 
@@ -48,21 +75,18 @@ public final class EvadeKey {
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer p = mc.player;
         if (p == null || mc.level == null) {
-            dashTicks = 0;
+            dash.cancel();
             return;
         }
         while (KEY.consumeClick()) tryEvade(mc, p);
-        if (dashTicks > 0) {
-            dashTicks--;
-            Vec3 v = p.getDeltaMovement();
-            p.setDeltaMovement(dashX, v.y, dashZ);
-        }
+        Vec3 velocity = p.getDeltaMovement();
+        Vec3 next = dash.step(velocity);
+        if (next != velocity) p.setDeltaMovement(next);
     }
 
     private static void tryEvade(Minecraft mc, LocalPlayer p) {
         long now = mc.level.getGameTime();
-        if (now < readyAt || p.isSpectator() || p.isPassenger() || p.getAbilities().flying) return;
-        readyAt = now + PlayerCombat.EVADE_COOLDOWN;
+        if (!dash.ready(now) || p.isSpectator() || p.isPassenger() || p.getAbilities().flying) return;
         // which way: the movement keys (forward = y, left = x), or back
         Vec2 move = p.input.getMoveVector();
         double fwd = move.y, left = move.x;
@@ -70,10 +94,7 @@ public final class EvadeKey {
         double yaw = Math.toRadians(p.getYRot());
         double x = -Math.sin(yaw) * fwd + Math.cos(yaw) * left;
         double z = Math.cos(yaw) * fwd + Math.sin(yaw) * left;
-        double len = Math.hypot(x, z);
-        dashX = x / len * DASH_SPEED;
-        dashZ = z / len * DASH_SPEED;
-        dashTicks = DASH_TICKS;
+        dash.start(now, x, z);
         p.playSound(SoundEvents.PLAYER_ATTACK_NODAMAGE, 0.6F, 1.6F);
         ClientPacketDistributor.sendToServer(new EvadePayload());
     }

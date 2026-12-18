@@ -3,7 +3,7 @@ package dev.bs2mc.story;
 import dev.bs2mc.data.RObject;
 import java.util.List;
 
-/** Only the direct encounter and plain door templates. The interpreter still owns both command lists. */
+/** Only verified encounter and plain door templates. The interpreter still owns both command lists. */
 final class EscapeDoor {
     private EscapeDoor() {}
 
@@ -12,20 +12,55 @@ final class EscapeDoor {
     private static final int[] DOOR = {250, 205, 505, 505, 505, 505, 505, 505, 205, 505, 250, 201, 0};
 
     private static final int[] NORTH = {111, 205, 505, 505, 505, 505, 505, 505, 505, 250, 201, 117, 0, 411, 0, 412, 0};
+    private static final int[] NORTH_WAIT = {111, 205, 505, 505, 505, 505, 505, 505, 505, 505, 250, 201, 117, 0, 411, 0, 412, 0};
     private static final int[] NORTH_FADE = {111, 205, 505, 505, 505, 505, 505, 505, 505, 250, 221, 201, 222, 0, 411, 0, 412, 0};
 
     static boolean ordinary(StoryData.Page page) {
         if (page == null || page.trigger() != 2 || page.priority() != 1 || page.through()) return false;
         var list = page.list();
-        if (list.size() != FIGHT.length) return false;
-        for (int i = 0; i < FIGHT.length; i++) {
-            int depth = switch (i) { case 3, 4, 6, 7, 9, 10 -> 1; default -> 0; };
-            if (list.get(i).code() != FIGHT[i] || list.get(i).indent() != depth) return false;
+        return list.size() == FIGHT.length && opener(list.getFirst()) && fight(list, 1, 0)
+                || rolled(list);
+    }
+
+    private static boolean opener(StoryData.Cmd c) {
+        return c.code() == 117 && c.indent() == 0 && c.i(0) == 49;
+    }
+
+    private static boolean fight(List<StoryData.Cmd> list, int at, int depth) {
+        for (int i = 1; i < FIGHT.length; i++) {
+            int nested = switch (i) { case 3, 4, 6, 7, 9, 10 -> 1; default -> 0; };
+            var c = list.get(at + i - 1);
+            if (c.code() != FIGHT[i] || c.indent() != depth + nested) return false;
         }
-        var fight = list.get(1);
-        return list.get(0).i(0) == 49 && fight.i(0) == 0 && fight.i(1) > 0 && fight.b(2) && fight.b(3)
-                && list.get(3).params().equals(List.of("D", 0)) && list.get(6).params().equals(List.of("B", 0))
-                && list.get(9).i(0) == PartyDeath.DEATH_EVENT;
+        var fight = list.get(at);
+        return fight.i(0) == 0 && fight.i(1) > 0 && fight.b(2) && fight.b(3)
+                && list.get(at + 2).params().equals(List.of("D", 0))
+                && list.get(at + 5).params().equals(List.of("B", 0))
+                && list.get(at + 8).i(0) == PartyDeath.DEATH_EVENT;
+    }
+
+    // CE49, V4 = random(1..3), three independent IFs, each with a complete ordinary battle.
+    static boolean rolled(List<StoryData.Cmd> list) {
+        if (list.size() != 45 || !opener(list.getFirst()) || list.get(1).code() != 122
+                || list.get(1).indent() != 0 || !list.get(1).params().equals(List.of(4, 4, 0, 2, 1, 3))
+                || list.getLast().code() != 0 || list.getLast().indent() != 0) return false;
+        for (int i = 0; i < 3; i++) {
+            int at = 3 + 14 * i;
+            var test = list.get(at - 1);
+            var end = list.get(at + 12);
+            if (test.code() != 111 || test.indent() != 0 || !test.params().equals(List.of(1, 4, 0, i + 1, 0))
+                    || !fight(list, at, 1) || end.code() != 412 || end.indent() != 0) return false;
+        }
+        return true;
+    }
+
+    static boolean matches(StoryData.Page page, BattleCheckpoint saved) {
+        if (saved.frames().size() != 1 || !ordinary(page)) return false;
+        var cursor = saved.frames().getFirst();
+        var list = page.list();
+        int at = cursor.index();
+        return at >= 0 && at < list.size() && list.get(at).code() == 301
+                && list.get(at).i(1) == saved.troop() && cursor.layout() == BattleCheckpoint.Cursor.layout(list);
     }
 
     /** Pass the active page only. Zero rejects key use, branching, scripts and non-door transfers. */
@@ -48,16 +83,19 @@ final class EscapeDoor {
         var list = page.list();
         if (page.trigger() == 0 && north && page.characterName().equals("!_doors")) {
             // The outside door in Lutwidge and the ward's internal doors require the player to face up.
-            if ((list.size() != NORTH.length && list.size() != NORTH_FADE.length) || !list.getFirst().params().equals(List.of(6, -1, 8))
-                    || !route(list.get(1), 0, 44, 36, 17, 15, 18, 15, 19, 0)) return 0;
-            boolean fades = list.size() == NORTH_FADE.length;
-            int[] codes = fades ? NORTH_FADE : NORTH;
-            if (!fades && !list.get(11).params().equals(List.of(6))) return 0;
+            if ((list.size() != NORTH.length && list.size() != NORTH_FADE.length)
+                    || !list.getFirst().params().equals(List.of(6, -1, 8))) return 0;
+            // Oxward's gate has one extra wait after turning up.
+            boolean pause = list.size() == NORTH_WAIT.length && list.get(9).code() == 505;
+            if (!(pause ? route(list.get(1), 0, 44, 36, 17, 15, 18, 15, 19, 15, 0)
+                    : route(list.get(1), 0, 44, 36, 17, 15, 18, 15, 19, 0))) return 0;
+            int[] codes = pause ? NORTH_WAIT : list.size() == NORTH.length ? NORTH : NORTH_FADE;
+            if (codes != NORTH_FADE && !list.get(codes.length - 6).params().equals(List.of(6))) return 0;
             for (int i = 0; i < codes.length; i++) {
                 int depth = (i >= 1 && i <= codes.length - 5) || i == codes.length - 3 ? 1 : 0;
                 if (list.get(i).code() != codes[i] || list.get(i).indent() != depth) return 0;
             }
-            return target(list.get(fades ? 11 : 10));
+            return target(list.get(codes.length - 7));
         }
         if (page.trigger() != 1 || page.through() || !page.characterName().isEmpty() || list.size() < 2
                 || list.size() > 5 || list.getLast().code() != 0 || list.stream().anyMatch(c -> c.indent() != 0)) return 0;

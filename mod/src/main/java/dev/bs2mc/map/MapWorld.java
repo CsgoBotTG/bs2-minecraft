@@ -2,6 +2,7 @@ package dev.bs2mc.map;
 
 import dev.bs2mc.Bs2Mc;
 import dev.bs2mc.diagnostics.PerformanceLog;
+import dev.bs2mc.net.ScreenPayload;
 import dev.bs2mc.story.StoryData;
 import dev.bs2mc.story.StoryState;
 import java.io.IOException;
@@ -135,6 +136,10 @@ public final class MapWorld {
         Vec3 at = new Vec3(px, top + 1.0, pz);
         if (requireLanding && !hasStandingRoom(p, level, at)) return false;
         if (!p.teleportTo(level, at.x, at.y, at.z, Set.of(), yaw, pitch, true)) return false;
+        // The absolute teleport clears velocity. Stop the client's remaining dash impulses too,
+        // including for command transfers without a fade and for a move within the same map.
+        if (p.connection.hasChannel(ScreenPayload.TYPE))
+            net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(p, new ScreenPayload("arrived", java.util.List.of(), "", false));
         arrived(p, m, cx, cy);
         return true;
     }

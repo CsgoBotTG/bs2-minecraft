@@ -38,6 +38,8 @@ public class Bs2EnemyRenderer extends EntityRenderer<Bs2Enemy, Bs2EnemyRenderSta
         state.vBottom = enemy.isBoss() ? 1 : trim.bottom();
         state.width /= state.vBottom - state.vTop;
         state.hurt = enemy.hurtTime > 0;
+        float hitAge = Math.clamp(10F - enemy.hurtTime + partialTicks, 0F, 10F);
+        state.recoil = state.hurt ? (float) Math.sin(Math.PI * hitAge / 10) * (1F - hitAge / 10) : 0F;
         state.phase = enemy.phase();
         state.health = enemy.getMaxHealth() > 0 ? Math.max(0F, enemy.getHealth() / enemy.getMaxHealth()) : 0F;
         state.arenaR = enemy.arenaRadius();
@@ -81,6 +83,9 @@ public class Bs2EnemyRenderer extends EntityRenderer<Bs2Enemy, Bs2EnemyRenderSta
         poseStack.pushPose();
         // Face the camera: a quad in the XY plane looks along +Z; turned by 180° - camera yaw it looks back at the camera.
         poseStack.mulPose(Axis.YP.rotationDegrees(180.0F - camera.yRot));
+        // Rotate about the feet. Keep the floor marker, hitbox and health bar stationary.
+        float lean = lean(state);
+        if (lean != 0) poseStack.mulPose(Axis.ZP.rotationDegrees(lean));
         // staggered: it reels, leaning to one side and back (the VR mod tilts it as well)
         if (state.phase == Bs2Enemy.Phase.STAGGER) poseStack.mulPose(Axis.ZP.rotationDegrees(8.0F * (float) Math.sin(state.time * 6.0F)));
         float visible = 1.0F - state.dying;              // dying: shrink downwards into the floor
@@ -112,6 +117,19 @@ public class Bs2EnemyRenderer extends EntityRenderer<Bs2Enemy, Bs2EnemyRenderSta
         if (state.groggy >= 0F && state.groggy < 1F) return true;
         return !state.boss && state.health < 1F && (state.nameTag != null || state.hurt
                 || !state.popups.isEmpty() || state.phase != Bs2Enemy.Phase.CHASE);
+    }
+
+    static float lean(Bs2EnemyRenderState state) {
+        if (state.dying > 0 || state.phase == Bs2Enemy.Phase.STAGGER) return 0;
+        if (state.recoil > 0) return 9F * state.recoil;
+        if (state.phase == Bs2Enemy.Phase.GUARD) return -3F;
+        var warning = nextWarning(state);
+        if (warning == null || state.boss) return 0;
+        // Draw back gradually, release as the final flash starts, settle at impact.
+        float t = Math.clamp(warning.progress, 0F, 1F);
+        if (t <= 0.75F) return 6F * t / 0.75F;
+        if (t <= 0.95F) return 6F - 10F * (t - 0.75F) / 0.2F;
+        return -4F * (1F - t) / 0.05F;
     }
 
     /** Parts of a boss move share their start tick. Most advanced = next to land, even with crossing areas. */

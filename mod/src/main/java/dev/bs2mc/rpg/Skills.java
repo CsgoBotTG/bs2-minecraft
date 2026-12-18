@@ -41,8 +41,8 @@ import java.util.regex.Pattern;
  * it comes out with the next blow that lands within {@link #ARMED_SECONDS} - its formula then, its states on the enemy,
  * MP paid then;</li>
  * <li>a spell on enemies (anything else aimed at them): at the enemy under the crosshair (or the nearest in front)
- * within {@link #RANGE} blocks, on all enemies near it for the "all" scopes;</li>
- * <li>on the hero (allies / user, or none): its recovery formula and effects at once (HP, MP, states, common event).</li>
+ * within {@link #RANGE} blocks, on visible enemies ahead or very close for the "all" scope;</li>
+ * <li>on allies: one under the crosshair (self by default), or all nearby living party members.</li>
  * </ul>
  * Cost: MP (the hero's, {@link Hero#mp}); cool-down: the note's {@code <クールタイム:n>} turns × 1.5 s (COOL_TURN).
  * Menu: key V (MenuPayload "skills").
@@ -50,7 +50,7 @@ import java.util.regex.Pattern;
 public final class Skills {
     private Skills() {}
 
-    public static final double RANGE = 24, ARMED_SECONDS = 3, COOL_TURN = 1.5, ALL_RADIUS = 6;
+    public static final double RANGE = 24, ARMED_SECONDS = 3, COOL_TURN = 1.5;
     /** The game's evade (12): the evade key in real time, not a skill to pick. */
     private static final int EVADE = 12;
     private static final Pattern COOL = Pattern.compile("<クールタイム:(\\d+)>");
@@ -456,78 +456,136 @@ public final class Skills {
             if (targets.isEmpty()) return fail(p, s, "message.bs2mc.skill_no_target");
             pay(p, s);
             SkillData sd = Bs2Game.skill(id);
+            boolean animated = false;
+            var shown = new java.util.HashSet<Bs2Enemy>();
             Vec3 from = p.getEyePosition();
             for (Bs2Enemy e : targets) {
-                Vec3 to = e.position().add(0, e.getBbHeight() * 0.5, 0);
-                Vec3 step = to.subtract(from);
-                int n = (int) Math.ceil(step.length() * 2);
-                for (int k = 0; k <= n; k++) {
-                    Vec3 at = from.add(step.scale(k / (double) n));
-                    level.sendParticles(s.i("hit_type") == 2 ? ParticleTypes.ENCHANTED_HIT : ParticleTypes.CRIT, at.x, at.y, at.z, 1, 0, 0, 0, 0);
+                if (!e.isAlive()) continue;
+                if (shown.add(e)) {
+                    animated |= dev.bs2mc.story.StoryRunner.animateSkill(e, s.i("animation_id"), !animated);
+                    Vec3 to = e.position().add(0, e.getBbHeight() * 0.5, 0);
+                    Vec3 step = to.subtract(from);
+                    int n = Math.max(1, (int) Math.ceil(step.length() * 2));
+                    for (int k = 0; k <= n; k++) {
+                        Vec3 at = from.add(step.scale(k / (double) n));
+                        level.sendParticles(s.i("hit_type") == 2 ? ParticleTypes.ENCHANTED_HIT : ParticleTypes.CRIT, at.x, at.y, at.z, 1, 0, 0, 0, 0);
+                    }
                 }
                 float before = e.getHealth();
                 e.skillHit(level, p, sd, s);
                 com.mojang.logging.LogUtils.getLogger().info("BS2 skill {} '{}' on {}: health {} -> {}", id, s.s("name"),
                         e.getDisplayName().getString(), before, e.getHealth());
             }
-            level.playSound(null, p.blockPosition(), SoundEvents.EVOKER_CAST_SPELL, SoundSource.PLAYERS, 0.8F, 1.2F);
+            if (!animated) level.playSound(null, p.blockPosition(), SoundEvents.EVOKER_CAST_SPELL, SoundSource.PLAYERS, 0.8F, 1.2F);
             return true;
         }
-        // on the hero
+        List<ServerPlayer> allies = allies(p, s.i("scope"));
+        if (allies.isEmpty()) return fail(p, s, "message.bs2mc.skill_no_target");
         if (!Menus.reserveEvents(p, s)) return false;
-        boolean did = false;
         RObject dmg = s.o("damage");
-        if (dmg != null && (dmg.i("type") == 3 || dmg.i("type") == 4)) {
-            Formula f = Formula.parse(dmg.s("formula"));
-            int[] me = PlayerStates.withRates(Hero.params(p), p);
-            double v = f == null ? 0 : Math.max(0, f.eval(me, me)) * Hero.pharmacology(p);
-            if (v > 0) {
-                if (dmg.i("type") == 3) p.heal((float) (v / Math.max(1, me[0]) * p.getMaxHealth()));
-                else Hero.addMp(p, (int) Math.round(v));
-                did = true;
-            }
+        int type = dmg == null ? 0 : dmg.i("type");
+        Formula formula = type == 3 || type == 4 ? Formula.parse(dmg.s("formula")) : null;
+        int[] caster = PlayerStates.withRates(Hero.params(p), p);
+        boolean did = false, animated = false;
+        for (ServerPlayer ally : allies) {
+            boolean changed = formula != null && recover(ally, type, formula, caster);
+            changed |= Menus.applyEffects(ally, s, true);
+            if (!changed) continue;
+            did = true;
+            if (dev.bs2mc.story.StoryRunner.animateSkill(ally, s.i("animation_id"), !animated)) animated = true;
+            else level.sendParticles(ParticleTypes.HAPPY_VILLAGER, ally.getX(), ally.getY() + 1, ally.getZ(), 12, 0.4, 0.6, 0.4, 0);
         }
-        did |= Menus.applyEffects(p, s);
-        if (!did && !hasEffects(s)) return fail(p, s, "message.bs2mc.skill_nothing");
+        if (!did) return fail(p, s, "message.bs2mc.skill_nothing");
         pay(p, s);
-        level.sendParticles(ParticleTypes.HAPPY_VILLAGER, p.getX(), p.getY() + 1, p.getZ(), 12, 0.4, 0.6, 0.4, 0);
-        level.playSound(null, p.blockPosition(), SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS, 0.8F, 1.0F);
+        if (!animated) level.playSound(null, p.blockPosition(), SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS, 0.8F, 1.0F);
         return true;
     }
 
-    private static boolean hasEffects(RObject s) {
-        return !s.list("effects").isEmpty();
+    private static List<ServerPlayer> allies(ServerPlayer p, int scope) {
+        // Dead-friend scopes require a separate PartyDeath revival rule.
+        if (scope == 9 || scope == 10) return List.of();
+        if (scope != 7 && scope != 8) return List.of(p);
+        var level = (ServerLevel) p.level();
+        var maps = dev.bs2mc.map.MapPlacements.get(level).maps();
+        Vec3 eye = p.getEyePosition(), end = eye.add(p.getLookAngle().scale(RANGE));
+        List<ServerPlayer> out = new ArrayList<>();
+        out.add(p);
+        double nearest = Double.POSITIVE_INFINITY;
+        for (ServerPlayer ally : level.players()) {
+            if (ally == p || !canAct(ally) || p.distanceToSqr(ally) > RANGE * RANGE) continue;
+            if (maps.stream().anyMatch(m -> m.covers(p.getBlockX(), p.getBlockZ())
+                    != m.covers(ally.getBlockX(), ally.getBlockZ()))) continue;
+            if (!p.hasLineOfSight(ally)) continue;
+            if (scope == 8) out.add(ally);
+            else {
+                var hit = ally.getBoundingBox().clip(eye, end);
+                if (hit.isEmpty()) continue;
+                double distance = hit.get().distanceToSqr(eye);
+                if (distance < nearest) {
+                    nearest = distance;
+                    out.set(0, ally);
+                }
+            }
+        }
+        return out;
     }
 
-    /** The enemies a spell goes at: the one under the crosshair (else the nearest in front), and those near it for "all". */
+    // VX Ace REC (special parameter 2) belongs to the recipient. PHA only affects items.
+    static double recoveryRate(ServerPlayer target) {
+        double rate = 1;
+        for (RObject src : sources(target)) if (src != null) for (Object o : src.list("features"))
+            if (o instanceof RObject f && f.i("code") == 23 && f.i("data_id") == 2) rate *= f.d("value");
+        for (var state : PlayerStates.states(target))
+            for (var f : state.features()) if (f.code() == 23 && f.dataId() == 2) rate *= f.value();
+        return rate;
+    }
+
+    static int recovery(Formula formula, int[] caster, int[] recipient, double rate) {
+        return Math.max(0, (int) Math.floor(formula.eval(caster, recipient) * rate));
+    }
+
+    private static boolean recover(ServerPlayer target, int type, Formula formula, int[] caster) {
+        int[] recipient = PlayerStates.withRates(Hero.params(target), target);
+        int amount = recovery(formula, caster, recipient, recoveryRate(target));
+        if (amount <= 0) return false;
+        if (type == 3) {
+            float before = target.getHealth();
+            if (before >= target.getMaxHealth()) return false;
+            target.heal(target.getMaxHealth() * amount / Math.max(1, recipient[0]));
+            return target.getHealth() > before;
+        }
+        int before = Hero.mp(target);
+        Hero.addMp(target, amount);
+        return Hero.mp(target) > before;
+    }
+
+    /** VR spells.js pickTargets: check each sightline, including secondary targets. */
     static List<Bs2Enemy> targets(ServerPlayer p, RObject s) {
         ServerLevel level = (ServerLevel) p.level();
         Vec3 eye = p.getEyePosition(), look = p.getLookAngle();
-        List<Bs2Enemy> near = level.getEntitiesOfClass(Bs2Enemy.class, new AABB(p.blockPosition()).inflate(RANGE), Bs2Enemy::isAlive);
-        Bs2Enemy best = null;
-        double bestScore = Double.MAX_VALUE;
-        for (Bs2Enemy e : near) {
-            Vec3 to = e.position().add(0, e.getBbHeight() * 0.5, 0).subtract(eye);
-            double d = to.length();
-            if (d > RANGE || d < 1e-3) continue;
-            double cos = to.dot(look) / d;
-            if (cos < 0.8) continue;                          // (about 37° either side of the crosshair)
-            if (!p.hasLineOfSight(e)) continue;
-            double score = (1 - cos) * 40 + d;               // nearer the crosshair first, then nearer
-            if (score < bestScore) { bestScore = score; best = e; }
-        }
-        if (best == null) return List.of();
         int scope = s.i("scope");
-        if (scope == 1 || scope == 3) return List.of(best);
-        List<Bs2Enemy> out = new ArrayList<>();
-        out.add(best);
-        for (Bs2Enemy e : near) if (e != best && e.distanceTo(best) <= ALL_RADIUS) out.add(e);
-        if (scope >= 3 && scope <= 6) {                       // random enemies: that many picks
-            int n = scope - 2;
-            java.util.Collections.shuffle(out, new java.util.Random(p.getRandom().nextLong()));
-            return out.subList(0, Math.min(n, out.size()));
+        record Candidate(Bs2Enemy enemy, double score) {}
+        List<Candidate> candidates = new ArrayList<>();
+        for (Bs2Enemy enemy : level.getEntitiesOfClass(Bs2Enemy.class,
+                new AABB(p.blockPosition()).inflate(RANGE), Bs2Enemy::isAlive)) {
+            Vec3 to = enemy.position().add(0, enemy.getBbHeight() * 0.5, 0).subtract(eye);
+            double distance = to.length();
+            if (distance > RANGE || !p.hasLineOfSight(enemy)) continue;
+            double angle = distance < 1e-3 ? 0 : Math.acos(Math.clamp(to.dot(look) / distance, -1, 1));
+            if (scope == 2 ? angle >= 1.7 && distance >= 3 : angle >= 0.6) continue;
+            candidates.add(new Candidate(enemy, angle * 4 + distance * 0.08));
         }
-        return out;
+        candidates.sort(java.util.Comparator.comparingDouble(Candidate::score));
+        return selectTargets(candidates.stream().map(Candidate::enemy).toList(), scope, p.getRandom());
+    }
+
+    static <T> List<T> selectTargets(List<T> ordered, int scope, net.minecraft.util.RandomSource random) {
+        if (ordered.isEmpty() || scope == 2) return ordered;
+        if (scope == 1) return List.of(ordered.getFirst());
+        // Random scopes draw with replacement. A single enemy can take all four hits.
+        List<T> hits = new ArrayList<>();
+        for (int i = 0; i < scope - 2; i++) hits.add(ordered.get(random.nextInt(Math.min(4, ordered.size()))));
+        return hits;
     }
 
     /** The blow that lands with a weapon art armed: that skill, paid for now (or null: a plain blow). */

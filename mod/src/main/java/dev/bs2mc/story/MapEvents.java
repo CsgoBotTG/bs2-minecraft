@@ -139,7 +139,7 @@ public final class MapEvents {
                         ent.look(page.priority(), st.through, true, true);
                         continue;
                     }
-                    ent.show(sheet, index, st.dir, page.pattern(), blocksPassage(page, st.through, sheet, index));
+                    ent.show(sheet, index, st.dir, page.pattern(), blocksPassage(mapId, page, st.through, sheet, index));
                     ent.look(page.priority(), st.through, moving, page.directionFix() && (!moving || drop != null) && st.graphic == null,
                             body || !moving && (CORPSE_NAME.matcher(e.name()).find() || CORPSE_NAME.matcher(sheet).find()),
                             page.priority() == 0 && page.trigger() == 0 && NOTE_SHEET.matcher(sheet).find()
@@ -150,7 +150,12 @@ public final class MapEvents {
     }
 
     static boolean blocksPassage(StoryData.Page page, boolean through, String sheet, int index) {
-        if (page == null || through || sheet.isEmpty() || page.priority() != 1 || page.trigger() != 0) return false;
+        return blocksPassage(0, page, through, sheet, index);
+    }
+
+    static boolean blocksPassage(int mapId, StoryData.Page page, boolean through, String sheet, int index) {
+        if (page == null || through || sheet.isEmpty() || page.priority() != 1) return false;
+        if (page.trigger() != 0) return MapBuilder.dungeonGate(mapId, page);
         // A route can replace the page graphic. Blood and messages remain walkable even at character priority.
         return !sheet.equals("死体・血・サイン") || index == 0;
     }
@@ -245,7 +250,7 @@ public final class MapEvents {
         if (!PatrolGroup.strikeable(map, id, page)) return false;
         boolean surprise = !NOTICED.containsKey(key) && behind(sprite.dir(),
                 player.getX() - sprite.getX(), player.getZ() - sprite.getZ());
-        if (!StoryRunner.strikePatrol(player, map, event, page, surprise)) return false;
+        if (!StoryRunner.strikePatrol(player, map, event, page, surprise ? sprite.dir() : 0)) return false;
         NOTICED.remove(key);
         sprite.patrol(false);
         return true;

@@ -169,4 +169,36 @@ class MovesTest {
         assertEquals(2.0 / 6, counts[0] / 10000.0, 0.02);
         assertEquals(1.0 / 6, counts[1] / 10000.0, 0.02);
     }
+
+    @Test void earlyAimTracksAWalkButLeavesTheLastEightTicksToEvade() {
+        var plain = Moves.plan(Moves.PLAIN_ATTACK, Moves.Style.MELEE, false, 0.3);
+        for (int sign : new int[]{-1, 1}) {
+            for (double speed : new double[]{0, 4.32, 6.91}) {
+                double d = 3.5, aim = 0, angle = 0;
+                for (int tick = 1; tick <= 17; tick++) {
+                    angle = sign * speed * tick / (20 * d);
+                    double next = Moves.openingAim(plain, false, 0, (17 - tick) / 20.0, 0, aim, angle);
+                    if (tick >= 9) assertEquals(aim, next);
+                    assertTrue(Math.abs(next - aim) <= 0.100001);
+                    aim = next;
+                }
+                double x = Math.cos(angle) * d, z = Math.sin(angle) * d;
+                assertEquals(speed == 0, AttackZone.sector(0, 0, 0, 3.97, plain.half()).contains(x, z, 0.3));
+                var zone = AttackZone.sector(0, 0, aim, 3.97, plain.half());
+                assertEquals(speed < 6, zone.contains(x, z, 0.3));
+                assertFalse(zone.contains(d + 4.32 * 0.85, 0, 0.3));
+            }
+        }
+    }
+
+    @Test void openerDoesNotTurnBossesExecutionsFollowUpsOrHeavySwings() {
+        var plain = Moves.plan(Moves.PLAIN_ATTACK, Moves.Style.MELEE, false, 0.3);
+        assertEquals(0, Moves.openingAim(plain, true, 0, 1, 0, 0, 1));
+        assertEquals(0, Moves.openingAim(plain, false, 1, 1, 0, 0, 1));
+        assertEquals(0, Moves.openingAim(plain.asExecution(), false, 0, 1, 0, 0, 1));
+        var heavy = new Moves.Plan(AttackZone.Shape.SECTOR, 3, 1, 0, false, false, false, false, true, false, 1);
+        assertEquals(0, Moves.openingAim(heavy, false, 0, 1, 0, 0, 1));
+        assertEquals(0.65, Moves.openingAim(plain, false, 0, 1, 0, 0.64, 2));
+        assertEquals(3.2, Moves.openingAim(plain, false, 0, 1, 3.1, 3.1, -3), 1e-6);
+    }
 }

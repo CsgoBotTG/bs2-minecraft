@@ -46,12 +46,12 @@ public final class MapBuilder {
      */
     public static final int BUILD = 3;
 
-    // New street geometry and free-quad anchors only affect the revised areas.
+    // Rebuild only the affected maps. Dungeon revision 4 removes the old gate walls.
     private static int revision(int mapId) {
         return switch (mapId) {
             case 2, 5 -> 6;
             case 1, 51 -> 5;
-            case 101 -> 4;
+            case 101, 152 -> 4;
             default -> BUILD;
         };
     }
@@ -406,9 +406,17 @@ public final class MapBuilder {
     private static final java.util.regex.Pattern DOOR = java.util.regex.Pattern.compile(
             "door|扉|ドア|門|gate", java.util.regex.Pattern.CASE_INSENSITIVE);
 
+    // These touch gates hide and turn through on their own route (205, target 0).
+    // Only the live event may block the opening. The adjoining bars stay fixed.
+    public static boolean dungeonGate(int mapId, StoryData.Page page) {
+        return mapId == 152 && page.trigger() == 1 && page.characterName().equals("!Other3")
+                && page.characterIndex() == 6;
+    }
+
     private static boolean staticBlocker(int mapId, StoryData.Event e) {
         if (e.pages().size() != 1) return false;
         var p = e.pages().getFirst();
+        if (dungeonGate(mapId, p)) return false;
         var c = p.cond();
         if (dev.bs2mc.entity.BodyFootprint.debris(mapId, e.id(), p.characterName(), p.characterIndex())) return false;
         // (things only: a '!' sheet or a tile - people have their own entity)

@@ -184,6 +184,7 @@ public final class QuickSkillHud {
     }
 
     private static void render(GuiGraphicsExtractor g, net.minecraft.client.DeltaTracker delta) {
+        if (ScreenFx.viewingTelescope()) return;
         Minecraft mc = Minecraft.getInstance();
         if (arts.isEmpty() || mc.screen != null || mc.player == null || mc.player.isSpectator() || mc.options.hideGui || mc.level == null
                 || mc.level.dimension() != dev.bs2mc.map.MapWorld.WONDERLAND) return;
