@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { street, wagon } from '../lib/lutwidge.mjs';
+import { street, wagon, passage } from '../lib/lutwidge.mjs';
 
 const picture = (base, right, up, normal, width, height, uv) => ({ base, right, up, normal, width, height, uv });
 
@@ -30,11 +30,45 @@ test('triple street light has two supported side lamps and a closed crossbar', (
   const arm = faces.find(q => q.normal[2] === 1 && q.width === 1.82);
   const ends = faces.filter(q => q.normal[0] && q.base[1] === arm.base[1]);
   assert.equal(ends.length, 2);
-  const bottoms = faces.filter(q => q.normal[1] && q.width === 0.54);
+  const bottoms = faces.filter(q => q.normal[1] === -1 && q.width === 0.54);
   assert.equal(bottoms.length, 3);
   for (const q of bottoms.filter(q => q.base[0] !== 1)) {
     assert.ok(Math.abs(q.base[0] - 1) < arm.width / 2);
+    assert.ok(Math.abs(q.base[0] - 1) + q.width / 2 < 1);
     assert.ok(Math.abs(arm.base[1] + arm.height - q.base[1]) < 1e-6);
+  }
+});
+
+test('city and park lamps have a continuous four-sided shaft on the VR floor, with lit glass only', () => {
+  for (const [map, id, floor] of [[2, 126, -.0625], [5, 127, -.0625], [6, 100, 2]]) {
+    const grid = { w: 1, h: 3, tile: (x, z) => id - (2 - z) * 8 };
+    const stack = [1, 3, 5].flatMap(y => [[0, 0, 1], [1, 0, 0]].map(n =>
+      ({ c: [1, y + floor, 5], n, uv: [[0, 0]] })));
+    const faces = street(map, grid, stack, picture, q => q);
+    assert.ok(faces.every(q => q.lampGain && !q.both && q.decal));
+    assert.equal(faces.filter(q => q.lit).length, id === 127 ? 12 : 4);
+    for (const axis of [0, 2]) for (const sign of [-1, 1]) {
+      const centre = faces.filter(q => q.normal[axis] === sign && q.base[2 - axis] === (axis ? 1 : 5)
+        && Math.abs(q.base[0] - 1) < .7 && q.width !== 1.82);
+      let y = floor;
+      for (const q of centre) {
+        assert.ok(Math.abs(q.base[1] - y) < 1e-6);
+        if (q.lit) break;
+        y += q.height;
+      }
+      assert.ok(y > floor + 4.4);
+      assert.ok(centre.some(q => q.lit));
+    }
+  }
+});
+
+test('park leaves incomplete stacks and unrelated city tile numbers alone', () => {
+  for (const id of [100, 127]) {
+    const grid = { w: 1, h: 3, tile: (x, z) => id - (2 - z) * 8 };
+    const stack = [1, 3, 5].flatMap(y => [[0, 0, 1], [1, 0, 0]].map(n =>
+      ({ c: [1, y, 5], n, uv: [[0, 0]] })));
+    if (id === 100) stack.pop();
+    assert.deepEqual(street(6, grid, [...stack], picture, q => q), stack);
   }
 });
 
@@ -57,4 +91,22 @@ test('corner lamp uses the complete drawing once on a four-block facade', () => 
   assert.deepEqual(result.slice(-3).map(q => [q.p[1][1], q.p[0][1]]), [[0, 1], [1, 2], [2, 4]]);
   assert.deepEqual(result.slice(-3).map(q => q.lampMask), [false, true, true]);
   assert.ok(result.slice(-3).every(q => q.decal && q.p.every(v => v[2] > 12)));
+});
+
+test('4/e18 vault preserves two blocks of headroom and the original triggers', () => {
+  const grid = {w:80,h:30,tile:(_x,z)=>718+8*(z-9)};
+  const uv = [[0,0],[0,32],[32,32],[32,0]];
+  const stack = [0.75,2.75,4.75].flatMap(y => [[1,0,0],[0,0,1]].map(n =>
+    ({c:[131,y,23], atlas:0, solid:false, n, uv})));
+  const walls = [[129,3,24],[131,0,25]].map(c => ({c, solid:true, uv}));
+  const source = walls.concat(stack);
+  assert.equal(passage({...grid, w:81},source,x=>x), source);
+  const out = passage(grid,source,x=>x);
+  assert.deepEqual(out.filter(q=>q.solid),walls);
+  assert.equal(out.filter(q=>q.lit).length,1);
+  assert.equal(out.filter(q=>q.n?.[1]<0).length,40);
+  for (const q of out.slice(2)) {
+    assert.ok(q.detail && q.decal && !q.solid);
+    assert.ok(q.p.every(([x,y,z]) => z < 20 || y >= 2.4 || (y < 0.02 && Math.abs(131-x) >= 0.8 - 1e-8)));
+  }
 });

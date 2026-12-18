@@ -1,4 +1,7 @@
 {
+  "options.bs2mc.torch_glow": "Свет факелов",
+  "options.bs2mc.roofs": "Крыши вдали",
+  "options.bs2mc.park_mist": "Дымка в парке",
   "key.bs2mc.layout": "Настройка боевого интерфейса",
   "hud.bs2mc.layout.0": "Герой",
   "hud.bs2mc.layout.1": "Хотбар",

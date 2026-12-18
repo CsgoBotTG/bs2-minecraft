@@ -562,6 +562,21 @@ public final class StoryRunner {
             boolean ok = p.trigger() == 0 || (!own && p.priority() == 1
                     && EventMotion.contact(m.mapId(), e, p) != EventMotion.Contact.NONE);
             if (!ok) continue;
+            // These wall doors have below-player priority even while standing on their action cell.
+            if (m.mapId() == 8 && e.id() == 48 || m.mapId() == 12 && e.id() == 3) {
+                var door = MapEvents.live(m.mapId(), e.id());
+                if (door == null || door.opacity() == 0) continue;
+                var frame = door.doorFrame();
+                // Only 8/e48p0 (the locked message) has no facing condition.
+                boolean locked = m.mapId() == 8 && p == e.pages().getFirst();
+                if (frame == null || !locked && player.getDirection() != net.minecraft.core.Direction.NORTH) continue;
+                double distance = frame.hit(eye, look, door.position(), door.scale(), door.dir(), EXAMINE_REACH);
+                if (distance > 0 && distance * 0.1 < bestScore && clearView(player, eye, look, distance)) {
+                    bestScore = distance * 0.1;
+                    best = new Found(m.mapId(), e, p);
+                }
+                continue;
+            }
             // underfoot: only while looking down at one's feet (not when looking up, or ahead at the floor far off)
             if (own && p.priority() != 1) { if (under == null && look.y < -0.75) under = new Found(m.mapId(), e, p); continue; }
             // the box: where its picture stands (or the cell), from its floor to its top

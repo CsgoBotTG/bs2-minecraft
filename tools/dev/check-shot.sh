@@ -4,7 +4,7 @@ set -eu
 root=$(mktemp -d)
 trap 'rm -rf -- "$root"' EXIT
 mkdir -p "$root"/{tools/dev,bin,mod/run/gametestserver/gametestworld,mod/run/saves/bs2shot}
-cp "$(dirname "$0")"/{shot.sh,check-opening.sh,shot_check.py} "$root/tools/dev/"
+cp "$(dirname "$0")"/{shot.sh,check-opening.sh,check-park.sh,shot_check.py} "$root/tools/dev/"
 cp "$(dirname "$0")"/../../mod/build.gradle "$root/mod/"
 cd "$root"
 unset SHOT_PREBUILT
@@ -90,14 +90,14 @@ reject_before_launch tools/dev/shot.sh -1 -PshotSideTick=200 -PshotSideTick=220
 reject_before_launch tools/dev/shot.sh new '-PshotPlay=map 1;cell 53 5 4'
 reject_before_launch tools/dev/shot.sh new '-PshotPlay=wait 61;shot'
 grep -Fq 'need at least -PshotSideTick=201' result
-for action in 'windup 0' 'guard -1' 'evade 1' 'stop;shot' 'enemies 1,1' 'walkprompt 0' 'look 1' 'cell 1 4' 'wait' 'shott' 'walk 61' 'drag 1 2 3' 'bar 0,1,2' 'bar 0,0,0,0,0,0,0,0,-1'; do
+for action in 'windup 0' 'guard -1' 'evade 1' 'stop;shot' 'enemies 1,1' 'walkprompt 0' 'look 1' 'cell 1 4' 'walkto 6 -1 46' 'walkto 6 46' 'wait' 'shott' 'walk 61' 'drag 1 2 3' 'bar 0,1,2' 'bar 0,0,0,0,0,0,0,0,-1'; do
   reject_before_launch tools/dev/shot.sh new "-PshotPlay=$action"
 done
 reject_before_launch tools/dev/shot.sh new -PshotSize=0x720
 reject_before_launch tools/dev/shot.sh new -PshotCmdTick=231 '-PshotCmd=bs2 hero'
 mkdir 'custom maps'
 echo map > 'custom maps/Map053.json'
-python3 tools/dev/shot_check.py new '-Pbs2MapsDir=../custom maps' '-PshotPlay=cell 53 3 2;map 99;wait 58;stop'
+python3 tools/dev/shot_check.py new '-Pbs2MapsDir=../custom maps' '-PshotPlay=cell 53 3 2;walkto 53 3 2;map 99;wait 57;stop'
 : > 'custom maps/Map053.vox'
 reject_before_launch tools/dev/shot.sh 53 '-Pbs2MapsDir=../custom maps'
 SHOT_PREBUILT=1 python3 tools/dev/shot_check.py -1 '-PshotPlay=map 53' 2>result
@@ -427,3 +427,24 @@ for change in '/swing after/s/#42/#44/' '/swing release/s/false/true/' '/swing a
   if tools/dev/check-opening.sh --swing --verify . >result 2>&1; then echo "Accepted broken swing: $change"; exit 1; fi
 done
 echo 'Swing checks passed'
+
+cat >park.log <<'LOG'
+BS2: party to map 4 cell 49,3
+BS2: party to map 6 cell 37,73
+BS2 story: map 6 event 3 (EV003) starts
+[CHAT] Использовано Мастер-ключ ×1
+devShot: action 28/59 walkto at tick 950 map 6 cell 5,48
+devShot: action 30/59 walkto at tick 1086 map 6 cell 59,48
+BS2 story: map 6 event 12 (EV012) starts
+BS2: party to map 8 cell 36,71
+[CHAT] V11  Story progress = 1
+devShot: action 59/59 stop at tick 1906 map 8 cell 36,71
+devShot: done, closing
+BUILD SUCCESSFUL
+LOG
+tools/dev/check-park.sh --verify park.log >result
+for change in '/Мастер-ключ/p' 's/×1/×2/' '/cell 59,48/d' '/event 12/d' 's/progress = 1/progress = 10/'; do
+  sed "$change" park.log >broken.log
+  if tools/dev/check-park.sh --verify broken.log >result 2>&1; then echo "Accepted broken park route: $change"; exit 1; fi
+done
+echo 'Park checks passed'

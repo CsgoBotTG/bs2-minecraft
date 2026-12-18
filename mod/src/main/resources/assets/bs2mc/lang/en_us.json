@@ -1,4 +1,7 @@
 {
+  "options.bs2mc.torch_glow": "Torch glow",
+  "options.bs2mc.roofs": "Distant roofs",
+  "options.bs2mc.park_mist": "Park mist",
   "key.bs2mc.layout": "Edit combat HUD",
   "hud.bs2mc.layout.0": "Hero",
   "hud.bs2mc.layout.1": "Hotbar",

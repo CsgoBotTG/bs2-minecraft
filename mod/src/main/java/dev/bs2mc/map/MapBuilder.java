@@ -49,9 +49,9 @@ public final class MapBuilder {
     // Rebuild only the affected maps. Dungeon revision 4 removes the old gate walls.
     private static int revision(int mapId) {
         return switch (mapId) {
-            case 2, 5 -> 6;
+            case 2, 5, 6 -> 7;
             case 1, 51 -> 5;
-            case 101, 152 -> 4;
+            case 4, 12, 66, 101, 152 -> 4;
             default -> BUILD;
         };
     }
@@ -293,7 +293,12 @@ public final class MapBuilder {
         BlockState tile = Bs2Mc.TILE.get().defaultBlockState(), standee = Bs2Mc.STANDEE.get().defaultBlockState();
         BlockState air = Blocks.AIR.defaultBlockState();
         java.util.Set<Long> decor = new java.util.HashSet<>();
-        for (VoxMap.Free q : v.free) if (!v.isSolid(q.x(), q.y(), q.z())) decor.add(VoxMap.key(q.x(), q.y(), q.z()));
+        java.util.Set<Long> litDecor = new java.util.HashSet<>();
+        for (VoxMap.Free q : v.free) if (!v.isSolid(q.x(), q.y(), q.z())) {
+            long key = VoxMap.key(q.x(), q.y(), q.z());
+            decor.add(key);
+            if (q.lit()) litDecor.add(key);
+        }
         BuildData data = buildData(mapId, v.width, v.height);
         boolean[] shutOut = data.blocked();
         BlockState barrier = Bs2Mc.SHUT.get().defaultBlockState(), solidStandee = standee.setValue(dev.bs2mc.block.StandeeBlock.SOLID, true);
@@ -315,7 +320,11 @@ public final class MapBuilder {
                     int cx = x / MapLayout.BLOCKS, cy = z / MapLayout.BLOCKS;
                     int top = cx < v.width && cy < v.height ? v.top(cx, cy) : VoxMap.NO_TOP;
                     boolean closed = top != VoxMap.NO_TOP && shutOut[cx + cy * v.width] && y > top && y <= top + SHUT;
-                    want = decor.contains(VoxMap.key(x, y, z)) ? (closed ? solidStandee : standee) : closed ? barrier : air;
+                    long key = VoxMap.key(x, y, z);
+                    if (decor.contains(key)) {
+                        want = closed ? solidStandee : standee;
+                        if (litDecor.contains(key)) want = want.setValue(dev.bs2mc.block.StandeeBlock.LIT, true);
+                    } else want = closed ? barrier : air;
                 }
                 BlockState has = level.getBlockState(p);
                 if (has == want) continue;

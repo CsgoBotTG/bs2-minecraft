@@ -33,6 +33,8 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.neoforge.client.model.DynamicBlockStateModel;
 import net.neoforged.neoforge.client.model.block.CustomUnbakedBlockStateModel;
+import net.neoforged.neoforge.client.model.quad.BakedColors;
+import net.neoforged.neoforge.client.model.quad.BakedNormals;
 import org.joml.Vector3f;
 
 /**
@@ -217,10 +219,12 @@ public final class TileModel implements DynamicBlockStateModel {
         if (cached == null) return standee ? null : stone;
         int x = pos.getX() - m.ox(), y = pos.getY() - m.oy(), z = pos.getZ() - m.oz();
         return cached.parts.computeIfAbsent(VoxMap.key(x, y, z),
-                key -> Optional.ofNullable(buildVoxPart(cached.map, cached.sprites, key))).orElse(null);
+                key -> Optional.ofNullable(buildVoxPart(cached, key))).orElse(null);
     }
 
-    private Part buildVoxPart(VoxMap v, ClientVox.Region[] sprites, long key) {
+    private Part buildVoxPart(ClientVox cached, long key) {
+        VoxMap v = cached.map;
+        var sprites = cached.sprites;
         VoxMap.Look look = v.looks().get(key);
         if (look == null) return null;
         Map<Direction, List<BakedQuad>> quads = new EnumMap<>(Direction.class);
@@ -237,7 +241,10 @@ public final class TileModel implements DynamicBlockStateModel {
                 Vector3f[] vs = new Vector3f[4];
                 for (int i = 0; i < 4; i++)
                     vs[i] = new Vector3f(c[i][0] + d.getStepX() * lift, c[i][1] + d.getStepY() * lift, c[i][2] + d.getStepZ() * lift);
-                list.add(pixelQuad(vs, layer.uv(), s, v.spriteSize[layer.sprite()], d, false));
+                var tint = cached.ground != null && d == Direction.UP && l == 0
+                        ? cached.ground.surface(f.x(), f.y(), f.z()) : BakedColors.DEFAULT;
+                list.add(pixelQuad(vs, layer.uv(), s, v.spriteSize[layer.sprite()], d, false, tint,
+                        v.mapId == 101 ? LibraryLight.landing(f) : 0));
             }
             // a face no quad of the VR mod's scene lies on (the ground under the map, its outer edge): plain dark, as the
             // VR mod backs its walls
@@ -245,6 +252,7 @@ public final class TileModel implements DynamicBlockStateModel {
             quads.put(d, list);
         }
         List<BakedQuad> inside = new ArrayList<>();
+        if (cached.ground != null) parkEdge(cached, look.faces()[Direction.UP.ordinal()], inside);
         for (VoxMap.Free q : look.free()) {
             ClientVox.Region s = q.sprite() < sprites.length ? sprites[q.sprite()] : null;
             if (s == null) continue;
@@ -252,11 +260,34 @@ public final class TileModel implements DynamicBlockStateModel {
             for (int i = 0; i < 4; i++) vs[i] = new Vector3f(q.pos()[i * 3], q.pos()[i * 3 + 1], q.pos()[i * 3 + 2]);
             float[] n = q.normal();
             Direction d = Direction.getApproximateNearest(n[0], n[1], n[2]);
-            inside.add(pixelQuad(vs, q.uv(), s, v.spriteSize[q.sprite()], d, false));
-            if (q.bothSides()) inside.add(pixelQuad(vs, q.uv(), s, v.spriteSize[q.sprite()], d.getOpposite(), true));
+            inside.add(pixelQuad(vs, q.uv(), s, v.spriteSize[q.sprite()], d, false, BakedColors.DEFAULT,
+                    q.lit() ? 14 : v.mapId == 101 && LibraryLight.flight(q) ? 9 : 0));
+            if (q.bothSides()) inside.add(pixelQuad(vs, q.uv(), s, v.spriteSize[q.sprite()], d.getOpposite(), true, BakedColors.DEFAULT, 0));
         }
         if (quads.isEmpty() && inside.isEmpty()) return null;
         return new Part(quads, inside, fallback);
+    }
+
+    /** Draw a strip of the opposite lawn beyond each crossing. No duplicate entities or walkable blocks. */
+    private static void parkEdge(ClientVox cached, VoxMap.Face edge, List<BakedQuad> out) {
+        if (edge == null || edge.y() != -1) return;
+        int span = cached.map.sx;
+        int sign = edge.x() == 0 ? -1 : edge.x() == span - 1 ? 1 : 0;
+        if (sign == 0) return;
+        int up = Direction.UP.ordinal();
+        for (int step = 1; step <= 24; step++) {
+            int offset = sign * step;
+            int x = edge.x() + offset - sign * span;
+            var look = cached.map.looks().get(VoxMap.key(x, edge.y(), edge.z()));
+            if (look == null || look.faces()[up] == null || look.faces()[up].layers().length == 0) continue;
+            var layer = look.faces()[up].layers()[0];
+            var sprite = cached.sprites[layer.sprite()];
+            if (sprite == null) continue;
+            Vector3f[] vs = new Vector3f[4];
+            for (int i = 0; i < 4; i++) vs[i] = new Vector3f(offset + CUBE[up][i][0], 1, CUBE[up][i][2]);
+            out.add(pixelQuad(vs, layer.uv(), sprite, cached.map.spriteSize[layer.sprite()], Direction.UP,
+                    false, cached.ground.surface(x, edge.y(), edge.z()), 0));
+        }
     }
 
     /** The corners of a unit block's face per direction, in Minecraft's order (as {@link #quad}). */
@@ -270,7 +301,7 @@ public final class TileModel implements DynamicBlockStateModel {
     };
 
     /** A quad with corners {@code v} showing pixels {@code uv} (u, v per corner) of a VR atlas of size {@code size}; back: the same, seen from behind. */
-    private static BakedQuad pixelQuad(Vector3f[] v, float[] uv, ClientVox.Region region, int[] size, Direction d, boolean back) {
+    private static BakedQuad pixelQuad(Vector3f[] v, float[] uv, ClientVox.Region region, int[] size, Direction d, boolean back, BakedColors tint, int emission) {
         int[] order = back ? new int[] {3, 2, 1, 0} : new int[] {0, 1, 2, 3};
         long[] packed = new long[4];
         Vector3f[] p = new Vector3f[4];
@@ -279,8 +310,8 @@ public final class TileModel implements DynamicBlockStateModel {
             packed[i] = UVPair.pack(region.u(uv[k * 2] / size[0]), region.v(uv[k * 2 + 1] / size[1]));
             p[i] = v[k];
         }
-        BakedQuad.MaterialInfo info = new BakedQuad.MaterialInfo(region.sprite(), ChunkSectionLayer.CUTOUT, Sheets.cutoutBlockItemSheet(), -1, true, 0);
-        return new BakedQuad(p[0], p[1], p[2], p[3], packed[0], packed[1], packed[2], packed[3], d, info);
+        BakedQuad.MaterialInfo info = new BakedQuad.MaterialInfo(region.sprite(), ChunkSectionLayer.CUTOUT, Sheets.cutoutBlockItemSheet(), -1, emission < 14, emission, true);
+        return new BakedQuad(p[0], p[1], p[2], p[3], packed[0], packed[1], packed[2], packed[3], d, info, BakedNormals.UNSPECIFIED, tint);
     }
 
     // ---- quads ----------------------------------------------------------------------------------------------------

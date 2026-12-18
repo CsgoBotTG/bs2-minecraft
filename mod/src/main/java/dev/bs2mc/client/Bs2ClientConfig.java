@@ -20,6 +20,13 @@ public final class Bs2ClientConfig {
                     "Atlas size also depends on other textures and packing. Restart or reload resources with F3+T.")
             .define("tileDetail", "auto");
 
+    static final ModConfigSpec.BooleanValue DISTANT_ROOFS = BUILDER
+            .comment("Draw distant rooftop silhouettes outside Lutwidge streets.").define("distantRoofs", true);
+    static final ModConfigSpec.BooleanValue TORCH_GLOW = BUILDER
+            .comment("Warm glow on the Library wall behind the progress torches.").define("torchGlow", true);
+    static final ModConfigSpec.BooleanValue PARK_MIST = BUILDER
+            .comment("Add depth haze in the park. Story effects remain active.").define("parkMist", true);
+
     static final ModConfigSpec.IntValue MENU_SCALE = BUILDER.defineInRange("menuScale", 100, 70, 140);
 
     record HudSetting(ModConfigSpec.IntValue x, ModConfigSpec.IntValue y, ModConfigSpec.IntValue scale) {}

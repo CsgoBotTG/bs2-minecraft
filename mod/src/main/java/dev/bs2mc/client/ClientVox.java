@@ -32,6 +32,7 @@ public final class ClientVox {
     private static volatile Map<String, TileCache.Slot> layout = Map.of();
 
     final VoxMap map;
+    final ParkGround ground;
     final Region[] sprites;
     final Map<Long, Optional<BlockStateModelPart>> parts = new ConcurrentHashMap<>();
 
@@ -42,6 +43,7 @@ public final class ClientVox {
 
     private ClientVox(VoxMap map, TextureAtlas atlas) {
         this.map = map;
+        ground = ParkGround.create(map);
         map.looks();
         var slots = layout;
         sprites = new Region[map.sprites.length];

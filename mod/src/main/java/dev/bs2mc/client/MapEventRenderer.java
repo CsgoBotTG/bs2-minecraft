@@ -3,6 +3,7 @@ package dev.bs2mc.client;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
+import dev.bs2mc.entity.FountainKind;
 import dev.bs2mc.entity.MapEventEntity;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.entity.EntityRenderer;
@@ -25,9 +26,10 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
         float u0, v0, u1, v1, w, h, yaw;
         int mode, dir, index, pattern, opacity;
         boolean single, rowsFixed, corpse, note;
-        float drop;
+        float drop, shift;
         int cols, rows;
-        boolean shown, fountain, gear, body;
+        FountainKind fountain = FountainKind.NONE;
+        boolean shown, gear, body, libraryTorch;
         int balloon, balloonFrame;
     }
 
@@ -70,6 +72,9 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
         BattlerTextures.CharInfo info = BattlerTextures.charInfo(s.texture);
         int ci = s.single ? 0 : Math.clamp(e.index(), 0, 7);
         s.drop = s.mode == MapEventEntity.BILLBOARD && info != null ? info.bottom()[ci] / 16.0F * e.scale() : 0.0F;
+        var door = e.doorFrame();
+        s.shift = door == null ? 0 : door.shift(e.scale());
+        if (door != null) s.drop = door.drop(e.scale());
         // rows that are not one thing seen from four sides keep the event's own row (sprites.js): things ('!'),
         // corpses (the rows of their sheets are different drawings), rows left empty, things lying, and someone below
         // the player who does not move (a fallen body drawn in 2D)
@@ -84,6 +89,8 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
         s.rowsFixed = s.corpse || s.mode != MapEventEntity.BILLBOARD || sheet.matches("^[!$]*!.*") || CORPSE.matcher(bare).find()
                 || (info != null && !info.views()[ci]) || (e.priority() == 0 && !e.moving()) || e.posed();
         s.dir = e.dir();
+        s.libraryTorch = s.mode == MapEventEntity.PLANE && e.index() == 0 && sheet.equals("!_篝火")
+                && LibraryLight.torch(ClientMaps.at(e.getBlockX(), e.getBlockZ()), e.getX(), e.getY(), e.getZ(), s.dir);
         s.index = e.index();
         s.pattern = e.pattern();
         // a picture whose rows are different drawings (a corpse slumped, a sword stuck in the ground): it stands on the
@@ -102,7 +109,7 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
     @Override
     public void submit(State s, PoseStack poseStack, SubmitNodeCollector collector, CameraRenderState camera) {
         if (!s.shown) return;
-        if (s.fountain) {
+        if (s.fountain != FountainKind.NONE) {
             FountainRenderer.submit(s, poseStack, collector);
             return;
         }
@@ -126,6 +133,7 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
             // (turned already)
         } else if (s.mode == MapEventEntity.PLANE) {
             poseStack.mulPose(Axis.YP.rotationDegrees(-s.yaw));
+            poseStack.translate(s.shift, -s.drop, 0.0F);
         } else {
             poseStack.translate(0.0F, 0.04F, 0.0F);                // (over the floor, not in it)
             poseStack.mulPose(Axis.YP.rotationDegrees(-s.yaw));
@@ -136,9 +144,10 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
         float u0 = col / (float) s.cols, u1 = (col + 1) / (float) s.cols, v0 = row / (float) s.rows, v1 = (row + 1) / (float) s.rows;
         float top = s.gear && s.rows == 8 && s.index == 3 && dir == 4 ? v0 + 0.375F / s.rows : v0;
         float bottom = top != v0 ? v1 - 0.125F / s.rows : v1;
+        if (s.libraryTorch && Bs2ClientConfig.TORCH_GLOW.get()) LibraryLight.glow(poseStack, collector);
         poseStack.scale(s.w, s.h, 1.0F);
         if (s.mode == MapEventEntity.LYING) poseStack.translate(0.0F, -0.5F, 0.0F);   // (lying: centred on its spot)
-        int light = s.note ? 0xF000F0 : s.lightCoords;    // (writing to read: never lost in the dark)
+        int light = s.note || s.libraryTorch ? 0xF000F0 : s.lightCoords;    // (writing to read: never lost in the dark)
         if (s.note) {
             // its glow: the drawing again, added on, a little larger, slowly pulsing
             float k = 0.55F + 0.45F * (float) Math.sin(s.ageInTicks * 0.12F);

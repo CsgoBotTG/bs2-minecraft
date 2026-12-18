@@ -61,6 +61,30 @@ class MapBuilderTest {
     }
 
     @Test
+    void lampLightFlagIsIndependentOfLegacyDoubleSidedPictures(@TempDir Path temp) throws IOException {
+        var file = temp.resolve("Map006.vox");
+        try (var out = new DataOutputStream(new GZIPOutputStream(Files.newOutputStream(file)))) {
+            out.writeBytes("BS2V");
+            for (int value : new int[]{VoxMap.VERSION, 6, 1, 1, 2, 8, 2, -2, 1}) out.writeInt(value);
+            out.writeUTF("t/iron");
+            out.writeInt(32);
+            out.writeInt(32);
+            out.writeInt(-1);
+            for (int i = 0; i < 4; i++) out.writeShort(0);
+            out.writeInt(0);
+            out.writeInt(4);
+            for (int flags = 0; flags < 4; flags++) {
+                out.writeLong(0);
+                out.writeByte(flags);
+                for (int i = 0; i < 23; i++) out.writeFloat(0);
+            }
+        }
+        var pictures = VoxMap.load(file).free;
+        assertEquals(List.of(false, true, false, true), pictures.stream().map(VoxMap.Free::bothSides).toList());
+        assertEquals(List.of(false, false, true, true), pictures.stream().map(VoxMap.Free::lit).toList());
+    }
+
+    @Test
     void preloadUsesOnlyValidatedVoxHeader(@TempDir Path temp) throws IOException {
         var file = temp.resolve("Map009.vox");
         for (int sx : new int[]{110, 109}) {

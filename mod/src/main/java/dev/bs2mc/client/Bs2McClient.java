@@ -17,6 +17,7 @@ public class Bs2McClient {
         ClientDiagnostics.register(modEventBus);
         modContainer.registerConfig(net.neoforged.fml.config.ModConfig.Type.CLIENT, Bs2ClientConfig.SPEC);
         ScreenFx.register(modEventBus);
+        WorldAtmosphere.register(modEventBus);
         modEventBus.addListener(Bs2McClient::registerRenderers);
         EvadeKey.register(modEventBus);
         TalkKey.register(modEventBus);

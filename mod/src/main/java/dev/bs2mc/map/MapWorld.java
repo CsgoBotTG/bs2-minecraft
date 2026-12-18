@@ -237,7 +237,10 @@ public final class MapWorld {
         int bx = player.getBlockX(), bz = player.getBlockZ();
         if (fellOff(player)) return;
         for (MapLayout m : MapPlacements.get(level).maps()) {
-            if (!m.covers(bx, bz)) continue;
+            if (!m.covers(bx, bz)) {
+                if (m.mapId() != 6 || !crossParkEdge(player, level, m)) continue;
+                bx = player.getBlockX();
+            }
             int cx = m.cellX(bx), cy = m.cellY(bz);
             boolean overPit = m.top(Math.clamp(cx, 0, m.width() - 1), Math.clamp(cy, 0, m.height() - 1)) == MapLayout.NO_TOP;
             if (player.onGround() && !overPit) SAFE.put(player.getUUID(), player.position());
@@ -275,6 +278,37 @@ public final class MapWorld {
         }
     }
 
+    // Map 6 scroll_type=2. The safe path around R7 crosses the west/east seam.
+    // Keep normal touch processing at the destination, including CE67. Never move the party.
+    private static boolean crossParkEdge(ServerPlayer player, ServerLevel level, MapLayout m) {
+        Vec3 last = SAFE.get(player.getUUID());
+        if (last == null || player.isPassenger()) return false;
+        int offset = parkOffset(m, last, player.position());
+        if (offset == 0) return false;
+        int row = m.cellY(player.getBlockZ());
+        int dest = offset > 0 ? m.width() - 1 : 0;
+        int top = m.top(dest, row);
+        double x = Math.clamp(player.getX() + offset, m.ox() + 0.5, m.ox() + Math.abs(offset) - 0.5);
+        Vec3 at = new Vec3(x, top + 1.0, player.getZ());
+        if (top == MapLayout.NO_TOP || !hasStandingRoom(player, level, at)) {
+            player.connection.teleport(last.x, last.y, last.z, player.getYRot(), player.getXRot());
+            return false;
+        }
+        player.connection.teleport(at.x, at.y, at.z, player.getYRot(), player.getXRot());
+        SAFE.put(player.getUUID(), at);
+        return true;
+    }
+
+    static int parkOffset(MapLayout m, Vec3 last, Vec3 now) {
+        if (m.mapId() != 6 || m.width() != 75 || m.height() != 75 || !m.vox()) return 0;
+        int span = m.width() * MapLayout.BLOCKS;
+        if (now.z < m.oz() || now.z >= m.oz() + span || last.distanceToSqr(now) > 9
+                || !m.covers((int) Math.floor(last.x), (int) Math.floor(last.z))) return 0;
+        if (now.x < m.ox()) return span;
+        if (now.x >= m.ox() + span) return -span;
+        return 0;
+    }
+
     private static final java.util.Set<java.util.UUID> TOLD = new java.util.HashSet<>();
 
     /** Where each player last stood on a map's floor (not over a pit). */
@@ -305,9 +339,10 @@ public final class MapWorld {
     }
 
     static boolean adjacent(long from, long to) {
-        return from != to && (from >>> 40) == (to >>> 40)
-                && Math.abs(((from >>> 20) & 0xFFFFF) - ((to >>> 20) & 0xFFFFF)) <= 1
-                && Math.abs((from & 0xFFFFF) - (to & 0xFFFFF)) <= 1;
+        if (from == to || (from >>> 40) != (to >>> 40)) return false;
+        long dx = Math.abs(((from >>> 20) & 0xFFFFF) - ((to >>> 20) & 0xFFFFF));
+        long dz = Math.abs((from & 0xFFFFF) - (to & 0xFFFFF));
+        return dz <= 1 && (dx <= 1 || ((from >>> 40) == 6 && dx == 74));
     }
 
     static long key(int mapId, int x, int y) {

@@ -53,9 +53,20 @@ final class TileCache {
 
     private record Index(boolean half, Map<String, Entry> files) {}
     private record Job(String name, List<String> tiles) {}
-    record Slot(String sheet, int index) {
-        float u(float local) { return (index % SIDE + local) / SIDE; }
-        float v(float local) { return (index / SIDE + local) / SIDE; }
+    private static final long AUTO_HALF_PIXELS = 40_000_000L;
+    static int edge(boolean half) { return half ? 16 : 32; }
+
+    record Slot(String sheet, int index, int edge, int pad) {
+        float u(float local) { return coordinate(index % SIDE, local); }
+        float v(float local) { return coordinate(index / SIDE, local); }
+
+        private float coordinate(int cell, float local) {
+            int stride = edge + 2 * pad;
+            // terrain.fsh samples up to 3/8 px outside the fragment with RGSS. Keep the
+            // quarter-tile joins exact, including reversed UVs on the backs of free quads.
+            float pixel = Math.clamp(local * edge, 0.375F, edge - 0.375F);
+            return (cell * stride + pad + pixel) / (SIDE * stride);
+        }
     }
     static final int SIDE = 16;
     static final int COUNT = SIDE * SIDE;
@@ -77,6 +88,7 @@ final class TileCache {
     private final Index previous;
     final long scanMs, headersMs;
     final boolean half;
+    private final int pad;
     final long sourcePixels;
     final int pictures, headersRead;
 
@@ -123,7 +135,10 @@ final class TileCache {
         sourcePixels = pixels;
         pictures = count;
         headersRead = headers;
-        half = detail.equalsIgnoreCase("half") || (!detail.equalsIgnoreCase("full") && sourcePixels > 40_000_000L);
+        half = detail.equalsIgnoreCase("half") || (!detail.equalsIgnoreCase("full") && sourcePixels > AUTO_HALF_PIXELS);
+        // mapgen/common.js repeats the edge of each tile. Four pixels protect mip 3.
+        // On large half-detail packs limit this to mip 2 to avoid doubling the block atlas.
+        pad = half && sourcePixels > AUTO_HALF_PIXELS ? 2 : 4;
         scanMs = (scanned - start) / 1_000_000;
         headersMs = (System.nanoTime() - scanned) / 1_000_000;
     }
@@ -156,14 +171,14 @@ final class TileCache {
         for (int i = 0; i + COUNT <= names.size(); i += COUNT) {
             var members = names.subList(i, i + COUNT);
             // The order is part of the key: a newly installed map can shift every UV on this sheet.
-            String sheet = "sheet_" + java.util.UUID.nameUUIDFromBytes(
+            String sheet = "sheet_p" + pad + "_" + java.util.UUID.nameUUIDFromBytes(
                     String.join("\n", members).getBytes(java.nio.charset.StandardCharsets.UTF_8));
             String file = sheet + ".png";
             Stamp stamp = existing.remove(file);
             boolean dirty = stamp == null || previous.half != half;
             for (int j = 0; j < COUNT; j++) {
                 String name = members.get(j);
-                slots.put(name, new Slot(sheet, j));
+                slots.put(name, new Slot(sheet, j, edge(half), pad));
                 Entry e = wanted.get(name);
                 dirty |= !e.equals(previous.files.get(name)) || !java.util.Objects.equals(e.output, stamp);
             }
@@ -184,7 +199,12 @@ final class TileCache {
             String name = pair.getKey();
             Entry e = pair.getValue();
             pixels += e.pixels(half);
-            if (slots.containsKey(name)) continue;
+            Slot slot = slots.get(name);
+            if (slot != null) {
+                int stride = slot.edge + 2 * pad;
+                pixels += stride * stride - slot.edge * slot.edge;
+                continue;
+            }
             Stamp stamp = existing.remove(name);
             if ((!e.png() || previous.half == half) && e.equals(previous.files.get(name))
                     && e.output.equals(stamp)) continue;
@@ -231,7 +251,7 @@ final class TileCache {
             Job job = jobs.get(i);
             Path out = dir.resolve(job.name);
             if (!job.tiles.isEmpty()) {
-                TilePack.writeSheet(maps, job.tiles, half, out);
+                TilePack.writeSheet(maps, job.tiles, half, pad, out);
                 continue;
             }
             Path from = maps.resolve(sourceName(job.name));

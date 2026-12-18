@@ -146,6 +146,28 @@ class TileCacheTest {
         assertThrows(IOException.class, () -> new TileCache(maps, dir, Set.of("t/../../other"), "full"));
     }
 
+    @Test void packedEdgesKeepLinearSamplesInOneTileThroughSupportedMip() {
+        for (int edge : new int[] {16, 32}) for (int pad : new int[] {2, 4}) {
+            int stride = edge + 2 * pad, size = TileCache.SIDE * stride;
+            for (int index = 0; index < TileCache.COUNT; index++) {
+                var slot = new TileCache.Slot("sheet", index, edge, pad);
+                for (boolean horizontal : new boolean[] {false, true}) {
+                    int origin = (horizontal ? index % TileCache.SIDE : index / TileCache.SIDE) * stride;
+                    float low = (horizontal ? slot.u(0) : slot.v(0)) * size;
+                    float high = (horizontal ? slot.u(1) : slot.v(1)) * size;
+                    float middle = (horizontal ? slot.u(.5F) : slot.v(.5F)) * size;
+                    assertEquals(origin + stride / 2F, middle, .0001F);
+                    for (int scale = 1; scale <= pad * 2; scale *= 2) {
+                        assertEquals(0, origin % scale);
+                        // Extreme RGSS taps must stay between the first and last texel centres.
+                        assertTrue(low - .375F >= origin + scale / 2F - .0001F);
+                        assertTrue(high + .375F <= origin + stride - scale / 2F + .0001F);
+                    }
+                }
+            }
+        }
+    }
+
     @Test void sheetsPreservePixelsAndInvalidateOnlyAffectedOutputs() throws IOException {
         var names = new HashSet<String>();
         var image = new java.awt.image.BufferedImage(32, 32, java.awt.image.BufferedImage.TYPE_INT_ARGB);
@@ -157,7 +179,9 @@ class TileCacheTest {
             javax.imageio.ImageIO.write(image, "png", maps.resolve("tiles/" + id + ".png").toFile());
         }
         var first = new TileCache(maps, dir, names, "full");
-        assertEquals(2, first.update((a, b) -> fail(), true).written());
+        var written = first.update((a, b) -> fail(), true);
+        assertEquals(2, written.written());
+        assertEquals(640 * 640 + 32 * 32, written.pixels());
         var layout = first.layout();
         assertEquals(TileCache.COUNT, layout.size());
         assertFalse(layout.containsKey("t/tile1256.png"));
@@ -166,7 +190,11 @@ class TileCacheTest {
         for (int i = 0; i < TileCache.COUNT; i++) {
             var slot = layout.get("t/tile" + (1000 + i) + ".png");
             assertEquals(0xff000000 | i, pixels.getRGB((int)(slot.u(0) * pixels.getWidth()), (int)(slot.v(0) * pixels.getHeight())));
-            assertEquals(0xff123456, pixels.getRGB((int)(slot.u(1) * pixels.getWidth()) - 1, (int)(slot.v(1) * pixels.getHeight()) - 1));
+            assertEquals(0xff123456, pixels.getRGB((int)(slot.u(1) * pixels.getWidth()), (int)(slot.v(1) * pixels.getHeight())));
+            int x = i % 16 * 40, y = i / 16 * 40;
+            assertEquals(0xff000000 | i, pixels.getRGB(x, y));
+            assertEquals(0xff123456, pixels.getRGB(x + 39, y + 39));
+            assertEquals(0, pixels.getRGB(x + 39, y));
         }
         var warm = new TileCache(maps, dir, names, "full");
         assertEquals(0, warm.headersRead);
@@ -180,8 +208,30 @@ class TileCacheTest {
         var half = new TileCache(maps, dir, names, "half");
         assertEquals(2, half.update((a, b) -> Files.writeString(b, "reduced"), true).written());
         var smaller = javax.imageio.ImageIO.read(page.toFile());
-        assertEquals(256, smaller.getWidth());
-        assertEquals(0x3f123456, smaller.getRGB(255, 255));
+        assertEquals(384, smaller.getWidth());
+        assertEquals(0x3f123456, smaller.getRGB(383, 383));
+        for (int i = 0; i < TileCache.COUNT; i++) {
+            int x = i % 16 * 24, y = i / 16 * 24;
+            assertEquals(0x3f000000 | i, smaller.getRGB(x, y));
+            assertEquals(0x3f123456, smaller.getRGB(x + 23, y + 23));
+            assertEquals(0, smaller.getRGB(x, y + 23));
+        }
+
+        // A map outside the sheet can change padding without changing detail or membership.
+        var large = new HashSet<>(names);
+        large.add("map051_2");
+        Files.write(maps.resolve("Map051_vox2.png"), header(8000, 5000));
+        var compact = new TileCache(maps, dir, large, "half");
+        assertEquals(2, compact.update((a, b) -> Files.writeString(b, "reduced"), true).written());
+        var slot = compact.layout().get("t/tile1000.png");
+        assertEquals(2, slot.pad());
+        assertFalse(Files.exists(page));
+        var trimmed = javax.imageio.ImageIO.read(dir.resolve(slot.sheet() + ".png").toFile());
+        assertEquals(320, trimmed.getWidth());
+        assertEquals(0x3f123456, trimmed.getRGB(319, 319));
+        assertEquals(0, new TileCache(maps, dir, large, "auto").update((a, b) -> fail(), true).written());
+        assertEquals(1, new TileCache(maps, dir, names, "half").update((a, b) -> fail(), true).written());
+        assertTrue(Files.exists(page));
 
         Files.writeString(maps.resolve("tiles/tile1000.png.mcmeta"), "animation");
         var animated = new TileCache(maps, dir, names, "full");

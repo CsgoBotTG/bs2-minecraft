@@ -136,7 +136,7 @@ public final class DevShotClient {
 
     // Scripted client actions use the normal input packets. Never answer a prompt twice.
     private static int action, delay;
-    private static int walkPromptDeadline;
+    private static int walkPromptDeadline, waypointDeadline;
     private static DevShotDuel duel;
     private static long answered;
     private static dev.bs2mc.net.MenuPayload picked;
@@ -216,6 +216,28 @@ public final class DevShotClient {
             }
             case "map" -> {
                 if (map == null || map.mapId() != Integer.parseInt(args[1])) return;
+            }
+            case "walkto" -> {
+                // Ordinary movement packets. Stop short enough for inertia to settle near the cell centre.
+                if (waypointDeadline == 0) waypointDeadline = ticks + 450;
+                if (ticks >= waypointDeadline) throw playFailure(mc, "waypoint blocked");
+                if (map == null || mc.screen != null) return;
+                String[] target = args[1].split(" +");
+                int id = Integer.parseInt(target[0]), x = Integer.parseInt(target[1]), y = Integer.parseInt(target[2]);
+                if (mc.level.dimension() != dev.bs2mc.map.MapWorld.WONDERLAND || map.mapId() != id || !map.inside(x, y))
+                    throw playFailure(mc, "waypoint outside current map");
+                int size = dev.bs2mc.map.MapLayout.BLOCKS;
+                double dx = map.ox() + (x + 0.5) * size - player.getX();
+                double dz = map.oz() + (y + 0.5) * size - player.getZ();
+                if (id == 6) dx = Math.IEEEremainder(dx, map.width() * size);
+                if (Math.hypot(dx, dz) > 0.42) {
+                    player.setYRot((float) Math.toDegrees(Math.atan2(-dx, dz)));
+                    player.setXRot(4F);
+                    held = mc.options.keyUp;
+                    held.setDown(true);
+                    return;
+                }
+                waypointDeadline = 0;
             }
             case "cell" -> {
                 String[] target = args[1].split(" +");

@@ -182,17 +182,27 @@ public final class TilePack {
             }
     }
 
-    static void writeSheet(Path maps, java.util.List<String> tiles, boolean half, Path to) throws IOException {
-        int edge = half ? 16 : 32;
-        int size = TileCache.SIDE * edge;
+    static void writeSheet(Path maps, java.util.List<String> tiles, boolean half, int pad, Path to) throws IOException {
+        int edge = TileCache.edge(half);
+        int stride = edge + 2 * pad;
+        int size = TileCache.SIDE * stride;
         try (var sheet = new NativeImage(size, size, false)) {
             for (int i = 0; i < tiles.size(); i++) {
                 Path png = maps.resolve(TileCache.sourceName(tiles.get(i)));
-                int dx = i % TileCache.SIDE * edge, dy = i / TileCache.SIDE * edge;
+                int dx = i % TileCache.SIDE * stride + pad, dy = i / TileCache.SIDE * stride + pad;
                 try (var img = NativeImage.read(Files.readAllBytes(png))) {
                     if (img.getWidth() != 32 || img.getHeight() != 32) throw new IOException("Tile changed: " + png);
                     if (half) downsample(img, sheet, dx, dy, edge, edge);
                     else img.copyRect(sheet, 0, 0, dx, dy, edge, edge, false, false);
+                }
+                // Extend after downsampling, including alpha. Copy entire rows last for the corners.
+                for (int k = 1; k <= pad; k++) {
+                    sheet.copyRect(dx, dy, -k, 0, 1, edge, false, false);
+                    sheet.copyRect(dx + edge - 1, dy, k, 0, 1, edge, false, false);
+                }
+                for (int k = 1; k <= pad; k++) {
+                    sheet.copyRect(dx - pad, dy, 0, -k, stride, 1, false, false);
+                    sheet.copyRect(dx - pad, dy + edge - 1, 0, k, stride, 1, false, false);
                 }
             }
             sheet.writeToFile(to);

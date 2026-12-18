@@ -72,13 +72,13 @@ def check_step(step, maps):
         ids = [number(token) for token in value.split(",")]
         if len(set(ids)) != len(ids):
             raise ValueError("duplicate enemy id")
-    elif verb in {"map", "cell"}:
+    elif verb in {"map", "cell", "walkto"}:
         fields = value.split()
         if len(fields) != (1 if verb == "map" else 3):
-            raise ValueError("expected map ID or cell ID X Y")
+            raise ValueError("expected map ID, cell ID X Y or walkto ID X Y")
         maps.add(number(fields[0]))
         for field in fields[1:]:
-            number(field, -2147483648)
+            number(field, 0 if verb == "walkto" else -2147483648)
     elif verb in {"drag", "bar"}:
         fields = value.split() if verb == "drag" else value.split(",")
         if len(fields) != (4 if verb == "drag" else 9):

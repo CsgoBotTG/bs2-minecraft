@@ -2,6 +2,7 @@ package dev.bs2mc.client;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import dev.bs2mc.entity.FountainKind;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.OverlayTexture;
@@ -21,6 +22,18 @@ final class FountainRenderer {
         int light = state.lightCoords;
         boolean flowing = state.dir == 2;
         float age = state.ageInTicks;
+        if (state.fountain == FountainKind.PARK) {
+            int frame = ParkFountain.frame(age);
+            collector.submitCustomGeometry(stack, RenderTypes.entityCutout(state.texture), (pose, buffer) -> {
+                for (var v : ParkFountain.MESH) {
+                    buffer.addVertex(pose, v.x(), v.y(), v.z()).setColor(v.color())
+                            .setUv((864 + frame * 96 + v.u()) / 1152F, (288 + v.v()) / 768F)
+                            .setOverlay(OverlayTexture.NO_OVERLAY).setLight(light)
+                            .setNormal(pose, v.nx(), v.ny(), v.nz());
+                }
+            });
+            return;
+        }
         stack.pushPose();
         stack.scale(1.8F, 1.8F, 1.8F);
         collector.submitCustomGeometry(stack, RenderTypes.entityCutout(state.texture), (pose, buffer) -> {

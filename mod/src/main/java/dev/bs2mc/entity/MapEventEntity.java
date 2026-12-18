@@ -123,6 +123,7 @@ public class MapEventEntity extends Entity {
         super.onSyncedDataUpdated(key);
         if (BALLOON.equals(key)) balloonStart = tickCount;
         if (MODE.equals(key) || LOOK.equals(key) || SCALE.equals(key) || SOLID.equals(key) || SHEET.equals(key) || INDEX.equals(key)
+                || DIR.equals(key) && sheet().equals("fountain2")
                 || mode() == LYING && (DIR.equals(key) || PATTERN.equals(key))) refreshDimensions();
     }
 
@@ -143,19 +144,27 @@ public class MapEventEntity extends Entity {
 
     @Override
     public net.minecraft.world.entity.EntityDimensions getDimensions(net.minecraft.world.entity.Pose pose) {
+        if (fountain() == FountainKind.PARK)
+            return net.minecraft.world.entity.EntityDimensions.fixed(FountainKind.PARK_DIAMETER, FountainKind.PARK_HEIGHT);
         var body = footprint();
         if (body != null) return net.minecraft.world.entity.EntityDimensions.fixed(body.span(scale()), BodyFootprint.HEIGHT);
         if (mode() == LYING && solid() && rabbitBody())
             return net.minecraft.world.entity.EntityDimensions.fixed(1.0F, 0.75F);
         if (mode() == PLANE && SpriteScale.shortDoor(sheet()))
             return net.minecraft.world.entity.EntityDimensions.fixed(1.8F, SpriteScale.DOOR_HEIGHT);
+        DoorFrame door = doorFrame();
+        if (door != null) return net.minecraft.world.entity.EntityDimensions.fixed(door.width(scale()), door.height(scale()));
         if (mode() == BILLBOARD && (solid() || isPickable())) {
             float height = SpriteScale.height(sheet(), index()) * scale();
             if (height > 0) return net.minecraft.world.entity.EntityDimensions.fixed(1.8F, height);
         }
         // Include the pedestal so the normal two-block stair assist cannot walk through the statue.
-        if (fountain()) return net.minecraft.world.entity.EntityDimensions.fixed(5.32F, 2.4F);
+        if (fountain() == FountainKind.LUTWIDGE) return net.minecraft.world.entity.EntityDimensions.fixed(5.32F, 2.4F);
         return super.getDimensions(pose);
+    }
+
+    public DoorFrame doorFrame() {
+        return mode() == PLANE ? DoorFrame.of(sheet(), index()) : null;
     }
 
     public void place(int mode, float scale) {
@@ -163,7 +172,7 @@ public class MapEventEntity extends Entity {
         entityData.set(SCALE, scale);
     }
 
-    public boolean fountain() { return "!$_fountain".equals(sheet()); }
+    public FountainKind fountain() { return FountainKind.of(sheet(), index(), dir()); }
 
     public String sheet() { return entityData.get(SHEET); }
     public int index() { return entityData.get(INDEX); }

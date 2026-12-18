@@ -15,7 +15,8 @@
 //  MapNNN.vox (gzip, big-endian; read by the Minecraft mod, dev.bs2mc.map.VoxMap) and MapNNN_vox0.png / _vox1.png
 //  (the VR mod's atlases: static tiles, and frame 0 of the animated ones), which the mod puts in its generated pack;
 //  and MapNNN.json as export-map.mjs writes it (the mod reads entrances and bonfires from it).
-import { street, streetCores, wagon } from './lib/lutwidge.mjs';
+import { street, streetCores, wagon, passage } from './lib/lutwidge.mjs';
+import { reception, ceramic, wardCeiling } from './lib/ward.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -151,7 +152,12 @@ export async function voxelizeMap(mapId, arrivals) {
   buildGeometry(M);
   const view = await buildMeshes(M);              // (builds the atlases; and says where the VR mod sets its sprites)
   let quads = sceneQuads(M);
-  if (mapId === 2 || mapId === 5) quads = street(mapId, grid, quads, picture, prepare);
+  // The crossed arch reaches a quarter block below the road. Retain the original foundation.
+  const foundation = mapId === 4 ? Math.min(...quads.map(q => Math.min(...q.p.map(v => v[1])))) : Infinity;
+  if (mapId === 4) quads = passage(grid, quads, prepare);
+  if (mapId === 12) reception(grid, quads, prepare);
+  if (mapId === 66) wardCeiling(grid, quads, prepare);
+  if (mapId === 2 || mapId === 5 || mapId === 6) quads = street(mapId, grid, quads, picture, prepare);
   // The blocked corner below the cart yard has a four-block gap on its east side.
   // Extend the masonry from the next row behind the existing north-facing trim.
   const blockedCorner = mapId === 5 && !grid.anyPassable(95, 32) && !grid.anyPassable(96, 32)
@@ -182,7 +188,7 @@ export async function voxelizeMap(mapId, arrivals) {
 
   // ---- the block grid: x 0..sx (east), z 0..sz (south), y from y0 up
   const sx = grid.w * 2, sz = grid.h * 2;
-  let ylo = Infinity, yhi = -Infinity;
+  let ylo = foundation, yhi = -Infinity;
   for (const q of quads) for (const v of q.p) { ylo = Math.min(ylo, v[1]); yhi = Math.max(yhi, v[1]); }
   if (!quads.length) { ylo = 0; yhi = 1; }
   const y0 = Math.floor(ylo) - 2;                 // (two blocks of ground under the lowest surface)
@@ -349,7 +355,8 @@ export async function voxelizeMap(mapId, arrivals) {
     if (!q.ramp && inSolid(front) && (q.solid || inSolid(back))) continue;
     // its block: the one its centre is in, nudged to the front (a picture on a wall belongs to the air before it)
     const o = [Math.floor(q.c[0] + q.n[0] * 0.01), Math.floor(q.c[1] + q.n[1] * 0.01), Math.floor(q.c[2] + q.n[2] * 0.01)];
-    free.push({ o, p: q.p.map(v => [v[0] - o[0], v[1] - o[1], v[2] - o[2]]), uv: q.uv, n: q.n, atlas: q.atlas, both: q.both, lampMask: q.lampMask });
+    free.push({ o, p: q.p.map(v => [v[0] - o[0], v[1] - o[1], v[2] - o[2]]), uv: q.uv, n: q.n, atlas: q.atlas, both: q.both, lampMask: q.lampMask,
+      lampGain: q.lampGain, lit: q.lit });
   }
 
   const fillCore = (x, z, width, depth, bottom, top) => {
@@ -400,8 +407,8 @@ export async function voxelizeMap(mapId, arrivals) {
     return spriteIx.get(name);
   };
   const pix = [M.staticAtlas, M.animAtlas].map(A => A.canvas.getContext('2d').getImageData(0, 0, A.W, A.H));
-  const tileOf = (atlas, slot, lampMask) => {
-    const key = (lampMask ? 2 : atlas) * 1e7 + slot;
+  const tileOf = (atlas, slot, lampMask, crop, ward = false) => {
+    const key = ward ? `ward/${slot}` : crop ? `lamp/${slot}/${crop}` : (lampMask ? 2 : atlas) * 1e7 + slot;
     if (slotSprite.has(key)) return slotSprite.get(key);
     const A = atlas ? M.animAtlas : M.staticAtlas, src = pix[atlas];
     const frames = atlas ? Math.max(1, Math.round(A.W / A.regionW)) : 1;
@@ -411,6 +418,19 @@ export async function voxelizeMap(mapId, arrivals) {
       const from = ((py + y) * A.W + f * (A.regionW || 0) + px) * 4;
       data.set(src.data.subarray(from, from + TS * 4), ((f * TS + y) * TS) * 4);
     }
+    // A two-pixel shaft disappears into transparent pixels on lower mip levels.
+    // Give each metal, masonry or glass swatch a full, opaque tile of its own.
+    if (crop) {
+      const [u, v, r, b, gain] = crop;
+      for (let y = 0; y < TS; y++) for (let x = 0; x < TS; x++) {
+        const sx = px + u + Math.floor(x * (r - u) / TS);
+        const sy = py + v + Math.floor(y * (b - v) / TS);
+        const from = (sy * A.W + sx) * 4, to = (y * TS + x) * 4;
+        for (let c = 0; c < 3; c++) data[to + c] = src.data[from + c] * gain;
+        data[to + 3] = 255;
+      }
+    }
+    if (ward) ceramic(data, TS);
     // Only the copied lamp overlay has a baked-in flat background. Keep the donor intact.
     if (lampMask) for (let i = 0; i < data.length; i += 4) {
       if (data[i] === 24 && data[i + 1] === 22 && data[i + 2] === 27 && data[i + 3] === 255) data.fill(0, i, i + 4);
@@ -432,7 +452,7 @@ export async function voxelizeMap(mapId, arrivals) {
   };
   let offSlot = 0;
   // -> [sprite, uv in its pixels]
-  const toSprite = (atlas, uv, lampMask = false) => {
+  const toSprite = (atlas, uv, lampMask = false, lampGain = 0, ward = false) => {
     if (atlas >= 2) return [addSprite(voxSpriteName(mapId, atlas), atlasPics[atlas].width, atlasPics[atlas].height), uv];
     const A = atlas ? M.animAtlas : M.staticAtlas;
     const mu = uv.reduce((a, c) => a + c[0], 0) / uv.length, mv = uv.reduce((a, c) => a + c[1], 0) / uv.length;
@@ -440,7 +460,11 @@ export async function voxelizeMap(mapId, arrivals) {
     const x0 = col * SLOT + PAD, y0s = row * SLOT + PAD;
     const local = uv.map(([u, v]) => [u - x0, v - y0s]);
     if (local.some(([u, v]) => u < -1 || u > TS + 1 || v < -1 || v > TS + 1)) offSlot++;
-    return [tileOf(atlas, row * A.cols + col, lampMask), local.map(([u, v]) => [Math.min(TS, Math.max(0, u)), Math.min(TS, Math.max(0, v))])];
+    if (lampGain) {
+      const crop = [...local[0], ...local[2]].map(Math.round);
+      return [tileOf(atlas, row * A.cols + col, false, [...crop, lampGain]), [[0, 0], [0, TS], [TS, TS], [TS, 0]]];
+    }
+    return [tileOf(atlas, row * A.cols + col, lampMask, null, ward), local.map(([u, v]) => [Math.min(TS, Math.max(0, u)), Math.min(TS, Math.max(0, v))])];
   };
   fs.mkdirSync(TILES, { recursive: true });
   const atlasPics = [null, null, evAtlas, parAtlas];
@@ -450,8 +474,12 @@ export async function voxelizeMap(mapId, arrivals) {
     fs.writeFileSync(`${base}_vox${k}.png`, c.toBuffer('image/png'));
   }
   for (const k of [0, 1]) fs.rmSync(`${base}_vox${k}.png`, { force: true });    // (version 1's whole atlases)
-  for (const f of faces) for (const l of f.layers) [l.sprite, l.uv] = toSprite(l.atlas, l.uv);
-  for (const f of free) [f.sprite, f.uv] = toSprite(f.atlas, f.uv, f.lampMask);
+  for (const f of faces) {
+    const floor = (mapId === 12 || mapId === 66) && f.d === 1 ? grid.tile(f.x >> 1, f.z >> 1, 1) : 0;
+    const ward = floor >= 4304 && floor < 4352;
+    for (const l of f.layers) [l.sprite, l.uv] = toSprite(l.atlas, l.uv, false, 0, ward && !l.atlas && l === f.layers[0]);
+  }
+  for (const f of free) [f.sprite, f.uv] = toSprite(f.atlas, f.uv, f.lampMask, f.lampGain);
   const w = new Writer();
   w.bytes(Buffer.from('BS2V')); w.i32(VOX_VERSION);
   w.i32(mapId); w.i32(grid.w); w.i32(grid.h); w.i32(sx); w.i32(sy); w.i32(sz); w.i32(y0);
@@ -476,7 +504,7 @@ export async function voxelizeMap(mapId, arrivals) {
   }
   w.i32(free.length);
   for (const f of free) {
-    w.i16(f.o[0]); w.i16(f.o[1]); w.i16(f.o[2]); w.u16(f.sprite); w.u8(f.both ? 1 : 0);
+    w.i16(f.o[0]); w.i16(f.o[1]); w.i16(f.o[2]); w.u16(f.sprite); w.u8((f.both ? 1 : 0) | (f.lit ? 2 : 0));
     for (let k = 0; k < 4; k++) { w.f32(f.p[k][0]); w.f32(f.p[k][1]); w.f32(f.p[k][2]); w.f32(f.uv[k][0]); w.f32(f.uv[k][1]); }
     w.f32(f.n[0]); w.f32(f.n[1]); w.f32(f.n[2]);
   }

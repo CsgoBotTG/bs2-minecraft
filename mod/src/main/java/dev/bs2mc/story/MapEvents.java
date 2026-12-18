@@ -33,6 +33,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * after chunk unloads. They are not saved.
  */
 public final class MapEvents {
+    public static final double TORCH_Y = 8.25, TORCH_Z = 24.08;
     record Place(int id, double x, double y, double z, int mode, float yaw, float scale) {}
 
     private static final Map<Integer, List<Place>> PLACES = new ConcurrentHashMap<>();
@@ -412,7 +413,7 @@ public final class MapEvents {
             int torch = id;
             out.removeIf(place -> place.id() == torch);
             // Wall face at z=24. Keep the flames below the cornice and the holders clear of the shelves.
-            out.add(new Place(id, 2 * e.x() + 1, 8.25, 24.08, MapEventEntity.PLANE, 0, 1.6F));
+            out.add(new Place(id, 2 * e.x() + 1, TORCH_Y, TORCH_Z, MapEventEntity.PLANE, 0, 1.6F));
         }
     }
 

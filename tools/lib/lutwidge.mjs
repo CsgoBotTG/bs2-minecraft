@@ -116,10 +116,7 @@ export function street(mapId, grid, input, picture, prepare) {
       detail([x + sign * width / 2, y, z], [0, 0, -sign], [0, 1, 0], [sign, 0, 0], width, h, tex);
     }
   };
-  // Exposed shoulders and undersides must be visible from street level and the stairs.
-  const cap = (x, z, y, width, depth, tex) => detail([x, y, z + depth / 2],
-    [1, 0, 0], [0, 0, -1], [0, 1, 0], width, depth, tex);
-  const spans = mapId === 2 ? [[57, 60, 58, 1], [61, 61, 60, 1]]
+  const spans = mapId === 6 ? [] : mapId === 2 ? [[57, 60, 58, 1], [61, 61, 60, 1]]
     : [[19, 20, 36, 1], [18, 18, 38, 1], [43, 48, 10, 3], [43, 48, 24, 3]];
   for (const [left, right, row, lift] of spans) {
     const group = quads.filter(q => !q.solid && !q.detail && q.c[0] > left * 2 && q.c[0] < right * 2 + 2
@@ -136,44 +133,62 @@ export function street(mapId, grid, input, picture, prepare) {
       (right - left + 1) * 2, 2, trim);
   }
 
-  // City_TileB 126/127 with 118/119 and 110/111 above. Only replace complete billboard stacks.
+  // City_TileB lamps and the stone-footed VXTileB lamps in the fog park.
+  const park = mapId === 6;
   const removed = new Set();
   for (let z = 2; z < grid.h; z++) for (let x = 0; x < grid.w; x++) {
     const id = grid.tile(x, z, 2);
-    if ((id !== 126 && id !== 127) || grid.tile(x, z - 1, 2) !== id - 8 || grid.tile(x, z - 2, 2) !== id - 16) continue;
+    if (park ? id !== 100 : id !== 126 && id !== 127) continue;
+    if (grid.tile(x, z - 1, 2) !== id - 8 || grid.tile(x, z - 2, 2) !== id - 16) continue;
     const X = 2 * x + 1, Z = 2 * z + 1;
     const stack = quads.filter(q => !q.solid && !q.detail && q.c[0] === X && q.c[2] === Z);
     const front = stack.filter(q => q.n[2] === 1).sort((a, b) => a.c[1] - b.c[1]);
-    if (stack.length !== 6 || front.length !== 3) continue;
+    if (stack.length !== 6 || front.length !== 3 || !front.every((q, i) =>
+      q.c[1] === front[0].c[1] + 2 * i && stack.some(r => r.n[0] === 1 && r.c[1] === q.c[1]))) continue;
     for (const q of stack) removed.add(q);
-    const [u, v] = front[1].uv[0];
-    const iron = [u + 15, v + 11, u + 17, v + 26];
-    // Sink the foot by the original 1/16 block, preserving the map's minimum Y.
-    post(X, Z, -0.0625, 0.3925, 0.44, iron);
-    cap(X, Z, 0.33, 0.44, 0.44, iron);
-    post(X, Z, 0.33, 3.98, 0.14, iron);
-    const [a, b] = front[2].uv[0];
-    const glass = [a + 11, b + 9, a + 21, b + 18];
-    const roof = [a + 12, b + 5, a + 20, b + 9];
-    const lantern = (x0, y) => {
-      cap(x0, Z, y, 0.54, 0.54, iron);
-      post(x0, Z, y, 0.16, 0.54, iron);
-      post(x0, Z, y + 0.16, 0.62, 0.52, glass);
-      post(x0, Z, y + 0.78, 0.18, 0.7, roof);
-      post(x0, Z, y + 0.96, 0.16, 0.3, iron);
-      cap(x0, Z, y + 0.78, 0.7, 0.7, roof);
-      cap(x0, Z, y + 0.96, 0.7, 0.7, roof);
-      cap(x0, Z, y + 1.12, 0.3, 0.3, iron);
+    const tex = (row, l, t, r, b) => {
+      const [u, v] = front[row].uv[0].map(Math.round);
+      return [u + l, v + t, u + r, v + b];
     };
-    lantern(X, 4.31);
-    if (id === 127) {
-      cap(X, Z, 3.51, 1.82, 0.12, iron);
-      cap(X, Z, 3.66, 0.98, 0.12, iron);
+    const iron = park ? tex(1, 13, 5, 19, 30) : tex(1, 15, 11, 17, 26);
+    const rim = park ? tex(0, 12, 12, 20, 15) : tex(0, 13, 14, 19, 19);
+    const base = park ? tex(0, 5, 23, 27, 31) : tex(0, 11, 24, 21, 28);
+    const glass = park ? tex(2, 8, 17, 24, 23) : tex(2, 12, 10, 20, 18);
+    const roof = park ? tex(2, 9, 8, 23, 16) : tex(2, 10, 5, 22, 10);
+    const floor = Math.round(front[0].c[1] - 1);
+    // Closed sections. Single-sided faces keep adjacent caps from fighting each other.
+    const box = (cx, bottom, top, width, depth, material) => {
+      const face = (pos, right, up, normal, w, h) => quads.push(prepare({
+        ...picture(pos, right, up, normal, w, h, material, 0), both: false, decal: true, detail: true,
+        lampGain: park && material === glass ? 2.4 : 1, lit: material === glass && normal[1] === 0,
+      }));
+      const y = floor + bottom, h = top - bottom;
       for (const sign of [-1, 1]) {
-        detail([X + sign * 0.91, 3.51, Z], [0, 0, -sign], [0, 1, 0], [sign, 0, 0], 0.12, 0.15, iron);
-        detail([X, 3.51, Z + sign * 0.06], [sign, 0, 0], [0, 1, 0], [0, 0, sign], 1.82, 0.15, iron);
-        lantern(X + sign * 0.76, 3.66);
+        face([cx, y, Z + sign * depth / 2], [sign, 0, 0], [0, 1, 0], [0, 0, sign], width, h);
+        face([cx + sign * width / 2, y, Z], [0, 0, -sign], [0, 1, 0], [sign, 0, 0], depth, h);
+        face([cx, sign > 0 ? floor + top : y, Z + sign * depth / 2],
+          [1, 0, 0], [0, 0, -sign], [0, sign, 0], width, depth);
       }
+    };
+    const section = (lo, hi, size, material) => box(X, lo, hi, size, size, material);
+    section(front[0].c[1] - 1 - floor, .32, park ? 1.28 : .68, base);
+    section(.32, .94, park ? .58 : .42, rim);
+    section(.94, 1.08, park ? .65 : .48, base);
+    section(1.08, 4.12, park ? .36 : .23, iron);
+    section(4.12, 4.31, park ? .55 : .34, rim);
+    const lantern = (cx, y, scale) => {
+      const band = (lo, hi, size, material) =>
+        box(cx, y + lo * scale, y + hi * scale, size * scale, size * scale, material);
+      band(0, .16, .54, rim);
+      band(.16, .78, .52, glass);
+      band(.78, .94, .7, roof);
+      band(.94, 1.08, .48, roof);
+      band(1.08, 1.23, .22, iron);
+    };
+    lantern(X, 4.31, park ? 1.32 : 1);
+    if (id === 127) {
+      box(X, 3.51, 3.66, 1.82, .15, iron);
+      for (const sign of [-1, 1]) lantern(X + sign * .72, 3.66, 1);
     }
   }
   return quads.filter(q => !removed.has(q));
@@ -192,4 +207,54 @@ export function streetCores(grid, fill) {
   fill(180, 40, 6, 4, 0, 4);
   fill(186, 36, 6, 2, 0, 4);
   for (const [z, depth] of [[36, 2], [40, 4], [46, 4], [50, 2]]) fill(200, z, 4, depth, 0, 3);
+}
+
+// 4/e18. The two crossed pictures in the alley carry a baked black interior.
+// Keep their parapet, build a barrel vault and leave the full path open under it.
+export function passage(grid, quads, prepare) {
+  if (grid.w !== 80 || grid.h !== 30 || ![718, 726, 734].every((t, i) => grid.tile(65, i+9, 2) === t)) return quads;
+  const stack = quads.filter(q => !q.solid && q.atlas === 0 && q.c[0] === 131 && q.c[2] === 23);
+  const cap = stack.find(q => q.n[2] === 1 && q.c[1] === 4.75);
+  const stone = quads.find(q => q.solid && q.c[0] === 129 && q.c[1] === 3 && q.c[2] === 24);
+  const paving = quads.find(q => q.solid && q.c[0] === 131 && q.c[1] === 0 && q.c[2] === 25);
+  if (stack.length !== 6 || !cap || !stone || !paving) return quads;
+  const out = quads.filter(q => !stack.includes(q));
+  const add = (p, n, uv, extra = {}) => out.push(prepare({
+    p, n, uv, atlas: 0, solid: false, detail: true, decal: true, both: false, ...extra
+  }));
+  const front = (l, r, low, high, z, uv, extra) =>
+    add([[l,high,z],[l,low,z],[r,low,z],[r,high,z]], [0,0,1], uv, extra);
+  const [u,v] = stone.uv[0];
+  const trim = [[u+2,v+1],[u+2,v+14],[u+10,v+14],[u+10,v+1]];
+  front(130,132,4,6,24,cap.uv);
+  const rise = x => 2.45 + Math.sqrt(Math.max(0, 1 - (131-x)**2));
+  for (let i=0; i<10; i++) {
+    const l=130+i/5, r=130+(i+1)/5, a=rise(l), b=rise(r);
+    const uv = trim.map(([s,t]) => [s+(i%3)*10,t]);
+    add([[l,4,24],[l,a,24],[r,b,24],[r,4,24]], [0,0,1], uv);
+    const slope = (b-a)*5, length = Math.hypot(slope,1);
+    for (let z=20; z<24; z++) {
+      add([[l,a,z+1],[l,a,z],[r,b,z],[r,b,z+1]], [slope/length,-1/length,0], uv);
+    }
+  }
+  // Narrow borders visibly continue the paving from the street to the transfer.
+  for (let z=18; z<28; z+=2) {
+    for (const x of [130.02,131.80]) {
+      add([[x,0.015,z],[x,0.015,z+2],[x+0.18,0.015,z+2],[x+0.18,0.015,z]], [0,1,0], trim);
+    }
+  }
+  // The neighbouring roof art starts at street level. Continue the shadowed
+  // masonry around the bend, behind the exit, instead of exposing the roof.
+  for (let x=128; x<134; x+=2) {
+    for (let y=0; y<4; y+=2) front(x,x+2,y,y+2,18.02,stone.uv,{lampGain:0.62});
+    front(x,x+2,4,6,18.02,cap.uv);
+  }
+  // One recessed lantern behind the trigger. Its glass borrows the warm paving swatch.
+  const [s,t] = paving.uv[0];
+  const glass = [[s+4,t+5],[s+4,t+10],[s+9,t+10],[s+9,t+5]];
+  front(130.72,131.28,1.96,2.88,18.05,stone.uv);
+  front(130.93,131.07,2.88,3.98,18.05,trim);
+  front(130.82,131.18,2.10,2.73,18.08,glass,{lit:true,lampGain:1.55});
+  front(130.97,131.03,2.10,2.73,18.11,trim);
+  return out;
 }

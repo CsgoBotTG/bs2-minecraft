@@ -19,14 +19,16 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 public class StandeeBlock extends Block {
     public static final BooleanProperty SOLID = BooleanProperty.create("solid");
 
+    public static final BooleanProperty LIT = BooleanProperty.create("lit");
+
     public StandeeBlock(Properties properties) {
-        super(properties);
-        registerDefaultState(stateDefinition.any().setValue(SOLID, false));
+        super(properties.lightLevel(state -> state.getValue(LIT) ? 13 : 0));
+        registerDefaultState(stateDefinition.any().setValue(SOLID, false).setValue(LIT, false));
     }
 
     @Override
     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
-        builder.add(SOLID);
+        builder.add(SOLID, LIT);
     }
 
     @Override

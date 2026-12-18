@@ -1371,7 +1371,10 @@ public final class Bs2McGameTests {
     }
 
     private static void spellDrain(GameTestHelper helper) {
-        ServerPlayer caster = survivalPlayerInLevel(helper, new Vec3(0.5, 1, 0.5));
+        // This one-tick test needs an empty spell radius after the kill. The tiny
+        // empty structures are closer together than RANGE, even across batches.
+        Vec3 origin = new Vec3(0.5, Skills.RANGE + 8, 0.5);
+        ServerPlayer caster = survivalPlayerInLevel(helper, origin);
         try {
             Hero.addParam(caster, 1, 100);
             Hero.addParam(caster, 4, 30);
@@ -1379,7 +1382,7 @@ public final class Bs2McGameTests {
             for (int id : new int[]{49, 50, 25}) Hero.learn(caster, id, true);
             caster.setYRot(0);
             caster.setXRot(0);
-            var foe = helper.spawnWithNoFreeWill(Bs2Mc.ENEMY.get(), new Vec3(0.5, 1, 4.5));
+            var foe = helper.spawnWithNoFreeWill(Bs2Mc.ENEMY.get(), origin.add(0, 0, 4));
             foe.setEnemy(13, true);
             helper.assertTrue(foe.mp() == 50, "E13 base MP");
             foe.addGameMp(-43);
