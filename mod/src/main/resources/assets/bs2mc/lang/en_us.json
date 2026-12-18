@@ -1,4 +1,9 @@
 {
+  "options.bs2mc.rooms": "Indoor lighting",
+  "options.bs2mc.air": "Ambient particles",
+  "options.bs2mc.region_light": "Outdoor light",
+  "options.bs2mc.panoramas": "Game panoramas",
+  "options.bs2mc.regions": "Regional scenery",
   "options.bs2mc.cottage_woods": "Cottage woods",
   "options.bs2mc.ward_light": "Ward lighting",
   "options.bs2mc.torch_glow": "Torch glow",

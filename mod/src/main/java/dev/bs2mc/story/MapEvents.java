@@ -140,7 +140,9 @@ public final class MapEvents {
                         ent.look(page.priority(), st.through, true, true);
                         continue;
                     }
-                    ent.show(sheet, index, st.dir, page.pattern(), blocksPassage(mapId, page, st.through, sheet, index));
+                    boolean solid = blocksPassage(mapId, page, st.through, sheet, index)
+                            && (moving || !oysterWall(mapId,e.id(),mode,sheet,index));
+                    ent.show(sheet, index, st.dir, page.pattern(), solid);
                     ent.look(page.priority(), st.through, moving, page.directionFix() && (!moving || drop != null) && st.graphic == null,
                             body || !moving && (CORPSE_NAME.matcher(e.name()).find() || CORPSE_NAME.matcher(sheet).find()),
                             page.priority() == 0 && page.trigger() == 0 && NOTE_SHEET.matcher(sheet).find()
@@ -148,6 +150,13 @@ public final class MapEvents {
                 }
             }
         }
+    }
+
+    // 117/e59 sits in the solid wall at (11,59). Its picture faces the one-cell lane
+    // on row 58. A second, full-width box centred on the drawing seals that lane.
+    static boolean oysterWall(int map, int event, int mode, String sheet, int index) {
+        return map == 117 && event == 59 && mode == MapEventEntity.PLANE && index == 0
+                && (sheet.equals("!Other_illust_5") || sheet.equals("触手"));
     }
 
     static boolean blocksPassage(StoryData.Page page, boolean through, String sheet, int index) {

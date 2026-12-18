@@ -11,7 +11,7 @@
 //   node tools/inspect/rv.mjs maps [id]          the map tree (MapInfos): id, name in the editor | name on screen
 //   node tools/inspect/rv.mjs switch 28 [var]    where switch 28 (or with "var": variable 28) is set (121/122) or checked
 //                                                (page conditions, 111) over every map and common event
-//   node tools/inspect/rv.mjs coverage [ids|start|all] static command inventory, not proof of support.
+//   node tools/inspect/rv.mjs coverage [ids|start|world|all] static command inventory, not proof of support.
 //                                                Default: the same maps as voxelize-map.mjs start, plus common events.
 //
 // The game folder: BS2_GAME_DIR, else gamedata/ at the repository root. Reads the VR mod's marshal.js (vendor/bs2vr).
@@ -20,8 +20,8 @@ import path from 'path';
 import zlib from 'zlib';
 import { fileURLToPath, pathToFileURL } from 'url';
 
-import { START_MAPS } from '../lib/start-maps.mjs';
-import { counts, handlers } from './coverage.mjs';
+import { START_MAPS, WORLD_MAPS } from '../lib/start-maps.mjs';
+import { counts, handlers, outsideTransfers } from './coverage.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '../..');
@@ -146,11 +146,12 @@ switch (cmd) {
     const kinds = handlers(fs.readFileSync(path.join(root, 'mod/src/main/java/dev/bs2mc/story/Interpreter.java'), 'utf8'));
     let ids;
     if (!args.length || (args.length === 1 && args[0] === 'start')) ids = START_MAPS;
+    else if (args.length === 1 && args[0] === 'world') ids = WORLD_MAPS;
     else if (args.length === 1 && args[0] === 'all') {
       ids = fs.readdirSync(path.join(GAME, 'Data')).filter(f => /^Map[0-9]{3}\.rvdata2$/.test(f)).map(f => +f.slice(3, 6));
     } else if (args.every(a => /^[0-9]{1,3}$/.test(a) && +a >= 1 && +a <= 999)) ids = [...new Set(args.map(Number))];
     if (!ids?.length) {
-      console.error('coverage: expected start, all, or map IDs (1..999)');
+      console.error('coverage: expected start, world, all, or map IDs (1..999)');
       process.exitCode = 1;
       break;
     }
@@ -158,13 +159,20 @@ switch (cmd) {
       console.log(title, codes.length, 'commands. Code -> uses');
       for (const [kind, freq] of Object.entries(counts(codes, kinds))) console.log(kind, json(freq));
     };
-    const codes = [];
+    const codes = [], transfers = [];
     let loaded = 0;
     for (const id of ids) {
       try {
         const local = [];
         for (const ev of events(load(mapFile(id)))) for (const p of at(ev, 'pages'))
-          for (const c of at(p, 'list')) local.push(at(c, 'code'));
+          for (const c of at(p, 'list')) {
+            const code = at(c, 'code');
+            local.push(code);
+            if (code === 201) {
+              const [mode, to] = at(c, 'parameters');
+              if (mode === 0) transfers.push([id, to]);
+            }
+          }
         for (const code of local) codes.push(code);
         loaded++;
       } catch (error) {
@@ -174,6 +182,7 @@ switch (cmd) {
     }
     console.log('Static inventory. A branch is not proof of behavior. Partial lists known limitations only.');
     report(`maps (${loaded}/${ids.length})`, codes);
+    console.log('Direct map transfers (#201) outside selection:', json(outsideTransfers(ids, transfers)));
     report('common events', load('CommonEvents').filter(Boolean).flatMap(e => at(e, 'list').map(c => at(c, 'code'))));
     break;
   }

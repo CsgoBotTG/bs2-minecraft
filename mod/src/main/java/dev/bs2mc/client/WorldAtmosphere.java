@@ -24,6 +24,7 @@ import net.neoforged.neoforge.client.event.ViewportEvent;
 import net.neoforged.neoforge.common.ModConfigSpec;
 import net.neoforged.neoforge.common.NeoForge;
 import org.joml.Matrix4f;
+import java.util.List;
 
 /** Camera-local depth haze. Story pictures and arena walls are separate effects. */
 final class WorldAtmosphere {
@@ -33,10 +34,11 @@ final class WorldAtmosphere {
             .withLocation(Identifier.fromNamespaceAndPath("bs2mc", "pipeline/horizon"))
             .withDepthStencilState(DepthStencilState.DEFAULT).withCull(false).build();
     private static final RenderType ROOFS = RenderType.create("bs2mc_roofs", RenderSetup.builder(HORIZON).createRenderSetup());
-    private static int lastMap, lastWidth, lastHeight;
-    private static java.util.List<CityBackdrop.Panel> panels = java.util.List.of();
+    private static MapLayout previous;
+    private static List<CityBackdrop.Panel> panels = List.of(), landmarks = List.of();
 
     static void register(IEventBus bus) {
+        MapPanorama.register(bus);
         bus.addListener((RegisterRenderPipelinesEvent event) -> event.registerPipeline(HORIZON));
         NeoForge.EVENT_BUS.addListener(WorldAtmosphere::horizon);
         NeoForge.EVENT_BUS.addListener(WorldAtmosphere::fog);
@@ -52,7 +54,12 @@ final class WorldAtmosphere {
                         toggle("options.bs2mc.park_mist", Bs2ClientConfig.PARK_MIST),
                         toggle("options.bs2mc.torch_glow", Bs2ClientConfig.TORCH_GLOW),
                         toggle("options.bs2mc.ward_light", Bs2ClientConfig.WARD_LIGHT),
-                        toggle("options.bs2mc.cottage_woods", Bs2ClientConfig.COTTAGE_WOODS));
+                        toggle("options.bs2mc.cottage_woods", Bs2ClientConfig.COTTAGE_WOODS),
+                        toggle("options.bs2mc.regions", Bs2ClientConfig.REGIONS),
+                        toggle("options.bs2mc.panoramas", Bs2ClientConfig.MAP_PANORAMAS),
+                        toggle("options.bs2mc.region_light", Bs2ClientConfig.REGION_LIGHT),
+                        toggle("options.bs2mc.air", Bs2ClientConfig.AIR),
+                        toggle("options.bs2mc.rooms", Bs2ClientConfig.ROOMS));
                 break;
             }
         }
@@ -62,7 +69,7 @@ final class WorldAtmosphere {
         return OptionInstance.createBoolean(label, config.get(), value -> {
             config.set(value);
             Bs2ClientConfig.SPEC.save();
-            if (config == Bs2ClientConfig.WARD_LIGHT) {
+            if (config == Bs2ClientConfig.WARD_LIGHT || config == Bs2ClientConfig.REGION_LIGHT || config == Bs2ClientConfig.ROOMS) {
                 ClientVox.clear();
                 var mc = Minecraft.getInstance();
                 if (mc.level != null) mc.levelRenderer.allChanged();
@@ -78,19 +85,36 @@ final class WorldAtmosphere {
         var m = ClientMaps.at(scene.blockPos.getX(), scene.blockPos.getZ());
         if (m == null) return;
         boolean woods = CottageBackdrop.outside(m.mapId());
-        if (woods ? !Bs2ClientConfig.COTTAGE_WOODS.get()
+        Region region = Region.at(m.mapId());
+        RoomCeiling room = RoomCeiling.at(m.mapId());
+        if (room != null) {
+            if (!m.vox() || !Bs2ClientConfig.ROOMS.get() || scene.pos.y >= m.oy()+room.height()) return;
+        } else if (region != null) {
+            if (!Bs2ClientConfig.REGIONS.get()) return;
+        } else if (woods ? !Bs2ClientConfig.COTTAGE_WOODS.get()
                 : !CityBackdrop.city(m.mapId()) || !Bs2ClientConfig.DISTANT_ROOFS.get()) return;
-        if (lastMap != m.mapId() || lastWidth != m.width() || lastHeight != m.height()) {
-            lastMap = m.mapId();
-            lastWidth = m.width();
-            lastHeight = m.height();
-            panels = woods ? CottageBackdrop.build(lastMap, lastWidth * MapLayout.BLOCKS, lastHeight * MapLayout.BLOCKS)
-                    : CityBackdrop.build(lastMap, lastWidth * MapLayout.BLOCKS, lastHeight * MapLayout.BLOCKS);
+        if (previous != m) {
+            previous = m;
+            int w = m.width()*MapLayout.BLOCKS, h = m.height()*MapLayout.BLOCKS;
+            landmarks = RegionLandmarks.build(m.mapId(),w,h);
+            if (room != null) panels = room.build(m);
+            else if (region != null) panels = RegionSky.build(region);
+            else if (woods) panels = CottageBackdrop.build(m.mapId(),w,h);
+            else panels = CityBackdrop.build(m.mapId(),w,h);
         }
-        var batch = panels;
+        submit(event, m, panels, region != null);
+        if (!landmarks.isEmpty()) submit(event, m, landmarks, false);
+    }
+
+    private static void submit(SubmitCustomGeometryEvent event, MapLayout m, List<CityBackdrop.Panel> batch, boolean sky) {
+        var scene = event.getLevelRenderState().cameraRenderState;
         var stack = event.getPoseStack();
         stack.pushPose();
-        stack.translate(m.ox() - scene.pos.x, m.oy() - scene.pos.y, m.oz() - scene.pos.z);
+        if (sky) {
+            // Keep the entire cylinder beyond terrain but within the far plane, even at low view distance.
+            float scale = scene.depthFar * .0058F;
+            stack.scale(scale, scale, scale);
+        } else stack.translate(m.ox() - scene.pos.x, m.oy() - scene.pos.y, m.oz() - scene.pos.z);
         event.getSubmitNodeCollector().submitCustomGeometry(stack, ROOFS, (pose, buffer) -> {
             for (var q : batch) {
                 vertex(pose.pose(), buffer, q.a());
@@ -118,6 +142,14 @@ final class WorldAtmosphere {
             fog.environmentalStart = Math.min(fog.environmentalStart, 12);
             fog.environmentalEnd = Math.min(fog.environmentalEnd, 113);
             fog.color.set(0.118F, 0.095F, 0.133F, fog.color.w);
+            return;
+        }
+        Region region = Region.at(map.mapId());
+        if (region != null && Bs2ClientConfig.REGIONS.get()) {
+            fog.environmentalStart = Math.min(fog.environmentalStart, 11);
+            fog.environmentalEnd = Math.min(fog.environmentalEnd, region.range);
+            int colour = region.fog;
+            fog.color.set((colour >> 16 & 255)/255F, (colour >> 8 & 255)/255F, (colour & 255)/255F, fog.color.w);
             return;
         }
         if (map.mapId() != 6 || !Bs2ClientConfig.PARK_MIST.get()) return;

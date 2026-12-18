@@ -9,7 +9,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class CityBackdropTest {
     @Test
     void skylineStaysOutsideTheMapAndDoesNotMoveBetweenVisits() {
-        for (int id : new int[]{2, 4, 5, 8}) {
+        for (int id : new int[]{2, 4, 5, 8, 58, 130, 153}) {
             var panels = CityBackdrop.build(id, 200, 180);
             assertEquals(panels, CityBackdrop.build(id, 200, 180));
             assertTrue(panels.size() > 100 && panels.size() < 2000);

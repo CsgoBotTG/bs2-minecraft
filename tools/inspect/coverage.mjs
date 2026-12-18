@@ -33,3 +33,10 @@ export function counts(codes, kinds) {
   }
   return groups;
 }
+
+// Direct map-page transfers only. Variable destinations and common events need separate checks.
+export function outsideTransfers(ids, transfers) {
+  const selected = new Set(ids);
+  return [...new Set(transfers.filter(([from, to]) => selected.has(from) && !selected.has(to))
+    .map(([from, to]) => `${from}->${to}`))];
+}

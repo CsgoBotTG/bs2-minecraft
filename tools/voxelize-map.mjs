@@ -15,6 +15,8 @@
 //  MapNNN.vox (gzip, big-endian; read by the Minecraft mod, dev.bs2mc.map.VoxMap) and MapNNN_vox0.png / _vox1.png
 //  (the VR mod's atlases: static tiles, and frame 0 of the animated ones), which the mod puts in its generated pack;
 //  and MapNNN.json as export-map.mjs writes it (the mod reads entrances and bonfires from it).
+import { isolation } from './lib/isolation.mjs';
+import { canopy } from './lib/canopy.mjs';
 import { cottage, cottageInside, roofEdge } from './lib/cottage.mjs';
 import { street, streetCores, wagon, passage } from './lib/lutwidge.mjs';
 import { wallWalk, isolationWard, wardFittings } from './lib/ward-corridors.mjs';
@@ -23,7 +25,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
-import { START_MAPS } from './lib/start-maps.mjs';
+import { START_MAPS, WORLD_MAPS } from './lib/start-maps.mjs';
 import { fileURLToPath } from 'node:url';
 import { createCanvas } from '@napi-rs/canvas';
 
@@ -159,6 +161,8 @@ export async function voxelizeMap(mapId, arrivals) {
   if (mapId === 4) quads = passage(grid, quads, prepare);
   if (mapId === 12) reception(grid, quads, prepare);
   if (mapId === 21) cottageInside(grid, quads, prepare);
+  if (mapId === 22 || mapId === 85) isolation(mapId, grid, quads, prepare);
+  canopy(mapId, grid, quads, prepare);
   if (mapId === 66) wardCeiling(grid, quads, prepare);
   if (mapId === 67) treatmentRooms(grid, quads, prepare);
   const projectTiles = mapId === 68 && wallWalk(grid, quads, prepare) || mapId === 20 && cottage(grid, quads, prepare);
@@ -729,13 +733,15 @@ async function main() {
   const args = process.argv.slice(2);
   const all = args.length === 1 && args[0] === '--all';
   if (!args.length || (!all && args.includes('--all'))) {
-    console.error('usage: voxelize-map.mjs --all | start | <mapId>...');
+    console.error('usage: voxelize-map.mjs --all | world | start | <mapId>...');
     process.exitCode = 1;
     return;
   }
   const ids = [];
   for (const arg of all ? [] : args) {
-    if (arg === 'start') {
+    if (arg === 'world') {
+      ids.push(...WORLD_MAPS);
+    } else if (arg === 'start') {
       ids.push(...START_MAPS);
     } else {
       const id = Number(arg);
@@ -748,7 +754,7 @@ async function main() {
     }
   }
   if (!all && !ids.length) return;
-  if (args.includes('start') && fs.existsSync(OUT)) {
+  if ((args.includes('start') || args.includes('world')) && fs.existsSync(OUT)) {
     const extra = fs.readdirSync(OUT).filter(name =>
       /^Map[0-9]{3}\.vox$/.test(name) && !ids.includes(Number(name.slice(3, 6))));
     if (extra.length) console.warn(`Keeping ${extra.length} extra .vox files in ${OUT}. The client includes these maps in its atlas. For just the selected maps, back up the folder and use a clean output directory.`);
@@ -765,7 +771,7 @@ async function main() {
   const arrivals = await scanArrivals();
   const { bonfires } = await loadScriptData();
   const failed = [];
-  for (const id of ids) {
+  for (const id of new Set(ids)) {
     const t0 = Date.now();
     try {
       await exportMap(id, arrivals, { png2d: false, bonfires });     // (MapNNN.json too: entrances, exits, bonfires)

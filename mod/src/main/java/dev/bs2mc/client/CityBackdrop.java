@@ -50,7 +50,7 @@ final class CityBackdrop {
         }
     }
 
-    static boolean city(int id) { return id == 2 || id == 4 || id == 5 || id == 8; }
+    static boolean city(int id) { return id == 2 || id == 4 || id == 5 || id == 8 || id == 58 || id == 130 || id == 153; }
 
     static List<Panel> build(int id, int width, int length) {
         if (!city(id)) return List.of();

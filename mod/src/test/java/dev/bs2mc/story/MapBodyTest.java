@@ -9,6 +9,16 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
 class MapBodyTest {
+    @Test void oysterLaneHasNoSecondWallOnEitherPage() {
+        for (String sheet : new String[]{"!Other_illust_5","触手"}) {
+            assertTrue(MapEvents.oysterWall(117,59,MapEventEntity.PLANE,sheet,0));
+            assertFalse(MapEvents.oysterWall(117,59,MapEventEntity.BILLBOARD,sheet,0));
+            assertFalse(MapEvents.oysterWall(117,60,MapEventEntity.PLANE,sheet,0));
+            assertFalse(MapEvents.oysterWall(118,59,MapEventEntity.PLANE,sheet,0));
+        }
+        assertFalse(MapEvents.oysterWall(117,59,MapEventEntity.PLANE,"!Door1",0));
+    }
+
     private static boolean flat(int map, int id, int page) {
         Assumptions.assumeTrue(Files.isDirectory(Path.of(System.getProperty("bs2mc.gameDir", ""), "Data")));
         var p = StoryData.event(map, id).pages().get(page);

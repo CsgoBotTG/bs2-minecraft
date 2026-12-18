@@ -1,0 +1,109 @@
+package dev.bs2mc.client;
+
+import dev.bs2mc.map.VoxMap;
+import net.neoforged.neoforge.client.model.quad.BakedColors;
+import org.joml.Vector3f;
+
+/** Bake contact shadows into the local block mesh, leaving moving characters and story signals alone. */
+final class RegionLight {
+    private final int width, length;
+    private final int[] shadow;
+    private final int tint;
+    private final byte[] glow;
+
+    private RegionLight(RoomCeiling room, VoxMap map) {
+        width = map.sx;
+        length = map.sz;
+        shadow = null;
+        tint = room.material().shade;
+        glow = new byte[(width+1)*(length+1)];
+        for (var lamp : RoomCeiling.lamps(map.width,map.height,(x,z) -> map.top(x,z)==-1)) {
+            int radius = 8;
+            for (int z=Math.max(0,lamp.z()-radius); z<=Math.min(length,lamp.z()+radius); z++) {
+                for (int x=Math.max(0,lamp.x()-radius); x<=Math.min(width,lamp.x()+radius); x++) {
+                    int dx=x-lamp.x(), dz=z-lamp.z(), key=z*(width+1)+x;
+                    float weight = 1-(dx*dx+dz*dz)/(float)(radius*radius);
+                    if (weight>0) glow[key] = (byte)Math.max(glow[key]&255, Math.round(215*weight*weight));
+                }
+            }
+        }
+    }
+
+    static RegionLight create(VoxMap map) {
+        RoomCeiling room = RoomCeiling.at(map.mapId);
+        if (room != null) return Bs2ClientConfig.ROOMS.get() ? new RegionLight(room,map) : null;
+        Region region = Region.at(map.mapId);
+        if (region == null || !Bs2ClientConfig.REGION_LIGHT.get()) return null;
+        return new RegionLight(region, map.sx, map.sz, map.free, map::isSolid);
+    }
+
+    interface Solid {
+        boolean at(int x, int y, int z);
+    }
+
+    RegionLight(Region region, int width, int length, Iterable<VoxMap.Free> props, Solid solid) {
+        this.width = width;
+        this.length = length;
+        glow = null;
+        shadow = new int[(width+1)*(length+1)];
+        tint = switch (region) {
+            case SPORES -> 0xFFE2D9FD;
+            case TEARS, ROSES -> 0xFFFFDADD;
+            case NAMELESS -> 0xFFC0DCD5;
+            case KILN, SMOKE -> 0xFFFFD3AF;
+            case CHURCHYARD, COLLEGE -> 0xFFCED3EC;
+            case RIVER, HARBOUR -> 0xFFB4CCDA;
+            case SHORE -> 0xFFDBE8FA;
+            case CASTLETOWN, GARDEN, SNOW, RIDGES -> 0xFFDCE6FF;
+            case OYSTERS -> 0xFFB7DDCF;
+            case ABYSS -> 0xFF87BFF0;
+            case CLOCK, TOWERS, CLIFF -> 0xFFE3D8FF;
+        };
+        for (var prop : props) {
+            if (!prop.bothSides() || prop.lit() || Math.abs(prop.normal()[1]) > .12F) continue;
+            var p = prop.pos();
+            float x = prop.x()+(p[0]+p[6])*.5F, z = prop.z()+(p[2]+p[8])*.5F;
+            float base = prop.y()+Math.min(p[1],p[4]);
+            int floor = Math.round(base);
+            // Reject suspended signs, upper tiles of tall cutouts and the sides of walls.
+            int ix = (int)Math.floor(x), iz = (int)Math.floor(z);
+            if (!solid.at(ix,floor-1,iz) || solid.at(ix,floor,iz)) continue;
+            contact(x,z,floor,2.4F,.40F);
+            if (region == Region.SPORES || region == Region.NAMELESS || region == Region.SMOKE)
+                contact(x-.8F,z+1.4F,floor,4.2F,.24F);
+        }
+    }
+
+    private void contact(float cx, float cz, int y, float radius, float strength) {
+        for (int z=Math.max(0,(int)(cz-radius)); z<=Math.min(length,cz+radius); z++) {
+            for (int x=Math.max(0,(int)(cx-radius)); x<=Math.min(width,cx+radius); x++) {
+                float amount = 1-((x-cx)*(x-cx)+(z-cz)*(z-cz))/(radius*radius);
+                if (amount <= 0) continue;
+                int value = Math.round(255*strength*amount*amount), key = z*(width+1)+x;
+                // Two intersecting standees at the same point should cast a single shadow.
+                if (value > (shadow[key]&255)) shadow[key] = y<<8 | value;
+            }
+        }
+    }
+
+    int colour(int x, int y, int z) {
+        if (x<0 || z<0 || x>width || z>length) return tint;
+        if (glow != null) {
+            int light = glow[z*(width+1)+x]&255;
+            int r=tint>>16&255, g=tint>>8&255, b=tint&255;
+            return 0xFF000000 | (r+(255-r)*light/255)<<16 | (g+(255-g)*light/255)<<8 | (b+(255-b)*light/255);
+        }
+        int cell = shadow[z*(width+1)+x];
+        if ((cell>>8) != y || (cell&255)==0) return tint;
+        int light = 255-(cell&255);
+        return 0xFF000000 | ((tint>>16&255)*light/255)<<16 | ((tint>>8&255)*light/255)<<8 | (tint&255)*light/255;
+    }
+
+    private int vertex(int x, int y, int z, Vector3f v) {
+        return colour(x+Math.round(v.x),y+Math.round(v.y),z+Math.round(v.z));
+    }
+
+    BakedColors surface(int x, int y, int z, Vector3f[] vs) {
+        return BakedColors.of(vertex(x,y,z,vs[0]),vertex(x,y,z,vs[1]),vertex(x,y,z,vs[2]),vertex(x,y,z,vs[3]));
+    }
+}

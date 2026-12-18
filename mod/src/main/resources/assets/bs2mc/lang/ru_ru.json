@@ -1,4 +1,9 @@
 {
+  "options.bs2mc.rooms": "Свет и потолки",
+  "options.bs2mc.air": "Частицы в воздухе",
+  "options.bs2mc.region_light": "Свет на улице",
+  "options.bs2mc.panoramas": "Панорамы игры",
+  "options.bs2mc.regions": "Пейзажи областей",
   "options.bs2mc.cottage_woods": "Лес у дома ведьмы",
   "options.bs2mc.ward_light": "Свет в лечебнице",
   "options.bs2mc.torch_glow": "Свет факелов",

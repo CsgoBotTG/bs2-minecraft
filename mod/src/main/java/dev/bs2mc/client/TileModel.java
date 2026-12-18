@@ -243,6 +243,7 @@ public final class TileModel implements DynamicBlockStateModel {
                     vs[i] = new Vector3f(c[i][0] + d.getStepX() * lift, c[i][1] + d.getStepY() * lift, c[i][2] + d.getStepZ() * lift);
                 var tint = cached.ground != null && d == Direction.UP && l == 0
                         ? cached.ground.surface(f.x(), f.y(), f.z())
+                        : cached.regionLight != null ? cached.regionLight.surface(f.x(), f.y(), f.z(), vs)
                         : cached.ward != null ? cached.ward.surface(f.x(), f.z(), vs, false) : BakedColors.DEFAULT;
                 list.add(pixelQuad(vs, layer.uv(), s, v.spriteSize[layer.sprite()], d, false, tint,
                         v.mapId == 101 ? LibraryLight.landing(f) : 0));

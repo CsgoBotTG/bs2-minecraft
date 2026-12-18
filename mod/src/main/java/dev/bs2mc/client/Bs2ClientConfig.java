@@ -20,6 +20,16 @@ public final class Bs2ClientConfig {
                     "Atlas size also depends on other textures and packing. Restart or reload resources with F3+T.")
             .define("tileDetail", "auto");
 
+    static final ModConfigSpec.BooleanValue ROOMS = BUILDER
+            .comment("Ceilings and lighting in selected interiors.").define("roomCeilings", true);
+    static final ModConfigSpec.BooleanValue AIR = BUILDER
+            .comment("Ambient particles only, independent of story and combat effects.").define("ambientParticles", true);
+    static final ModConfigSpec.BooleanValue MAP_PANORAMAS = BUILDER
+            .comment("Use original panoramas from the local game and RTP.").define("mapPanoramas", true);
+    static final ModConfigSpec.BooleanValue REGION_LIGHT = BUILDER
+            .comment("Bake outdoor light and shadows under scenery.").define("regionLight", true);
+    static final ModConfigSpec.BooleanValue REGIONS = BUILDER
+            .comment("Show distant scenery and haze in outdoor regions.").define("regionScenery", true);
     static final ModConfigSpec.BooleanValue DISTANT_ROOFS = BUILDER
             .comment("Draw distant rooftop silhouettes outside Lutwidge streets.").define("distantRoofs", true);
     static final ModConfigSpec.BooleanValue TORCH_GLOW = BUILDER

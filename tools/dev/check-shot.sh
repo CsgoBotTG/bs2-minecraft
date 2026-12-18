@@ -4,7 +4,7 @@ set -eu
 root=$(mktemp -d)
 trap 'rm -rf -- "$root"' EXIT
 mkdir -p "$root"/{tools/dev,bin,mod/run/gametestserver/gametestworld,mod/run/saves/bs2shot}
-cp "$(dirname "$0")"/{shot.sh,check-opening.sh,check-park.sh,check-ward.sh,shot_check.py} "$root/tools/dev/"
+cp "$(dirname "$0")"/{shot.sh,check-opening.sh,check-park.sh,check-ward.sh,check-world.sh,shot_check.py} "$root/tools/dev/"
 cp "$(dirname "$0")"/../../mod/build.gradle "$root/mod/"
 cd "$root"
 unset SHOT_PREBUILT
@@ -526,3 +526,54 @@ for change in '/S224/s/on/off/' '/map 21/d' 's/SEN = 99/SEN = 100/' 's/14,28/14,
   if tools/dev/check-ward.sh --cottage --verify broken.log >result 2>&1; then echo "Accepted broken cottage route: $change"; exit 1; fi
 done
 echo 'Cottage checks passed'
+
+cat >world.log <<'LOG'
+devShot: action 5/6 shot at tick 338 map 80 cell 15,28
+devShot: step_4 -> Saved screenshot as bs2mc_step_4.png
+devShot: action 6/6 stop at tick 339 map 80 cell 15,28
+devShot: done, closing
+BUILD SUCCESSFUL
+LOG
+tools/dev/check-world.sh rooms --only 80 --verify world.log >result
+for change in 's/map 80/map 77/' 's/15,28/15,26/' '/step_4/d' '/step_4/p' 's/step_4.png/step_2.png/' 's/SUCCESSFUL/FAILED/'; do
+    sed "$change" world.log >broken.log
+    if tools/dev/check-world.sh rooms --only 80 --verify broken.log >result 2>&1; then
+        echo "Accepted broken map screenshot: $change" >&2
+        exit 1
+    fi
+done
+if tools/dev/check-world.sh rooms --verify world.log >result 2>&1; then
+    echo 'Accepted a partial set of maps' >&2
+    exit 1
+fi
+echo 'World checks passed'
+
+cat >sea.log <<'LOG'
+BS2: party to map 26 cell 7,38
+devShot: action 5/48 shot at tick 341 map 26 cell 7,38
+devShot: step_4 -> Saved screenshot as bs2mc_step_4.png
+BS2 story: map 26 event 4 (EV004) starts
+BS2: party to map 28 cell 22,13
+devShot: action 11/48 shot at tick 522 map 28 cell 22,13
+devShot: step_10 -> Saved screenshot as bs2mc_step_10.png
+BS2 story: map 28 event 78 (EV078) starts
+BS2: party to map 117 cell 48,52
+devShot: action 23/48 shot at tick 871 map 117 cell 48,52
+devShot: step_22 -> Saved screenshot as bs2mc_step_22.png
+BS2 story: map 117 event 6 (EV006) starts
+BS2: party to map 118 cell 33,9
+devShot: action 47/48 shot at tick 1446 map 118 cell 33,9
+devShot: step_46 -> Saved screenshot as bs2mc_step_46.png
+devShot: action 48/48 stop at tick 1447 map 118 cell 33,9
+devShot: done, closing
+BUILD SUCCESSFUL
+LOG
+tools/dev/check-world.sh sea --verify sea.log >result
+for change in '/event 6 /d' 's/event 78 /event 79 /' '/party to map 117/p'; do
+    sed "$change" sea.log >broken.log
+    if tools/dev/check-world.sh sea --verify broken.log >result 2>&1; then
+        echo "Accepted broken Oyster Sea route: $change" >&2
+        exit 1
+    fi
+done
+echo 'Sea checks passed'

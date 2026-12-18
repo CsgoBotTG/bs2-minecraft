@@ -5,6 +5,7 @@ rem the first part of the game (the prologue, the Crash room, the Rabbit hole, t
 rem
 rem   .\setup-maps.bat                       the repository's gamedata -> out\maps (the mod finds them there when
 rem                                          gameDir in config\bs2mc-common.toml is this repository's gamedata folder)
+rem   .\setup-maps.bat world                 expanded regions, including start
 rem   .\setup-maps.bat start                 only the first part
 rem   .\setup-maps.bat "D:\Games\BS2"        a game folder with a Data\ folder -> <game folder>\bs2mc-maps
 rem   .\setup-maps.bat "D:\Games\BS2" 2 3    ... only maps 2 and 3 ("start": the first part)
