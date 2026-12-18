@@ -50,7 +50,9 @@ final class WorldAtmosphere {
                 options.addHeader(Component.literal("BS2"));
                 options.addSmall(toggle("options.bs2mc.roofs", Bs2ClientConfig.DISTANT_ROOFS),
                         toggle("options.bs2mc.park_mist", Bs2ClientConfig.PARK_MIST),
-                        toggle("options.bs2mc.torch_glow", Bs2ClientConfig.TORCH_GLOW));
+                        toggle("options.bs2mc.torch_glow", Bs2ClientConfig.TORCH_GLOW),
+                        toggle("options.bs2mc.ward_light", Bs2ClientConfig.WARD_LIGHT),
+                        toggle("options.bs2mc.cottage_woods", Bs2ClientConfig.COTTAGE_WOODS));
                 break;
             }
         }
@@ -60,21 +62,30 @@ final class WorldAtmosphere {
         return OptionInstance.createBoolean(label, config.get(), value -> {
             config.set(value);
             Bs2ClientConfig.SPEC.save();
+            if (config == Bs2ClientConfig.WARD_LIGHT) {
+                ClientVox.clear();
+                var mc = Minecraft.getInstance();
+                if (mc.level != null) mc.levelRenderer.allChanged();
+            }
         });
     }
 
     private static void horizon(SubmitCustomGeometryEvent event) {
         var scene = event.getLevelRenderState().cameraRenderState;
         var level = Minecraft.getInstance().level;
-        if (level == null || level.dimension() != MapWorld.WONDERLAND || !Bs2ClientConfig.DISTANT_ROOFS.get()
+        if (level == null || level.dimension() != MapWorld.WONDERLAND
                 || scene.fogType != FogType.NONE && scene.fogType != FogType.ATMOSPHERIC) return;
         var m = ClientMaps.at(scene.blockPos.getX(), scene.blockPos.getZ());
-        if (m == null || !CityBackdrop.city(m.mapId())) return;
+        if (m == null) return;
+        boolean woods = CottageBackdrop.outside(m.mapId());
+        if (woods ? !Bs2ClientConfig.COTTAGE_WOODS.get()
+                : !CityBackdrop.city(m.mapId()) || !Bs2ClientConfig.DISTANT_ROOFS.get()) return;
         if (lastMap != m.mapId() || lastWidth != m.width() || lastHeight != m.height()) {
             lastMap = m.mapId();
             lastWidth = m.width();
             lastHeight = m.height();
-            panels = CityBackdrop.build(lastMap, lastWidth * MapLayout.BLOCKS, lastHeight * MapLayout.BLOCKS);
+            panels = woods ? CottageBackdrop.build(lastMap, lastWidth * MapLayout.BLOCKS, lastHeight * MapLayout.BLOCKS)
+                    : CityBackdrop.build(lastMap, lastWidth * MapLayout.BLOCKS, lastHeight * MapLayout.BLOCKS);
         }
         var batch = panels;
         var stack = event.getPoseStack();

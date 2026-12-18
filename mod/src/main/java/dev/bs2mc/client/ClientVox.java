@@ -33,6 +33,7 @@ public final class ClientVox {
 
     final VoxMap map;
     final ParkGround ground;
+    final WardLight ward;
     final Region[] sprites;
     final Map<Long, Optional<BlockStateModelPart>> parts = new ConcurrentHashMap<>();
 
@@ -44,6 +45,7 @@ public final class ClientVox {
     private ClientVox(VoxMap map, TextureAtlas atlas) {
         this.map = map;
         ground = ParkGround.create(map);
+        ward = WardLight.create(map);
         map.looks();
         var slots = layout;
         sprites = new Region[map.sprites.length];

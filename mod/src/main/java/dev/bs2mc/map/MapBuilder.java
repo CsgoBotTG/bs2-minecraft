@@ -50,8 +50,8 @@ public final class MapBuilder {
     private static int revision(int mapId) {
         return switch (mapId) {
             case 2, 5, 6 -> 7;
-            case 1, 51 -> 5;
-            case 4, 12, 66, 101, 152 -> 4;
+            case 1, 51, 66 -> 5;
+            case 4, 12, 20, 21, 67, 68, 69, 101, 152 -> 4;
             default -> BUILD;
         };
     }

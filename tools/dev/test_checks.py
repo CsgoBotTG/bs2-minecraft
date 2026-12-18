@@ -35,6 +35,14 @@ class ChecksTest(unittest.TestCase):
                                     "tools/dev/shot_check.py"}))
         self.assertEqual(lines.count("bash tools/dev/check-shot.sh"), 1)
 
+    def test_ward_export(self):
+        lines = list(checks.suggest({"tools/dev/check-ward.sh", "tools/lib/cottage.mjs",
+                                     "tools/voxelize-map.mjs"}))
+        self.assertEqual(lines.count("node --test tools/inspect/*.test.mjs"), 1)
+        self.assertIn("bash tools/dev/check-shot.sh", lines)
+        self.assertIn("check-ward.sh --cottage", "\n".join(lines))
+        self.assertIn("BS2_OUT_DIR", "\n".join(lines))
+
     def test_docs_and_tools(self):
         lines = "\n".join(checks.suggest({"README.md", "tools/dev/check-opening.sh", "new file"}))
         self.assertIn("context.py --check", lines)

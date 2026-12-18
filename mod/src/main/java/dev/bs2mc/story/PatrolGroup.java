@@ -52,6 +52,24 @@ final class PatrolGroup {
                 && troop.members().getFirst().enemyId() == 13 && !troop.members().getFirst().hidden();
     }
 
+    // These switch-gated patrols may flee through a door. They stay exclusive:
+    // accepting a new attacker or a first strike still uses the stricter checks above.
+    static boolean wardExit(int map, int event, StoryData.Page page) {
+        boolean nurse = map == 66 && (event == 32 || event == 33 || event == 35 || event == 36)
+                || map == 67 && (event == 41 || event == 43 || event == 45);
+        boolean patient = map == 69 && event >= 16 && event <= 34;
+        if (!(nurse || patient) || !EscapeDoor.ordinary(page) || !EscapeDoor.rolled(page.list())) return false;
+        var cond = page.cond();
+        if (cond == null || !cond.switch1() || cond.switch1Id() != (nurse ? 84 : 14)
+                || cond.switch2() || cond.selfSwitch() || cond.item() || cond.variable() || cond.actor()) return false;
+        int first = nurse ? 146 : 149;
+        for (var c : page.list()) if (c.code() == 301) {
+            int id = c.i(1);
+            if (id < first || id > first+2 || !compatible(id, false, false)) return false;
+        }
+        return true;
+    }
+
     static boolean valid(StoryState state, BattleCheckpoint saved) {
         if (saved == null || saved.map() != saved.arena() || saved.event() <= 0
                 || saved.frames().size() != 1) return false;

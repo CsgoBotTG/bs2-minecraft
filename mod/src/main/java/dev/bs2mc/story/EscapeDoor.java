@@ -75,11 +75,16 @@ final class EscapeDoor {
 
     /** Walkable map boundaries use no door animation. CE6 and CE9 restore the destination's local state. */
     static int exit(StoryData.Page page, boolean north) {
+        return exit(0, 0, page, north);
+    }
+
+    static int exit(int map, int event, StoryData.Page page, boolean north) {
         int door = destination(page);
         if (door != 0 || page == null || page.priority() != 0 || page.moveType() != 0) return door;
         var cond = page.cond();
-        if (cond == null || cond.item() || cond.actor() || cond.switch1() || cond.switch2() || cond.variable()
-                || cond.selfSwitch()) return 0;
+        if (cond == null || cond.item() || cond.actor() || cond.switch2() || cond.variable() || cond.selfSwitch()) return 0;
+        // Only the active door revealed by the ward lever. Neither consume nor set its switch.
+        if (cond.switch1() && !(map == 66 && event == 25 && cond.switch1Id() == 84)) return 0;
         var list = page.list();
         if (page.trigger() == 0 && north && page.characterName().equals("!_doors")) {
             // The outside door in Lutwidge and the ward's internal doors require the player to face up.

@@ -29,7 +29,7 @@ class LibraryLightTest {
         assertEquals(0, LibraryLight.landing(new VoxMap.Face(29,3,29,2,null)));
         assertEquals(0, LibraryLight.landing(new VoxMap.Face(29,7,29,1,null)));
         var pos = new float[]{-1,1, -1, -1,-0.33F,1, 1,-0.33F,1, 1,1,-1};
-        var ramp = new VoxMap.Free(29,3,31,0,true,false,pos,null,new float[]{0,1,0});
+        var ramp = new VoxMap.Free(29,3,31,0,true,false,false,pos,null,new float[]{0,1,0});
         assertTrue(LibraryLight.flight(ramp));
         pos[1] = pos[4];
         assertFalse(LibraryLight.flight(ramp));

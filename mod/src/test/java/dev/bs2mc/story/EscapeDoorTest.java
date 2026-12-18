@@ -16,6 +16,34 @@ class EscapeDoorTest {
         Assumptions.assumeTrue(Files.isDirectory(Path.of(System.getProperty("bs2mc.gameDir", ""), "Data")));
     }
 
+    @Test void onlyActiveWardPatrolsCanUseTheRevealedDoorWithoutEnablingAnOpeningStrike() {
+        var story = new StoryState();
+        assertNull(story.page(66,StoryData.event(66,25)));
+        story.setSw(84,true);
+        story.setSw(14,true);
+        var page = story.page(66,StoryData.event(66,25));
+        assertEquals(68,EscapeDoor.exit(66,25,page,true));
+        assertEquals(0,EscapeDoor.exit(66,25,page,false));
+        assertEquals(0,EscapeDoor.exit(66,24,page,true));
+        assertEquals(67,EscapeDoor.exit(story.page(69,StoryData.event(69,10)),true));
+        for (int map : new int[]{66,67,69}) {
+            for (var e : StoryData.events(map)) {
+                boolean included = switch (map) {
+                    case 66 -> List.of(32,33,35,36).contains(e.id());
+                    case 67 -> List.of(41,43,45).contains(e.id());
+                    default -> e.id()>=16 && e.id()<=34;
+                };
+                var p = story.page(map,e);
+                assertEquals(included,PatrolGroup.wardExit(map,e.id(),p),map+"/"+e.id());
+                if (included) {
+                    assertFalse(PatrolGroup.strikeable(map,e.id(),p));
+                    assertFalse(PatrolGroup.accepts(map,e.id(),p));
+                    for (int i=1;i<e.pages().size();i++) assertFalse(PatrolGroup.wardExit(map,e.id(),e.pages().get(i)));
+                }
+            }
+        }
+    }
+
     @Test void onlyAnAlreadyUnlockedDoorCanUseTheFreePage() {
         var story = new StoryState();
         var red = StoryData.event(51, 3);

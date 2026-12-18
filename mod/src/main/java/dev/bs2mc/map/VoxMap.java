@@ -42,7 +42,7 @@ public final class VoxMap {
     public record Face(int x, int y, int z, int dir, Layer[] layers) {}
 
     /** A free quad kept by block (x, y, z): its corners relative to that block (blocks), their pixels, its normal. */
-    public record Free(int x, int y, int z, int sprite, boolean bothSides, boolean lit, float[] pos, float[] uv, float[] normal) {}
+    public record Free(int x, int y, int z, int sprite, boolean bothSides, boolean lit, boolean diffuser, float[] pos, float[] uv, float[] normal) {}
 
     private VoxMap(int mapId, int width, int height, int sx, int sy, int sz, int y0, String[] sprites, int[][] spriteSize, int[] tops,
                    short[][] runs, List<Face> faces, List<Free> free) {
@@ -148,7 +148,7 @@ public final class VoxMap {
                     uv[k * 2] = in.readFloat(); uv[k * 2 + 1] = in.readFloat();
                 }
                 for (int k = 0; k < 3; k++) n[k] = in.readFloat();
-                free.add(new Free(x, y, z, a, (flags & 1) != 0, (flags & 2) != 0, pos, uv, n));
+                free.add(new Free(x, y, z, a, (flags & 1) != 0, (flags & 2) != 0, (flags & 4) != 0, pos, uv, n));
             }
             return new VoxMap(mapId, w, h, sx, sy, sz, y0, sprites, spriteSize, tops, runs, faces, free);
         }

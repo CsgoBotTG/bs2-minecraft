@@ -8,6 +8,7 @@ import dev.bs2mc.combat.PlaytestMode;
 import dev.bs2mc.combat.PlayerStates;
 import dev.bs2mc.data.Bs2Game;
 import dev.bs2mc.entity.Bs2Enemy;
+import dev.bs2mc.map.MapLayout;
 import dev.bs2mc.map.MapWorld;
 import dev.bs2mc.net.MenuPickPayload;
 import dev.bs2mc.net.StoryInputPayload;
@@ -33,6 +34,8 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.neoforge.client.event.ViewportEvent;
 import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
@@ -46,6 +49,9 @@ final class Pair {
     private static final boolean loss = Boolean.getBoolean("pair.loss");
     private static final boolean victory = Boolean.getBoolean("pair.victory");
     private static final boolean patrols = Boolean.getBoolean("pair.patrols");
+    private static final boolean park = Boolean.getBoolean("pair.park");
+    private static Vec3 hostStart;
+    private static int parkSteps, parkFogFrames;
     private static final boolean heal = Boolean.getBoolean("pair.heal");
     private static int hostMp, guestMp, initialMp, healedTicks;
     private static final boolean escapeBoth = Boolean.getBoolean("pair.escapeBoth");
@@ -61,6 +67,7 @@ final class Pair {
     private static int firstBagClick = -1, bagReading;
 
     static void register() {
+        if (park) NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, Pair::parkFog);
         if (host && patrols) NeoForge.EVENT_BUS.addListener((EntityJoinLevelEvent e) -> {
             if (e.getLevel().isClientSide() || e.getLevel().dimension() != MapWorld.WONDERLAND
                     || !(e.getEntity() instanceof Bs2Enemy enemy)) return;
@@ -92,6 +99,10 @@ final class Pair {
         }
         if (h == null) return;
         try {
+            if (park && serverPhase >= 1) {
+                parkServer(server, h, g);
+                return;
+            }
             if (heal && serverPhase >= 1) {
                 if (serverPhase == 1 && g != null && seen("guestWorld")) {
                     h.setGameMode(GameType.ADVENTURE);
@@ -223,6 +234,91 @@ final class Pair {
             }
             serverPhase++;
         } catch (IOException ex) { throw new IllegalStateException(ex); }
+    }
+
+    private static void parkServer(MinecraftServer server, ServerPlayer h, ServerPlayer g) throws IOException {
+        if (serverPhase == 4 || g == null && serverPhase == 1) return;
+        check(g != null && !h.getUUID().equals(g.getUUID()), "two park players");
+        var state = StoryState.get(server);
+        if (serverPhase == 1) {
+            if (!seen("guestWorld")) return;
+            h.setGameMode(GameType.ADVENTURE);
+            g.setGameMode(GameType.ADVENTURE);
+            MapWorld.transfer(server, 6, 2, 48, 6);
+            var map = MapWorld.ensure(h.level(), 6);
+            hostStart = new Vec3(map.ox() + 5 * MapLayout.BLOCKS + 1, map.top(5, 48) + 1, g.getZ());
+            check(MapWorld.hasStandingRoom(h, h.level(), hostStart), "park host placement");
+            h.teleportTo(hostStart.x, hostStart.y, hostStart.z);
+            MapWorld.arrived(h, map, 5, 48);
+            parkSteps = state.steps();
+            serverPhase++;
+            return;
+        }
+        check(h.level().dimension() == MapWorld.WONDERLAND && g.level() == h.level(), "same world");
+        check(!PlaytestMode.active(h) && !PlaytestMode.active(g), "god mode");
+        check(h.position().distanceToSqr(hostStart) < 0.001, "host displaced");
+        check(state.var(11) == 0 && !state.sw(182) && !state.sw(67), "park story changed");
+        var map = MapWorld.ensure(h.level(), 6);
+        int x = map.cellX(g.getBlockX());
+        check(map.cellY(g.getBlockZ()) == 48, "guest left row 48");
+        if (serverPhase == 2 && x == 74) {
+            check(seen("walking"), "guest crossed before walking");
+            signal("eastBank");
+            serverPhase++;
+        } else if (serverPhase == 3 && seen("hostAfter") && seen("guestAfter")) {
+            check(x == 73 || x == 74, "guest left east bank");
+            int steps = state.steps() - parkSteps;
+            LogUtils.getLogger().info("PAIR map6 host 5,48 guest {},48 steps={} V11={} S182={} S67={}",
+                    x, steps, state.var(11), state.sw(182), state.sw(67));
+            check(steps == 75 + 2 - x, "party step count");
+            signal("parkVerified");
+            serverPhase++;
+        }
+    }
+
+    // Sample the renderer after WorldAtmosphere, including when the guest disables the effect.
+    private static void parkFog(ViewportEvent.RenderFog event) {
+        if (!(event.getEnvironment() instanceof net.minecraft.client.renderer.fog.environment.AtmosphericFogEnvironment)) return;
+        var pos = event.getCamera().blockPosition();
+        var map = ClientMaps.at(pos.getX(), pos.getZ());
+        if (map == null || map.mapId() != 6) return;
+        var color = event.getFogData().color;
+        boolean mist = color.x == 0.135F && color.y == 0.175F && color.z == 0.178F;
+        check(mist == host, "local park mist " + color);
+        parkFogFrames++;
+    }
+
+    private static void parkClient(Minecraft mc, MapLayout map) {
+        String role = host ? "host" : "guest";
+        if (map == null || map.mapId() != 6) return;
+        int x = map.cellX(mc.player.getBlockX()), y = map.cellY(mc.player.getBlockZ());
+        boolean before = !seen(role + "West");
+        if (before) {
+            if (x != (host ? 5 : 2) || y != 48) return;
+        } else if (!seen("walking")) {
+            if (!host && seen("hostWest")) {
+                mc.player.setYRot(90);
+                mc.options.keyUp.setDown(true);
+                signal("walking");
+            }
+            return;
+        } else if (!host && x < 70) {
+            return;
+        } else {
+            if (!host) mc.options.keyUp.setDown(false);
+            if (!seen("eastBank")) return;
+            check(y == 48 && (host ? x == 5 : x == 73 || x == 74), "park client position");
+            if (seen(role + "After")) {
+                finishEncounter(mc, role, "parkVerified");
+                return;
+            }
+        }
+        if (reading++ == 0) parkFogFrames = 0;
+        if (reading < 50 || parkFogFrames < 5 || mc.levelRenderer.countRenderedSections() < 2) return;
+        LogUtils.getLogger().info("PAIR {} map6 {},{} mist={} frames={}", role, x, y, host, parkFogFrames);
+        DevShotClient.shot(mc, before ? "west" : "after");
+        signal(role + (before ? "West" : "After"));
+        reading = age = 0;
     }
 
     // Direct positioning only. Real patrols must notice different players and start their own events.
@@ -716,6 +812,10 @@ final class Pair {
         int id = map == null ? 0 : map.mapId();
         var msg = StoryPayload.latest;
         boolean story = mc.screen instanceof StoryScreen && msg != null && !msg.close();
+        if (park && phase >= (host ? 1 : 2)) {
+            parkClient(mc, map);
+            return;
+        }
         if (heal && phase >= (host ? 1 : 2)) {
             String role = host ? "host" : "guest";
             var hud = dev.bs2mc.net.HeroPayload.shown;

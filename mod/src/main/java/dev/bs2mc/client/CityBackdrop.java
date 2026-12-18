@@ -10,7 +10,7 @@ final class CityBackdrop {
 
     record Point(float x, float y, float z, int colour) {}
     record Panel(Point a, Point b, Point c, Point d) {}
-    private record Row(List<Panel> panels, boolean eastWest, float depth, int colour) {
+    record Row(List<Panel> panels, boolean eastWest, float depth, int colour) {
         Point at(float x, float y, int tint) {
             return eastWest ? new Point(x, y, depth, tint) : new Point(depth, y, x, tint);
         }

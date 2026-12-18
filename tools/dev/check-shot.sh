@@ -4,7 +4,7 @@ set -eu
 root=$(mktemp -d)
 trap 'rm -rf -- "$root"' EXIT
 mkdir -p "$root"/{tools/dev,bin,mod/run/gametestserver/gametestworld,mod/run/saves/bs2shot}
-cp "$(dirname "$0")"/{shot.sh,check-opening.sh,check-park.sh,shot_check.py} "$root/tools/dev/"
+cp "$(dirname "$0")"/{shot.sh,check-opening.sh,check-park.sh,check-ward.sh,shot_check.py} "$root/tools/dev/"
 cp "$(dirname "$0")"/../../mod/build.gradle "$root/mod/"
 cd "$root"
 unset SHOT_PREBUILT
@@ -448,3 +448,81 @@ for change in '/Мастер-ключ/p' 's/×1/×2/' '/cell 59,48/d' '/event 12
   if tools/dev/check-park.sh --verify broken.log >result 2>&1; then echo "Accepted broken park route: $change"; exit 1; fi
 done
 echo 'Park checks passed'
+
+cat >ward.log <<'LOG'
+BS2: party to map 66 cell 21,43
+BS2 story: map 66 event 24 (EV024) starts
+BS2: party to map 67 cell 53,23
+[CHAT] S84 Lever = off
+[CHAT] V11 Progress = 0
+BS2 story: map 67 event 21 (EV021) starts
+[CHAT] S84 Lever = on
+[CHAT] S42 A = on
+[CHAT] S34 B = on
+[CHAT] V11 Progress = 0
+BS2 story: map 67 event 7 (EV007) starts
+BS2: party to map 66 cell 40,34
+BS2 story: map 66 event 46 during pursuit
+[CHAT] S225 Flash = on
+BS2 story: map 66 event 25 (EV025) starts
+BS2: party to map 68 cell 10,9
+BS2 story: map 68 event 2 (EV002) starts
+BS2: party to map 69 cell 5,18
+BS2 story: map 69 event 10 (EV010) starts
+BS2: party to map 67 cell 148,23
+BS2 story: map 67 event 34 (EV034) starts
+BS2: party to map 68 cell 40,28
+[CHAT] V38 SEN = 100
+[CHAT] S224 House = off
+BS2 story: map 68 event 6 (EV006) starts
+BS2: party to map 20 cell 19,41
+devShot: action 158/158 stop at tick 4000 map 20 cell 19,41
+devShot: done, closing
+BUILD SUCCESSFUL
+LOG
+tools/dev/check-ward.sh --verify ward.log >result
+sed 's/during pursuit/(EV046) starts/' ward.log >ordinary.log
+tools/dev/check-ward.sh --verify ordinary.log >result
+for change in '/S225/s/on/off/' '/event 10/d' '/event 46/d' '/S84.*off/d' 's/Progress = 0/Progress = 1/' 's/148,23/148,24/' 's/SEN = 100/SEN = 99/' '/S224/s/off/on/'; do
+  sed "$change" ward.log >broken.log
+  if tools/dev/check-ward.sh --verify broken.log >result 2>&1; then echo "Accepted broken ward route: $change"; exit 1; fi
+done
+echo 'Ward checks passed'
+
+cat >cottage.log <<'LOG'
+BS2: party to map 68 cell 40,29
+[CHAT] V38 SEN = 100
+[CHAT] S224 House = off
+BS2 story: map 68 event 6 (EV006) starts
+BS2: party to map 20 cell 19,41
+devShot: action 29/118 walkto at tick 800 map 20 cell 17,26
+BS2 story: map 20 event 8 (EV008) starts
+BS2: party to map 21 cell 9,29
+BS2 story: map 21 event 2 (EV002) starts
+BS2: party to map 20 cell 17,25
+BS2 story: map 20 event 2 (EV002) starts
+BS2: party to map 67 cell 148,23
+BS2 story: map 67 event 34 (EV034) starts
+BS2: party to map 68 cell 40,28
+[CHAT] V38 SEN = 99
+[CHAT] S224 House = off
+BS2 story: map 68 event 6 (EV006) starts
+BS2: party to map 70 cell 14,28
+BS2 story: map 70 event 3 (EV003) starts
+BS2: party to map 67 cell 148,23
+BS2 story: map 67 event 34 (EV034) starts
+BS2: party to map 68 cell 40,28
+[CHAT] V38 SEN = 100
+[CHAT] S224 House = on
+BS2 story: map 68 event 6 (EV006) starts
+BS2: party to map 70 cell 14,28
+devShot: action 118/118 stop at tick 2500 map 70 cell 14,15
+devShot: done, closing
+BUILD SUCCESSFUL
+LOG
+tools/dev/check-ward.sh --cottage --verify cottage.log >result
+for change in '/S224/s/on/off/' '/map 21/d' 's/SEN = 99/SEN = 100/' 's/14,28/14,27/' '/event 34/d' '/event 3 /d'; do
+  sed "$change" cottage.log >broken.log
+  if tools/dev/check-ward.sh --cottage --verify broken.log >result 2>&1; then echo "Accepted broken cottage route: $change"; exit 1; fi
+done
+echo 'Cottage checks passed'

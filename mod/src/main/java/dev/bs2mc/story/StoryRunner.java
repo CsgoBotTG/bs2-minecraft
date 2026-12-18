@@ -259,7 +259,7 @@ public final class StoryRunner {
     // The door then owns the interpreter. It runs its original routes, sounds and transfer.
     private static boolean escapeThrough(ServerPlayer who, Found door) {
         if (!canAnswer(who) || !fieldEncounter(door.map)) return false;
-        int destination = EscapeDoor.exit(door.page, who.getDirection() == net.minecraft.core.Direction.NORTH);
+        int destination = EscapeDoor.exit(door.map, door.event.id(), door.page, who.getDirection() == net.minecraft.core.Direction.NORTH);
         if (destination == 0 || destination == door.map) return false;
         MinecraftServer server = who.level().getServer();
         var story = StoryState.get(server);
@@ -270,7 +270,8 @@ public final class StoryRunner {
         var source = StoryData.event(door.map, saved.event());
         var page = source == null ? null : story.page(door.map, source);
         if (!EscapeDoor.matches(page, saved) || source.pages().indexOf(page) != saved.source()
-                || (EscapeDoor.rolled(page.list()) && !PatrolGroup.valid(story, saved))) return false;
+                || (EscapeDoor.rolled(page.list()) && !PatrolGroup.valid(story, saved)
+                    && !PatrolGroup.wardExit(saved.map(), saved.event(), page))) return false;
         // A missing export must not resolve the battle or spend a key.
         if (!prepareDoor(who, door.page, destination)) return false;
         var fight = current.fieldBattle();
@@ -309,6 +310,13 @@ public final class StoryRunner {
         if (previous != null && previous == key) return;
         if (!fieldEncounter(map.mapId())) return;
         battleCell.put(id, key);
+        if (map.mapId() == 66) {
+            int cue = WardCue.trigger(new ServerHost(who.level().getServer()), x, y);
+            if (cue != 0) {
+                LOGGER.info("BS2 story: map 66 event {} during pursuit", cue);
+                return;
+            }
+        }
         // e15 walks its own route and starts by contact, without a sight symbol.
         if (map.mapId() == 51) {
             var patrol = StoryData.event(51, 15);

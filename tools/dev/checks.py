@@ -71,7 +71,7 @@ def suggest(paths):
             commands.update(["python3 tools/dev/context.py --check", "python3 -B tools/dev/test_context.py"])
         elif p in {"tools/dev/checks.py", "tools/dev/test_checks.py"}:
             commands.add("python3 -B tools/dev/test_checks.py")
-        elif p in {"tools/dev/check-shot.sh", "tools/dev/check-opening.sh", "tools/dev/check-park.sh", "tools/dev/shot.sh", "tools/dev/shot_check.py"}:
+        elif p in {"tools/dev/check-shot.sh", "tools/dev/check-opening.sh", "tools/dev/check-park.sh", "tools/dev/check-ward.sh", "tools/dev/shot.sh", "tools/dev/shot_check.py"}:
             commands.add("bash tools/dev/check-shot.sh")
         elif p in {"tools/dev/Pair.java", "tools/dev/pair.py"}:
             commands.add("Сверить Pair.java и pair.py, сценарии двух клиентов в tools/dev/PAIR.md.")
@@ -79,10 +79,16 @@ def suggest(paths):
             commands.add("python3 tools/atlas/check_docs.py")
             if p.endswith(".mjs"):
                 commands.add("node --test tools/atlas/*.test.mjs")
+        elif p == "tools/voxelize-map.mjs":
+            commands.add("node --test tools/inspect/*.test.mjs")
+            commands.add("Сверить новую выгрузку с прежней в отдельном BS2_OUT_DIR, включая высоты и проходы.")
         elif p.startswith(("tools/inspect/", "tools/lib/")) and p.endswith(".mjs"):
             commands.add("node --test tools/inspect/*.test.mjs")
         else:
             unknown.add(p)
+    if set(paths) & {"tools/lib/ward.mjs", "tools/lib/ward-corridors.mjs", "tools/lib/cottage.mjs",
+                "tools/dev/check-ward.sh"}:
+        commands.add("На свежем start проверить tools/dev/check-ward.sh и tools/dev/check-ward.sh --cottage.")
     classes = {Path(p).stem for p in java}
     if classes & {"DevShot", "DevShotDuel", "DevShotClient", "Bs2Commands", "Catalog"} or "mod/build.gradle" in paths:
         commands.add("bash tools/dev/check-shot.sh")

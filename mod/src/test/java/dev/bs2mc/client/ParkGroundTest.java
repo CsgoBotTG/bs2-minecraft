@@ -9,7 +9,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class ParkGroundTest {
     private static VoxMap.Free prop(boolean light) {
-        return new VoxMap.Free(10, light ? 4 : 1, 15, 0, true, light,
+        return new VoxMap.Free(10, light ? 4 : 1, 15, 0, true, light, false,
                 new float[12], new float[8], new float[]{0, 0, 1});
     }
 

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ceramic, reception, wardCeiling } from '../lib/ward.mjs';
+import { ceramic, reception, wardCeiling, treatmentRooms } from '../lib/ward.mjs';
 
 const tile = (...c) => ({ c, n:[0,1,0], solid:true, atlas:0, uv:[[0,0],[0,32],[32,32],[32,0]] });
 const check = q => {
@@ -42,4 +42,38 @@ test('ceramic has a cool glaze and joints, never repaints coloured or transparen
   ceramic(data, 32);
   assert.ok(data[0] < data[132] && data[132] < data[134]);
   assert.ok(data.every((v,i) => i%4 !== 3 || v === 255));
+});
+
+test('treatment rooms follow the stepped floor, include the screen and stop at the exits', () => {
+  const grid = {w:225,h:25,tile:(x,z,l) => x === 53 && z === 8 && l === 1 ? 4324 : 0};
+  const source = [
+    {...tile(107,3,16), n:[0,0,1]}, {...tile(98,1,21), n:[1,0,0]},
+    tile(107,0,17), tile(107,4,29), tile(99,0,39), tile(115,1,39),
+    tile(107,0,47), tile(59,0,49), tile(23,-6,47), tile(297,-5,25), tile(297,-12,35),
+    tile(101,0,47), tile(63,0,49), tile(107,6,15), tile(1,0,1),
+  ];
+  const quads = structuredClone(source);
+  treatmentRooms(grid, quads, check);
+  assert.deepEqual(quads.slice(0,source.length), source);
+  const added = quads.slice(source.length);
+  const panels = added.filter(q => q.n[1] === -1 && Number.isInteger(q.p[0][1]));
+  assert.deepEqual(panels.map(q => q.p[0]), [
+    [106,6,18], [106,6,30], [98,6,40], [114,6,40], [106,6,48], [58,6,50],
+    [22,0,48], [296,0,26], [296,0,36],
+  ]);
+  assert.equal(added.filter(q => q.n[2]).length, 8);
+  assert.deepEqual(added.filter(q => q.n[0]).map(q => q.n[0]), [1,-1]);
+  const other = [...source];
+  treatmentRooms({...grid,tile:()=>0}, other, check);
+  assert.deepEqual(other,source);
+});
+
+test('the switch room screen shows the same fabric from the lever side', () => {
+  const front = {...tile(109,1,30),n:[0,0,1]}, back = {...tile(109,1,28),n:[0,0,-1]};
+  const end = {...tile(110,1,29),n:[1,0,0]};
+  const quads = [tile(107,3,16),tile(98,1,21),front,back,end];
+  treatmentRooms({w:225,h:25,tile:(x,y,d)=>d===1 ? 4324 : x===49 ? 355 : 356},quads,check);
+  assert.deepEqual(back.uv,[...front.uv].reverse());
+  assert.equal(end.uv[0][0],22);
+  assert.ok(quads.slice(0,5).every(q=>q.solid));
 });

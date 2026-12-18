@@ -15,8 +15,10 @@
 //  MapNNN.vox (gzip, big-endian; read by the Minecraft mod, dev.bs2mc.map.VoxMap) and MapNNN_vox0.png / _vox1.png
 //  (the VR mod's atlases: static tiles, and frame 0 of the animated ones), which the mod puts in its generated pack;
 //  and MapNNN.json as export-map.mjs writes it (the mod reads entrances and bonfires from it).
+import { cottage, cottageInside, roofEdge } from './lib/cottage.mjs';
 import { street, streetCores, wagon, passage } from './lib/lutwidge.mjs';
-import { reception, ceramic, wardCeiling } from './lib/ward.mjs';
+import { wallWalk, isolationWard, wardFittings } from './lib/ward-corridors.mjs';
+import { reception, ceramic, wardCeiling, treatmentRooms } from './lib/ward.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -28,7 +30,7 @@ import { createCanvas } from '@napi-rs/canvas';
 const SRC = '../vendor/bs2vr/BLACKSOULS_VR/app/src/';
 const { initAssets } = await import(SRC + 'assets.js');
 const { $data, loadDatabase, loadMap, mapName } = await import(SRC + 'data.js');
-const { MapGrid } = await import(SRC + 'mapmesh.js');
+const { MapGrid, render2D } = await import(SRC + 'mapmesh.js');
 const { T, PAD, SLOT } = await import(SRC + 'mapgen/common.js');
 const TS = SLOT - 2 * PAD;          // (a tile: 32 px)
 const { buildGeometry } = await import(SRC + 'mapgen/geometry.js');
@@ -156,7 +158,13 @@ export async function voxelizeMap(mapId, arrivals) {
   const foundation = mapId === 4 ? Math.min(...quads.map(q => Math.min(...q.p.map(v => v[1])))) : Infinity;
   if (mapId === 4) quads = passage(grid, quads, prepare);
   if (mapId === 12) reception(grid, quads, prepare);
+  if (mapId === 21) cottageInside(grid, quads, prepare);
   if (mapId === 66) wardCeiling(grid, quads, prepare);
+  if (mapId === 67) treatmentRooms(grid, quads, prepare);
+  const projectTiles = mapId === 68 && wallWalk(grid, quads, prepare) || mapId === 20 && cottage(grid, quads, prepare);
+  const projected = projectTiles ? (await render2D(grid, 1)).getContext('2d') : null;
+  if (mapId === 69) isolationWard(grid, quads, prepare);
+  if (mapId >= 66 && mapId <= 69) wardFittings(mapId, grid, quads, prepare);
   if (mapId === 2 || mapId === 5 || mapId === 6) quads = street(mapId, grid, quads, picture, prepare);
   // The blocked corner below the cart yard has a four-block gap on its east side.
   // Extend the masonry from the next row behind the existing north-facing trim.
@@ -356,7 +364,7 @@ export async function voxelizeMap(mapId, arrivals) {
     // its block: the one its centre is in, nudged to the front (a picture on a wall belongs to the air before it)
     const o = [Math.floor(q.c[0] + q.n[0] * 0.01), Math.floor(q.c[1] + q.n[1] * 0.01), Math.floor(q.c[2] + q.n[2] * 0.01)];
     free.push({ o, p: q.p.map(v => [v[0] - o[0], v[1] - o[1], v[2] - o[2]]), uv: q.uv, n: q.n, atlas: q.atlas, both: q.both, lampMask: q.lampMask,
-      lampGain: q.lampGain, lit: q.lit });
+      lampGain: q.lampGain, lit: q.lit, diffuser: q.diffuser, cell: q.cell });
   }
 
   const fillCore = (x, z, width, depth, bottom, top) => {
@@ -407,6 +415,20 @@ export async function voxelizeMap(mapId, arrivals) {
     return spriteIx.get(name);
   };
   const pix = [M.staticAtlas, M.animAtlas].map(A => A.canvas.getContext('2d').getImageData(0, 0, A.W, A.H));
+  const saveTile = (data, frames) => {
+    const hash = crypto.createHash('sha1').update(Buffer.from(data.buffer)).update(String(frames)).digest('hex').slice(0, 16);
+    const file = path.join(TILES, hash + '.png');
+    if (!fs.existsSync(file)) {
+      const c = createCanvas(TS, TS * frames);
+      const id = c.getContext('2d').createImageData(TS, TS * frames);
+      id.data.set(data);
+      c.getContext('2d').putImageData(id, 0, 0);
+      fs.writeFileSync(file, c.toBuffer('image/png'));
+      // (A1 animation: 0.5 s a frame like RPG Maker, as the VR mod plays it = 10 ticks)
+      if (frames > 1) fs.writeFileSync(file + '.mcmeta', JSON.stringify({ animation: { frametime: 10 } }));
+    }
+    return addSprite('t/' + hash, TS, TS);
+  };
   const tileOf = (atlas, slot, lampMask, crop, ward = false) => {
     const key = ward ? `ward/${slot}` : crop ? `lamp/${slot}/${crop}` : (lampMask ? 2 : atlas) * 1e7 + slot;
     if (slotSprite.has(key)) return slotSprite.get(key);
@@ -435,18 +457,7 @@ export async function voxelizeMap(mapId, arrivals) {
     if (lampMask) for (let i = 0; i < data.length; i += 4) {
       if (data[i] === 24 && data[i + 1] === 22 && data[i + 2] === 27 && data[i + 3] === 255) data.fill(0, i, i + 4);
     }
-    const hash = crypto.createHash('sha1').update(Buffer.from(data.buffer)).update(String(frames)).digest('hex').slice(0, 16);
-    const file = path.join(TILES, hash + '.png');
-    if (!fs.existsSync(file)) {
-      const c = createCanvas(TS, TS * frames);
-      const id = c.getContext('2d').createImageData(TS, TS * frames);
-      id.data.set(data);
-      c.getContext('2d').putImageData(id, 0, 0);
-      fs.writeFileSync(file, c.toBuffer('image/png'));
-      // (A1 animation: 0.5 s a frame like RPG Maker, as the VR mod plays it = 10 ticks)
-      if (frames > 1) fs.writeFileSync(file + '.mcmeta', JSON.stringify({ animation: { frametime: 10 } }));
-    }
-    const ix = addSprite('t/' + hash, TS, TS);
+    const ix = saveTile(data, frames);
     slotSprite.set(key, ix);
     return ix;
   };
@@ -475,11 +486,19 @@ export async function voxelizeMap(mapId, arrivals) {
   }
   for (const k of [0, 1]) fs.rmSync(`${base}_vox${k}.png`, { force: true });    // (version 1's whole atlases)
   for (const f of faces) {
-    const floor = (mapId === 12 || mapId === 66) && f.d === 1 ? grid.tile(f.x >> 1, f.z >> 1, 1) : 0;
+    const floor = (mapId === 12 || mapId === 66 || mapId === 67 || mapId === 69) && f.d === 1 ? grid.tile(f.x >> 1, f.z >> 1, 1) : 0;
     const ward = floor >= 4304 && floor < 4352;
     for (const l of f.layers) [l.sprite, l.uv] = toSprite(l.atlas, l.uv, false, 0, ward && !l.atlas && l === f.layers[0]);
   }
-  for (const f of free) [f.sprite, f.uv] = toSprite(f.atlas, f.uv, f.lampMask, f.lampGain);
+  for (const f of free) {
+    if (f.cell && projected) {
+      const [x,z] = f.cell;
+      const { data } = projected.getImageData(x*TS,z*TS,TS,TS);
+      if (mapId === 68) ceramic(data, TS);
+      if (mapId === 20) roofEdge(data, x, z, TS);
+      f.sprite = saveTile(data, 1);
+    } else [f.sprite, f.uv] = toSprite(f.atlas, f.uv, f.lampMask, f.lampGain);
+  }
   const w = new Writer();
   w.bytes(Buffer.from('BS2V')); w.i32(VOX_VERSION);
   w.i32(mapId); w.i32(grid.w); w.i32(grid.h); w.i32(sx); w.i32(sy); w.i32(sz); w.i32(y0);
@@ -504,7 +523,7 @@ export async function voxelizeMap(mapId, arrivals) {
   }
   w.i32(free.length);
   for (const f of free) {
-    w.i16(f.o[0]); w.i16(f.o[1]); w.i16(f.o[2]); w.u16(f.sprite); w.u8((f.both ? 1 : 0) | (f.lit ? 2 : 0));
+    w.i16(f.o[0]); w.i16(f.o[1]); w.i16(f.o[2]); w.u16(f.sprite); w.u8((f.both ? 1 : 0) | (f.lit ? 2 : 0) | (f.diffuser ? 4 : 0));
     for (let k = 0; k < 4; k++) { w.f32(f.p[k][0]); w.f32(f.p[k][1]); w.f32(f.p[k][2]); w.f32(f.uv[k][0]); w.f32(f.uv[k][1]); }
     w.f32(f.n[0]); w.f32(f.n[1]); w.f32(f.n[2]);
   }

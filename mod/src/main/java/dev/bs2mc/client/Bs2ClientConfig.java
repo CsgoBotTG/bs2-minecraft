@@ -24,6 +24,10 @@ public final class Bs2ClientConfig {
             .comment("Draw distant rooftop silhouettes outside Lutwidge streets.").define("distantRoofs", true);
     static final ModConfigSpec.BooleanValue TORCH_GLOW = BUILDER
             .comment("Warm glow on the Library wall behind the progress torches.").define("torchGlow", true);
+    static final ModConfigSpec.BooleanValue COTTAGE_WOODS = BUILDER
+            .comment("Draw the forest beyond the witch’s house and its ruins.").define("cottageWoods", true);
+    static final ModConfigSpec.BooleanValue WARD_LIGHT = BUILDER
+            .comment("Bake light and shade from the hospital ceiling fixtures.").define("wardLight", true);
     static final ModConfigSpec.BooleanValue PARK_MIST = BUILDER
             .comment("Add depth haze in the park. Story effects remain active.").define("parkMist", true);
 

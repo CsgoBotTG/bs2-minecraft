@@ -74,3 +74,63 @@ export function wardCeiling(grid, quads, prepare) {
     }
   }
 }
+
+// Map 67 packs separate rooms at three floor heights into one strip. The
+// switch room and its neighbour are above the other wards. The sunken end
+// of the long room at x=148 shares a roof with its upper landing.
+export function treatmentRooms(grid, quads, prepare) {
+  if (grid.w !== 225 || grid.h !== 25 || grid.tile(53,8,1) !== 4324) return;
+  const wall = (x,y,z) => quads.find(q => q.solid && q.atlas === 0 && q.c[0] === x && q.c[1] === y && q.c[2] === z);
+  const plaster = wall(107,3,16), skirting = wall(98,1,21);
+  if (!plaster || !skirting) return;
+  const [u,v] = skirting.uv[0];
+  const wood = [[u+2,v+23],[u+2,v+30],[u+30,v+30],[u+30,v+23]];
+  const face = (p,n,uv = wood) => quads.push(prepare({ p,n,uv,atlas:0,solid:false,both:false,detail:true,decal:true }));
+  const underside = (l,r,a,b,h,uv) => face([[l,h,b],[l,h,a],[r,h,a],[r,h,b]], [0,-1,0], uv);
+
+  // The VR mass behind the six screen tiles otherwise looks like a plaster wall.
+  // Mirror the same cloth on the reverse and wrap the exposed end in its metal trim.
+  if (grid.tile(49,14,2) === 355 && grid.tile(54,14,2) === 356) {
+    for (let x=99; x<=109; x+=2) for (const y of [1,3]) {
+      const front=wall(x,y,30), back=wall(x,y,28);
+      if (front && back && front.n[2] === 1 && back.n[2] === -1) {
+        back.uv = [...front.uv].reverse();
+        if (x === 109) {
+          const end=wall(110,y,29);
+          const [a,b]=front.uv[0];
+          if (end) end.uv=[[a+22,b],[a+22,b+32],[a+31,b+32],[a+31,b]];
+        }
+      }
+    }
+  }
+
+  // Cross beams divide the beds, the privacy screen and the entrance into bays.
+  // Tile columns inclusive, followed by the rows at which each beam starts.
+  const bays = [
+    [9,14,18], [26,34,19], [49,57,9,14,19], [74,83,18], [97,108,13,18],
+    [142,151,12,16], [178,185,18], [196,205,8], [208,217,8],
+  ];
+  for (const q of quads.filter(q => q.solid && q.n[1] === 1)) {
+    const [x,y,z] = q.c;
+    const i = (x-1)/2, j = (z-1)/2;
+    const raised = (i >= 26 && i <= 34 && j >= 16 && (j < 22 || i === 29))
+      || (i >= 49 && i <= 57 && j >= 8 && (j < 22 || i === 53));
+    const h = raised ? 6 : 0;
+    if (y >= h) continue;
+    const l=x-1, r=x+1, a=z-1, b=z+1;
+    underside(l,r,a,b,h,plaster.uv);
+    if (bays.some(row => i >= row[0] && i <= row[1] && row.includes(j,2))) {
+      const bottom = h-0.32;
+      underside(l,r,a,a+0.4,bottom);
+      face([[l,h,a+0.4],[l,bottom,a+0.4],[r,bottom,a+0.4],[r,h,a+0.4]], [0,0,1]);
+      face([[r,h,a],[r,bottom,a],[l,bottom,a],[l,h,a]], [0,0,-1]);
+    }
+    // A continuous cornice down both sides of the switch room, just below the beams.
+    if ((i === 49 || i === 57) && j >= 8 && j < 22) {
+      const s = i === 49 ? 1 : -1;
+      const edge = x-s*0.68;
+      underside(Math.min(edge,x-s),Math.max(edge,x-s),a,b,h-0.48);
+      face([[edge,h,z+s],[edge,h-0.48,z+s],[edge,h-0.48,z-s],[edge,h,z-s]], [s,0,0]);
+    }
+  }
+}

@@ -242,7 +242,8 @@ public final class TileModel implements DynamicBlockStateModel {
                 for (int i = 0; i < 4; i++)
                     vs[i] = new Vector3f(c[i][0] + d.getStepX() * lift, c[i][1] + d.getStepY() * lift, c[i][2] + d.getStepZ() * lift);
                 var tint = cached.ground != null && d == Direction.UP && l == 0
-                        ? cached.ground.surface(f.x(), f.y(), f.z()) : BakedColors.DEFAULT;
+                        ? cached.ground.surface(f.x(), f.y(), f.z())
+                        : cached.ward != null ? cached.ward.surface(f.x(), f.z(), vs, false) : BakedColors.DEFAULT;
                 list.add(pixelQuad(vs, layer.uv(), s, v.spriteSize[layer.sprite()], d, false, tint,
                         v.mapId == 101 ? LibraryLight.landing(f) : 0));
             }
@@ -260,9 +261,11 @@ public final class TileModel implements DynamicBlockStateModel {
             for (int i = 0; i < 4; i++) vs[i] = new Vector3f(q.pos()[i * 3], q.pos()[i * 3 + 1], q.pos()[i * 3 + 2]);
             float[] n = q.normal();
             Direction d = Direction.getApproximateNearest(n[0], n[1], n[2]);
-            inside.add(pixelQuad(vs, q.uv(), s, v.spriteSize[q.sprite()], d, false, BakedColors.DEFAULT,
-                    q.lit() ? 14 : v.mapId == 101 && LibraryLight.flight(q) ? 9 : 0));
-            if (q.bothSides()) inside.add(pixelQuad(vs, q.uv(), s, v.spriteSize[q.sprite()], d.getOpposite(), true, BakedColors.DEFAULT, 0));
+            var shade = cached.ward != null && !q.diffuser() ? cached.ward.surface(q.x(), q.z(), vs, false) : BakedColors.DEFAULT;
+            inside.add(pixelQuad(vs, q.uv(), s, v.spriteSize[q.sprite()], d, false, shade,
+                    q.lit() || q.diffuser() && cached.ward != null ? 14 : v.mapId == 101 && LibraryLight.flight(q) ? 9 : 0));
+            if (q.bothSides()) inside.add(pixelQuad(vs, q.uv(), s, v.spriteSize[q.sprite()], d.getOpposite(), true,
+                    cached.ward != null ? cached.ward.surface(q.x(), q.z(), vs, true) : BakedColors.DEFAULT, 0));
         }
         if (quads.isEmpty() && inside.isEmpty()) return null;
         return new Part(quads, inside, fallback);
