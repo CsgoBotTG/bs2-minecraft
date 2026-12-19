@@ -156,6 +156,31 @@ class OpeningEventsTest {
         }
     }
 
+    @Test void waitingForTheSoldierNeverHidesTheDoorAsAnEnemy() {
+        var scene = new Scene();
+        EventMotion.forget(1);
+        var door = StoryData.event(1, 6);
+        scene.state.setSelf(1, 6, "B", true);
+        var page = scene.state.page(1, door);
+        assertSame(door.pages().get(2), page);
+        var event = new Interpreter(scene, 1, 6, page.list());
+        int visible = 0;
+        for (int i = 0; i < 150 && event.running(); i++) {
+            event.tick();
+            if (event.awaiting()) event.answer(0);
+            EventMotion.tick(1, scene.state, List.of());
+            int[] soldier = EventMotion.cell(1, 8);
+            if (soldier != null && soldier[1] > 45 && !scene.state.sw(27)) {
+                assertFalse(event.fighting(), "map events would hide 1/e6 during 205");
+                assertEquals("!Door3", scene.state.page(1, door).characterName());
+                visible++;
+            }
+        }
+        assertTrue(visible > 10);
+        assertTrue(scene.state.sw(27));
+        assertFalse(event.running());
+    }
+
     /** Real pages and forced event routes. Stand in for the player's movement and the fight result. */
     private static final class Scene implements Interpreter.Host {
         final StoryState state;

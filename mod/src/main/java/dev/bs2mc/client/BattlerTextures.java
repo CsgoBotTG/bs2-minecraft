@@ -50,21 +50,114 @@ public final class BattlerTextures {
         }
     }
 
-    record Trim(float top, float bottom) {}
-    private static final Trim FULL = new Trim(0, 1);
+    /** UV bounds and any artwork above the actor's normal standing height. */
+    record Trim(float top, float bottom, float rise) {}
+    private static final Trim FULL = new Trim(0, 1, 1);
+    private static final Map<Identifier, Identifier> REVERSE = new HashMap<>();
+
+    static Identifier reverse(Identifier front) { return REVERSE.get(front); }
+
+    private static final Map<Identifier, Float> PIVOTS = new HashMap<>();
     private static final Map<Identifier, Trim> TRIM = new HashMap<>();
 
     static Trim trim(Identifier id) { return TRIM.getOrDefault(id, FULL); }
 
-    private static Trim measure(NativeImage img) {
-        int h = img.getHeight(), top = h, end = 0;
-        for (int y = 0; y < h; y++) for (int x = 0; x < img.getWidth(); x++) {
-            if ((img.getPixel(x, y) >>> 24) <= 40) continue;
-            top = Math.min(top, y);
-            end = y + 1;
-            break;
+    static float pivot(Identifier id) { return PIVOTS.getOrDefault(id, 0.5F); }
+
+    // The spear extends far beyond the rat's feet. Use opaque boot pixels at the base of
+    // these upright paintings so turning around does not move the body across its hitbox.
+    static float pivot(String name, int w, int[] rgba) {
+        int h = rgba.length / w;
+        if (!((w == 125 && h == 200 && (name.equals("10") || name.equals("11")))
+                || w == 187 && h == 195 && name.equals("15"))) return 0.5F;
+        int left = w, right = -1;
+        for (int y = h - 10; y < h; y++) for (int x = 0; x < w; x++) {
+            if ((rgba[x + y * w] >>> 24) < 160) continue;
+            left = Math.min(left, x);
+            right = Math.max(right, x);
         }
-        return end > top ? new Trim((float) top / h, (float) end / h) : FULL;
+        return right < left ? 0.5F : (left + right + 1) / (2F * w);
+    }
+
+    @FunctionalInterface
+    interface RimWriter { void set(int x, int y, int rgb); }
+
+    // Detached floor shadows on the original flat battle screen would stand upright in the world.
+    private record Shadow(int width, int height, int row, int alphaHash, boolean airborne) {}
+
+    /** Remove only verified shadow islands. For flying enemies keep the old distance to the floor. */
+    private static int clearShadow(String name, int width, int[] pixels, RimWriter output) {
+        Shadow shadow = switch (name) {
+            case "9" -> new Shadow(168, 190, 164, 0x4C23256E, false);
+            case "93" -> new Shadow(191, 260, 241, 0x75BF7532, false);
+            case "97-1" -> new Shadow(79, 150, 133, 0x8B92B15A, false);
+            case "101" -> new Shadow(111, 191, 176, 0x8C356167, false);
+            case "148" -> new Shadow(150, 150, 135, 0xE29D525E, false);
+            case "12" -> new Shadow(206, 241, 221, 0x42798A8A, true);
+            case "52" -> new Shadow(172, 213, 187, 0x98C9D896, true);
+            case "117" -> new Shadow(152, 240, 210, 0xF8C69C4F, true);
+            case "123-4" -> new Shadow(161, 217, 197, 0xFEFFE7FB, true);
+            case "170" -> new Shadow(201, 238, 212, 0x2A6E20FE, true);
+            case "BOSS13" -> new Shadow(169, 233, 206, 0x62758AE2, true);
+            case "ブラックウェル" -> new Shadow(196, 280, 243, 0xA9A4235F, true);
+            case "シビメット ", "シビメット２ " -> new Shadow(349, 288, 274, 0xBFFEF147, true);
+            default -> null;
+        };
+        if (shadow == null || width != shadow.width || pixels.length != width * shadow.height) return 0;
+        // Include the empty separator row. A different silhouette in a replacement PNG stays intact.
+        int start = shadow.row * width, hash = 1;
+        for (int i = start - width; i < pixels.length; i++) hash = 31 * hash + (pixels[i] >>> 24);
+        if (hash != shadow.alphaHash) return 0;
+        int end = 0;
+        for (int i = start; i < pixels.length; i++) {
+            int alpha = pixels[i] >>> 24;
+            if (alpha == 0) continue;
+            if (alpha >= 26) end = i / width + 1;
+            pixels[i] = 0;
+            output.set(i % width, i / width, 0);
+        }
+        return shadow.airborne ? end : 0;
+    }
+
+    /** Only the battle paintings use linear sampling. Leave the pixel-art sheets untouched. */
+    static Trim prepare(String name, int width, int[] pixels, RimWriter rim) {
+        int flightEnd = clearShadow(name, width, pixels, rim);
+        int height = pixels.length / width, top = height, end = 0;
+        for (int y = 0; y < height; y++) for (int x = 0; x < width; x++) {
+            int pixel = pixels[y * width + x];
+            int alpha = pixel >>> 24;
+            if (alpha >= 26) { // entityTranslucent discards samples below 0.1
+                top = Math.min(top, y);
+                end = y + 1;
+            } else if (alpha == 0) {
+                int rgb = edgeColour(pixels, width, height, x, y);
+                if (rgb >= 0 && rgb != pixel) rim.set(x, y, rgb);
+            }
+        }
+        if (end <= top) return FULL;
+        // Include the full linear filter footprint at both ends of the visible rows.
+        top = Math.max(0, top - 1);
+        end = Math.min(height, Math.max(end, flightEnd) + 1);
+        // Paintings 10 and 11 share hat and foot rows (24..198). Only the umbrella rises above.
+        float rise = name.equals("11") && width == 125 && height == 200 && top == 1 && end == 200
+                ? (end - top) / 177F : 1F;
+        return new Trim((float) top / height, (float) end / height, rise);
+    }
+
+    // Bilinear interpolation otherwise pulls black or white from invisible PNG texels into the edge.
+    // Fill only their RGB. Weight by alpha so faint shadows do not dominate opaque neighbours.
+    private static int edgeColour(int[] pixels, int width, int height, int x, int y) {
+        int weight = 0, hi = 0, mid = 0, lo = 0;
+        for (int row = Math.max(0, y - 1); row <= Math.min(height - 1, y + 1); row++) {
+            for (int col = Math.max(0, x - 1); col <= Math.min(width - 1, x + 1); col++) {
+                int pixel = pixels[row * width + col], a = pixel >>> 24;
+                weight += a;
+                hi += a * ((pixel >>> 16) & 255);
+                mid += a * ((pixel >>> 8) & 255);
+                lo += a * (pixel & 255);
+            }
+        }
+        return weight == 0 ? -1 : (hi / weight << 16) | (mid / weight << 8) | (lo / weight);
     }
 
     private static final Map<Identifier, CharInfo> CHAR_INFO = new HashMap<>();
@@ -132,6 +225,11 @@ public final class BattlerTextures {
         return LOADED.computeIfAbsent("face:" + name, key -> load("Graphics/Faces", "face/", name, 0));
     }
 
+    /** A frustum check must not load off-screen images. */
+    static int[] characterSizeIfLoaded(String name) {
+        return SIZES.get(LOADED.get("char:" + name));
+    }
+
     /** A character sheet (Graphics/Characters: people, monsters, doors, things) - pixel art, drawn sharp. */
     public static Identifier character(String name) {
         if (name.isEmpty()) return MissingTextureAtlasSprite.getLocation();
@@ -171,7 +269,20 @@ public final class BattlerTextures {
                         image.setPixel(x, y, Pictures.rotateHue(image.getPixel(x, y), hue));
             }
             Identifier id = Identifier.fromNamespaceAndPath(Bs2Mc.MODID, prefix + safe(battler) + "_" + hue);
-            if (prefix.equals("battler/")) TRIM.put(id, measure(image));
+            if (prefix.equals("battler/")) {
+                var pixels = image.getPixelsABGR();
+                PIVOTS.put(id, pivot(battler, image.getWidth(), pixels));
+                TRIM.put(id, prepare(battler, image.getWidth(), pixels, image::setPixelABGR));
+                if (PatrolBack.supported(battler, image.getWidth(), image.getHeight(), hue)
+                        && PatrolBack.matches(battler, image::getPixel)) {
+                    var reverse = new NativeImage(image.getWidth(), image.getHeight(), false);
+                    for (int y = 0; y < image.getHeight(); y++) for (int x = 0; x < image.getWidth(); x++)
+                        reverse.setPixel(x, y, PatrolBack.shade(battler, x, y, image.getPixel(x, y)));
+                    var back = id.withSuffix("_back");
+                    Minecraft.getInstance().getTextureManager().register(back, new SmoothTexture("bs2mc back " + battler, reverse));
+                    REVERSE.put(id, back);
+                }
+            }
             SIZES.put(id, new int[] {image.getWidth(), image.getHeight()});
             if (prefix.equals("character/")) CHAR_INFO.put(id, readChars(image, battler));
             if (prefix.equals("character/")) Minecraft.getInstance().getTextureManager().register(id, new DynamicTexture(() -> "bs2mc character " + battler, image));
@@ -198,6 +309,9 @@ public final class BattlerTextures {
         LOADED.clear();
         CHAR_INFO.clear();
         TRIM.clear();
+        PIVOTS.clear();
+        REVERSE.values().forEach(textures::release);
+        REVERSE.clear();
         SIZES.clear();
     }
 

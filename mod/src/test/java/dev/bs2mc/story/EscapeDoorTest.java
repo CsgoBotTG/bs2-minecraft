@@ -16,6 +16,19 @@ class EscapeDoorTest {
         Assumptions.assumeTrue(Files.isDirectory(Path.of(System.getProperty("bs2mc.gameDir", ""), "Data")));
     }
 
+    @Test void onlyVerifiedStreetExitsAndSewerDropsCanEndOrdinaryPursuits() {
+        assertEquals(new EscapeDoor.RegionExit(203, 56, 23, 1), EscapeDoor.regionExit(5, 5, 44, 39));
+        assertEquals(new EscapeDoor.RegionExit(204, 2, 31, 63), EscapeDoor.regionExit(5, 4, 45, 0));
+        assertEquals(new EscapeDoor.RegionExit(205, 58, 78, 27), EscapeDoor.regionExit(5, 3, 0, 55));
+        assertEquals(new EscapeDoor.RegionExit(206, 4, 6, 1), EscapeDoor.regionExit(5, 2, 70, 71));
+        assertEquals(new EscapeDoor.RegionExit(207, 2, 58, 63), EscapeDoor.regionExit(5, 1, 68, 0));
+        assertEquals(new EscapeDoor.RegionExit(78, 56, 23, 20), EscapeDoor.regionExit(56, 7, 23, 9));
+        assertEquals(new EscapeDoor.RegionExit(79, 56, 23, 94), EscapeDoor.regionExit(56, 8, 23, 73));
+        assertNull(EscapeDoor.regionExit(56, 8, 23, 72));
+        assertNull(EscapeDoor.regionExit(56, 9, 10, 26));
+        assertNull(EscapeDoor.regionExit(97, 10, 15, 13));
+    }
+
     @Test void onlyActiveWardPatrolsCanUseTheRevealedDoorWithoutEnablingAnOpeningStrike() {
         var story = new StoryState();
         assertNull(story.page(66,StoryData.event(66,25)));

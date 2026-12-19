@@ -45,6 +45,7 @@
   "message.bs2mc.boss_phase": "%s в ярости — новая фаза!",
   "command.bs2mc.no_map": "Не удалось загрузить карту %s. Проверь mapsDir и выгрузи карту через tools/voxelize-map.mjs.",
   "command.bs2mc.newgame_confirm": "В этом мире есть прогресс. Для продолжения загрузи сохранение. Для чистого старта создай новый мир. /bs2 newgame confirm сбросит общий сюжет и сумку, герои сохранятся.",
+  "command.bs2mc.enter_battle": "На карте %s ещё идёт бой. Заверши бой или уйди через выход перед сменой карты командой /bs2 enter.",
   "command.bs2mc.newgame_busy": "Идёт событие или бой. Заверши его перед повторным запуском.",
   "command.bs2mc.newgame_system": "Не удалось прочитать точку старта из System.rvdata2. Проверь gameDir.",
   "command.bs2mc.newgame_failed": "Запуск не удался. Сюжет и сумка сохранены. %s",

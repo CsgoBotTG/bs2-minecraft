@@ -116,6 +116,31 @@ final class EscapeDoor {
         return i == list.size() - 1 ? dest : 0;
     }
 
+    record RegionExit(int common, int map, int x, int y) {}
+
+    /** Lutwidge street boundaries and the two one-way sewer drops. Never treat arbitrary RCEs as exits. */
+    static RegionExit regionExit(int map, int region, int x, int y) {
+        if (map != 5 && map != 56) return null;
+        int[] call = StoryData.regionCalls(map).get(region);
+        if (call == null || call[1] != 0 || StoryData.region(map, x, y) != region) return null;
+        int id = call[0];
+        var common = StoryData.common(id);
+        if (common == null || common.trigger() != 0) return null;
+        var list = common.list();
+        if (map == 56) {
+            int drop = region == 7 && id == 78 ? 11 : region == 8 && id == 79 ? 21 : 0;
+            if (drop == 0 || list.size() < 2 || list.get(1).code() != 111
+                    || !list.get(1).params().equals(List.of(0, 23, 0)) || !PlaytestFall.matches(list, 1)) return null;
+            return new RegionExit(id, map, x, y + drop);
+        }
+        if (id < 203 || id > 207 || list.size() != 4 || list.getFirst().code() != 250
+                || list.get(2).code() != 117 || list.get(2).i(0) != 6 || list.getLast().code() != 0
+                || list.stream().anyMatch(c -> c.indent() != 0)) return null;
+        var move = list.get(1);
+        int dest = target(move);
+        return dest == 0 || dest == map ? null : new RegionExit(id, dest, move.i(2), move.i(3));
+    }
+
     private static int target(StoryData.Cmd c) {
         return c.code() == 201 && c.params().size() == 6 && c.i(0) == 0 && c.i(1) > 0
                 && c.i(2) >= 0 && c.i(3) >= 0 ? c.i(1) : 0;

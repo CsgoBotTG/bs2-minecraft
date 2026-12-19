@@ -24,7 +24,7 @@ import net.minecraft.world.phys.Vec3;
  * monster, a turn to someone talking. The party moves together - every player on the map by the same cells, each from
  * where they stand - at the game's speed; a step blocked by the map waits (unless the route may skip it), and after
  * {@link EventMotion#BLOCKED_TICKS} goes through, as an event's does. A door's step before transfer only moves
- * players who can walk safely into the opening. Turns turn everyone.
+ * players who can walk safely into the opening. The sewer jump only takes players on its launch strip.
  */
 public final class PlayerRoute {
     private PlayerRoute() {}
@@ -32,7 +32,7 @@ public final class PlayerRoute {
     private static List<Object> route;
     private static StoryData.Event door;
     private static int ip, waitTicks, speed = 4, blocked, mapId;
-    private static boolean repeat, skippable, through, directionFix;
+    private static boolean repeat, skippable, through, directionFix, sewer;
     /** A step under way: its cells, how far along (0-1), each player's start. */
     private static int dx, dy;
     private static double along = 1, stepLen, jumpH;
@@ -42,6 +42,7 @@ public final class PlayerRoute {
     public static BooleanSupplier start(MinecraftServer server, int onMap, RObject r, int eventId) {
         route = r.list("list");
         door = transferDoor(onMap, eventId, r);
+        sewer = onMap == 56 && r == sewerJump();
         repeat = r.b("repeat");
         skippable = r.b("skippable");
         ip = 0;
@@ -50,7 +51,11 @@ public final class PlayerRoute {
         along = 1;
         if (mapId != onMap) directionFix = false;
         mapId = onMap;
-        return () -> route == null && along >= 1;
+        return () -> !active();
+    }
+
+    static boolean active() {
+        return route != null || along < 1;
     }
 
     public static void reset() {
@@ -58,13 +63,13 @@ public final class PlayerRoute {
         door = null;
         along = 1;
         speed = 4;
-        through = directionFix = false;
+        through = directionFix = sewer = false;
         FROM.clear();
     }
 
     /** Every server tick: the step goes on, or the route's next command. */
     public static void tick(MinecraftServer server) {
-        if (route == null && along >= 1) return;
+        if (!active()) return;
         ServerLevel level = server.getLevel(MapWorld.WONDERLAND);
         MapLayout m = level == null ? null : layout(level);
         if (m == null) { route = null; along = 1; return; }
@@ -75,9 +80,12 @@ public final class PlayerRoute {
                 Vec3 from = FROM.get(p.getUUID());
                 if (from == null) continue;
                 double x = from.x + dx * MapLayout.BLOCKS * along, z = from.z + dy * MapLayout.BLOCKS * along;
-                int top = m.top(m.cellX((int) Math.floor(x)), m.cellY((int) Math.floor(z)));
-                double y = top == MapLayout.NO_TOP ? p.getY() : top + 1.0;
-                if (jumpH > 0) y += Math.sin(Math.PI * along) * jumpH;
+                double y;
+                if (jumpH > 0) y = jumpY(m, from, dx, dy, along, jumpH);
+                else {
+                    int top = m.top(m.cellX((int) Math.floor(x)), m.cellY((int) Math.floor(z)));
+                    y = top == MapLayout.NO_TOP ? p.getY() : top + 1.0;
+                }
                 if (door != null && !level.noCollision(p, p.getDimensions(Pose.STANDING).makeBoundingBox(x, y, z))) {
                     FROM.remove(p.getUUID());  // The opening closed during the step.
                     continue;
@@ -118,8 +126,12 @@ public final class PlayerRoute {
             case 13 -> { ok = step(m, party, -dxOf(dir), -dyOf(dir), 0, force); }
             case 14 -> {                                    // a jump by (dx, dy): over whatever is between
                 int jx = num(p, 0), jy = num(p, 1);
-                begin(party, jx, jy, Math.max(1.0, Math.hypot(jx, jy)), 1.2 + 0.4 * Math.hypot(jx, jy));
-                if (jx != 0 || jy != 0) turn(party, Math.abs(jx) > Math.abs(jy) ? (jx > 0 ? 6 : 4) : (jy > 0 ? 2 : 8));
+                var jumpers = sewer ? party.stream().filter(player -> sewerTakeoff(m,
+                        m.cellX(player.getBlockX()), m.cellY(player.getBlockZ()))).toList() : party;
+                if (jumpers.isEmpty()) break;
+                double distance = Math.hypot(jx, jy);
+                begin(jumpers, jx, jy, Math.max(1.0, distance), 1.2 + 0.4 * distance);
+                if (jx != 0 || jy != 0) turn(jumpers, Math.abs(jx) > Math.abs(jy) ? (jx > 0 ? 6 : 4) : (jy > 0 ? 2 : 8));
             }
             case 15 -> waitTicks = Math.max(1, (num(p, 0) + 2) / 3);
             case 16 -> turn(party, 2);
@@ -139,6 +151,48 @@ public final class PlayerRoute {
         }
         if (ok || skippable) { ip++; blocked = 0; }
         else { waitTicks = 1; blocked++; }
+    }
+
+    // Sample the arc from the takeoff, never from the last tick's already elevated feet or a stair below.
+    static double jumpY(MapLayout m, Vec3 from, int sx, int sy, double progress, double height) {
+        int top = m.top(m.cellX((int) Math.floor(from.x)) + sx, m.cellY((int) Math.floor(from.z)) + sy);
+        double landing = top == MapLayout.NO_TOP ? from.y : top + 1.0;
+        if (progress >= 1) return landing;
+        return from.y + (landing - from.y) * progress + Math.sin(Math.PI * progress) * height;
+    }
+
+    static boolean sewerTakeoff(MapLayout m, int x, int y) {
+        return m.mapId() == 56 && StoryData.region(56, x, y) == 9 && m.top(x, y + 4) != MapLayout.NO_TOP;
+    }
+
+    /** Only this sound and jump can run alongside a pursuit without the foreground interpreter. */
+    static RObject sewerJump() {
+        var ce = StoryData.common(211);
+        return ce == null || ce.trigger() != 0 ? null : sewerJump(ce.list());
+    }
+
+    static RObject sewerJump(List<StoryData.Cmd> list) {
+        if (list.size() != 6 || list.stream().anyMatch(c -> c.indent() != 0)
+                || list.get(0).code() != 250 || list.get(0).params().size() != 1
+                || !(list.get(0).params().getFirst() instanceof RObject se) || !se.s("name").equals("Bow2")
+                || se.i("volume") != 80 || se.i("pitch") != 100 || list.get(5).code() != 0) return null;
+        var move = list.get(1);
+        if (move.code() != 205 || move.i(0) != -1 || move.params().size() != 2
+                || !(move.params().get(1) instanceof RObject r) || !r.b("wait") || r.b("repeat") || r.b("skippable"))
+            return null;
+        var steps = r.list("list");
+        int[] codes = {37, 14, 38, 0};
+        if (steps.size() != codes.length) return null;
+        for (int i = 0; i < codes.length; i++) {
+            var params = i == 1 ? List.of(0, 4) : List.of();
+            if (!(steps.get(i) instanceof RObject cmd) || cmd.i("code") != codes[i]
+                    || !cmd.list("parameters").equals(params)) return null;
+            if (i == 3) break;
+            var line = list.get(2 + i);
+            if (line.code() != 505 || line.params().size() != 1 || !(line.params().getFirst() instanceof RObject copy)
+                    || copy.i("code") != codes[i] || !copy.list("parameters").equals(params)) return null;
+        }
+        return r;
     }
 
     /** A forward step followed by 201 in the same branch (1/e6, e31, e85, 51/e33). Match the actual route

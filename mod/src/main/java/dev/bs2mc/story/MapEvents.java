@@ -4,6 +4,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.bs2mc.Bs2Mc;
+import dev.bs2mc.combat.PlayerCombat;
 import dev.bs2mc.diagnostics.PerformanceLog;
 import dev.bs2mc.entity.MapEventEntity;
 import dev.bs2mc.map.MapBuilder;
@@ -14,6 +15,9 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -49,6 +53,7 @@ public final class MapEvents {
         for (MapEventEntity e : LIVE.values()) if (!e.isRemoved()) e.discard();     // (a new game: set up again)
         LIVE.clear();
         LIGHTS.clear();
+        SYMBOL_EVENTS.clear();
         NOTICED.clear();
         blockedBy = null;
         blockedSymbols.clear();
@@ -68,7 +73,10 @@ public final class MapEvents {
             for (MapLayout m : built) if (m.covers(p.getBlockX(), p.getBlockZ())) maps.add(m.mapId());
         StoryState state = StoryState.get(server);
         // maps the party left: their events go back to their places (as the game sets a map up again)
-        for (int old : partyMaps) if (!maps.contains(old)) EventMotion.forget(old);
+        for (int old : partyMaps) if (!maps.contains(old)) {
+            EventMotion.forget(old);
+            NOTICED.keySet().removeIf(key -> (int) (key >> 32) == old);
+        }
         partyMaps = maps;
         for (int mapId : maps) {
             MapLayout m = byId.get(mapId);
@@ -78,7 +86,6 @@ public final class MapEvents {
             EventMotion.tick(mapId, state, cells);
             for (int[] t : EventMotion.TOUCHED) StoryRunner.touchedBy(level, m, t[1], t[2], t[3]);
             EventMotion.TOUCHED.clear();
-            if (server.getTickCount() % 4 == 0) symbols(level, m, state);
             for (Place pl : places(mapId)) {
                 StoryData.Event e = StoryData.event(mapId, pl.id());
                 if (e == null) continue;
@@ -130,7 +137,10 @@ public final class MapEvents {
                 else if (!hidden && !body && mode == MapEventEntity.BILLBOARD)
                     scale *= dev.bs2mc.entity.SpriteScale.fieldScale(sheet, index);
                 ent.place(body ? MapEventEntity.LYING : mode, scale);
-                ent.patrol(!hidden && PatrolGroup.strikeable(mapId, e.id(), page));
+                boolean strikeable = !hidden && PatrolGroup.strikeable(mapId, e.id(), page);
+                ent.patrol(strikeable);
+                ent.patrolArt(!hidden && !body && !flying && mode == MapEventEntity.BILLBOARD && st.graphic == null
+                        ? patrolArt(page, strikeable) : 0);
                 light(level, key, ent, !hidden && emitsLight(sheet, index, st.dir));
                 if (hidden) ent.show("", 0, 2, 1, false);
                 else {
@@ -149,7 +159,31 @@ public final class MapEvents {
                                     && page.list().stream().anyMatch(c -> c.code() == 101));
                 }
             }
+            // A dodge takes just four ticks. Sample the current positions on every one of them.
+            symbols(level, m, state);
         }
+    }
+
+    // Use the first visible member of a known encounter. Do not roll a troop, reveal a hidden
+    // reinforcement, change a disguised event, or decide the outcome of a conditional page.
+    static int patrolArt(StoryData.Page page, boolean strikeable) {
+        if (page == null || page.characterName().isEmpty() || page.characterName().startsWith("!")
+                || !strikeable && !(EscapeDoor.ordinary(page) && Symbols.symbolId(page) >= 0)) return 0;
+        int art = 0;
+        for (var c : page.list()) {
+            if (c.code() != 301) continue;
+            if (c.i(0) != 0) return 0;
+            var troop = StoryData.troop(c.i(1));
+            if (troop == null || troop.ownMusic()) return 0;
+            int first = 0;
+            for (var member : troop.members()) if (!member.hidden()) {
+                first = member.enemyId();
+                break;
+            }
+            if (first == 0 || art != 0 && first != art) return 0;
+            art = first;
+        }
+        return art;
     }
 
     // 117/e59 sits in the solid wall at (11,59). Its picture faces the one-cell lane
@@ -166,8 +200,22 @@ public final class MapEvents {
     static boolean blocksPassage(int mapId, StoryData.Page page, boolean through, String sheet, int index) {
         if (page == null || through || sheet.isEmpty() || page.priority() != 1) return false;
         if (page.trigger() != 0) return MapBuilder.dungeonGate(mapId, page);
+        // 5/e120 sits in the only gap between two scaffolds. Its sparkle is a pickup,
+        // not a character-sized wall. Keep action priority and all pickup commands.
+        if (mapId == 5 && sheet.equals("!Flame") && index == 6 && sheet.equals(page.characterName())
+                && index == page.characterIndex() && loosePickup(page)) return false;
         // A route can replace the page graphic. Blood and messages remain walkable even at character priority.
         return !sheet.equals("死体・血・サイン") || index == 0;
+    }
+
+    private static boolean loosePickup(StoryData.Page page) {
+        var list = page.list();
+        if (list.size() != 3 || list.get(2).code() != 0) return false;
+        var flag = list.get(0).code() == 123 ? list.get(0) : list.get(1);
+        var give = list.get(0).code() == 123 ? list.get(1) : list.get(0);
+        return flag.code() == 123 && "A".equals(flag.s(0)) && flag.i(1) == 0
+                && give.code() >= 126 && give.code() <= 128 && give.i(0) > 0
+                && give.i(1) == 0 && give.i(2) == 0 && give.i(3) > 0;
     }
 
     // Only the surveyed static drawings. Feeding scenes and the falling actor keep their own poses.
@@ -272,13 +320,69 @@ public final class MapEvents {
         if (ent != null && !ent.isRemoved()) ent.balloon(id);
     }
 
-    /** A roaming monster that noticed a player: who, and the ticks left before its fight begins. */
-    private record Notice(java.util.UUID player, int left) {}
+    /** One patrol's alert. No movement behind cover goes into the search point. */
+    record Notice(java.util.UUID player, long readyAt, Vec3 lastSeen) {
+        Notice track(Vec3 feet, boolean visible) {
+            return visible ? new Notice(player, readyAt, feet) : this;
+        }
 
+        Vec3 forBattle(java.util.UUID owner, long now) {
+            // A joining patrol starts immediately, the first one on the next interpreter tick.
+            return player.equals(owner) && now >= readyAt && now <= readyAt + 1 ? lastSeen : null;
+        }
+    }
+
+    private static final Map<Integer, List<StoryData.Event>> SYMBOL_EVENTS = new HashMap<>();
     private static final Map<Long, Notice> NOTICED = new HashMap<>();
     // Diagnostics only. One sample per visible contender per encounter, never a new notice.
     private static BattleCheckpoint blockedBy;
     private static final Set<Long> blockedSymbols = new HashSet<>();
+
+    // Only the candidate list is stable. The active page can change on any tick.
+    private static List<StoryData.Event> symbolEvents(int map) {
+        return SYMBOL_EVENTS.computeIfAbsent(map, id -> {
+            List<StoryData.Event> events = new ArrayList<>();
+            for (Place place : places(id)) {
+                var e = StoryData.event(id, place.id());
+                if (e != null && e.pages().stream().anyMatch(p -> Symbols.symbolId(p) >= 0)) events.add(e);
+            }
+            return events;
+        });
+    }
+
+    static int noticeRange(Symbols.Setting set, boolean sprint, boolean dodge, boolean sneakingBehind) {
+        if (sprint || dodge) return set.dashRange();
+        // A quiet approach leaves a melee window until contact.
+        return sneakingBehind ? 0 : set.range();
+    }
+
+    private static boolean sees(ServerLevel level, MapEventEntity ent, Vec3 eye) {
+        Vec3 from = ent.position().add(0, 1.2, 0);
+        if (level.clip(new ClipContext(from, eye, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, ent))
+                .getType() != HitResult.Type.MISS) return false;
+        // Closed doors are event planes and do not participate in the block ray.
+        return level.getEntitiesOfClass(MapEventEntity.class, new net.minecraft.world.phys.AABB(from, eye).inflate(0.01),
+                e -> e != ent && e.solid() && e.mode() == MapEventEntity.PLANE
+                        && e.getBoundingBox().clip(from, eye).isPresent()).isEmpty();
+    }
+
+    record Sighting(int x, int y, int steps, int range, Vec3 feet) {}
+
+    // Check the current position first, then the latest visible point on a batched dash.
+    static Sighting sighting(MapLayout m, int ex, int ey, Symbols.Setting set, boolean sprint, boolean dodge,
+                             int dir, Vec3 patrol, boolean sneak, Vec3 end, List<Vec3> crossed,
+                             java.util.function.Predicate<Vec3> visible) {
+        for (int i = crossed.size(); i >= 0; i--) {
+            Vec3 at = i == crossed.size() ? end : crossed.get(i);
+            int x = m.cellX((int) Math.floor(at.x)), y = m.cellY((int) Math.floor(at.z));
+            int steps = Math.abs(x - ex) + Math.abs(y - ey);
+            if (steps > Math.max(set.range(), set.dashRange())) continue;
+            boolean quiet = sneak && behind(dir, at.x - patrol.x, at.z - patrol.z);
+            int range = noticeRange(set, sprint, dodge, quiet);
+            if (steps <= range && visible.test(at)) return new Sighting(x, y, steps, range, at);
+        }
+        return null;
+    }
 
     /**
      * The roaming monsters of map {@code m} (Symbols): they wander or stand as their setting says; one that a player comes
@@ -292,60 +396,74 @@ public final class MapEvents {
             blockedBy = active;
             blockedSymbols.clear();
         }
-        for (Place pl : places(mapId)) {
-            StoryData.Event e = StoryData.event(mapId, pl.id());
-            if (e == null) continue;
-            long key = ((long) mapId << 32) | pl.id();
+        long now = level.getGameTime();
+        for (StoryData.Event e : symbolEvents(mapId)) {
+            long key = ((long) mapId << 32) | e.id();
             StoryData.Page page = state.page(mapId, e);
             EventMotion.State st = EventMotion.of(mapId, e, page);
             int id = Symbols.symbolId(page);
             MapEventEntity ent = LIVE.get(key);
-            if (id < 0 || ent == null || ent.isRemoved()) {
+            boolean fighting = state.battleFor(mapId, e.id()) != null;
+            if (id < 0 || ent == null || ent.isRemoved() || fighting) {
                 EventMotion.wander(mapId, e.id(), 0, 0);
-                NOTICED.remove(key);
+                if (NOTICED.remove(key) != null && !fighting) EventMotion.unlock(mapId, e.id());
                 continue;
             }
             Symbols.Setting set = Symbols.setting(id);
             Notice n = NOTICED.get(key);
             if (n != null) {
-                if (n.left() > 4) { NOTICED.put(key, new Notice(n.player(), n.left() - 4)); continue; }
+                ServerPlayer who = level.getServer().getPlayerList().getPlayer(n.player());
+                // No map ticks while the level is empty. Don't revive an expired warning on reconnect.
+                boolean present = now <= n.readyAt() && who != null && who.isAlive() && !who.isSpectator() && !PartyDeath.downed(who)
+                        && who.level() == level && m.covers(who.getBlockX(), who.getBlockZ());
+                if (present && who.onGround() && !who.position().equals(n.lastSeen()))
+                    n = n.track(who.position(), sees(level, ent, who.getEyePosition()));
+                if (present && now < n.readyAt()) {
+                    NOTICED.put(key, n);
+                    continue;
+                }
                 NOTICED.remove(key);
                 ent.setCustomName(null);
-                ServerPlayer who = level.getServer().getPlayerList().getPlayer(n.player());
-                if (who == null || !who.isAlive() || who.level() != level || !m.covers(who.getBlockX(), who.getBlockZ())
-                        || !StoryRunner.engage(who, mapId, e, page)) EventMotion.unlock(mapId, e.id());
+                if (!present || !StoryRunner.engage(who, mapId, e, page, -1, n)) EventMotion.unlock(mapId, e.id());
+                st.appearanceDirty = true;
                 continue;
             }
             EventMotion.wander(mapId, e.id(), set.speedBefore(), set.idleMode() == 0 ? Math.max(1, set.freqBefore()) : 0);
-            boolean busy = StoryRunner.busy() && !StoryRunner.canJoin(state, mapId, e, page);
-            if (busy && (active == null || active.arena() != mapId || active.map() != mapId
-                    || state.battleFor(mapId, e.id()) != null || blockedSymbols.contains(key))) continue;
+            // Like VR updateSymbols, use the current cell, not the far end of a step in progress.
+            int ex = (int) Math.round(st.x), ey = (int) Math.round(st.y);
             for (ServerPlayer p : level.players()) {
-                if (p.isSpectator() || !p.isAlive() || !m.covers(p.getBlockX(), p.getBlockZ())) continue;
-                int px = m.cellX(p.getBlockX()), py = m.cellY(p.getBlockZ());
-                int steps = Math.abs(px - st.cellX()) + Math.abs(py - st.cellY());
-                if (steps > (p.isSprinting() ? set.dashRange() : set.range())) continue;
-                net.minecraft.world.phys.Vec3 from = ent.position().add(0, 1.2, 0);
-                // Give a quiet approach from behind a melee window. Contact still starts the event.
-                if (p.isShiftKeyDown() && !p.isSprinting() && ent.isPickable()
-                        && behind(st.dir, p.getX() - ent.getX(), p.getZ() - ent.getZ()) && steps > 0) continue;
-                if (level.clip(new net.minecraft.world.level.ClipContext(from, p.getEyePosition(), net.minecraft.world.level.ClipContext.Block.OUTLINE,
-                        net.minecraft.world.level.ClipContext.Fluid.NONE, ent)).getType() != net.minecraft.world.phys.HitResult.Type.MISS) continue;
+                if (p.isSpectator() || !p.isAlive() || PartyDeath.downed(p) || !m.covers(p.getBlockX(), p.getBlockZ())) continue;
+                var crossed = MapWorld.crossed(p);
+                int distance = Math.abs(m.cellX(p.getBlockX()) - ex) + Math.abs(m.cellY(p.getBlockZ()) - ey);
+                if (crossed.isEmpty() && distance > Math.max(set.range(), set.dashRange())) continue;
+                boolean busy = StoryRunner.busy() && !StoryRunner.canJoin(state, mapId, e, page);
+                if (busy && (active == null || active.arena() != mapId || active.map() != mapId || blockedSymbols.contains(key))) break;
+                boolean dodge = PlayerCombat.invincible(p, now);
+                var seen = sighting(m, ex, ey, set, p.isSprinting(), dodge, st.dir, ent.position(),
+                        p.isShiftKeyDown() && ent.isPickable(), p.position(), crossed,
+                        feet -> sees(level, ent, feet.add(0, p.getEyeHeight(), 0)));
+                if (seen == null) continue;
+                int px = seen.x(), py = seen.y(), steps = seen.steps(), range = seen.range();
                 if (busy) {
                     blockedSymbols.add(key);
                     PerformanceLog.record("symbol_blocked",
                             "map=%d event=%d cell=%d,%d player_cell=%d,%d steps=%d range=%d active=%d troop=%d tick=%d",
-                            mapId, e.id(), st.cellX(), st.cellY(), px, py, steps, p.isSprinting() ? set.dashRange() : set.range(),
+                            mapId, e.id(), ex, ey, px, py, steps, range,
                             active.event(), active.troop(), level.getServer().getTickCount());
                     break;
                 }
+                PerformanceLog.record("symbol_notice",
+                        "map=%d event=%d cell=%d,%d player_cell=%d,%d steps=%d range=%d sprint=%s dodge=%s tick=%d crossed=%s",
+                        mapId, e.id(), ex, ey, px, py, steps, range, p.isSprinting(), dodge, now, !seen.feet().equals(p.position()));
                 EventMotion.lock(mapId, e.id(), new int[] {px, py});
+                st.appearanceDirty = true;
                 if (set.balloon() > 0) {
                     ent.balloon(set.balloon());
                     level.playSound(null, ent.blockPosition(), net.minecraft.sounds.SoundEvents.NOTE_BLOCK_BELL.value(),
                             net.minecraft.sounds.SoundSource.HOSTILE, 0.6F, 1.6F);
                 }
-                NOTICED.put(key, new Notice(p.getUUID(), 12));
+                NOTICED.put(key, new Notice(p.getUUID(), now + 12,
+                        p.onGround() && Math.abs(seen.feet().y - (m.top(px, py) + 1.0)) < 0.1 ? seen.feet() : null));
                 break;
             }
         }

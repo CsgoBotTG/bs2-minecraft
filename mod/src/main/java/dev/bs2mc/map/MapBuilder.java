@@ -49,9 +49,10 @@ public final class MapBuilder {
     // Rebuild only the affected maps. Dungeon revision 4 removes the old gate walls.
     private static int revision(int mapId) {
         return switch (mapId) {
-            case 2, 5, 6 -> 7;
+            case 2, 5 -> 8;
+            case 6 -> 7;
             case 1, 51, 66 -> 5;
-            case 4, 12, 20, 21, 22, 44, 67, 68, 69, 85, 101, 152, 161, 162, 220 -> 4;
+            case 4, 12, 20, 21, 22, 44, 56, 67, 68, 69, 85, 101, 131, 152, 161, 162, 220 -> 4;
             default -> BUILD;
         };
     }

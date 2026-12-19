@@ -141,9 +141,17 @@ public final class DevShotClient {
     private static long answered;
     private static dev.bs2mc.net.MenuPayload picked;
     private static String[] actions;
+    private static java.util.concurrent.CompletableFuture<Void> packReload;
+    private static long reloadStarted;
     private static net.minecraft.client.KeyMapping held;
 
     private static void play(Minecraft mc) {
+        if (packReload != null) {
+            if (!packReload.isDone()) return;
+            packReload.join();
+            LOGGER.info("devShot: resource packs reloaded in {} ms", (System.nanoTime() - reloadStarted) / 1_000_000L);
+            packReload = null;
+        }
         if (actions == null) actions = System.getProperty("bs2mc.devShotPlay").split(";");
         // Release forward as soon as the prompt arrives, even if the movement budget has ticks left.
         if (walkPromptDeadline != 0 && promptReady(mc)) delay = 0;
@@ -158,6 +166,25 @@ public final class DevShotClient {
         var map = dev.bs2mc.client.ClientMaps.at(player.getBlockX(), player.getBlockZ());
         switch (args[0]) {
             case "wait" -> delay = Integer.parseInt(args[1]);
+            case "reloadpack" -> {
+                reloadStarted = System.nanoTime();
+                packReload = mc.reloadResourcePacks();
+            }
+            case "camera" -> {
+                var view = switch (args[1]) {
+                    case "first" -> net.minecraft.client.CameraType.FIRST_PERSON;
+                    case "back" -> net.minecraft.client.CameraType.THIRD_PERSON_BACK;
+                    default -> throw playFailure(mc, "unknown camera");
+                };
+                mc.options.setCameraType(view);
+                mc.gameRenderer.checkEntityPostEffect(view.isFirstPerson() ? mc.getCameraEntity() : null);
+                mc.levelRenderer.needsUpdate();
+            }
+            case "hud" -> mc.options.hideGui = switch (args[1]) {
+                case "off" -> true;
+                case "on" -> false;
+                default -> throw playFailure(mc, "unknown HUD action");
+            };
             case "ring" -> {
                 switch (args[1]) {
                     case "on" -> dev.bs2mc.client.QuickSkillHud.CAST.setDown(true);
@@ -179,17 +206,19 @@ public final class DevShotClient {
                 if (mc.screen != null) return;
                 net.minecraft.client.KeyMapping.click(dev.bs2mc.client.EvadeKey.KEY.getKey());
             }
-            case "walk", "back", "left", "right", "guard" -> {
+            case "walk", "dash", "back", "left", "right", "guard" -> {
                 if (mc.screen != null) return;
                 held = switch (args[0]) {
                     case "guard" -> mc.options.keyUse;
-                    case "walk" -> mc.options.keyUp;
+                    case "walk", "dash" -> mc.options.keyUp;
                     case "back" -> mc.options.keyDown;
                     case "left" -> mc.options.keyLeft;
                     default -> mc.options.keyRight;
                 };
                 if (held == mc.options.keyUse) net.minecraft.client.KeyMapping.click(held.getKey());
                 held.setDown(true);
+                // EvadeKey runs before this hook. Next tick it sees both forward and the click.
+                if (args[0].equals("dash")) net.minecraft.client.KeyMapping.click(dev.bs2mc.client.EvadeKey.KEY.getKey());
                 delay = Integer.parseInt(args[1]);
             }
             case "walkprompt" -> {
@@ -245,6 +274,21 @@ public final class DevShotClient {
                 int id = Integer.parseInt(target[0]), x = Integer.parseInt(target[1]), y = Integer.parseInt(target[2]);
                 if (mc.level.dimension() != dev.bs2mc.map.MapWorld.WONDERLAND || map == null || map.mapId() != id
                         || map.cellX(player.getBlockX()) != x || map.cellY(player.getBlockZ()) != y) return;
+            }
+            case "portrait" -> {
+                int id = Integer.parseInt(args[1]);
+                var actor = mc.level.getEntities(player, player.getBoundingBox().inflate(24),
+                        e -> e instanceof dev.bs2mc.entity.Bs2Enemy b && b.isAlive() && b.enemyId() == id
+                                || e instanceof dev.bs2mc.entity.MapEventEntity f && f.patrolArt() == id && !f.sheet().isEmpty())
+                        .stream().min(java.util.Comparator.comparingDouble(e -> e.distanceToSqr(player))).orElse(null);
+                if (actor == null) return;
+                double x = actor.getX() - player.getX(), z = actor.getZ() - player.getZ();
+                double h = actor instanceof dev.bs2mc.entity.Bs2Enemy b ? b.pictureHeight() :
+                        dev.bs2mc.entity.SpriteScale.battleHeight(id, actor.getBbHeight());
+                player.setYRot((float) Math.toDegrees(Math.atan2(-x, z)));
+                player.setXRot((float) Math.toDegrees(Math.atan2(player.getEyeY() - actor.getY() - h * .52, Math.hypot(x,z))));
+                LOGGER.info("devShot: portrait enemy={} field={} distance={} height={}", id,
+                        actor instanceof dev.bs2mc.entity.MapEventEntity, Math.hypot(x,z), h);
             }
             case "windup" -> {
                 int id = Integer.parseInt(args[1]);
@@ -435,6 +479,8 @@ public final class DevShotClient {
         var cam = mc.getCameraEntity();
         LOGGER.info("devShot: {} from {} (player {} {} {}, map {})", name, cam == null ? "-" : cam.position(), mc.player.getX(), mc.player.getY(), mc.player.getZ(),
                 DevShot.MAP > 0 ? dev.bs2mc.client.ClientMaps.find(DevShot.MAP) : null);
+        LOGGER.info("devShot: {} yaw={} pitch={} hint={} ground={}", name, mc.player.getYRot(), mc.player.getXRot(),
+                dev.bs2mc.net.StoryHintPayload.shown, mc.player.onGround());
         Screenshot.grab(mc.gameDirectory, "bs2mc_" + name + ".png", mc.getMainRenderTarget(), 1,
                 msg -> LOGGER.info("devShot: {} -> {}", name, msg.getString()));
     }

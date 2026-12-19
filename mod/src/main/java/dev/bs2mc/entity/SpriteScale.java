@@ -13,7 +13,27 @@ public final class SpriteScale {
     public static final float PIXELS = 16F;
     private static final ConcurrentHashMap<String, float[]> HEIGHTS = new ConcurrentHashMap<>();
 
-    public static void clear() { HEIGHTS.clear(); }
+    private static final ConcurrentHashMap<Integer, Float> ASPECTS = new ConcurrentHashMap<>();
+
+    public static void clear() {
+        HEIGHTS.clear();
+        ASPECTS.clear();
+    }
+
+    /** The same torso before and after contact. The two-block corridor still needs clearance. */
+    static float bodyWidth(float pictureWidth) {
+        return Math.clamp(pictureWidth * 0.56F, 0.6F, 1.8F);
+    }
+
+    static float patrolWidth(int id, float height) {
+        float aspect = ASPECTS.computeIfAbsent(id, key -> {
+            var data = Bs2Game.enemy(key);
+            if (data == null) return 0F;
+            var size = Bs2Enemy.billboardSize(data.battlerName());
+            return size[0] / size[1];
+        });
+        return aspect > 0 ? bodyWidth(height * aspect) : 1.8F;
+    }
 
     public static float height(String sheet, int index) {
         if (sheet.isEmpty() || sheet.startsWith("!")) return 0;
@@ -54,6 +74,7 @@ public final class SpriteScale {
             case 13, 14, 130 -> 2.1F;     // gentlemen and barber
             case 12 -> 3.75F;             // giant
             case 15 -> 1.3F;              // same crow in both wing poses
+            case 17, 20 -> 31F / PIXELS;  // T24 starts with one rat and two hidden allies, same 獣人_r[6] stature
             case 77 -> 5F;                // towering kidnapper, leave the statue visible
             default -> field;
         };

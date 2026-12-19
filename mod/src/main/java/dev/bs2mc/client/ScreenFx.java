@@ -101,6 +101,7 @@ public final class ScreenFx {
     }
 
     private static void clear() {
+        EvadeKey.releaseMirror();
         pan = null;
         endAbyssFall();
         flyover.clear();
@@ -122,15 +123,20 @@ public final class ScreenFx {
                 endAbyssFall();
                 abyssFall = PrologueFallView.begin(p.arg(0), p.arg(1));
             }
+            case "mirror_entry" -> EvadeKey.enterMirror();
             case "scroll" -> {
                 // Only this paired scroll has a verified first-person focus.
                 if (p.arg(0) == 2 && p.arg(1) == 58) {
-                    if (p.arg(2) == 2) pan = MirrorPan.begin(p.arg(4));
+                    if (p.arg(2) == 2) {
+                        EvadeKey.releaseMirror();
+                        pan = MirrorPan.begin(p.arg(4));
+                    }
                     if (p.arg(2) == 8 && pan != null) pan.back(p.arg(4), p.arg(5));
                 }
             }
             case "arrived" -> EvadeKey.arrived();
             case "transfer" -> {
+                EvadeKey.releaseMirror();
                 pan = null;
                 endAbyssFall();
                 transferColor = p.arg(0) == 1 ? 0xFFFFFF : 0;

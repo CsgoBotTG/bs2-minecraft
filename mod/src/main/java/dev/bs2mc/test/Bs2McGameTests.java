@@ -68,6 +68,9 @@ public final class Bs2McGameTests {
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> COMMANDS =
             FUNCTIONS.register("command_catalog", () -> Bs2McGameTests::commandCatalog);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> DASH_CONTACTS =
+            FUNCTIONS.register("dash_contacts", () -> dev.bs2mc.map.CellPathGameTest::run);
+
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> PARTY_WIPE =
             FUNCTIONS.register("party_wipe_reload", () -> Bs2McGameTests::partyWipeReload);
 
@@ -94,6 +97,15 @@ public final class Bs2McGameTests {
 
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> RESUME =
             FUNCTIONS.register("story_battle_reload", () -> Bs2McGameTests::storyBattleReload);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> FOOTING =
+            FUNCTIONS.register("battle_footing", () -> dev.bs2mc.story.BattleFootingTest::run);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> PURSUIT =
+            FUNCTIONS.register("patrol_pursuit", () -> helper -> patrolPursuit(helper, false));
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> SEARCH =
+            FUNCTIONS.register("patrol_search", () -> helper -> patrolPursuit(helper, true));
 
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> SEN =
             FUNCTIONS.register("sen_thresholds", () -> Bs2McGameTests::senThresholds);
@@ -221,6 +233,12 @@ public final class Bs2McGameTests {
                 new TestData<>(event.registerEnvironment(id("alone_return")), Identifier.withDefaultNamespace("empty"), 60, 0, true)));
         event.registerTest(id("story_battle_reload"), new FunctionGameTestInstance(RESUME.getKey(),
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 20, 0, true)));
+        event.registerTest(id("battle_footing"), new FunctionGameTestInstance(FOOTING.getKey(),
+                new TestData<>(event.registerEnvironment(id("alone_footing")), Identifier.withDefaultNamespace("empty"), 40, 0, true)));
+        event.registerTest(id("patrol_pursuit"), new FunctionGameTestInstance(PURSUIT.getKey(),
+                new TestData<>(event.registerEnvironment(id("alone_pursuit")), Identifier.withDefaultNamespace("empty"), 320, 0, true)));
+        event.registerTest(id("patrol_search"), new FunctionGameTestInstance(SEARCH.getKey(),
+                new TestData<>(event.registerEnvironment(id("alone_search")), Identifier.withDefaultNamespace("empty"), 120, 0, true)));
         event.registerTest(id("sen_thresholds"), new FunctionGameTestInstance(SEN.getKey(),
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 20, 0, true)));
         event.registerTest(id("story_branches_and_choices"), new FunctionGameTestInstance(STORY.getKey(),
@@ -244,6 +262,9 @@ public final class Bs2McGameTests {
             if (net.neoforged.neoforge.server.loading.ServerModLoader.isGameTestServer())
                 event.registerTest(id("command_catalog"), new FunctionGameTestInstance(COMMANDS.getKey(),
                         new TestData<>(event.registerEnvironment(id("alone_commands")), Identifier.withDefaultNamespace("empty"), 40, 0, true)));
+            if (net.neoforged.neoforge.server.loading.ServerModLoader.isGameTestServer())
+                event.registerTest(id("dash_contacts"), new FunctionGameTestInstance(DASH_CONTACTS.getKey(),
+                        new TestData<>(event.registerEnvironment(id("alone_steps")), Identifier.withDefaultNamespace("empty"), 40, 0, true)));
             // A real party transfer affects every connected player. Never register it for /test in a dev world.
             if (net.neoforged.neoforge.server.loading.ServerModLoader.isGameTestServer())
                 event.registerTest(id("party_wipe_reload"), new FunctionGameTestInstance(PARTY_WIPE.getKey(),
@@ -350,7 +371,11 @@ public final class Bs2McGameTests {
             helper.assertTrue(food.getFoodLevel() == 4 && food.getSaturationLevel() == 2f, "lost overworld food");
             position.remember(next, 1, 0, 180);
             var encoded = codec.encodeStart(NbtOps.INSTANCE, position).getOrThrow();
+            guest.fallDistance = 16;
+            guest.setDeltaMovement(0, -1, 0);
             position.restore(guest, level, maps, 0);
+            helper.assertTrue(guest.fallDistance == 0 && guest.getDeltaMovement().equals(Vec3.ZERO),
+                    "fall carried across party transfer");
             helper.assertTrue(guest.position().equals(leader.position()), "guest stayed on the old map");
             guest.teleportTo(next.ox() + 1, h + 1, next.oz() + 3);
             position.restore(guest, level, maps, 0);
@@ -381,6 +406,16 @@ public final class Bs2McGameTests {
             loaded.remember(next, 1, 1, 0);
             loaded.restore(guest, level, maps, 0);
             helper.assertTrue(guest.getBlockX() == first.ox() + 1, "empty arrival sent player into a pit");
+
+            // A cached empty 185 has no support during the fade to 7. Repeat on the same layout.
+            var start = new MapLayout(185, 0, origin.getX(), h + 2, origin.getZ(), 3, 3,
+                    new int[27], new int[0], new int[0], true);
+            var at = new Vec3(start.ox() + 3, start.oy(), start.oz() + 3);
+            helper.assertFalse(dev.bs2mc.map.MapWorld.hasStandingRoom(guest, level, at), "expected empty opening");
+            for (int i = 0; i < 2; i++) {
+                dev.bs2mc.map.MapWorld.supportOpening(level, start, 1, 1);
+                helper.assertTrue(dev.bs2mc.map.MapWorld.hasStandingRoom(guest, level, at), "no support during 185/e1");
+            }
         } finally {
             if (guest != null) players.remove(guest);
             if (leader != null) players.remove(leader);
@@ -871,6 +906,8 @@ public final class Bs2McGameTests {
         PlaytestMode.set(p, true);
         try {
             float hp = p.getHealth();
+            p.hurtServer(level, level.damageSources().fall(), 8);
+            helper.assertTrue(p.getHealth() == hp, "fall damage blocked");
             p.hurtServer(level, level.damageSources().magic(), 3);
             helper.assertTrue(p.getHealth() == hp, "magic damage blocked");
             helper.assertTrue(PlayerCombat.takeBlow(level, p, boss, 50, false, true) == PlayerCombat.Outcome.EVADED,
@@ -924,6 +961,121 @@ public final class Bs2McGameTests {
         boss.setBoss(true);
         helper.assertFalse(boss.openingStrike(level, player, false), "boss accepted a patrol hit");
         helper.succeed();
+    }
+
+    /** A straight run, a turn out of sight, then a closed room. No forced target or manual mob movement. */
+    private static void patrolPursuit(GameTestHelper helper, boolean search) {
+        // Keep the whole track inside the test's own ticking chunk.
+        var origin = helper.absolutePos(BlockPos.ZERO);
+        int dx = -(origin.getX() & 15), dz = -(origin.getZ() & 15);
+        var previous = new java.util.HashMap<BlockPos, net.minecraft.world.level.block.state.BlockState>();
+        Consumer<BlockPos> stone = p -> {
+            p = p.offset(dx, 0, dz);
+            previous.putIfAbsent(p, helper.getBlockState(p));
+            helper.setBlock(p, Blocks.STONE);
+        };
+        for (int x = 0; x <= 15; x++) for (int z = 1; z <= 14; z++) stone.accept(new BlockPos(x, 7, z));
+        for (int x = 0; x <= 9; x++) for (int y = 8; y <= 10; y++) stone.accept(new BlockPos(x, y, 4));
+        var player = survivalPlayerInLevel(helper, search ? new Vec3(dx + 12.5, 8, dz + 12.5) : new Vec3(dx + 15.5, 8, dz + 2.5));
+        var enemy = helper.spawn(Bs2Mc.ENEMY.get(), new Vec3(dx + 0.5, 8, dz + 2.5));
+        enemy.snapTo(enemy.position(), -90, 0);
+        enemy.setYBodyRot(-90);
+        enemy.setYHeadRot(-90);
+        enemy.onStoryDeath(() -> {});
+        enemy.setPatrol(true);
+        enemy.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED).setBaseValue(0.2);
+        var start = enemy.position();
+        if (search) enemy.investigate(start.add(12, 0, 0));
+        var corner = helper.absoluteVec(new Vec3(dx + 12.5, 8, dz + 12.5));
+        // Use height for the two distance boundaries so both actors stay in this chunk.
+        var near = helper.absoluteVec(new Vec3(dx + 1.5, 8, dz + 9.5));
+        helper.onEachTick(() -> {
+            player.setDeltaMovement(Vec3.ZERO);
+            boolean done = false;
+            try {
+                // Wait for actual entity ticks before measuring acquisition and speed.
+                helper.assertTrue(helper.getTick() < (search ? 115 : 315), "patrol stopped ticking at age " + enemy.tickCount);
+                if (search) {
+                    done = patrolSearch(helper, player, enemy, start);
+                    if (done) helper.succeed();
+                    return;
+                }
+                switch (enemy.tickCount) {
+                    case 5 -> helper.assertTrue(enemy.getTarget() == player, "missed a visible player");
+                    case 10 -> helper.assertTrue(Math.abs(enemy.getSpeed() - 0.283) < 0.003, "far pace: " + enemy.getSpeed());
+                    case 30 -> {
+                        // 0.2 on stone: ~1.76 blocks/s walking, ~2.8 in pursuit, ~3.5 at 14+ blocks.
+                        double ran = enemy.getX() - start.x;
+                        helper.assertTrue(ran > 4.1 && ran < 4.9, "unexpected distance after 30 ticks: " + ran);
+                        player.teleportTo(enemy.getX() + 6.5, start.y, start.z);
+                    }
+                    case 40 -> {
+                        helper.assertTrue(Math.abs(enemy.getSpeed() - 0.253) < 0.003, "near pace: " + enemy.getSpeed());
+                        player.teleportTo(corner.x, corner.y, corner.z);
+                        helper.assertFalse(enemy.hasLineOfSight(player), "turn did not break sight");
+                    }
+                    case 45 -> helper.assertTrue(player.blockPosition().equals(enemy.getNavigation().getTargetPos()),
+                            "still pursuing the previous position");
+                    case 90 -> {
+                        helper.assertTrue(enemy.getTarget() == player && enemy.hasLineOfSight(player)
+                                && enemy.getZ() > start.z + 2, "did not round the corner: " + enemy.position().subtract(start));
+                        for (int x = 11; x <= 13; x++) for (int z = 11; z <= 13; z++) if (x != 12 || z != 12)
+                            for (int y = 8; y <= 10; y++) stone.accept(new BlockPos(x, y, z));
+                    }
+                    case 160 -> helper.assertTrue(enemy.getTarget() == player && !enemy.hasLineOfSight(player),
+                            "lost the player too soon");
+                    case 205 -> {
+                        helper.assertTrue(enemy.getTarget() == null, "kept tracking through a sealed wall");
+                        player.teleportTo(near.x, near.y + 26, near.z);
+                    }
+                    case 215 -> {
+                        helper.assertTrue(enemy.hasLineOfSight(player) && enemy.getTarget() == null,
+                                "pursuit range leaked into initial detection");
+                        player.teleportTo(near.x, near.y, near.z);
+                    }
+                    case 220 -> {
+                        helper.assertTrue(enemy.getTarget() == player, "visible player was not reacquired");
+                        player.teleportTo(near.x, near.y + 26, near.z);
+                    }
+                    case 225 -> {
+                        double gap = enemy.distanceTo(player);
+                        helper.assertTrue(gap > 24 && gap < 32 && enemy.getTarget() == player,
+                                "dropped a fleeing player at distance " + gap);
+                        player.teleportTo(near.x, near.y + 34, near.z);
+                    }
+                    case 230 -> {
+                        helper.assertTrue(enemy.getTarget() == null, "kept chasing beyond 32 blocks");
+                        helper.succeed();
+                        done = true;
+                    }
+                }
+            } catch (RuntimeException | Error failure) {
+                done = true;
+                throw failure;
+            } finally {
+                if (done) {
+                    helper.getLevel().getServer().getPlayerList().remove(player);
+                    enemy.discard();
+                    previous.forEach(helper::setBlock);
+                }
+            }
+        });
+    }
+
+    /** The player rounded the corner before spawn. Search until a visible target takes priority. */
+    private static boolean patrolSearch(GameTestHelper helper, ServerPlayer player, Bs2Enemy enemy, Vec3 start) {
+        if (enemy.tickCount == 20) {
+            helper.assertTrue(!enemy.hasLineOfSight(player) && enemy.getTarget() == null && enemy.telegraph().none(),
+                    "the alert granted a target through a wall");
+            helper.assertTrue(enemy.getX() > start.x + 1
+                    && BlockPos.containing(start.add(12, 0, 0)).equals(enemy.getNavigation().getTargetPos()),
+                    "did not investigate the last visible position");
+            player.teleportTo(enemy.getX() + 2, start.y, start.z);
+        }
+        if (enemy.tickCount != 25) return false;
+        helper.assertTrue(enemy.getTarget() == player && enemy.phase() == Bs2Enemy.Phase.WINDUP
+                && enemy.getNavigation().isDone(), "kept searching instead of attacking the visible player");
+        return true;
     }
 
     /**

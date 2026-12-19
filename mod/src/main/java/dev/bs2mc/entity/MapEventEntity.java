@@ -37,6 +37,8 @@ public class MapEventEntity extends Entity {
     private static final EntityDataAccessor<Integer> LOOK = SynchedEntityData.defineId(MapEventEntity.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Boolean> SOLID = SynchedEntityData.defineId(MapEventEntity.class, EntityDataSerializers.BOOLEAN);
 
+    // A march sprite can represent several enemies. Never derive first-strike permission from its art.
+    private static final EntityDataAccessor<Integer> ART = SynchedEntityData.defineId(MapEventEntity.class, EntityDataSerializers.INT);
     private static final int PATROL = 128;
     public int mapId, eventId;
 
@@ -49,7 +51,7 @@ public class MapEventEntity extends Entity {
 
     @Override
     protected void defineSynchedData(SynchedEntityData.Builder b) {
-        b.define(SHEET, "").define(INDEX, 0).define(DIR, 2).define(PATTERN, 1).define(MODE, BILLBOARD).define(SCALE, 1.0F).define(SOLID, false).define(BALLOON, 0).define(LOOK, 1);
+        b.define(SHEET, "").define(INDEX, 0).define(DIR, 2).define(PATTERN, 1).define(MODE, BILLBOARD).define(SCALE, 1.0F).define(SOLID, false).define(BALLOON, 0).define(LOOK, 1).define(ART, 0);
     }
 
     /** What it shows (the page that is on; an empty sheet: nothing - no page is on, or it shows no picture). */
@@ -122,7 +124,7 @@ public class MapEventEntity extends Entity {
     public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
         super.onSyncedDataUpdated(key);
         if (BALLOON.equals(key)) balloonStart = tickCount;
-        if (MODE.equals(key) || LOOK.equals(key) || SCALE.equals(key) || SOLID.equals(key) || SHEET.equals(key) || INDEX.equals(key)
+        if (MODE.equals(key) || ART.equals(key) || LOOK.equals(key) || SCALE.equals(key) || SOLID.equals(key) || SHEET.equals(key) || INDEX.equals(key)
                 || DIR.equals(key) && sheet().equals("fountain2")
                 || mode() == LYING && (DIR.equals(key) || PATTERN.equals(key))) refreshDimensions();
     }
@@ -139,7 +141,14 @@ public class MapEventEntity extends Entity {
     @Override
     protected AABB makeBoundingBox(Vec3 position) {
         var body = footprint();
-        return body == null ? super.makeBoundingBox(position) : body.bounds(position, scale(), getYRot());
+        if (body != null) return body.bounds(position, scale(), getYRot());
+        AABB box = super.makeBoundingBox(position);
+        // The stair assist steps up 2.1 blocks. Keep the usual upright collision for short NPCs
+        // without changing the sprite height used to examine them or aim at patrols.
+        if (mode() == BILLBOARD && solid() && !corpse() && !sheet().startsWith("!") && !isPickable()
+                && fountain() == FountainKind.NONE)
+            return box.setMaxY(Math.max(box.maxY, position.y + super.getDimensions(getPose()).height()));
+        return box;
     }
 
     @Override
@@ -155,7 +164,12 @@ public class MapEventEntity extends Entity {
         DoorFrame door = doorFrame();
         if (door != null) return net.minecraft.world.entity.EntityDimensions.fixed(door.width(scale()), door.height(scale()));
         if (mode() == BILLBOARD && (solid() || isPickable())) {
-            float height = SpriteScale.height(sheet(), index()) * scale();
+            float natural = SpriteScale.height(sheet(), index());
+            if (patrolArt() > 0 && isPickable() && !solid()) {
+                float h = SpriteScale.battleHeight(patrolArt(), natural);
+                if (h > 0) return net.minecraft.world.entity.EntityDimensions.fixed(SpriteScale.patrolWidth(patrolArt(), h), h);
+            }
+            float height = natural * scale();
             if (height > 0) return net.minecraft.world.entity.EntityDimensions.fixed(1.8F, height);
         }
         // Include the pedestal so the normal two-block stair assist cannot walk through the statue.
@@ -193,6 +207,9 @@ public class MapEventEntity extends Entity {
     public boolean isPushable() {
         return false;
     }
+
+    public void patrolArt(int id) { entityData.set(ART, id); }
+    public int patrolArt() { return entityData.get(ART); }
 
     public void patrol(boolean active) {
         int flags = entityData.get(LOOK);

@@ -45,6 +45,7 @@
   "message.bs2mc.boss_phase": "%s rages - a new phase!",
   "command.bs2mc.no_map": "Cannot load map %s. Check mapsDir and regenerate the map with tools/voxelize-map.mjs.",
   "command.bs2mc.newgame_confirm": "Story progress already exists. To continue, load your save. For a clean start, create a new world. /bs2 newgame confirm clears the shared story and bag but keeps heroes.",
+  "command.bs2mc.enter_battle": "Battle on map %s is still active. Finish it or escape through an exit before changing maps with /bs2 enter.",
   "command.bs2mc.newgame_busy": "An event or battle is in progress. Finish it before starting again.",
   "command.bs2mc.newgame_system": "Cannot read the starting point from System.rvdata2. Check gameDir.",
   "command.bs2mc.newgame_failed": "Could not start. Story and bag preserved. %s",

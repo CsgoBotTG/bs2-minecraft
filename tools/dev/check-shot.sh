@@ -90,7 +90,7 @@ reject_before_launch tools/dev/shot.sh -1 -PshotSideTick=200 -PshotSideTick=220
 reject_before_launch tools/dev/shot.sh new '-PshotPlay=map 1;cell 53 5 4'
 reject_before_launch tools/dev/shot.sh new '-PshotPlay=wait 61;shot'
 grep -Fq 'need at least -PshotSideTick=201' result
-for action in 'windup 0' 'guard -1' 'evade 1' 'stop;shot' 'enemies 1,1' 'walkprompt 0' 'look 1' 'cell 1 4' 'walkto 6 -1 46' 'walkto 6 46' 'wait' 'shott' 'walk 61' 'drag 1 2 3' 'bar 0,1,2' 'bar 0,0,0,0,0,0,0,0,-1'; do
+for action in 'portrait 0' 'windup 0' 'guard -1' 'evade 1' 'hud yes' 'reloadpack all' 'camera bogus' 'dash 0' 'dash 61' 'stop;shot' 'enemies 1,1' 'walkprompt 0' 'look 1' 'cell 1 4' 'walkto 6 -1 46' 'walkto 6 46' 'wait' 'shott' 'walk 61' 'drag 1 2 3' 'bar 0,1,2' 'bar 0,0,0,0,0,0,0,0,-1'; do
   reject_before_launch tools/dev/shot.sh new "-PshotPlay=$action"
 done
 reject_before_launch tools/dev/shot.sh new -PshotSize=0x720
@@ -104,7 +104,7 @@ SHOT_PREBUILT=1 python3 tools/dev/shot_check.py -1 '-PshotPlay=map 53' 2>result
 grep -Fq 'assuming saved layout' result
 python3 tools/dev/shot_check.py -1 '-PshotPlay=walk 60'
 python3 tools/dev/shot_check.py -1 '-PshotPlay=wait 60;shot'
-python3 tools/dev/shot_check.py -1 '-PshotPlay=sneak;strike;stand;windup 1;guard 25;evade;stop'
+python3 tools/dev/shot_check.py -1 '-PshotPlay=sneak;strike;stand;portrait 17;windup 1;guard 25;evade;dash 12;hud off;camera back;shot;camera first;reloadpack;hud on;stop'
 python3 tools/dev/shot_check.py -1 '-PshotPlay=walkprompt 400;reply -1;shot;stop'
 python3 tools/dev/shot_check.py -1 '-PshotPlay=drag 210 226 240 184;bar 0,268,0,0,0,0,0,0,4;stop'
 echo 'DevShot preflight checks passed'

@@ -72,27 +72,6 @@ test('park leaves incomplete stacks and unrelated city tile numbers alone', () =
   }
 });
 
-test('corner lamp uses the complete drawing once on a four-block facade', () => {
-  const grid = { w: 102, h: 72, tile: (x, z) => {
-    const row = x === 71 ? 5 : x === 57 ? 47 : -1;
-    return row >= z && row - z < 3 ? 127 - (row - z) * 8 : 0;
-  }};
-  const face = (c, n, uv) => ({ c, n, uv, solid: true });
-  const south = [0, 0, 1], west = [-1, 0, 0], up = [0, 1, 0];
-  const foot = face([143, 1, 12], south, 127);
-  foot.p = [[142, 2, 12], [142, 0, 12], [144, 0, 12], [144, 2, 12]];
-  const faces = [foot, face([143, 3, 12], south, 127),
-    face([142, 1, 11], west, 127), face([142, 3, 11], west, 127), face([143, 4, 11], up, 127),
-    face([115, 3, 96], south, 119), face([115, 5, 96], south, 111), face([193, 0, 41], up, 1581)];
-  const result = street(5, grid, faces, picture, q => q);
-  assert.equal(result.filter(q => q.uv === 127).length, 1);
-  assert.ok(result.slice(0, 5).every(q => q.uv === 1581));
-  assert.deepEqual(result.slice(-3).map(q => q.uv), [127, 119, 111]);
-  assert.deepEqual(result.slice(-3).map(q => [q.p[1][1], q.p[0][1]]), [[0, 1], [1, 2], [2, 4]]);
-  assert.deepEqual(result.slice(-3).map(q => q.lampMask), [false, true, true]);
-  assert.ok(result.slice(-3).every(q => q.decal && q.p.every(v => v[2] > 12)));
-});
-
 test('4/e18 vault preserves two blocks of headroom and the original triggers', () => {
   const grid = {w:80,h:30,tile:(_x,z)=>718+8*(z-9)};
   const uv = [[0,0],[0,32],[32,32],[32,0]];

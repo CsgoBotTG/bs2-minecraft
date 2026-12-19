@@ -128,6 +128,9 @@ public class Bs2Mc {
         modEventBus.addListener((EntityAttributeCreationEvent event) -> event.put(ENEMY.get(), Bs2Enemy.createAttributes().build()));
         // game events (not loading steps) arrive on NeoForge.EVENT_BUS
         NeoForge.EVENT_BUS.addListener((RegisterCommandsEvent event) -> Bs2Commands.register(event.getDispatcher()));
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.EntityTeleportEvent.TeleportCommand event) -> {
+            if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer sp) dev.bs2mc.map.MapWorld.discontinuity(sp);
+        });
         // a swing begins: remember how charged it was (Minecraft resets the charge before the blow lands)
         NeoForge.EVENT_BUS.addListener((AttackEntityEvent event) -> {
             var p = event.getEntity();

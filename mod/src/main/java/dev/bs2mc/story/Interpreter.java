@@ -48,6 +48,9 @@ public final class Interpreter {
         /** CE11's variable transfer. False uses the game's destination, including scripted losses. */
         default boolean returnToBonfire() { return false; }
 
+        /** Personal playtest override for fall traps only. CE77 still records the actual ring. */
+        default boolean protectsFall() { return false; }
+
         /** CE11 normally spends the speaker's souls. A party wipe already handled every player's penalty. */
         default boolean chargeDeathGold() { return true; }
 
@@ -194,6 +197,11 @@ public final class Interpreter {
     public Interpreter troop(Troop t) {
         this.troop = t;
         return this;
+    }
+
+    /** A failed reinforcement must not run later switches on the same troop page (e.g. T534p1 #8). */
+    void stopTroopPage() {
+        if (troop != null) stack.clear();
     }
 
     StoryBattle activeBattle() {
@@ -499,7 +507,7 @@ public final class Interpreter {
             // Game_Interpreter#wait yields exactly duration frames. Resume on the last tick.
             if (waitTicks > 0) return;
         }
-        for (int n = 0; n < PER_TICK && !awaiting && !waitingForScroll && waitTicks == 0 && !stack.isEmpty() && !fighting(); n++) step();
+        for (int n = 0; n < PER_TICK && !awaiting && !waitingForScroll && waitTicks == 0 && !stack.isEmpty() && !waitingForAction(); n++) step();
     }
 
     /**
@@ -520,11 +528,16 @@ public final class Interpreter {
         Cmd c = f.index < f.list.size() ? f.list.get(f.index) : null;
         return "map " + f.mapId + " event " + f.eventId + " command #" + f.index + (c == null ? "" : " (" + c.code() + ")")
                 + " depth " + stack.size() + (awaiting ? ", waits for an answer" : "") + (waitTicks > 0 ? ", waits " + waitTicks + " ticks" : "")
-                + (routeDone != null ? ", waits for a move route" : "") + (battle != null && battle.result() < 0 ? ", in a battle" : "");
+                + (routeDone != null ? ", waits for a move route" : "") + (fighting() ? ", in a battle" : "");
     }
 
-    /** A battle it started goes on (the event waits for it). */
+    /** A field drawing gives way only to its own troop, never to a route or a shop. */
     public boolean fighting() {
+        return battle != null;
+    }
+
+    // Only the interpreter may advance a route, poll a screen or run a troop page.
+    private boolean waitingForAction() {
         if (routeDone != null && routeDone.getAsBoolean()) { routeDone = null; screenWait = false; }
         return (battle != null && battle.result() < 0) || routeDone != null;
     }
@@ -583,6 +596,8 @@ public final class Interpreter {
             case 403 -> { if (f.branch.getOrDefault(indent, -1) != 4) skip(f); }
             case 111 -> {
                 boolean r = condition(f, c, s);
+                if (!r && c.i(0) == 0 && c.i(1) == 23 && c.i(2) == 0 && host.protectsFall())
+                    r = PlaytestFall.matches(f.list, f.index);
                 // the scenes' switch, read while they are on: what follows up to its end is an adult scene
                 if (adultDepth < 0 && c.i(0) == 0 && c.i(1) == 20 && !s.sw(20)) { adultDepth = stack.size(); adultIndent = indent; }
                 f.branch.put(indent, r ? 1 : 0);

@@ -194,8 +194,21 @@ public class Bs2Enemy extends Monster {
         this.goalSelector.addGoal(7, new WaterAvoidingRandomStrollGoal(this, 0.8));
         this.goalSelector.addGoal(8, new LookAtPlayerGoal(this, Player.class, 8.0F));
         this.goalSelector.addGoal(8, new RandomLookAroundGoal(this));
-        this.targetSelector.addGoal(1, new HurtByTargetGoal(this));
-        this.targetSelector.addGoal(2, new NearestAttackableTargetGoal<>(this, Player.class, true, (t, l) -> !(t instanceof Player pl && dev.bs2mc.story.PartyDeath.downed(pl))));
+        this.targetSelector.addGoal(1, new HurtByTargetGoal(this) {
+            @Override protected double getFollowDistance() { return pursuitRange(super.getFollowDistance()); }
+        });
+        // No random delay after the patrol's alert. Keep sight mandatory for acquisition,
+        // but allow five seconds to round a corner once the chase has started.
+        this.targetSelector.addGoal(2, new NearestAttackableTargetGoal<>(this, Player.class, 0, true, false,
+                (t, l) -> !(t instanceof Player pl && dev.bs2mc.story.PartyDeath.downed(pl))) {
+            @Override protected double getFollowDistance() { return pursuitRange(super.getFollowDistance()); }
+        }.setUnseenMemoryTicks(100));
+    }
+
+    private double pursuitRange(double normal) {
+        // Allow one dash beyond the old escape radius while the encounter checks
+        // sustained separation. Never extend the initial search or an arena.
+        return patrol() && getTarget() != null ? Math.max(normal, 32.0) : normal;
     }
 
     @Override
@@ -583,8 +596,16 @@ public class Bs2Enemy extends Monster {
 
     // The interpreter owns these enemies. Keep normal chunk unloading, but never write them as field enemies.
     private Runnable storyDeath;
+    private boolean patrol;
 
     boolean storyControlled() { return storyDeath != null; }
+
+    public void setPatrol(boolean patrol) { this.patrol = patrol; }
+    boolean patrol() { return patrol && !isBoss(); }
+
+    public void investigate(Vec3 point) {
+        if (patrol() && getTarget() == null) combat.lastSeen = point;
+    }
 
     public void onStoryDeath(Runnable onDeath) {
         storyDeath = onDeath;
@@ -1175,7 +1196,7 @@ public class Bs2Enemy extends Monster {
         float h = pictureHeight();
         // (at most 1.8: the game's corridors are one tile = 2 blocks wide, and a beast as wide as its picture stuck in
         // their walls; the picture is drawn at its full size all the same)
-        float w = Mth.clamp(pictureWidth() * 0.56F, 0.6F, 1.8F);
+        float w = SpriteScale.bodyWidth(pictureWidth());
         return EntityDimensions.scalable(w, h).withEyeHeight(h * 0.85F);
     }
 

@@ -11,6 +11,7 @@ import dev.bs2mc.data.Bs2Game;
 import dev.bs2mc.data.EnemyData;
 import dev.bs2mc.data.SkillData;
 import dev.bs2mc.data.StateData;
+import dev.bs2mc.map.MapWorld;
 import dev.bs2mc.story.Interpreter;
 import dev.bs2mc.story.StoryData;
 import dev.bs2mc.story.StoryState;
@@ -24,6 +25,7 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ClipContext;
@@ -50,7 +52,9 @@ public class EnemyCombatGoal extends Goal {
 
     private final Bs2Enemy enemy;
     private final Random rnd = new Random();
-    private int repath;
+    private int repath, chaseTicks;
+    Vec3 lastSeen;
+    private boolean searching;
     private double initialAim;
     private int initialTarget;
 
@@ -66,7 +70,7 @@ public class EnemyCombatGoal extends Goal {
 
     @Override
     public boolean canUse() {
-        return targetOk() || enemy.phase() != Bs2Enemy.Phase.CHASE;
+        return targetOk() || lastSeen != null || enemy.phase() != Bs2Enemy.Phase.CHASE;
     }
 
     @Override
@@ -81,6 +85,9 @@ public class EnemyCombatGoal extends Goal {
 
     @Override
     public void stop() {
+        lastSeen = null;
+        searching = false;
+        repath = chaseTicks = 0;
         enemy.getNavigation().stop();
     }
 
@@ -89,8 +96,9 @@ public class EnemyCombatGoal extends Goal {
         if (!enemy.isAlive()) return;
         if (!(enemy.level() instanceof ServerLevel level)) return;
         LivingEntity target = targetOk() ? enemy.getTarget() : null;
+        if (lastSeen != null && (target != null || enemy.phase() != Bs2Enemy.Phase.CHASE)) stop();
         if (enemy.storyControlled() && dev.bs2mc.story.StoryRunner.patrolPromptOpen()) {
-            enemy.getNavigation().stop();
+            stop();
             // Cancel instead of resuming a stale telegraph on the reader's first free tick.
             if (enemy.phase() == Bs2Enemy.Phase.WINDUP) {
                 traceSwing(level, target, "cancel");
@@ -106,7 +114,7 @@ public class EnemyCombatGoal extends Goal {
             case CHASE -> chase(level, target);
             case WINDUP -> { if (enemy.move != null) moveTick(level, target); else windup(level, target); }
             default -> {                                     // RECOVER, STAGGER, GUARD: wait it out
-                enemy.getNavigation().stop();
+                stop();
                 if (enemy.timer <= 0) {
                     enemy.setPhase(Bs2Enemy.Phase.CHASE);
                     enemy.cooldown = 0.5 + rnd.nextDouble();
@@ -117,8 +125,33 @@ public class EnemyCombatGoal extends Goal {
 
     // ---- closing in -----------------------------------------------------------------------------------------
 
+    static boolean shouldChase(double distance, double reach, boolean visible) {
+        // Even a ranged fighter must get around a corner before waiting for a shot.
+        return !visible || distance > reach - 0.2 * M;
+    }
+
+    static double chaseSpeed(int ticks, double distance, double baseSpeed) {
+        // On the same ground both bodies have the same friction. The player's
+        // straight input is 0.98 at 0.1 speed. MoveControl scales mob input twice.
+        double walkRatio = 0.098 / (baseSpeed * baseSpeed);
+        double catchUp = Math.clamp((walkRatio - 1) / 4, 0, 0.25) * Math.clamp((distance - 8) / 6, 0, 1);
+        double full = (1 + MapWorld.PACE_UP) * (1 + catchUp);
+        return Math.sqrt(1 + (full - 1) * Math.clamp(ticks / 8.0, 0.0, 1.0));
+    }
+
+    /** One path to the last visible spot, no target and no attack through cover. */
+    private void investigate() {
+        var nav = enemy.getNavigation();
+        if (lastSeen == null || enemy.tickCount > 60 || !enemy.patrol() || (searching && nav.isDone())) {
+            stop();
+        } else if (!searching && enemy.onGround()) {
+            searching = nav.moveTo(lastSeen.x, lastSeen.y, lastSeen.z, Math.sqrt(1 + MapWorld.PACE_UP));
+            if (!searching) stop();
+        }
+    }
+
     private void chase(ServerLevel level, LivingEntity target) {
-        if (target == null) return;
+        if (target == null) { investigate(); return; }
         enemy.cooldown -= DT;
         enemy.getLookControl().setLookAt(target, 30.0F, 30.0F);
         double body = enemy.getBbWidth() / 2.0;
@@ -140,7 +173,8 @@ public class EnemyCombatGoal extends Goal {
                 }
             }
         }
-        if (enemy.cooldown <= 0 && dist < strike + 0.3 * M && enemy.hasLineOfSight(target) && attackersOn(level, target) < MAX_ATTACKERS) {
+        boolean visible = enemy.getSensing().hasLineOfSight(target);
+        if (enemy.cooldown <= 0 && dist < strike + 0.3 * M && visible && attackersOn(level, target) < MAX_ATTACKERS) {
             SkillData s = enemy.pending != null ? enemy.pending : chooseSkill(level);
             Moves.Style style = Moves.style(s);
             Moves.Plan melee = style == Moves.Style.MELEE ? Moves.plan(s, style, enemy.isBoss(), body / M) : null;
@@ -152,14 +186,25 @@ public class EnemyCombatGoal extends Goal {
             enemy.pending = s;
             reach = Moves.openingRange(melee, enemy.isBoss()) * M;
         }
-        if (dist > reach - 0.2 * M) {
-            if (--repath <= 0) {
-                enemy.getNavigation().moveTo(target, 1.0);
-                repath = 10;
-            }
-        } else {
-            enemy.getNavigation().stop();
+        if (!shouldChase(dist, reach, visible)) {
+            stop();
+            return;
         }
+        var navigation = enemy.getNavigation();
+        // GroundPathNavigation rejects a fresh spawn until the first landing.
+        // Don't spend the failed-path retry delay waiting on a valid floor.
+        if (!enemy.onGround() && !enemy.isInLiquid() && !enemy.isPassenger()) return;
+        double speed = 1.0;
+        if (enemy.patrol()) {
+            // Preserve the world's enemySpeed multiplier, including on the long straight.
+            double base = enemy.getAttribute(Attributes.MOVEMENT_SPEED).getBaseValue() / dev.bs2mc.combat.Tune.get("enemySpeed");
+            speed = chaseSpeed(++chaseTicks, dist, base);
+        }
+        navigation.setSpeedModifier(speed);
+        // Keep the path to a stationary target. A moving player can cross an entire
+        // cell in three ticks, so refresh sooner and restart immediately after a swing.
+        if (--repath <= 0 && (navigation.isDone() || !target.blockPosition().equals(navigation.getTargetPos())))
+            repath = navigation.moveTo(target, speed) ? 3 : 8;
     }
 
     /** One that shoots keeps 4.5 m off (VR preferredRange). */
@@ -222,7 +267,7 @@ public class EnemyCombatGoal extends Goal {
         enemy.skill = s;
         enemy.style = Moves.style(s);
         enemy.comboStep = 0;
-        enemy.getNavigation().stop();
+        stop();
         switch (enemy.style) {
             case WAIT -> {                                   // VX Ace's "wait and see" (Cackle): a long opening, and it shows
                 enemy.setPhase(Bs2Enemy.Phase.RECOVER);
@@ -574,7 +619,7 @@ public class EnemyCombatGoal extends Goal {
         }
         enemy.setParts(shown);
         enemy.setPhase(Bs2Enemy.Phase.WINDUP);
-        enemy.getNavigation().stop();
+        stop();
         level.playSound(null, enemy.getX(), enemy.getY(), enemy.getZ(), plan.heavy() ? SoundEvents.RAVAGER_ROAR : SoundEvents.EVOKER_PREPARE_ATTACK,
                 SoundSource.HOSTILE, 1.0F, 0.9F);
         return true;

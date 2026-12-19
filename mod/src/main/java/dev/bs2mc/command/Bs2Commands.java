@@ -292,6 +292,13 @@ public final class Bs2Commands {
 
     /** The whole party to map {@code mapId} in Wonderland (built there the first time): cell (x, y), or its first entrance. */
     private static int enter(CommandSourceStack source, int mapId, int x, int y) {
+        // Unloading a live encounter leaves its 301 checkpoint on the old map. Story recovery
+        // then waits for that arena forever, even while another map queues new region calls.
+        var battle = StoryState.get(source.getServer()).battle();
+        if (battle != null && battle.arena() != mapId) {
+            source.sendFailure(Component.translatable("command.bs2mc.enter_battle", battle.arena()));
+            return 0;
+        }
         java.nio.file.Path json = dev.bs2mc.map.MapBuilder.jsonOf(mapId);
         if (!java.nio.file.Files.isRegularFile(json)) {
             source.sendFailure(Component.translatable("command.bs2mc.no_map", json.toString()));

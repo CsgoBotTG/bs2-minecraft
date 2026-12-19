@@ -20,13 +20,34 @@ import java.util.List;
  * come out as enemies - at the event, when it stands near the player and shows someone, otherwise a few steps ahead
  * of the player - side by side across the player's view, in the troop's order from left to right. Hidden members
  * (that come out later in the game's battle events) stay out for now. It is won when they are all down, lost when
- * the whole party is, escaped (where allowed) when the party is far from where it began.
+ * the whole party is, escaped (where allowed) when the party has left the battlefield and shaken off the troop.
  */
 final class StoryBattle implements Interpreter.Battle {
     /** Blocks from the place of the battle the party must be, all of it, to have escaped. */
     static final double ESCAPE = 28.0;
+    private final Escape escape = new Escape();
+
+    /** VR combat.js: keep a gap of 15 m from every surviving member for 1.5 s. */
+    static final class Escape {
+        private static final double GAP = 15.0 * Bs2Enemy.BLOCKS_PER_METER;
+        private long last = Long.MIN_VALUE;
+        private int ticks;
+
+        static boolean clear(double fromAnchorSq, double nearestEnemySq) {
+            return fromAnchorSq > ESCAPE * ESCAPE && nearestEnemySq > GAP * GAP;
+        }
+
+        boolean tick(long now, boolean partyClear) {
+            // The interpreter can poll result() several times per tick, or pause for a troop event.
+            if (!partyClear) ticks = 0;
+            else if (now != last) ticks = now == last + 1 ? ticks + 1 : 1;
+            last = now;
+            return ticks >= 30;
+        }
+    }
 
     private final ServerLevel level;
+    private final BattleFooting footing;
     private final List<Bs2Enemy> enemies = new ArrayList<>();
     /** The troop's members by their index (as its battle events name them); null: hidden, not out yet. */
     private final List<Bs2Enemy> byMember = new ArrayList<>();
@@ -39,7 +60,7 @@ final class StoryBattle implements Interpreter.Battle {
     private Interpreter.Host host;
     private Vec3 ahead = Vec3.ZERO;
     private float yaw;
-    private boolean boss;
+    private boolean boss, patrol;
     private float fieldHeight;
     /** Its battle events (Game_Troop's pages): the one running, what has run, ticks of fighting, the turn seen. */
     private Interpreter troopEvent;
@@ -115,8 +136,9 @@ final class StoryBattle implements Interpreter.Battle {
         return true;
     }
 
-    private StoryBattle(ServerLevel level, Vec3 anchor, boolean canEscape, boolean canLose) {
-        this.level = level;
+    private StoryBattle(BattleFooting footing, Vec3 anchor, boolean canEscape, boolean canLose) {
+        this.footing = footing;
+        this.level = footing.level();
         this.anchor = anchor;
         this.canEscape = canEscape;
         this.canLose = canLose;
@@ -154,12 +176,15 @@ final class StoryBattle implements Interpreter.Battle {
             }
             anchor = who.position().add(ahead.scale(d));
         }
-        StoryBattle b = new StoryBattle(level, anchor, canEscape, canLose);
+        var footing = BattleFooting.at(level, m, event == null ? 0 : event.id(), anchor, who.position());
+        StoryBattle b = new StoryBattle(footing, anchor, canEscape, canLose);
         b.troop = troop;
         b.host = host;
         b.ahead = ahead;
         b.yaw = who.getYRot() + 180.0F;
         b.boss = boss || troop.ownMusic();
+        b.patrol = !b.boss && shown != null
+                && (Symbols.symbolId(shown) >= 0 || PatrolGroup.accepts(m.mapId(), event.id(), shown));
         if (!b.boss && shown != null && troop.members().size() == 1 && (shown.trigger() == 1 || shown.trigger() == 2)
                 && shown.list().stream().anyMatch(c -> c.code() == 301 && c.i(0) == 0 && c.i(1) == troop.id()))
             b.fieldHeight = dev.bs2mc.entity.SpriteScale.height(shown.characterName(), shown.characterIndex());
@@ -193,6 +218,11 @@ final class StoryBattle implements Interpreter.Battle {
         return b;
     }
 
+    /** Only the initial formation inherits the alert, never later reinforcements. */
+    void investigate(Vec3 point) {
+        if (patrol && point != null) for (Bs2Enemy enemy : enemies) enemy.investigate(point);
+    }
+
     boolean openingStrike(ServerPlayer player, boolean surprise) {
         if (boss || byMember.isEmpty()) return false;
         // The original troop's turn-zero strike (331) also targets member zero only.
@@ -208,14 +238,17 @@ final class StoryBattle implements Interpreter.Battle {
         Bs2Enemy e = Bs2Mc.ENEMY.get().create(level, EntitySpawnReason.EVENT);
         if (e == null) return null;
         Vec3 side = new Vec3(-ahead.z, 0, ahead.x);       // to the player's right... as seen by them: left to right
-        Vec3 at = anchor.add(side.scale(-lateral));
-        // (its place beside the anchor is past a wall: the anchor)
-        if (level.clip(new ClipContext(anchor.add(0, 1, 0), at.add(0, 1, 0), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, e)).getType() != HitResult.Type.MISS)
-            at = anchor;
-        e.snapTo(at.x, at.y, at.z, yaw, 0.0F);
         e.setEnemy(m.enemyId(), true);
         e.setBoss(boss);
+        e.setPatrol(patrol);
         e.matchFieldHeight(dev.bs2mc.entity.SpriteScale.battleHeight(m.enemyId(), fieldHeight));
+        Vec3 at = footing.find(e, anchor.add(side.scale(-lateral)), enemies);
+        if (at == null) {
+            com.mojang.logging.LogUtils.getLogger().warn("BS2: no footing on map {} for troop {} member {} near {}",
+                    footing.map().mapId(), troop.id(), index, anchor);
+            return null;
+        }
+        e.snapTo(at.x, at.y, at.z, yaw, 0.0F);
         e.setPersistenceRequired();
         e.onStoryDeath(() -> {
             if (host == null || result >= 0 || !ACTIVE.contains(this)) return;
@@ -287,6 +320,7 @@ final class StoryBattle implements Interpreter.Battle {
 
     /** A battle event's command on its enemies (331-340; -1: all of them, else the member's index). */
     private void command(int code, StoryData.Cmd c) {
+        if (result >= 0) return;
         if (code == 340) { end(); result = 1; return; }              // abort battle
         if (code == 339 && c.i(0) != 0) return;                       // (force action of a party member: not here)
         boolean sound = true;
@@ -295,8 +329,17 @@ final class StoryBattle implements Interpreter.Battle {
             if (at >= 0 && k != at) continue;
             Bs2Enemy e = byMember.get(k);
             if (code == 335) {                                        // a hidden one appears
-                if (e == null && troop != null && k < troop.members().size())
-                    byMember.set(k, spawn(k, (k - (byMember.size() - 1) / 2.0) * 2.2));
+                if (e == null && troop != null && k < troop.members().size()) {
+                    var saved = savedEncounter();
+                    if (saved != null && saved.defeated().contains(k)) continue;
+                    var reinforcements = spawn(k, (k - (byMember.size() - 1) / 2.0) * 2.2);
+                    if (reinforcements == null) {
+                        troopEvent.stopTroopPage();
+                        abandon(); // do not award a win for a member that never appeared
+                        return;
+                    }
+                    byMember.set(k, reinforcements);
+                }
                 continue;
             }
             if (e == null || e.isRemoved()) continue;
@@ -372,7 +415,11 @@ final class StoryBattle implements Interpreter.Battle {
             if (canLose) lostOnPurpose = true;
             return result = canLose ? 2 : 3;
         }
-        if (canEscape && !party.isEmpty() && party.stream().allMatch(p -> p.position().distanceTo(anchor) > ESCAPE)) {
+        if (canEscape && escape.tick(level.getGameTime(), !party.isEmpty() && party.stream().allMatch(p -> {
+            double nearest = Double.POSITIVE_INFINITY;
+            for (var e : enemies) if (e.isAlive() && !e.isRemoved()) nearest = Math.min(nearest, p.distanceToSqr(e));
+            return Escape.clear(p.position().distanceToSqr(anchor), nearest);
+        }))) {
             end();
             return result = 1;
         }

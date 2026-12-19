@@ -4,8 +4,10 @@ import com.mojang.blaze3d.platform.InputConstants;
 import dev.bs2mc.Bs2Mc;
 import dev.bs2mc.combat.PlayerCombat;
 import dev.bs2mc.net.EvadePayload;
+import dev.bs2mc.net.StaminaPayload;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.ClientInput;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.resources.Identifier;
 import net.minecraft.sounds.SoundEvents;
@@ -34,6 +36,7 @@ public final class EvadeKey {
 
     static final class Dash {
         private int ticks;
+        private boolean coast;
         private double x, z;
         private long readyAt = Long.MIN_VALUE;
 
@@ -43,22 +46,61 @@ public final class EvadeKey {
             double len = Math.hypot(dx, dz);
             x = dx / len * DASH_SPEED;
             z = dz / len * DASH_SPEED;
+            coast = false;
             ticks = DASH_TICKS;
             readyAt = now + PlayerCombat.EVADE_COOLDOWN;
         }
 
         Vec3 step(Vec3 velocity) {
+            // Air drag is much weaker than ground friction. A dash off a stair used to keep
+            // nearly a full impulse for the next flight. Only trim its own forward component.
+            if (coast) {
+                coast = false;
+                double forward = (velocity.x * x + velocity.z * z) / DASH_SPEED;
+                if (forward > 0.22 && forward <= DASH_SPEED + 0.15) {
+                    double trim = (forward - 0.22) / DASH_SPEED;
+                    return velocity.add(-x * trim, 0, -z * trim);
+                }
+            }
             if (ticks == 0) return velocity;
-            ticks--;
+            coast = --ticks == 0;
             return new Vec3(x, velocity.y, z);
         }
 
-        void cancel() { ticks = 0; }
+        boolean active() { return ticks > 0 || coast; }
+        void cancel() { ticks = 0; coast = false; }
+        void reset() { cancel(); readyAt = Long.MIN_VALUE; }
     }
 
     static void arrived() {
+        LocalPlayer p = Minecraft.getInstance().player;
+        if (p != null && dash.active()) p.setDeltaMovement(p.getDeltaMovement().multiply(0, 1, 0));
         dash.cancel();
         while (KEY.consumeClick()) { /* queued before arrival */ }
+    }
+
+    private static LocalPlayer mirrorPlayer;
+    private static ClientInput original;
+    private static final ClientInput STILL = new ClientInput();
+    private static int mirrorUntil;
+
+    // Keep physical key states intact. The scripted retreat uses server positions.
+    static void enterMirror() {
+        releaseMirror();
+        arrived();
+        var player = Minecraft.getInstance().player;
+        if (player == null || player.isSpectator()) return;
+        mirrorPlayer = player;
+        original = player.input;
+        mirrorUntil = player.tickCount + 80; // fail open if the scene is interrupted before command 204
+        player.input = STILL;
+        player.setDeltaMovement(player.getDeltaMovement().multiply(0, 1, 0));
+    }
+
+    static void releaseMirror() {
+        if (mirrorPlayer != null && mirrorPlayer.input == STILL) mirrorPlayer.input = original;
+        mirrorPlayer = null;
+        original = null;
     }
 
     private EvadeKey() {}
@@ -74,8 +116,19 @@ public final class EvadeKey {
     private static void tick(ClientTickEvent.Post event) {
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer p = mc.player;
+        if (mirrorPlayer != null) {
+            if (p != mirrorPlayer || p.tickCount >= mirrorUntil || p.isSpectator() || p.input != STILL) releaseMirror();
+            else {
+                arrived();
+                return;
+            }
+        }
         if (p == null || mc.level == null) {
-            dash.cancel();
+            dash.reset();
+            return;
+        }
+        if (mc.screen != null || ScreenFx.viewingTelescope()) {
+            arrived();
             return;
         }
         while (KEY.consumeClick()) tryEvade(mc, p);
@@ -86,7 +139,8 @@ public final class EvadeKey {
 
     private static void tryEvade(Minecraft mc, LocalPlayer p) {
         long now = mc.level.getGameTime();
-        if (!dash.ready(now) || p.isSpectator() || p.isPassenger() || p.getAbilities().flying) return;
+        if (!dash.ready(now) || StaminaPayload.shown.stamina() <= PlayerCombat.EMPTY_STAMINA
+                || p.isSpectator() || p.isPassenger() || p.getAbilities().flying) return;
         // which way: the movement keys (forward = y, left = x), or back
         Vec2 move = p.input.getMoveVector();
         double fwd = move.y, left = move.x;

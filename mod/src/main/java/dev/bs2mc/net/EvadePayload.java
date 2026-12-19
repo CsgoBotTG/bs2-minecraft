@@ -6,7 +6,7 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.Identifier;
-import net.minecraft.world.entity.player.Player;
+import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
@@ -48,7 +48,11 @@ public record EvadePayload() implements CustomPacketPayload {
 
     /** On the server's main thread. */
     private static void handle(EvadePayload payload, IPayloadContext context) {
-        Player player = context.player();
-        PlayerCombat.evade(player, player.level().getGameTime());
+        if (!(context.player() instanceof ServerPlayer player)) return;
+        boolean accepted = !player.isSpectator() && !player.isPassenger() && !player.getAbilities().flying
+                && player.isAlive() && dev.bs2mc.story.StoryRunner.canEvade()
+                && PlayerCombat.evade(player, player.level().getGameTime());
+        if (!accepted) dev.bs2mc.map.MapWorld.cancelDash(player);
+        dev.bs2mc.diagnostics.PerformanceLog.record("evade", "accepted=%s", accepted);
     }
 }

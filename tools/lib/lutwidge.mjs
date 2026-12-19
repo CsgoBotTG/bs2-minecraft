@@ -1,3 +1,6 @@
+import { bridge, brokenSpan, marketGate, marketStall, streetDetails } from './bridge.mjs';
+import { alley, forge, gallery, lampSites, scaffolds } from './city.mjs';
+
 // Fixed scenery for the two City_TileB streets. Coordinates below are in half tiles (blocks).
 // Keep the event frame in atlas 2. Sample the painted side, planks and canvas separately.
 export function wagon(frame, frames, picture, quads) {
@@ -83,32 +86,21 @@ export function yard(grid, quads, prepare) {
   return result;
 }
 
-// At (71,5) VR repeats the foot of the lamp on both walls and the cap. The same
-// 127/119/111 stack at (57,47) has all three painted courses on the same paving.
-// Fit them on the south face without changing the height or footprint of the corner.
-function cornerLamp(grid, quads, prepare) {
-  if (![71, 57].every((x, i) => [127, 119, 111].every((id, j) => grid.tile(x, (i ? 47 : 5) - j, 2) === id))) return;
-  const face = (x, y, z, axis, sign) => quads.find(q => q.solid && q.n[axis] === sign
-    && q.c[0] === x && q.c[1] === y && q.c[2] === z);
-  const foot = face(143, 1, 12, 2, 1), head = face(143, 3, 12, 2, 1);
-  const side = [face(142, 1, 11, 0, -1), face(142, 3, 11, 0, -1), face(143, 4, 11, 1, 1)];
-  const shaft = face(115, 3, 96, 2, 1), glass = face(115, 5, 96, 2, 1);
-  const paving = face(193, 0, 41, 1, 1);
-  if (!foot || !head || !shaft || !glass || !paving || !side.every(Boolean)) return;
-  // The cutout glass and stem need a wall behind their transparent pixels.
-  const overlay = (uv, base, height) => quads.push(prepare({ ...foot, uv, solid: false, decal: true, detail: true, lampMask: base > 0,
-    p: foot.p.map(([x, y, z]) => [x, base + y * height / 2, z + 0.015625]) }));
-  overlay(foot.uv, 0, 1);
-  overlay(shaft.uv, 1, 1);
-  overlay(glass.uv, 2, 2);
-  for (const q of [...side, foot, head]) q.uv = paving.uv;
-}
-
 // Give the passable upper-layer shop fronts a lintel above head level and narrow end posts.
 // Their texture stays on the VR box. None of the posts take a full block out of the street.
-export function street(mapId, grid, input, picture, prepare) {
-  const quads = mapId === 5 ? yard(grid, input, prepare) : input;
-  if (mapId === 5) cornerLamp(grid, quads, prepare);
+export function street(mapId, grid, input, picture, prepare, art) {
+  let quads = mapId === 6 ? input : marketGate(grid, input, picture, prepare);
+  if (mapId === 2) {
+    quads = bridge(grid, quads, picture, prepare);
+    marketStall(grid, quads, picture, prepare);
+  }
+  if (mapId === 5) {
+    quads = yard(grid, quads, prepare);
+    quads = alley(grid, quads, prepare);
+    quads = scaffolds(grid, quads, picture, prepare);
+    quads = streetDetails(grid, quads, picture, prepare);
+    quads = forge(grid, quads, picture, prepare, art);
+  }
   const detail = (...args) => quads.push(prepare({ ...picture(...args, 0), decal: true, detail: true }));
   const post = (x, z, y, h, width, tex) => {
     for (const sign of [-1, 1]) {
@@ -122,6 +114,10 @@ export function street(mapId, grid, input, picture, prepare) {
     const group = quads.filter(q => !q.solid && !q.detail && q.c[0] > left * 2 && q.c[0] < right * 2 + 2
       && q.c[2] > row * 2 && q.c[2] < row * 2 + 2 && q.n[1] === 0);
     if (!group.length) continue;
+    if (lift === 3 && gallery(grid, group, row, quads, picture, prepare)) {
+      quads = quads.filter(q => !group.includes(q));
+      continue;
+    }
     for (const q of group) {
       for (const p of q.p) p[1] += lift;
       prepare(q).decal = true;
@@ -136,15 +132,17 @@ export function street(mapId, grid, input, picture, prepare) {
   // City_TileB lamps and the stone-footed VXTileB lamps in the fog park.
   const park = mapId === 6;
   const removed = new Set();
+  const sites = mapId === 5 ? lampSites(grid, quads, prepare, removed) : new Map();
   for (let z = 2; z < grid.h; z++) for (let x = 0; x < grid.w; x++) {
     const id = grid.tile(x, z, 2);
     if (park ? id !== 100 : id !== 126 && id !== 127) continue;
     if (grid.tile(x, z - 1, 2) !== id - 8 || grid.tile(x, z - 2, 2) !== id - 16) continue;
     const X = 2 * x + 1, Z = 2 * z + 1;
     const stack = quads.filter(q => !q.solid && !q.detail && q.c[0] === X && q.c[2] === Z);
-    const front = stack.filter(q => q.n[2] === 1).sort((a, b) => a.c[1] - b.c[1]);
-    if (stack.length !== 6 || front.length !== 3 || !front.every((q, i) =>
-      q.c[1] === front[0].c[1] + 2 * i && stack.some(r => r.n[0] === 1 && r.c[1] === q.c[1]))) continue;
+    const site = sites.get(x + z * grid.w);
+    const front = site ?? stack.filter(q => q.n[2] === 1).sort((a, b) => a.c[1] - b.c[1]);
+    if (!site && (stack.length !== 6 || front.length !== 3 || !front.every((q, i) =>
+      q.c[1] === front[0].c[1] + 2 * i && stack.some(r => r.n[0] === 1 && r.c[1] === q.c[1])))) continue;
     for (const q of stack) removed.add(q);
     const tex = (row, l, t, r, b) => {
       const [u, v] = front[row].uv[0].map(Math.round);
@@ -191,7 +189,8 @@ export function street(mapId, grid, input, picture, prepare) {
       for (const sign of [-1, 1]) lantern(X + sign * .72, 3.66, 1);
     }
   }
-  return quads.filter(q => !removed.has(q));
+  const out = quads.filter(q => !removed.has(q));
+  return mapId === 5 ? brokenSpan(grid, out, picture, prepare, art) : out;
 }
 
 // Solid cores inside painted scenery. Do not let the face sampler pull their outsides into

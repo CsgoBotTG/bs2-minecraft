@@ -7,7 +7,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 MOVES = {"guard", "walk", "back", "left", "right"}
-BARE = {"sneak", "stand", "strike", "evade", "hero", "skills", "close", "confirm", "talk", "prompt", "shot", "stop"}
+BARE = {"reloadpack", "sneak", "stand", "strike", "evade", "hero", "skills", "close", "confirm", "talk", "prompt", "shot", "stop"}
 
 
 def properties(options):
@@ -62,11 +62,13 @@ def check_step(step, maps):
             raise ValueError("unexpected argument")
     elif not value:
         raise ValueError("unknown or incomplete action")
+    elif verb == "dash":
+        return number(value, 1)
     elif verb in MOVES:
         return max(1, number(value, 0))  # The key is released on a later tick.
     elif verb == "wait":
         return number(value, 0)
-    elif verb in {"walkprompt", "windup", "duel", "count", "reply"}:
+    elif verb in {"walkprompt", "portrait", "windup", "duel", "count", "reply"}:
         number(value, -2147483648 if verb == "reply" else 1)
     elif verb in {"enemy", "enemies"}:
         ids = [number(token) for token in value.split(",")]
@@ -90,6 +92,12 @@ def check_step(step, maps):
         float(x), float(y)
     elif verb == "pick":
         number(re.sub(r"^(item|spirit) +", "", value), 0)
+    elif verb == "camera":
+        if value not in {"first", "back"}:
+            raise ValueError("unknown camera")
+    elif verb == "hud":
+        if value not in {"on", "off"}:
+            raise ValueError("unknown HUD action")
     elif verb == "ring":
         if value not in {"on", "off", "next", "prev"}:
             raise ValueError("unknown ring action")

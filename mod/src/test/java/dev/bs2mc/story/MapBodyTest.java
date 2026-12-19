@@ -69,6 +69,24 @@ class MapBodyTest {
         }
     }
 
+    @Test void squarePickupLeavesTheAlleyOpenBeforeAndAfterTheAction() {
+        Assumptions.assumeTrue(Files.isDirectory(Path.of(System.getProperty("bs2mc.gameDir", ""), "Data")));
+        var state = new StoryState();
+        for (int id : new int[]{120, 135, 28, 141, 151, 154}) {
+            var e = StoryData.event(5, id);
+            var p = state.page(5, e);
+            assertEquals(0, p.trigger());
+            assertEquals(1, p.priority());
+            assertFalse(MapEvents.blocksPassage(5, p, false, p.characterName(), p.characterIndex()));
+            assertTrue(MapEvents.blocksPassage(5, p, false, "!Door1", 0));
+            assertTrue(MapEvents.blocksPassage(6, p, false, p.characterName(), p.characterIndex()));
+            state.setSelf(5, id, "A", true);
+            assertTrue(state.page(5, e).characterName().isEmpty());
+        }
+        var scripted = StoryData.event(5, 115).pages().getFirst();
+        assertTrue(MapEvents.blocksPassage(5, scripted, false, "!Flame", 6));
+    }
+
     @Test void bloodWithCharacterPriorityStillLeavesThePathOpen() {
         for (int id : new int[]{45, 46, 50}) {
             assertFalse(flat(51, id, 0));

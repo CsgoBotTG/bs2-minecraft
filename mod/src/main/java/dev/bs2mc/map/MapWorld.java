@@ -4,8 +4,10 @@ import dev.bs2mc.Bs2Mc;
 import dev.bs2mc.diagnostics.PerformanceLog;
 import dev.bs2mc.net.ScreenPayload;
 import dev.bs2mc.story.StoryData;
+import dev.bs2mc.story.StoryRunner;
 import dev.bs2mc.story.StoryState;
 import java.io.IOException;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -20,6 +22,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.phys.Vec3;
 
 /**
@@ -36,6 +39,15 @@ public final class MapWorld {
     /** Where each player last arrived (map, cell): an exit there does not fire until they step off it. */
     private static final Map<UUID, Long> ARRIVED = new ConcurrentHashMap<>();
     private static final Map<UUID, Long> WALKED = new ConcurrentHashMap<>();
+
+    private static final Map<UUID, Vec3> PREVIOUS = new java.util.HashMap<>();
+
+    // Only intermediate cells accepted by the same collision and height tests as story events.
+    private static final Map<UUID, List<Vec3>> CROSSED = new java.util.HashMap<>();
+
+    public static List<Vec3> crossed(ServerPlayer player) {
+        return CROSSED.getOrDefault(player.getUUID(), List.of());
+    }
 
     private MapWorld() {}
 
@@ -75,7 +87,20 @@ public final class MapWorld {
         } else if (start.top(x, y) == MapLayout.NO_TOP) {
             throw new IOException("no opening transfer on map " + mapId);
         }
+        supportOpening(level, start, x, y);
         if (!moveParty(level, start, x, y, 2)) throw new IOException("player transfer refused");
+    }
+
+    /** Map 185 has no floor during its fade. Also repair worlds where its empty layout is already cached. */
+    public static void supportOpening(ServerLevel level, MapLayout start, int x, int y) {
+        if (start.mapId() != 185 || start.top(x, y) != MapLayout.NO_TOP) return;
+        // Leave room for party members to push apart while they wait for 185/e1.
+        var center = new BlockPos(start.ox() + x * MapLayout.BLOCKS + 1, start.oy() - 1, start.oz() + y * MapLayout.BLOCKS + 1);
+        var floor = Bs2Mc.SHUT.get().defaultBlockState();
+        for (int dx = -3; dx < 3; dx++) for (int dz = -3; dz < 3; dz++) {
+            var pos = center.offset(dx, 0, dz);
+            if (level.getBlockState(pos).isAir()) level.setBlock(pos, floor, Block.UPDATE_CLIENTS);
+        }
     }
 
     // Check only a direct, unconditional opening move. The interpreter still plays the original event.
@@ -136,10 +161,11 @@ public final class MapWorld {
         Vec3 at = new Vec3(px, top + 1.0, pz);
         if (requireLanding && !hasStandingRoom(p, level, at)) return false;
         if (!p.teleportTo(level, at.x, at.y, at.z, Set.of(), yaw, pitch, true)) return false;
-        // The absolute teleport clears velocity. Stop the client's remaining dash impulses too,
+        p.resetFallDistance();
+        p.setDeltaMovement(Vec3.ZERO);
+        // Stop the client's remaining dash impulses too,
         // including for command transfers without a fade and for a move within the same map.
-        if (p.connection.hasChannel(ScreenPayload.TYPE))
-            net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(p, new ScreenPayload("arrived", java.util.List.of(), "", false));
+        cancelDash(p);
         arrived(p, m, cx, cy);
         return true;
     }
@@ -159,7 +185,14 @@ public final class MapWorld {
                 && level.getBlockCollisions(player, body.move(0, -0.05, 0)).iterator().hasNext();
     }
 
+    public static void cancelDash(ServerPlayer p) {
+        if (p.connection.hasChannel(ScreenPayload.TYPE))
+            net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(p, new ScreenPayload("arrived", java.util.List.of(), "", false));
+    }
+
     public static void arrived(ServerPlayer p, MapLayout m, int cx, int cy) {
+        CROSSED.remove(p.getUUID());
+        PREVIOUS.put(p.getUUID(), p.position());
         SAFE.put(p.getUUID(), p.position());
         ARRIVED.put(p.getUUID(), key(m.mapId(), cx, cy));
         dev.bs2mc.story.StoryRunner.arrived(p, m, cx, cy);
@@ -169,7 +202,7 @@ public final class MapWorld {
     public static void leave(ServerPlayer player) {
         SAFE.remove(player.getUUID());
         ARRIVED.remove(player.getUUID());
-        WALKED.remove(player.getUUID());
+        discontinuity(player);
         TOLD.remove(player.getUUID());
     }
 
@@ -177,6 +210,8 @@ public final class MapWorld {
         SAFE.clear();
         ARRIVED.clear();
         WALKED.clear();
+        PREVIOUS.clear();
+        CROSSED.clear();
         TOLD.clear();
     }
 
@@ -184,7 +219,8 @@ public final class MapWorld {
      * The hero's 32 px frame is one tile tall. Keep the existing step and travel speed independent of size.
      */
     static final Identifier SIZE = Identifier.fromNamespaceAndPath(Bs2Mc.MODID, "map_scale");
-    static final double SIZE_UP = MapLayout.BLOCKS / 1.8 - 1, STEP_UP = 1.5, PACE_UP = 0.6;
+    static final double SIZE_UP = MapLayout.BLOCKS / 1.8 - 1, STEP_UP = 1.5;
+    public static final double PACE_UP = 0.6;
 
     private static void proportions(ServerPlayer player, boolean on) {
         var scale = player.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.SCALE);
@@ -230,52 +266,151 @@ public final class MapWorld {
             adventureFood(player, player.level().dimension() == WONDERLAND && !player.isCreative());
         proportions(player, player.level().dimension() == WONDERLAND);
         // (every tick: at a run a cell is crossed in a few, and a touch must start on the cell itself)
-        if (player.level().dimension() != WONDERLAND || player.isSpectator()) return;
+        if (player.level().dimension() != WONDERLAND || player.isSpectator()) {
+            discontinuity(player);
+            return;
+        }
         if (TOLD.add(player.getUUID()))                     // (once a session: where the controls are)
             player.sendSystemMessage(Component.translatable("message.bs2mc.help_hint").withStyle(net.minecraft.ChatFormatting.GRAY));
         ServerLevel level = (ServerLevel) player.level();
         int bx = player.getBlockX(), bz = player.getBlockZ();
-        if (fellOff(player)) return;
         for (MapLayout m : MapPlacements.get(level).maps()) {
-            if (!m.covers(bx, bz)) {
-                if (m.mapId() != 6 || !crossParkEdge(player, level, m)) continue;
-                bx = player.getBlockX();
-            }
-            int cx = m.cellX(bx), cy = m.cellY(bz);
-            boolean overPit = m.top(Math.clamp(cx, 0, m.width() - 1), Math.clamp(cy, 0, m.height() - 1)) == MapLayout.NO_TOP;
-            if (player.onGround() && !overPit) SAFE.put(player.getUUID(), player.position());
-            boolean threshold = dev.bs2mc.story.StoryRunner.arenaThreshold(player, m, cx, cy);
-            // walking into a door or someone that starts on touch (they stand in the way: one never steps on their cell)
-            if (player.tickCount % 4 == 0 && player.onGround() && dev.bs2mc.story.StoryRunner.bump(player, m)) return;
-            Long was = ARRIVED.get(player.getUUID());
-            long here = key(m.mapId(), cx, cy);
-            if (was != null && was == here) return;
-            ARRIVED.remove(player.getUUID());
-            // (over a pit one is falling: its touch event - the game's fall - starts on the way down)
-            if (!player.onGround() && !overPit && !threshold) return;
-            if (dev.bs2mc.story.StoryRunner.busy()) {
-                if (player.onGround() && !overPit) dev.bs2mc.story.StoryRunner.fieldTouch(player, m, cx, cy);
-                return;
-            }
-            // the game's events: a touch event here starts (an exit is one: Transfer Player in its page)
-            boolean touched = dev.bs2mc.story.StoryRunner.touch(player, m, cx, cy);
-            // A closed door can push the player back during touch. Only count completed steps.
-            if (!overPit && m.cellX(player.getBlockX()) == cx && m.cellY(player.getBlockZ()) == cy) {
-                Long from = WALKED.put(player.getUUID(), here);
-                if (from != null && adjacent(from, here)) StoryState.get(level.getServer()).step();
-            }
-            if (touched || dev.bs2mc.story.StoryRunner.knows(m.mapId())) return;
-            // (without the game's events: the exits as the extractor found them)
-            MapExits.Exit e = MapExits.at(m.mapId(), cx, cy);
-            if (e == null) return;
-            try {
-                transfer(level.getServer(), e.toMap(), e.toX(), e.toY(), e.dir());
-            } catch (IOException ex) {
-                player.sendSystemMessage(Component.translatable("command.bs2mc.no_map", e.toMap()));
-                ARRIVED.put(player.getUUID(), here);                   // not again every 4 ticks
-            }
+            if (!m.covers(bx, bz) && (m.mapId() != 6 || !crossParkEdge(player, level, m))) continue;
+            advance(player, m);
             return;
         }
+        discontinuity(player);
+        rescue(player);
+    }
+
+    /** A command teleport can be shorter than a dash. Never invent footsteps in between. */
+    public static void discontinuity(ServerPlayer player) {
+        PREVIOUS.remove(player.getUUID());
+        CROSSED.remove(player.getUUID());
+        WALKED.remove(player.getUUID());
+    }
+
+    static void advance(ServerPlayer player, MapLayout m) {
+        UUID id = player.getUUID();
+        Vec3 to = player.position();
+        CROSSED.remove(id);
+        Vec3 from = PREVIOUS.put(id, to);
+        if (PerformanceLog.active() && dev.bs2mc.combat.PlayerCombat.invincible(player, player.level().getGameTime())) {
+            Vec3 d = from == null ? Vec3.ZERO : to.subtract(from);
+            PerformanceLog.record("evade_motion", "tick=%d delta=%.2f,%.2f,%.2f ground=%s busy=%s",
+                    player.tickCount, d.x, d.y, d.z, player.onGround(), StoryRunner.busy());
+        }
+        int cx = m.cellX(player.getBlockX()), cy = m.cellY(player.getBlockZ());
+        // A diagonal can visit two cells in one tick even at normal speed. Check the path before
+        // bumping the door ahead or rescuing a player whose fall arrived in the same packet batch.
+        if (from != null && (from.x != to.x || from.z != to.z)
+                && CellPath.trace(m, from, to, new CellPath.Visitor() {
+                    private Boolean clear;
+                    public boolean stop(int x, int y, Vec3 at) {
+                        if (clear == null) clear = clearPath(player, from, to);
+                        return clear && visit(player, m, x, y, CellPath.surface(from, to, at, m.top(x, y)), true);
+                    }
+                })) return;
+        if (player.onGround() && CellPath.nearFloor(to.y, m.top(cx, cy))) SAFE.put(id, to);
+        if (rescue(player) || visit(player, m, cx, cy, to, false)) return;
+        if (player.tickCount % 4 == 0 && player.onGround() && StoryRunner.bump(player, m)) cancelDash(player);
+    }
+
+    private static boolean rescue(ServerPlayer player) {
+        if (!fellOff(player)) return false;
+        PerformanceLog.record("off_map_return", "tick=%d", player.tickCount);
+        PREVIOUS.put(player.getUUID(), player.position());
+        cancelDash(player);
+        return true;
+    }
+
+    private static boolean clearPath(ServerPlayer player, Vec3 from, Vec3 to) {
+        double height = Math.max(from.y, to.y) + 0.5;
+        return player.level().clip(new net.minecraft.world.level.ClipContext(
+                new Vec3(from.x, height, from.z), new Vec3(to.x, height, to.z),
+                net.minecraft.world.level.ClipContext.Block.COLLIDER, net.minecraft.world.level.ClipContext.Fluid.NONE,
+                player)).getType() == net.minecraft.world.phys.HitResult.Type.MISS;
+    }
+
+    /** A true result consumes the movement. Never play a second event after a scene takes control. */
+    private static boolean visit(ServerPlayer player, MapLayout m, int x, int y, Vec3 at, boolean crossed) {
+        UUID id = player.getUUID();
+        ServerLevel level = (ServerLevel) player.level();
+        int top = m.top(x, y);
+        boolean pit = top == MapLayout.NO_TOP;
+        long here = key(m.mapId(), x, y);
+        Vec3 before = player.position();
+        boolean threshold = StoryRunner.arenaThreshold(player, m, x, y);
+        if (!before.equals(player.position())) {
+            PREVIOUS.put(id, player.position());
+            cancelDash(player);
+            return true;
+        }
+        Long arrival = ARRIVED.get(id);
+        if (arrival != null && arrival == here) return false;
+        ARRIVED.remove(id);
+        // Descending a staircase can leave the ground for longer than a whole dodge.
+        if (!pit && !threshold && (crossed || !player.onGround())
+                && (player.getAbilities().flying || !CellPath.nearFloor(at.y, top))) return false;
+        if (pit && player.getAbilities().flying) return false;
+        boolean fighting = StoryRunner.busy();
+        boolean hit = fighting ? StoryRunner.fieldTouch(player, m, x, y)
+                : StoryRunner.touch(player, m, x, y);
+        boolean moved = !before.equals(player.position());
+        if (crossed && !moved && !hit && !pit)
+            CROSSED.computeIfAbsent(id, ignored -> new java.util.ArrayList<>(2)).add(at);
+        if (!fighting && !pit && !moved) {
+            Long prior = WALKED.put(id, here);
+            if (prior != null && adjacent(prior, here)) StoryState.get(level.getServer()).step();
+        }
+        if ((hit || moved || crossed) && PerformanceLog.active())
+            PerformanceLog.record("step_contact", "map=%d cell=%d,%d crossed=%s hit=%s corrected=%s pit=%s busy=%s",
+                    m.mapId(), x, y, crossed, hit, moved, pit, fighting);
+        if (hit || moved) {
+            // A closed door has already put us on its approach side. A transfer may even have changed maps.
+            if (!moved && (crossed || m.mapId() == 56 && StoryData.region(56, x, y) == 9)) {
+                var safe = SAFE.get(id);
+                if (pit && safe != null && at.y < safe.y && CellPath.local(m, safe, at)) {
+                    at = new Vec3(at.x, safe.y, at.z);
+                    player.resetFallDistance();
+                }
+                stopAt(player, m, x, y, at);
+            }
+            else if (!moved && dev.bs2mc.combat.PlayerCombat.invincible(player, level.getGameTime()))
+                player.connection.teleport(at.x, at.y, at.z, player.getYRot(), player.getXRot());
+            PREVIOUS.put(id, player.position());
+            cancelDash(player);
+            return true;
+        }
+        if (fighting || StoryRunner.knows(m.mapId())) return false;
+        MapExits.Exit e = MapExits.at(m.mapId(), x, y);
+        if (e == null) return false;
+        try {
+            transfer(level.getServer(), e.toMap(), e.toX(), e.toY(), e.dir());
+        } catch (IOException ex) {
+            player.sendSystemMessage(Component.translatable("command.bs2mc.no_map", e.toMap()));
+            ARRIVED.put(id, here);
+        }
+        return true;
+    }
+
+    /** Use the floor on the approach side, never the elevation on the far side of a stair. */
+    public static void stopAt(ServerPlayer player, MapLayout m, int x, int y, Vec3 fallback) {
+        int top = m.top(x, y);
+        Vec3 center = new Vec3(m.ox() + (x + 0.5) * MapLayout.BLOCKS, top + 1.0, m.oz() + (y + 0.5) * MapLayout.BLOCKS);
+        Vec3 target = fallback;
+        if (top != MapLayout.NO_TOP && Math.abs(center.y - fallback.y) <= MapLayout.BLOCKS + 0.1
+                && hasStandingRoom(player, (ServerLevel) player.level(), center)
+                && player.level().noCollision(player, player.getDimensions(Pose.STANDING).makeBoundingBox(center))) {
+            target = center;
+            SAFE.put(player.getUUID(), center);
+        } else if (top != MapLayout.NO_TOP && !hasStandingRoom(player, (ServerLevel) player.level(), fallback)) {
+            var safe = SAFE.get(player.getUUID());
+            if (safe != null && CellPath.local(m, safe, fallback)
+                    && hasStandingRoom(player, (ServerLevel) player.level(), safe)) target = safe;
+        }
+        player.connection.teleport(target.x, target.y, target.z, player.getYRot(), player.getXRot());
+        PREVIOUS.put(player.getUUID(), target);
     }
 
     // Map 6 scroll_type=2. The safe path around R7 crosses the west/east seam.
