@@ -92,8 +92,26 @@ xvfb-run -a glxinfo -B
 - JUnit 5.11.4 входит в build. XML — `mod/build/test-results/test/`, отчёт — `mod/build/reports/tests/test/index.html`. JAR — `mod/build/libs/`. После сборки из корня выполни `python3 tools/dev/check-jar.py` (Python 3.10+). По умолчанию проверяются все JAR в `mod/build/libs/`. Для проверки отдельного файла передай путь аргументом. Просмотреть имена файлов можно через `jar tf mod/build/libs/bs2mc-0.1.0.jar`.
 - Проверка сравнивает упакованные ресурсы с файлами `mod/src/main/resources/`, проверяет обязательные метаданные, входной класс, совпадение ключей и аргументов переводов EN/RU. Лишние файлы вне ресурсов мода, известные форматы данных игры и каталоги сгенерированных тайлов блокируют загрузку JAR. Новые ресурсы по-прежнему проверяй вручную. По имени и байтам нельзя установить происхождение произвольной картинки. При смене структуры сборки обнови список ожидаемых файлов вместе с ней.
 - GameTests запускаются отдельно на сервере. Нужны успешный код Gradle и строка `All … required tests passed`. При сбое сохрани имя, `failed at`, фазу и тик до повтора. В истории встречались `lob_lands_where_player_stood` и `boss_arena_fog`. Один повтор не устанавливает причину.
-- CI в `.github/workflows/build.yml` на push, PR и вручную берёт `mod/`, `.github/`, `tools/dev/`, `tools/inspect/` и `tools/lib/` через sparse checkout. Выполняет тесты Node для инвентаризации и `tools/dev/check-shot.sh` на имитации клиента. После build и GameTests проверяет JAR и загружает `bs2mc-jar` только при успехе всех проверок. Без игровых данных пропускается GameDataTest и четыре проверки мода не регистрируются. Не добавлять приватные данные в CI. Проверяй SHA запуска.
+- CI в `.github/workflows/build.yml` на push, PR и вручную берёт `mod/`, `.github/`, `tools/dev/`, `tools/inspect/` и `tools/lib/` через sparse checkout. Выполняет тесты Node для инвентаризации и `tools/dev/check-shot.sh` на имитации клиента. После build и GameTests проверяет JAR и загружает `bs2mc-jar` только при успехе всех проверок. Без игровых данных часть JUnit и GameTests недоступна. Сверяй число выполненных и пропущенных отдельно. Не добавлять приватные данные в CI. Проверяй SHA запуска.
 - Для запуска из IDE или диагностики доступны задачи `runClient`, `runServer`, `runData`. Генерация данных может менять файлы. Не запускай её для проверки документации.
+
+### Проверка перед отправкой
+
+Для изменений `tools/inspect` прогони обе проверки. В полной копии `world.test.mjs` читает таблицы переходов и регионов. В выборочной копии Build таблиц нет. Там `coverage.test.mjs` проверяет обработчики, размеры наборов и состав регионов. Не добавляй в неё игровые данные для обхода ошибки. Из корня после коммита в Bash
+
+```bash
+node --test tools/inspect/*.test.mjs
+(
+  set -euo pipefail
+  ci=$(mktemp -d)
+  git archive HEAD mod .github tools/dev tools/lib tools/inspect | tar -x -C "$ci"
+  cd "$ci"
+  node --test tools/inspect/coverage.test.mjs tools/inspect/transfer.test.mjs
+  tools/dev/check-shot.sh
+)
+```
+
+[Перенос](../play/run-guide.md#собрать-отдельную-папку-на-первом-пк) проверяй на полной выгрузке с более узким набором. Сравни число карт, файлы в `tiles` и журнал загрузки клиента. Личная копия создаётся только под `out/`. Для клиента из Gradle передай абсолютный путь к новой папке `bs2mc-maps` через `-Pbs2MapsDir=…`. Проверка JAR отдельно через `python3 tools/dev/check-jar.py`.
 
 ## 4. Карты и инструменты
 

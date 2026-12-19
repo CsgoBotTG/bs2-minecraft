@@ -79,6 +79,8 @@ def suggest(paths):
             commands.add("python3 tools/atlas/check_docs.py")
             if p.endswith(".mjs"):
                 commands.add("node --test tools/atlas/*.test.mjs")
+        elif p == "tools/setup-maps.bat":
+            commands.add("Проверить setup-maps.bat с Data и с одним Game.rgss3a на Windows.")
         elif p == "tools/voxelize-map.mjs":
             commands.add("node --test tools/inspect/*.test.mjs")
             commands.add("Сверить новую выгрузку с прежней в отдельном BS2_OUT_DIR, включая высоты и проходы.")
@@ -86,6 +88,9 @@ def suggest(paths):
             commands.add("node --test tools/inspect/*.test.mjs")
         else:
             unknown.add(p)
+    if set(paths) & {"tools/lib/start-maps.mjs", "tools/inspect/coverage.test.mjs", "tools/inspect/world.test.mjs",
+                     "tools/inspect/transfer.mjs", "tools/inspect/transfer.test.mjs"}:
+        commands.add("Проверить выборочную копию без gamedata и vendor по docs/dev/CODEX-CLOUD.md.")
     if set(paths) & {"tools/lib/ward.mjs", "tools/lib/ward-corridors.mjs", "tools/lib/cottage.mjs",
                 "tools/dev/check-ward.sh"}:
         commands.add("На свежем start проверить tools/dev/check-ward.sh и tools/dev/check-ward.sh --cottage.")

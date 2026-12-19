@@ -43,6 +43,11 @@ class ChecksTest(unittest.TestCase):
         self.assertIn("check-ward.sh --cottage", "\n".join(lines))
         self.assertIn("BS2_OUT_DIR", "\n".join(lines))
 
+    def test_map_selection(self):
+        lines = list(checks.suggest({"tools/lib/start-maps.mjs", "tools/inspect/transfer.mjs"}))
+        self.assertIn("node --test tools/inspect/*.test.mjs", lines)
+        self.assertIn("без gamedata и vendor", "\n".join(lines))
+
     def test_docs_and_tools(self):
         lines = "\n".join(checks.suggest({"README.md", "tools/dev/check-opening.sh", "new file"}))
         self.assertIn("context.py --check", lines)

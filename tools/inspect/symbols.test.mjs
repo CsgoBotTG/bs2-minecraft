@@ -3,17 +3,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { loadMarshal, bytesToString } from '../../vendor/bs2vr/BLACKSOULS_VR/app/src/marshal.js';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const data = path.resolve(process.env.BS2_GAME_DIR || path.join(root, 'gamedata'), 'Data');
-const read = name => loadMarshal(fs.readFileSync(path.join(data, name + '.rvdata2')));
-const value = x => x instanceof Uint8Array ? bytesToString(x) : x;
-const commands = page => page.list.map(c => [c.indent, c.code, ...c.parameters.map(value)]);
 
 test('Rabbit Hole symbols have independent direct 301 branches and distinct rewards', {
   skip: !fs.existsSync(path.join(data, 'Map051.rvdata2'))
-}, () => {
+}, async () => {
+  const { loadMarshal, bytesToString } = await import('../../vendor/bs2vr/BLACKSOULS_VR/app/src/marshal.js');
+  const read = name => loadMarshal(fs.readFileSync(path.join(data, name + '.rvdata2')));
+  const value = x => x instanceof Uint8Array ? bytesToString(x) : x;
+  const commands = page => page.list.map(c => [c.indent, c.code, ...c.parameters.map(value)]);
   const events = read('Map051').events;
   const troops = read('Troops');
   const enemies = read('Enemies');

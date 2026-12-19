@@ -18,9 +18,8 @@ if exist "%~1\Data\" (
   set "BS2_OUT_DIR=%~1\bs2mc-maps"
   shift
 ) else if exist "%~1\Game.rgss3a" (
-  set "BS2_GAME_DIR=%~1"
-  set "BS2_OUT_DIR=%~1\bs2mc-maps"
-  shift
+  echo The exporter needs a Data folder. Game.rgss3a works in the mod with prebuilt maps only. 1>&2
+  exit /b 1
 )
 :more
 if not "%~1"=="" (

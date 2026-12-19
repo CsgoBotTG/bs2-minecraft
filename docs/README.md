@@ -1,6 +1,6 @@
 # BS2 Minecraft
 
-[Запустить на Windows](play/run-guide.md) · [Пройти плейтест](play/playtest.md) · [Посмотреть очередь задач](plan/ROADMAP.md#возврат-к-задачам) · [Как открыть макет](#макет-интерфейса)
+[Другой ПК и Legacy Launcher](play/run-guide.md#установка-через-legacy-launcher) · [Запустить на Windows](play/run-guide.md) · [Пройти плейтест](play/playtest.md) · [Посмотреть очередь задач](plan/ROADMAP.md#возврат-к-задачам) · [Как открыть макет](#макет-интерфейса)
 
 | Раздел | Что внутри |
 |---|---|
