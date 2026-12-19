@@ -129,3 +129,71 @@ test('return bends face out, and the R9 stair lining clears the old wall plane',
   assert.ok(lining.length>0 && lining.every(q=>range(q,0)[1]<30));
   assert.ok(added.some(q=>intersects(q,[24,24.1],[6,8],[52,54]) && q.n[0]>0));
 });
+
+// A ray parallel to Z hits the visible side of either of the two rendered
+// triangles. Checking just the bounding box misses gaps at the haunches.
+function covers({p},x,y) {
+  function triangle(a,b,c) {
+    const edge=(u,v)=>(v[0]-u[0])*(y-u[1])-(v[1]-u[1])*(x-u[0]);
+    const d=[edge(a,b),edge(b,c),edge(c,a)];
+    return Math.abs(d[0]+d[1]+d[2])>1e-10 && (d.every(v=>v>=-1e-8) || d.every(v=>v<=1e-8));
+  }
+  return triangle(p[0],p[1],p[2]) || triangle(p[0],p[2],p[3]);
+}
+
+test('the eight city exits and the market drain have no open sky beyond the transfer row', () => {
+  const north=added.filter(q=>q.n[2]>0 && q.p.every(p=>p[2]>=0 && p[2]<=.5));
+  const south=added.filter(q=>q.n[2]<0 && q.p.every(p=>p[2]>219.5 && p[2]<220));
+  for (let x=38.1;x<54;x+=.2) {
+    const top=25.9+3.9*Math.sqrt(1-((x-46)/8)**2);
+    for (let y=22.1;y<top;y+=.2)
+      assert.ok(north.some(q=>covers(q,x,y)),`open city exit x=${x} y=${y}`);
+  }
+  // Sample the flat chords of the six-sided vault, including the
+  // two steep faces where the ellipse would extend above the masonry.
+  const crown=Array.from({length:7},(_,i)=>[49-Math.cos(i*Math.PI/6),-39+Math.sin(i*Math.PI/6)]);
+  for (let x=48.05;x<50;x+=.1) {
+    const i=crown.findIndex(([u])=>u>=x);
+    const [a,h]=crown[i-1],[b,k]=crown[i];
+    const top=h+(k-h)*(x-a)/(b-a);
+    for (let y=-41.96;y<top;y+=.1)
+      assert.ok(south.some(q=>covers(q,x,y)),`open market drain x=${x} y=${y}`);
+  }
+  for (let x=39;x<=53;x+=2) {
+    assert.ok(!added.some(q=>intersects(q,[x-.31,x+.31],[22,24],[.51,1.4])));
+  }
+  assert.ok(south.some(q=>q.lit));
+});
+
+test('the lit stair gap, raised screen and overflow ring remain clear of the route', () => {
+  for (const x of [77.76,80.24]) {
+    assert.ok(added.some(q=>q.lit && intersects(q,[x-.3,x+.3],[22,24],[16.8,17.7])));
+  }
+  assert.ok(!added.some(q=>intersects(q,[78.25,79.75],[22,24],[16.5,18])));
+  assert.ok(added.some(q=>intersects(q,[48.9,49.1],[4,7],[145,145.9])));
+  assert.ok(!added.some(q=>intersects(q,[39,59],[.2,2.7],[145,146])));
+  for (const x of [38.5,59.5]) for (const h of [1,-14,-29]) {
+    assert.ok(added.some(q=>q.n[0] && intersects(q,[x-.06,x+.06],[h-1,h+1],[155,158])));
+  }
+  for (const x of [44,54]) {
+    assert.ok(added.some(q=>q.n[2]<0 && intersects(q,[x-.5,x+.5],[-11,-10],[191,191.3])));
+  }
+});
+
+test('the stretched R9 backing repeats the original stone without moving its ends or nearby art', () => {
+  const wall=(z,bottom)=>({
+    ...donor(21,0,z), n:[0,0,1],p:[[20,8,z],[20,bottom,z],[22,bottom,z],[22,8,z]],
+  });
+  const face=wall(54,-8), near=wall(52,-8), snapshot=structuredClone(face);
+  const scene=sewer(grid,[...shell,face,near,...fittings],q=>q);
+  const strips=scene.filter(q=>q.solid && q.c[2]===54);
+  assert.deepEqual(face,snapshot);
+  assert.ok(scene.includes(near));
+  assert.equal(strips.length,8);
+  for (const [i,q] of strips.entries()) {
+    assert.deepEqual(q.uv,face.uv);
+    assert.deepEqual(q.n,face.n);
+    assert.deepEqual(range(q,1),[6-2*i,8-2*i]);
+    assert.deepEqual(range(q,2),[54,54]);
+  }
+});

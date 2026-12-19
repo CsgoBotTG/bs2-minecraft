@@ -46,16 +46,22 @@ public final class BattlerTextures {
         /** Empty rows under the drawing of one frame (character c, row 0-3, pattern 0-2). */
         public int frame(int c, int row, int pattern) {
             int k = c * 12 + Math.clamp(row, 0, 3) * 3 + Math.clamp(pattern, 0, 2);
-            return k >= 0 && k < frameBottom.length ? frameBottom[k] : 0;
+            return k >= 0 && k < frameBottom.length ? Math.max(0, frameBottom[k]) : 0;
+        }
+
+        boolean canWalk(int c) {
+            for (int i = c * 12; i < (c + 1) * 12; i++) if (frameBottom[i] < 0) return false;
+            return true;
         }
     }
 
     /** UV bounds and any artwork above the actor's normal standing height. */
     record Trim(float top, float bottom, float rise) {}
     private static final Trim FULL = new Trim(0, 1, 1);
-    private static final Map<Identifier, Identifier> REVERSE = new HashMap<>();
+    record Views(Identifier rear, Identifier profile) {}
+    private static final Map<Identifier, Views> VIEWS = new HashMap<>();
 
-    static Identifier reverse(Identifier front) { return REVERSE.get(front); }
+    static Views views(Identifier front) { return VIEWS.get(front); }
 
     private static final Map<Identifier, Float> PIVOTS = new HashMap<>();
     private static final Map<Identifier, Trim> TRIM = new HashMap<>();
@@ -68,10 +74,12 @@ public final class BattlerTextures {
     // these upright paintings so turning around does not move the body across its hitbox.
     static float pivot(String name, int w, int[] rgba) {
         int h = rgba.length / w;
-        if (!((w == 125 && h == 200 && (name.equals("10") || name.equals("11")))
-                || w == 187 && h == 195 && name.equals("15"))) return 0.5F;
+        // The giant's raised heel ends just above the bottom ten rows.
+        boolean giant = name.equals("8") && w == 192 && h == 256;
+        if (!giant && !(w == 125 && h == 200 && (name.equals("10") || name.equals("11")))
+                && !(w == 187 && h == 195 && name.equals("15"))) return 0.5F;
         int left = w, right = -1;
-        for (int y = h - 10; y < h; y++) for (int x = 0; x < w; x++) {
+        for (int y = h - (giant ? 20 : 10); y < h; y++) for (int x = 0; x < w; x++) {
             if ((rgba[x + y * w] >>> 24) < 160) continue;
             left = Math.min(left, x);
             right = Math.max(right, x);
@@ -85,7 +93,37 @@ public final class BattlerTextures {
     // Detached floor shadows on the original flat battle screen would stand upright in the world.
     private record Shadow(int width, int height, int row, int alphaHash, boolean airborne) {}
 
-    /** Remove only verified shadow islands. For flying enemies keep the old distance to the floor. */
+    // These shadows touch the feet. Only the black translucent matte below the listed row
+    // can go. The coloured edges of shoes, claws and weapons share the same rows.
+    private static Shadow contactShadow(String name) {
+        return switch (name) {
+            case "4" -> new Shadow(162, 190, 157, 0xCDDB6685, false);
+            case "7" -> new Shadow(180, 227, 200, 0xE5702545, false);
+            case "8" -> new Shadow(192, 256, 231, 0x7ABEF697, false);
+            case "45" -> new Shadow(75, 316, 287, 0x040B3AAD, false);
+            case "66" -> new Shadow(234, 260, 240, 0xC534360C, false);
+            case "80-1" -> new Shadow(200, 210, 185, 0x97C7FD95, false);
+            case "85-1" -> new Shadow(253, 250, 222, 0xE9EE57A3, false);
+            case "94" -> new Shadow(228, 280, 260, 0x1370C5EC, false);
+            case "96" -> new Shadow(219, 280, 261, 0x971C30A0, false);
+            case "97" -> new Shadow(197, 250, 223, 0x8A493591, true);
+            case "164" -> new Shadow(273, 268, 228, 0xBCE7B3FD, false);
+            case "グリフォン２" -> new Shadow(296, 288, 252, 0x9D0E004B, false);
+            case "ハート配下ボス" -> new Shadow(197, 240, 214, 0x4FD3BD23, false);
+            case "ハート配下ボス２" -> new Shadow(170, 280, 237, 0xC0B7B5D1, false);
+            case "ハート配下ボス３" -> new Shadow(365, 280, 253, 0x9A65DA61, false);
+            case "混沌３" -> new Shadow(417, 288, 241, 0x8096FF7B, false);
+            case "混沌４" -> new Shadow(417, 288, 241, 0xE7DC8955, false);
+            case "混沌９" -> new Shadow(306, 295, 258, 0xBC88AD14, false);
+            case "boss18" -> new Shadow(195, 280, 257, 0x1487EACB, true);
+            case "boss18 (2)" -> new Shadow(195, 280, 257, 0x158CBFB1, true);
+            case "boss (1)" -> new Shadow(211, 230, 205, 0x54C47AE0, false);
+            case "boss (2)" -> new Shadow(211, 230, 205, 0xE340A0FD, false);
+            default -> null;
+        };
+    }
+
+    /** For flying enemies keep the old distance to the floor. */
     private static int clearShadow(String name, int width, int[] pixels, RimWriter output) {
         Shadow shadow = switch (name) {
             case "9" -> new Shadow(168, 190, 164, 0x4C23256E, false);
@@ -103,15 +141,17 @@ public final class BattlerTextures {
             case "シビメット ", "シビメット２ " -> new Shadow(349, 288, 274, 0xBFFEF147, true);
             default -> null;
         };
+        boolean contact = shadow == null;
+        if (contact) shadow = contactShadow(name);
         if (shadow == null || width != shadow.width || pixels.length != width * shadow.height) return 0;
-        // Include the empty separator row. A different silhouette in a replacement PNG stays intact.
+        // Include the preceding row. A different silhouette in a replacement PNG stays intact.
         int start = shadow.row * width, hash = 1;
         for (int i = start - width; i < pixels.length; i++) hash = 31 * hash + (pixels[i] >>> 24);
         if (hash != shadow.alphaHash) return 0;
         int end = 0;
         for (int i = start; i < pixels.length; i++) {
             int alpha = pixels[i] >>> 24;
-            if (alpha == 0) continue;
+            if (alpha == 0 || contact && (alpha >= 194 || (pixels[i] & 0xFFFFFF) != 0)) continue;
             if (alpha >= 26) end = i / width + 1;
             pixels[i] = 0;
             output.set(i % width, i / width, 0);
@@ -182,7 +222,7 @@ public final class BattlerTextures {
                 for (int pt = 0; pt < 3; pt++) {
                     int last = lastDrawn(img, (bx + pt) * fw, (by + r) * fh, fw, fh);
                     if (last >= 0) m = Math.min(m, fh - 1 - last);
-                    frameBottom[c * 12 + r * 3 + pt] = last >= 0 ? fh - 1 - last : 0;
+                    frameBottom[c * 12 + r * 3 + pt] = last >= 0 ? fh - 1 - last : -1;
                     if (pt == 1 && last >= 0) rowDrawn = true;
                 }
                 if (rowDrawn) drawnRows++;
@@ -280,7 +320,8 @@ public final class BattlerTextures {
                         reverse.setPixel(x, y, PatrolBack.shade(battler, x, y, image.getPixel(x, y)));
                     var back = id.withSuffix("_back");
                     Minecraft.getInstance().getTextureManager().register(back, new SmoothTexture("bs2mc back " + battler, reverse));
-                    REVERSE.put(id, back);
+                    var profile = profile(battler, id, image.getWidth(), pixels);
+                    VIEWS.put(id, new Views(back, profile));
                 }
             }
             SIZES.put(id, new int[] {image.getWidth(), image.getHeight()});
@@ -293,6 +334,17 @@ public final class BattlerTextures {
             PerformanceLog.resourceIssue("texture_error", folder, battler);
             return MissingTextureAtlasSprite.getLocation();
         }
+    }
+
+    private static Identifier profile(String name, Identifier front, int width, int[] pixels) {
+        int[] side = PatrolProfile.paint(name, width, pixels);
+        if (side == null) return null;
+        prepare(name, width, side, (x, y, rgb) -> side[y * width + x] = rgb);
+        var image = new NativeImage(width, side.length / width, false);
+        for (int i = 0; i < side.length; i++) image.setPixelABGR(i % width, i / width, side[i]);
+        var id = front.withSuffix("_profile");
+        Minecraft.getInstance().getTextureManager().register(id, new SmoothTexture("bs2mc profile " + name, image));
+        return id;
     }
 
     /** Texture ids allow only a-z 0-9 / . _ -: other characters become '_', plus a hash to keep names apart. */
@@ -308,10 +360,14 @@ public final class BattlerTextures {
             if (!id.equals(MissingTextureAtlasSprite.getLocation())) textures.release(id);
         LOADED.clear();
         CHAR_INFO.clear();
+        HeldIcon.clear();
         TRIM.clear();
         PIVOTS.clear();
-        REVERSE.values().forEach(textures::release);
-        REVERSE.clear();
+        for (Views views : VIEWS.values()) {
+            textures.release(views.rear());
+            if (views.profile() != null) textures.release(views.profile());
+        }
+        VIEWS.clear();
         SIZES.clear();
     }
 

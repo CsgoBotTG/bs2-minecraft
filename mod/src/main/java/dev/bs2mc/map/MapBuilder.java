@@ -49,10 +49,10 @@ public final class MapBuilder {
     // Rebuild only the affected maps. Dungeon revision 4 removes the old gate walls.
     private static int revision(int mapId) {
         return switch (mapId) {
-            case 2, 5 -> 8;
-            case 6 -> 7;
-            case 1, 51, 66 -> 5;
-            case 4, 12, 20, 21, 22, 44, 56, 67, 68, 69, 85, 101, 131, 152, 161, 162, 220 -> 4;
+            case 5 -> 9;
+            case 2, 6 -> 8;
+            case 1, 12, 20, 51, 56, 66, 131 -> 5;
+            case 4, 17, 21, 22, 43, 44, 67, 68, 69, 85, 101, 109, 130, 152, 157, 159, 160, 161, 162, 172, 220, 310, 408 -> 4;
             default -> BUILD;
         };
     }
@@ -404,6 +404,8 @@ public final class MapBuilder {
         for (var e : events) {
             if (e.x() < 0 || e.y() < 0 || e.x() >= w || e.y() >= h) continue;
             int k = e.x() + e.y() * w;
+            // Griffy sits on the bridge rail. Removing e2 must not open the rail to a two-block step.
+            if (mapId == 130 && e.id() == 2 && e.x() == 8 && e.y() == 30 && out[k]) continue;
             // a thing that always stands in the way (one page, "same as characters", not walked through: a sword
             // stuck in the ground, a crate) has no entity of its own to shut its cell - the cell is shut here; the
             // rest (doors, people, what the story moves or takes away) shut or open it themselves
@@ -427,6 +429,10 @@ public final class MapBuilder {
         if (e.pages().size() != 1) return false;
         var p = e.pages().getFirst();
         if (dungeonGate(mapId, p)) return false;
+        // CE40 makes the caller transparent and passable. A permanent SHUT would
+        // still block the door after the live fog had completely disappeared.
+        if (p.characterName().equals("!Flame") && p.characterIndex() == 7
+                && p.list().stream().anyMatch(cmd -> cmd.code() == 117 && cmd.i(0) == 40)) return false;
         var c = p.cond();
         if (dev.bs2mc.entity.BodyFootprint.debris(mapId, e.id(), p.characterName(), p.characterIndex())) return false;
         // (things only: a '!' sheet or a tile - people have their own entity)

@@ -98,6 +98,15 @@ public final class Bs2McGameTests {
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> RESUME =
             FUNCTIONS.register("story_battle_reload", () -> Bs2McGameTests::storyBattleReload);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> DINAH =
+            FUNCTIONS.register("dinah", () -> h -> dev.bs2mc.story.BattleFootingTest.dinah(h,
+                    survivalPlayerInLevel(h, new Vec3(1, 1, 1)), false));
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> DINAH_TRANSFORM =
+            FUNCTIONS.register("dinah_transform", () -> h -> dev.bs2mc.story.BattleFootingTest.dinah(h,
+                    survivalPlayerInLevel(h, new Vec3(1, 1, 1)), true));
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> LIBRARY_BOSS =
+            FUNCTIONS.register("library_boss", () -> h -> dev.bs2mc.story.BattleFootingTest.libraryBoss(h,
+                    survivalPlayerInLevel(h, new Vec3(1, 1, 1))));
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> FOOTING =
             FUNCTIONS.register("battle_footing", () -> dev.bs2mc.story.BattleFootingTest::run);
 
@@ -106,6 +115,24 @@ public final class Bs2McGameTests {
 
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> SEARCH =
             FUNCTIONS.register("patrol_search", () -> helper -> patrolPursuit(helper, true));
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> PATROL_COVER =
+            FUNCTIONS.register("patrol_cover", () -> PatrolCombatGameTest::cover);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> PATROL_RETALIATION =
+            FUNCTIONS.register("patrol_retaliation", () -> PatrolCombatGameTest::retaliation);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> PATROL_GROUP =
+            FUNCTIONS.register("patrol_group", () -> PatrolCombatGameTest::group);
+
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> PATROL_CIRCLE =
+            FUNCTIONS.register("patrol_circle", () -> PatrolCombatGameTest::circle);
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> PATROL_BYPASS =
+            FUNCTIONS.register("patrol_bypass", () -> PatrolCombatGameTest::bypass);
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> PATROL_SEARCH_CORNER =
+            FUNCTIONS.register("patrol_search_corner", () -> PatrolCombatGameTest::searchCorner);
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> CHARGE_GAP =
+            FUNCTIONS.register("charge_gap", () -> PatrolCombatGameTest::chargeGap);
 
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> SEN =
             FUNCTIONS.register("sen_thresholds", () -> Bs2McGameTests::senThresholds);
@@ -132,7 +159,7 @@ public final class Bs2McGameTests {
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> EVADE =
             FUNCTIONS.register("evade_iframes", () -> Bs2McGameTests::evadeIframes);
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> CHARGE_GUARD =
-            FUNCTIONS.register("charge_guard", () -> Bs2McGameTests::chargeGuard);
+            FUNCTIONS.register("charge_guard", () -> PatrolCombatGameTest::chargeGuard);
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> STRIKE =
             FUNCTIONS.register("enemy_strikes_in_zone", () -> Bs2McGameTests::enemyStrikesInZone);
 
@@ -239,6 +266,20 @@ public final class Bs2McGameTests {
                 new TestData<>(event.registerEnvironment(id("alone_pursuit")), Identifier.withDefaultNamespace("empty"), 320, 0, true)));
         event.registerTest(id("patrol_search"), new FunctionGameTestInstance(SEARCH.getKey(),
                 new TestData<>(event.registerEnvironment(id("alone_search")), Identifier.withDefaultNamespace("empty"), 120, 0, true)));
+        event.registerTest(id("patrol_cover"), new FunctionGameTestInstance(PATROL_COVER.getKey(),
+                new TestData<>(event.registerEnvironment(id("alone_patrol_cover")), Identifier.withDefaultNamespace("empty"), 130, 0, true)));
+        event.registerTest(id("patrol_retaliation"), new FunctionGameTestInstance(PATROL_RETALIATION.getKey(),
+                new TestData<>(event.registerEnvironment(id("alone_patrol_retaliation")), Identifier.withDefaultNamespace("empty"), 180, 0, true)));
+        event.registerTest(id("patrol_group"), new FunctionGameTestInstance(PATROL_GROUP.getKey(),
+                new TestData<>(event.registerEnvironment(id("alone_patrol_group")), Identifier.withDefaultNamespace("empty"), 110, 0, true)));
+        event.registerTest(id("patrol_circle"), new FunctionGameTestInstance(PATROL_CIRCLE.getKey(),
+                new TestData<>(event.registerEnvironment(id("alone_patrol_circle")), Identifier.withDefaultNamespace("empty"), 100, 0, true)));
+        event.registerTest(id("patrol_bypass"), new FunctionGameTestInstance(PATROL_BYPASS.getKey(),
+                new TestData<>(event.registerEnvironment(id("alone_patrol_bypass")), Identifier.withDefaultNamespace("empty"), 100, 0, true)));
+        event.registerTest(id("patrol_search_corner"), new FunctionGameTestInstance(PATROL_SEARCH_CORNER.getKey(),
+                new TestData<>(event.registerEnvironment(id("alone_patrol_search_corner")), Identifier.withDefaultNamespace("empty"), 130, 0, true)));
+        event.registerTest(id("charge_gap"), new FunctionGameTestInstance(CHARGE_GAP.getKey(),
+                new TestData<>(event.registerEnvironment(id("alone_charge_gap")), Identifier.withDefaultNamespace("empty"), 100, 0, true)));
         event.registerTest(id("sen_thresholds"), new FunctionGameTestInstance(SEN.getKey(),
                 new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 20, 0, true)));
         event.registerTest(id("story_branches_and_choices"), new FunctionGameTestInstance(STORY.getKey(),
@@ -250,6 +291,12 @@ public final class Bs2McGameTests {
         event.registerTest(id("execution_spares_the_healthy"), new FunctionGameTestInstance(EXECUTION.getKey(),
                 new TestData<>(aloneExecution, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
         if (Bs2Game.files() != null) {
+            event.registerTest(id("dinah"), new FunctionGameTestInstance(DINAH.getKey(),
+                    new TestData<>(event.registerEnvironment(id("alone_dinah")), Identifier.withDefaultNamespace("empty"), 315, 0, true)));
+            event.registerTest(id("dinah_transform"), new FunctionGameTestInstance(DINAH_TRANSFORM.getKey(),
+                    new TestData<>(event.registerEnvironment(id("alone_dinah_transform")), Identifier.withDefaultNamespace("empty"), 315, 0, true)));
+            event.registerTest(id("library_boss"), new FunctionGameTestInstance(LIBRARY_BOSS.getKey(),
+                    new TestData<>(event.registerEnvironment(id("alone_library_boss")), Identifier.withDefaultNamespace("empty"), 130, 0, true)));
             if (net.neoforged.neoforge.server.loading.ServerModLoader.isGameTestServer())
                 event.registerTest(id("spell_group"), new FunctionGameTestInstance(SPELL_GROUP.getKey(),
                         new TestData<>(event.registerEnvironment(id("alone_spell_group")), Identifier.withDefaultNamespace("empty"), 40, 0, true)));
@@ -1247,36 +1294,6 @@ public final class Bs2McGameTests {
         helper.succeed();
     }
 
-    /** Skill 53 runs through two players. Only the one facing the oncoming boss should parry it. */
-    private static void chargeGuard(GameTestHelper helper) {
-        for (int x = -1; x <= 7; x++) for (int z = -1; z <= 1; z++) helper.setBlock(new BlockPos(x, 0, z), Blocks.STONE);
-        var enemy = helper.spawn(Bs2Mc.ENEMY.get(), new Vec3(0.5, 1, 0.5));
-        enemy.setBoss(true);
-        var front = survivalPlayerInLevel(helper, new Vec3(2.5, 1, 0.5));
-        var back = survivalPlayerInLevel(helper, new Vec3(3.5, 1, 0.5));
-        front.setYRot(90);
-        back.setYRot(-90);
-        front.setHealth(10);
-        var charge = new dev.bs2mc.data.SkillData(53, "charge", 1, "200", 0, 1, 1, 0, 1, "");
-        enemy.forceAction(front, charge);
-        helper.assertTrue(enemy.parts().size() == 1, "a charge must telegraph one line");
-        long impact = enemy.parts().getFirst().end();
-        for (var p : List.of(front, back)) {
-            p.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Bs2Mc.KNIGHT_SWORD.get()));
-            p.startUsingItem(InteractionHand.MAIN_HAND);
-            PlayerCombat.startGuard(p, impact - 3);
-        }
-        helper.succeedWhen(() -> {
-            helper.assertTrue(enemy.getX() > back.getX(), "boss has not crossed both players yet");
-            helper.assertTrue(front.getHealth() == 14, "parry towards the start of the charge, HP " + front.getHealth());
-            helper.assertTrue(back.getHealth() < 20, "facing the endpoint should leave the back exposed");
-            var players = helper.getLevel().getServer().getPlayerList();
-            enemy.discard(); // its dash ends outside the tiny test structure
-            players.remove(front);
-            players.remove(back);
-        });
-    }
-
     /** Evade: i-frames make a blow miss, but not a sure hit; the next dodge waits for its cool-down. */
     private static void evadeIframes(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
@@ -1489,7 +1506,10 @@ public final class Bs2McGameTests {
     }
 
     private static void spellGroup(GameTestHelper helper) {
-        ServerPlayer caster = survivalPlayerInLevel(helper, new Vec3(0.5, 1, 0.5));
+        // Place the sightlines above walls and entities left by adjacent game-test templates.
+        int floor = (int) Skills.RANGE * 2 + 12;
+        Vec3 origin = new Vec3(0.5, floor, 0.5);
+        ServerPlayer caster = survivalPlayerInLevel(helper, origin);
         try {
             Hero.addParam(caster, 4, 20);
             Hero.addMp(caster, 100);
@@ -1498,11 +1518,11 @@ public final class Bs2McGameTests {
             Hero.learn(caster, 29, true);
             caster.setYRot(0);
             caster.setXRot(0);
-            var front = helper.spawnWithNoFreeWill(Bs2Mc.ENEMY.get(), new Vec3(0.5, 1, 5.5));
-            var side = helper.spawnWithNoFreeWill(Bs2Mc.ENEMY.get(), new Vec3(-4.5, 1, 1.5));
-            var hidden = helper.spawnWithNoFreeWill(Bs2Mc.ENEMY.get(), new Vec3(4.5, 1, 4.5));
+            var front = helper.spawnWithNoFreeWill(Bs2Mc.ENEMY.get(), origin.add(0, 0, 5));
+            var side = helper.spawnWithNoFreeWill(Bs2Mc.ENEMY.get(), origin.add(-5, 0, 1));
+            var hidden = helper.spawnWithNoFreeWill(Bs2Mc.ENEMY.get(), origin.add(4, 0, 4));
             for (var enemy : java.util.List.of(front, side, hidden)) enemy.setEnemy(13, true);
-            for (int y = 1; y <= 4; y++) helper.setBlock(new BlockPos(2, y, 2), Blocks.STONE);
+            for (int y = floor; y < floor + 4; y++) helper.setBlock(new BlockPos(2, y, 2), Blocks.STONE);
             double full = front.hp();
             helper.assertTrue(Skills.use(caster, 25) && front.hp() < full && side.hp() < full
                     && hidden.hp() == full && Hero.mp(caster) == mp - 12, "two visible foes, one behind wall");
@@ -1517,6 +1537,7 @@ public final class Bs2McGameTests {
                     front.getBoundingBox().inflate(3), e -> e.targetId() == front.getId() && e.animation() == 296);
             helper.assertTrue(effects.size() == 1, "one visual for repeated hits");
         } finally {
+            for (int y = floor; y < floor + 4; y++) helper.setBlock(new BlockPos(2, y, 2), Blocks.AIR);
             helper.getLevel().getServer().getPlayerList().remove(caster);
         }
         helper.succeed();
@@ -1606,7 +1627,7 @@ public final class Bs2McGameTests {
     }
 
     /** A real server player in the level (in survival: it can be hurt), like vanilla's mock one, which is creative. */
-    private static ServerPlayer survivalPlayerInLevel(GameTestHelper helper, Vec3 relative) {
+    static ServerPlayer survivalPlayerInLevel(GameTestHelper helper, Vec3 relative) {
         CommonListenerCookie cookie = CommonListenerCookie.createInitial(new GameProfile(UUID.randomUUID(), "test-swordsman"), false);
         ServerPlayer player = new ServerPlayer(helper.getLevel().getServer(), helper.getLevel(), cookie.gameProfile(), cookie.clientInformation());
         Connection connection = new Connection(PacketFlow.SERVERBOUND);

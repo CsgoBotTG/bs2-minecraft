@@ -73,6 +73,13 @@ final class EscapeDoor {
         return directTransfer(page.list());
     }
 
+    static boolean facesNorth(StoryData.Page page) {
+        if (page.trigger() != 0 || page.priority() != 0 || !"!_doors".equals(page.characterName())
+                || page.list().isEmpty()) return false;
+        var test = page.list().getFirst();
+        return test.code() == 111 && test.indent() == 0 && test.params().equals(List.of(6, -1, 8));
+    }
+
     /** Walkable map boundaries use no door animation. CE6 and CE9 restore the destination's local state. */
     static int exit(StoryData.Page page, boolean north) {
         return exit(0, 0, page, north);
@@ -82,26 +89,31 @@ final class EscapeDoor {
         int door = destination(page);
         if (door != 0 || page == null || page.priority() != 0 || page.moveType() != 0) return door;
         var cond = page.cond();
-        if (cond == null || cond.item() || cond.actor() || cond.switch2() || cond.variable() || cond.selfSwitch()) return 0;
+        if (cond == null || cond.item() || cond.actor() || cond.switch2() || cond.variable()) return 0;
+        var list = page.list();
         // Only the active door revealed by the ward lever. Neither consume nor set its switch.
         if (cond.switch1() && !(map == 66 && event == 25 && cond.switch1Id() == 84)) return 0;
-        var list = page.list();
-        if (page.trigger() == 0 && north && page.characterName().equals("!_doors")) {
-            // The outside door in Lutwidge and the ward's internal doors require the player to face up.
-            if ((list.size() != NORTH.length && list.size() != NORTH_FADE.length)
-                    || !list.getFirst().params().equals(List.of(6, -1, 8))) return 0;
+        if (cond.selfSwitch() && !(map == 8 && event == 48 && "C".equals(cond.selfSwitchCh()))) return 0;
+        if (north && facesNorth(page)) {
+            if (map == 66 && event == 21) return fadedDoor(list, false, 67, 117);
+            if (map == 67 && event == 32) return fadedDoor(list, false, 69, 117, 251);
+            if (map == 69 && event == 14) return fadedDoor(list, false, 85, 251);
+            if (map == 8 && event == 48) return cond.selfSwitch() ? fadedDoor(list, true, 151, 117) : 0;
+            if (list.size() != NORTH.length && list.size() != NORTH_FADE.length) return 0;
             // Oxward's gate has one extra wait after turning up.
             boolean pause = list.size() == NORTH_WAIT.length && list.get(9).code() == 505;
-            if (!(pause ? route(list.get(1), 0, 44, 36, 17, 15, 18, 15, 19, 15, 0)
-                    : route(list.get(1), 0, 44, 36, 17, 15, 18, 15, 19, 0))) return 0;
             int[] codes = pause ? NORTH_WAIT : list.size() == NORTH.length ? NORTH : NORTH_FADE;
             if (codes != NORTH_FADE && !list.get(codes.length - 6).params().equals(List.of(6))) return 0;
-            for (int i = 0; i < codes.length; i++) {
-                int depth = (i >= 1 && i <= codes.length - 5) || i == codes.length - 3 ? 1 : 0;
-                if (list.get(i).code() != codes[i] || list.get(i).indent() != depth) return 0;
-            }
-            return target(list.get(codes.length - 7));
+            return northDoor(list, pause, codes, codes.length - 7);
         }
+        if (cond.selfSwitch()) return 0;
+        // The bridge exit includes a forced walk south after landing in the sewer.
+        if (map == 131 && event == 2 && page.trigger() == 1 && !page.through() && page.characterName().isEmpty()
+                && list.size() == 11 && list.getFirst().code() == 250 && list.get(2).code() == 205
+                && list.get(1).params().equals(List.of(0, 56, 24, 16, 2, 0))
+                && list.getLast().code() == 0 && list.stream().allMatch(c -> c.indent() == 0)
+                && list.subList(3, 10).stream().allMatch(c -> c.code() == 505)
+                && route(list.get(2), -1, 37, 32, 1, 1, 1, 38, 31, 0)) return target(list.get(1));
         if (page.trigger() != 1 || page.through() || !page.characterName().isEmpty() || list.size() < 2
                 || list.size() > 5 || list.getLast().code() != 0 || list.stream().anyMatch(c -> c.indent() != 0)) return 0;
         int i = list.getFirst().code() == 250 ? 1 : 0;
@@ -114,6 +126,34 @@ final class EscapeDoor {
             } else if (tail.code() != 121 || !tail.params().equals(List.of(58, 58, 0))) return 0;
         }
         return i == list.size() - 1 ? dest : 0;
+    }
+
+    // Keep the original CE6 and/or Stop SE between the transfer and fade-in.
+    private static int fadedDoor(List<StoryData.Cmd> list, boolean pause, int map, int... tail) {
+        int at = pause ? 12 : 11;
+        if (list.size() != at + 7 + tail.length) return 0;
+        for (int i = 0; i < tail.length; i++) {
+            var c = list.get(at + 1 + i);
+            if (c.code() != tail[i] || c.indent() != 1 || tail[i] == 117 && !c.params().equals(List.of(6))) return 0;
+        }
+        // Validate the remaining commands against the standard fade template.
+        var base = new java.util.ArrayList<>(list);
+        base.subList(at + 1, at + 1 + tail.length).clear();
+        if (pause) {
+            var wait = base.remove(9);
+            if (wait.code() != 505 || wait.indent() != 1) return 0;
+        }
+        return northDoor(base, pause, NORTH_FADE, 11) == map ? map : 0;
+    }
+
+    private static int northDoor(List<StoryData.Cmd> list, boolean pause, int[] codes, int at) {
+        if (!(pause ? route(list.get(1), 0, 44, 36, 17, 15, 18, 15, 19, 15, 0)
+                : route(list.get(1), 0, 44, 36, 17, 15, 18, 15, 19, 0))) return 0;
+        for (int i = 0; i < codes.length; i++) {
+            int depth = (i >= 1 && i <= codes.length - 5) || i == codes.length - 3 ? 1 : 0;
+            if (list.get(i).code() != codes[i] || list.get(i).indent() != depth) return 0;
+        }
+        return target(list.get(at));
     }
 
     record RegionExit(int common, int map, int x, int y) {}

@@ -223,7 +223,8 @@ public final class Moves {
         if (style == Style.AREA || s.scope() == 2)
             return new Plan(AttackZone.Shape.CIRCLE, boss ? 4.6 : 3.2, 0, 0, true, false, false, false, false, false, hits, look, -1);
         // a shot: its line shows the whole way it can fly (up to the first wall)
-        return new Plan(AttackZone.Shape.LINE, 20, 0, boss ? 2.0 : 1.4, false, false, false, true, false, true, hits, look, -1);
+        // Dinah's negative HP recovery bypasses a held guard. Dodge and perfect guard still work.
+        return new Plan(AttackZone.Shape.LINE, 20, 0, boss ? 2.0 : 1.4, false, false, false, s.id() != 520, false, true, hits, look, -1);
     }
 
     /**

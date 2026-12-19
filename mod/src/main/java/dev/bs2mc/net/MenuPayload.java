@@ -43,7 +43,28 @@ public record MenuPayload(String kind, String title, String footer, List<Entry> 
     /** Client side: set by the client's screen code (no client classes here). */
     public static volatile Consumer<MenuPayload> receiver = p -> {};
 
+    // The hotbar has no visible title or footer. Older clients only use its nine entries.
+    // An empty string denotes an older server, whereas "0" explicitly means unequipped.
+    public static MenuPayload hotbar(int weapon, int offhand, List<Entry> slots) {
+        return new MenuPayload("hotbar", Integer.toString(weapon), Integer.toString(offhand), slots);
+    }
+
+    private static int handIcon(String field) {
+        if (field.isEmpty()) return -1;
+        try {
+            return Math.max(-1, Integer.parseInt(field));
+        } catch (NumberFormatException ignored) {
+            return -1;
+        }
+    }
+
     public static volatile List<Entry> hotbar = List.of();
+    public static volatile int weaponIcon = -1, offhandIcon = -1;
+
+    public static void clearHotbar() {
+        hotbar = List.of();
+        weaponIcon = offhandIcon = -1;
+    }
 
     @Override
     public Type<MenuPayload> type() {
@@ -51,7 +72,10 @@ public record MenuPayload(String kind, String title, String footer, List<Entry> 
     }
 
     static void handle(MenuPayload payload, IPayloadContext context) {
-        if (payload.kind.equals("hotbar")) hotbar = payload.entries;
-        else receiver.accept(payload);
+        if (payload.kind.equals("hotbar")) {
+            weaponIcon = handIcon(payload.title);
+            offhandIcon = handIcon(payload.footer);
+            hotbar = payload.entries;
+        } else receiver.accept(payload);
     }
 }

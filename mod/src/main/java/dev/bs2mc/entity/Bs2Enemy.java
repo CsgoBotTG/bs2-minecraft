@@ -37,9 +37,11 @@ import net.minecraft.world.entity.ai.goal.RandomLookAroundGoal;
 import net.minecraft.world.entity.ai.goal.WaterAvoidingRandomStrollGoal;
 import net.minecraft.world.entity.ai.goal.target.HurtByTargetGoal;
 import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
+import net.minecraft.world.entity.ai.navigation.PathNavigation;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
@@ -73,6 +75,7 @@ public class Bs2Enemy extends Monster {
     public static final double BOSS_HIT_CAP = 0.08, BOSS_BIG_HIT_CAP = 0.12;
     /** The same attacker hits it again after this many ticks (VR HIT_AGAIN 0.45 s), in place of Minecraft's 10 ticks for anyone. */
     public static final int HIT_AGAIN = 9;
+    static final int UNSEEN_TICKS = 100;
 
     private static final EntityDataAccessor<Integer> ENEMY_ID = SynchedEntityData.defineId(Bs2Enemy.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<String> BATTLER = SynchedEntityData.defineId(Bs2Enemy.class, EntityDataSerializers.STRING);
@@ -119,7 +122,16 @@ public class Bs2Enemy extends Monster {
     // the fight, on the server (EnemyCombatGoal runs it)
     double timer, timer0, cooldown, aim, windupAge;
     long windupStart, windupEnd;
+    int windupTarget;
     int comboStep, comboLen;
+    int dinahTurn = 1; // T309 counts complete actions, including across the change of form (336).
+    boolean dinah() { return enemyId() == 268 || enemyId() == 269; }
+
+    void clearDinahCharge() {
+        buffs.remove(34);
+        eventStates.remove(34);
+        if (pending != null && pending.id() == 520) pending = null;
+    }
     dev.bs2mc.data.SkillData skill;
     Moves.Style style;
     Moves.Plan plan;
@@ -185,6 +197,11 @@ public class Bs2Enemy extends Monster {
                 .add(Attributes.KNOCKBACK_RESISTANCE, 1.0);  // no Minecraft knockback: pushes come from the moves only
     }
 
+    @Override
+    protected PathNavigation createNavigation(Level level) {
+        return new PatrolNavigation(this, level);
+    }
+
     /** AI: goals with priorities (lower runs first). Close in on the nearest player and fight; wander otherwise. */
     @Override
     protected void registerGoals() {
@@ -196,13 +213,39 @@ public class Bs2Enemy extends Monster {
         this.goalSelector.addGoal(8, new RandomLookAroundGoal(this));
         this.targetSelector.addGoal(1, new HurtByTargetGoal(this) {
             @Override protected double getFollowDistance() { return pursuitRange(super.getFollowDistance()); }
+
+            @Override public void start() {
+                super.start(); // HurtByTargetGoal resets this to 300 on every new attacker.
+                if (patrol()) setUnseenMemoryTicks(UNSEEN_TICKS);
+            }
         });
         // No random delay after the patrol's alert. Keep sight mandatory for acquisition,
         // but allow five seconds to round a corner once the chase has started.
-        this.targetSelector.addGoal(2, new NearestAttackableTargetGoal<>(this, Player.class, 0, true, false,
-                (t, l) -> !(t instanceof Player pl && dev.bs2mc.story.PartyDeath.downed(pl))) {
+        this.targetSelector.addGoal(2, new NearestAttackableTargetGoal<>(this, Player.class, 0, true, false, null) {
             @Override protected double getFollowDistance() { return pursuitRange(super.getFollowDistance()); }
-        }.setUnseenMemoryTicks(100));
+        }.setUnseenMemoryTicks(UNSEEN_TICKS));
+    }
+
+    @Override
+    public boolean canAttack(LivingEntity target) {
+        // HurtByTargetGoal remembers the attacker even after PartyDeath clears the mob's target.
+        return super.canAttack(target) && !(target instanceof Player p && dev.bs2mc.story.PartyDeath.downed(p));
+    }
+
+    @Override
+    public boolean hasLineOfSight(Entity target) {
+        return super.hasLineOfSight(target) && doorDistance(getEyePosition(), target.getEyePosition()) == Double.POSITIVE_INFINITY;
+    }
+
+    /** Like map patrols, include solid event planes in a block ray. */
+    double doorDistance(Vec3 from, Vec3 to) {
+        double nearest = Double.POSITIVE_INFINITY;
+        for (var door : level().getEntitiesOfClass(MapEventEntity.class, new AABB(from, to).inflate(0.01),
+                e -> e.solid() && e.mode() == MapEventEntity.PLANE)) {
+            var hit = door.getBoundingBox().clip(from, to);
+            if (hit.isPresent()) nearest = Math.min(nearest, from.distanceTo(hit.get()));
+        }
+        return nearest;
     }
 
     private double pursuitRange(double normal) {
@@ -378,7 +421,10 @@ public class Bs2Enemy extends Monster {
     void releasedBlow() { entityData.set(BRACED, false); }
 
     void setPhase(Phase p) {
-        if (phase() == Phase.WINDUP && p == Phase.RECOVER) afflictions.endAction();
+        if (phase() == Phase.WINDUP && p == Phase.RECOVER) {
+            afflictions.endAction();
+            if (dinah()) dinahTurn++;
+        }
         if (phase() == Phase.STAGGER && p != Phase.STAGGER) groggyRefill();     // up again: the gauge is full
         this.entityData.set(PHASE, (byte) p.ordinal());
         if (p != Phase.WINDUP && !telegraph().none()) this.entityData.set(TELEGRAPH, TelegraphData.NONE);
@@ -484,7 +530,8 @@ public class Bs2Enemy extends Monster {
             if (st == null || this.getRandom().nextDouble() >= ef.value1()) continue;
             if (st.restriction() >= 4) { breakEnemy(); return; }
             int turns = st.autoRemoval() == 0 ? 10 : st.minTurns() + this.getRandom().nextInt(Math.max(1, st.maxTurns() - st.minTurns() + 1));
-            buffs.put(st.id(), level.getGameTime() + (long) Math.max(1, turns) * dev.bs2mc.data.StateData.TURN_SECONDS * 20);
+            // State 34 lasts through her next action, even if the player keeps running.
+            buffs.put(st.id(), dinah() && st.id() == 34 ? Long.MAX_VALUE : level.getGameTime() + (long) Math.max(1, turns) * dev.bs2mc.data.StateData.TURN_SECONDS * 20);
             locked |= UNBREAKABLE_STATES.contains(st.id());
         }
         level.sendParticles(locked ? ParticleTypes.SQUID_INK : ParticleTypes.ENCHANT, getX(), getY() + getBbHeight() * 0.5, getZ(),
@@ -569,6 +616,10 @@ public class Bs2Enemy extends Monster {
 
     /** A bonfire's rest (EnemyRoster): healed, the fight forgotten, back where it was placed. */
     public void backHome(Vec3 home, float yaw) {
+        if (dinah()) {
+            dinahTurn = 1;
+            clearDinahCharge();
+        }
         releasedBlow();
         if (arenaRadius() > 0) {
             this.entityData.set(ARENA_R, 0.0F);
@@ -605,6 +656,16 @@ public class Bs2Enemy extends Monster {
 
     public void investigate(Vec3 point) {
         if (patrol() && getTarget() == null) combat.lastSeen = point;
+    }
+
+    /** A prompt or a return to safe ground invalidates the path and the old warning on the floor. */
+    public void cancelWindup() {
+        if (combat != null) combat.stop();
+        if (phase() != Phase.WINDUP) return;
+        setPhase(Phase.CHASE);
+        plan = null;
+        zone = null;
+        comboStep = 0;
     }
 
     public void onStoryDeath(Runnable onDeath) {
@@ -682,6 +743,10 @@ public class Bs2Enemy extends Monster {
         zone = null;
         this.getNavigation().stop();
         if (this.level() instanceof ServerLevel level) {
+            if (dinah()) {
+                clearDinahCharge();
+                dev.bs2mc.story.StoryState.get(level.getServer()).setSw(24, false);
+            }
             // T174p6 clears S24 on incapacitation. Real-time Break may finish before the next troop turn.
             if (enemyId() == 184) {
                 if (pending != null && EnemyCombatGoal.requiresCharge(enemyId(), pending)) pending = null;

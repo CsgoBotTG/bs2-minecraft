@@ -1,5 +1,6 @@
 package dev.bs2mc.client;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import dev.bs2mc.net.StoryInputPayload;
 import dev.bs2mc.net.StoryPayload;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -13,6 +14,8 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.util.FormattedCharSequence;
 import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 
+import org.lwjgl.glfw.GLFW;
+
 import java.util.ArrayList;
 import java.util.List;
 
@@ -24,6 +27,9 @@ import java.util.List;
 public class StoryScreen extends Screen {
     private static final int FACE = 32, PAD = 4, LINES = 1;
     private StoryPayload msg;
+    private StoryCard card;
+    private EndingCredits credits;
+    private int elapsed, timeout;
     private int selected;
     private boolean sent;
     private int choiceTop = -1, choiceLeft, choiceRight;
@@ -38,6 +44,10 @@ public class StoryScreen extends Screen {
     /** A new message from the server into the open window. */
     public void show(StoryPayload msg) {
         this.msg = msg;
+        this.credits = EndingCredits.from(msg);
+        this.card = credits == null ? StoryCard.of(msg) : StoryCard.NONE;
+        this.elapsed = 0;
+        this.timeout = card.timeout(msg);
         this.selected = 0;
         this.choiceTop = -1;
         this.sent = false;
@@ -88,6 +98,26 @@ public class StoryScreen extends Screen {
     }
 
     @Override
+    public void tick() {
+        super.tick();
+        if (sent) return;
+        elapsed++;
+        if (!StoryCard.plain(msg)) return;
+        boolean input = msg.canAnswer() && minecraft.isWindowActive();
+        boolean ctrl = input && (down(GLFW.GLFW_KEY_LEFT_CONTROL) || down(GLFW.GLFW_KEY_RIGHT_CONTROL));
+        if (credits != null) {
+            boolean fast = input && (down(GLFW.GLFW_KEY_LEFT_SHIFT) || down(GLFW.GLFW_KEY_RIGHT_SHIFT)
+                    || down(GLFW.GLFW_KEY_SPACE) || down(GLFW.GLFW_KEY_ENTER) || down(GLFW.GLFW_KEY_KP_ENTER)
+                    || minecraft.mouseHandler.isLeftPressed());
+            if (credits.tick(fast, ctrl) && msg.canAnswer()) send(0);
+        } else if (StoryCard.advance(msg, elapsed, timeout, ctrl)) send(0);
+    }
+
+    private boolean down(int key) {
+        return InputConstants.isKeyDown(minecraft.getWindow(), key);
+    }
+
+    @Override
     public boolean isPauseScreen() {
         return false;
     }
@@ -99,6 +129,14 @@ public class StoryScreen extends Screen {
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float a) {
+        if (credits != null) {
+            credits.draw(g, font, width, height, a);
+            return;
+        }
+        if (card != StoryCard.NONE) {
+            drawCard(g, a);
+            return;
+        }
         var font = this.font;
         int w = Math.min(width - 18, Math.max(274, width * 7 / 10));   // a strip at the bottom, not over the whole screen
         // (an adult scene's line, for a player who chose not to see those: "…", no face)
@@ -171,15 +209,49 @@ public class StoryScreen extends Screen {
                 cy += font.lineHeight + 4;
             }
         }
+        if (timeout == 0 && msg.canAnswer() && StoryCard.plain(msg) && y > font.lineHeight + 6) {
+            var hint = Component.translatable("hud.bs2mc.story_skip");
+            g.text(font, hint, x + w - font.width(hint), y - font.lineHeight - 3, 0xFFE0D6C4, true);
+        }
         // the sign that it waits for this player (or that another player answers)
         String sign = !msg.canAnswer() ? Component.translatable("hud.bs2mc.story_other").getString()
-                : msg.choices().isEmpty() && (System.currentTimeMillis() / 400) % 2 == 0 ? "▼" : "";
+                : timeout == 0 && msg.choices().isEmpty() && (System.currentTimeMillis() / 400) % 2 == 0 ? "▼" : "";
         if (!sign.isEmpty()) g.text(font, sign, x + w - PAD - font.width(sign), y + h - PAD - font.lineHeight + 2, 0xFFB0A080, true);
+    }
+
+    private void drawCard(GuiGraphicsExtractor g, float partialTick) {
+        boolean battle = card == StoryCard.VICTORY;
+        boolean poem = card == StoryCard.VERSE || card == StoryCard.COUPLET;
+        float age = elapsed + partialTick;
+        float opacity = Math.clamp(Math.min(age / 8, (card.ticks - age) / 10), 0F, 1F);
+        if (battle) {
+            int shade = (int) (192 * opacity) << 24;
+            g.fillGradient(0, 0, width, height / 2, 0, shade);
+            g.fillGradient(0, height / 2, width, height, shade, 0);
+        } else {
+            g.fill(0, 0, width, height, 0xFF000000);
+        }
+        if (opacity <= 0) return;
+        var lines = msg.text().strip().lines().map(StoryScreen::styled).toList();
+        int widest = lines.stream().mapToInt(font::width).max().orElse(1);
+        int step = font.lineHeight + 5;
+        float scale = Math.min(width * (poem ? 0.76F : 0.84F) / Math.max(1, widest), height / (poem ? 144F : 60F));
+        int color = ((int) (opacity * 255) << 24) | 0xF0E8D8;
+        g.pose().pushMatrix();
+        g.pose().translate(width * 0.5F, height * 0.5F);
+        g.pose().scale(scale, scale);
+        int y = -((lines.size() - 1) * step + font.lineHeight) / 2;
+        for (var line : lines) {
+            g.text(font, line, -font.width(line) / 2, y, color, false);
+            y += step;
+        }
+        g.pose().popMatrix();
     }
 
     @Override
     public boolean keyPressed(KeyEvent e) {
         if (!msg.canAnswer()) return super.keyPressed(e);
+        if (credits != null) return true;
         if (nameInput()) {
             if (e.isConfirmation()) { sendName(); return true; }
             if (e.isEscape()) { send(0); return true; }                    // (the name offered)
@@ -213,6 +285,7 @@ public class StoryScreen extends Screen {
     @Override
     public boolean mouseClicked(MouseButtonEvent e, boolean doubleClick) {
         if (!msg.canAnswer()) return false;
+        if (credits != null) return true;
         int n = msg.choices().size();
         if (e.button() != 0) {
             if (!TalkKey.KEY.matchesMouse(e)) return false;

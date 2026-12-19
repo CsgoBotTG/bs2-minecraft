@@ -3,6 +3,8 @@
 // the mod's analysisOnly report leaves out what Minecraft needs most (how tall each solid stands: solidBase/solidTop, what kind
 // of solid it is, which cells are empty void), so the stages are run here directly. If the mod's buildMapView/buildMapMesh
 // change, update this file to match.
+import { clockStairs } from './clock-tower.mjs';
+
 const SRC = '../../vendor/bs2vr/BLACKSOULS_VR/app/src/';
 const { withEventTiles, viewGrid, eventPieces, meshHintOptions } = await import(SRC + 'mapbuild.js');
 const { analyzeMap, reachableCells } = await import(SRC + 'mapanalysis.js');
@@ -32,7 +34,7 @@ export async function analyzeMapState({ map, grid, mapId, events, pageOf, seeds 
   const opts = {
     pits: ana.pits, gaps: ana.gaps, isDoorCell: (x, y) => ana.doors.has(x + y * grid.w), falls: ana.falls, lifts: ana.lifts, reach: walk?.reach,
     eventPieces: eventPieces(grid, events, pageOf),
-    doorHeight: (x, y) => doorH.get(x + y * grid.w) || 0, ...meshHintOptions(mapId), ...extra, analysisOnly: true,
+    doorHeight: (x, y) => doorH.get(x + y * grid.w) || 0, ...meshHintOptions(mapId), ...clockStairs(mapId, grid), ...extra, analysisOnly: true,
   };
   // --- mapmesh.js buildMapMesh, up to `if (opts.analysisOnly) return analysisReport(M)`
   const M = { grid: meshGrid, opts };

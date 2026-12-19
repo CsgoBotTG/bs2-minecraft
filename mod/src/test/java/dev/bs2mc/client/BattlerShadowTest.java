@@ -32,6 +32,55 @@ class BattlerShadowTest {
         check("シビメット２ ", 274, 285);
     }
 
+    @Test void floorMatteCanTouchBootsClawsAndWeaponsWithoutRemovingThem() throws IOException {
+        contact("4", 827, 183);
+        contact("7", 854, 225);
+        contact("8", 1258, 252);
+        contact("45", 987, 307);
+        contact("66", 2004, 258);
+        contact("80-1", 1408, 205);
+        contact("85-1", 3597, 240);
+        contact("94", 2289, 274);
+        contact("96", 2141, 271);
+        contact("97", 2809, 247);
+        contact("164", 6192, 263);
+        contact("グリフォン２", 4139, 279);
+        contact("ハート配下ボス", 2070, 233);
+        contact("ハート配下ボス２", 2706, 273);
+        contact("ハート配下ボス３", 3958, 280);
+        contact("混沌３", 2709, 289);
+        contact("混沌４", 2950, 284);
+        contact("混沌９", 1620, 293);
+        contact("boss18", 1968, 278);
+        contact("boss18 (2)", 1953, 278);
+        contact("boss (1)", 1925, 224);
+        contact("boss (2)", 1919, 224);
+    }
+
+    private static void contact(String name, int removed, int expectedEnd) throws IOException {
+        Assumptions.assumeTrue(Files.isDirectory(DIR));
+        var image = ImageIO.read(DIR.resolve(name + ".png").toFile());
+        int w = image.getWidth(), h = image.getHeight();
+        int[] original = image.getRGB(0, 0, w, h, null, 0, w);
+        int[] work = original.clone();
+        var trim = BattlerTextures.prepare(name, w, work, (x, y, rgb) -> work[y * w + x] = rgb);
+        int changed = 0;
+        for (int i = 0; i < work.length; i++) {
+            if (original[i] == work[i] || original[i] >>> 24 == 0) continue;
+            assertEquals(0, work[i] >>> 24);
+            assertEquals(0, original[i] & 0xFFFFFF);
+            assertTrue(original[i] >>> 24 < 194);
+            changed++;
+        }
+        assertEquals(removed, changed, name);
+        assertEquals(Math.min(1F, (float) expectedEnd / h), trim.bottom(), name);
+        // Same dimensions, different alpha at the base: leave the artist's new silhouette alone.
+        original[original.length - 1] ^= 0x7F000000;
+        int[] replacement = original.clone();
+        BattlerTextures.prepare(name, w, replacement, (x, y, rgb) -> {});
+        assertArrayEquals(original, replacement, name);
+    }
+
     @Test void detachedBloodDropsAndReplacementArtworkSurvive() throws IOException {
         check("36", 247, 245);
         var dog = ImageIO.read(DIR.resolve("9.png").toFile());

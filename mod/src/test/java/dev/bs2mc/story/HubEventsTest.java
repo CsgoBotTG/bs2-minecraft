@@ -147,6 +147,15 @@ class HubEventsTest implements Interpreter.Host {
         assertEquals(List.of(171, 16, 16, 8), destination);
         play(171, 2);
         assertEquals(List.of(172, 12, 14, 2), destination);
+        var fog = StoryData.event(172, 46);
+        var page = state.page(172, fog);
+        play(172, 46, 1);
+        assertEquals(EventMotion.Contact.BUMP, EventMotion.contact(172, fog, page));
+        assertEquals(255, EventMotion.of(172, fog, page).opacity);
+        play(172, 46, 0);
+        assertEquals(EventMotion.Contact.NONE, EventMotion.contact(172, fog, page));
+        assertTrue(EventMotion.of(172, fog, page).transparent);
+        assertEquals(0, EventMotion.of(172, fog, page).opacity);
         play(172, 45);
         assertEquals(List.of(175, 10, 23, 8), destination);
         for (int visit = 1; visit <= 3; visit++) {
@@ -248,6 +257,37 @@ class HubEventsTest implements Interpreter.Host {
         assertEquals(1, state.var(11));
         assertEquals(0, state.var(39));
         expectPage(101, 9, 0);
+    }
+
+    @Test
+    void archiveOpensAfterGreetingAndKeepsItsOwnNodPages() {
+        assertNull(page(101, 9));
+        expectPage(181, 7, 0); // direct visits still show the archive's original warning
+        expectPage(152, 38, 0);
+        expectPage(152, 39, 0);
+        state.setVar(11, 1);
+        expectPage(101, 9, 0);
+        expectPage(152, 38, 0);
+        expectPage(152, 39, 0);
+        play(101, 9);
+        assertTrue(state.sw(174));
+        for (int i = 0; i < 2; i++) {
+            expectPage(152, 38 + i, 1);
+            assertTrue(page(152, 38 + i).characterName().isEmpty());
+            play(152, 31 + i);
+            assertEquals(List.of(181, 23, 20, 0), destination);
+            expectPage(181, 7, 0);
+            play(181, 7);
+            assertEquals("ノーデ", lastFace);
+            play(181, 4 + i);
+            assertEquals(List.of(152, 1, 14, 0), destination);
+        }
+        state.setSw(491, true);
+        expectPage(181, 7, 1);
+        state.setVar(46, 31);
+        expectPage(181, 7, 2);
+        state.setSw(166, true);
+        expectPage(181, 7, 3);
     }
 
     @Test

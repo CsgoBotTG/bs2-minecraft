@@ -2,6 +2,7 @@
 // The five T24 encounters need the whole basin. Only x=11 continues south
 // to 131/e2: all additions are non-solid, including the end perspective.
 import { mesh, swatch, vault, pipe } from './sewer.mjs';
+import { portal, bore, outlet, fanlight } from './sewer-portals.mjs';
 
 function materials(quads) {
   const at = (x,y,z) => quads.find(q => q.c[0]===x && q.c[1]===y && q.c[2]===z && !q.atlas);
@@ -15,44 +16,59 @@ function materials(quads) {
     trim:swatch(edge,1.28,0,0,32,14), iron:swatch(edge,.52,0,4,16,14),
     hoop:swatch(edge,1.34,0,7,16,15), shadow:swatch(brick,.27),
     deep:swatch(brick,.14), rust:swatch(root,.57,26,18,27,23),
-    glass:{...swatch(root,2.15,9,7,10,9),lit:true}, water:swatch(water,0),
+    reflection:swatch(root,1.03,9,7,10,9), glass:{...swatch(root,2.15,9,7,10,9),lit:true}, water:swatch(water,0),
   };
 }
 
-// Stone collar on the outside of a semicircular opening in a wall.
-// The jambs and radial blocks use the same radii at the spring line.
-function arch(m,z,sign,h,r,w,depth,grated=false) {
-  const front=z+sign*depth, back=grated ? 10 : z;
-  const point = (i,R,Z) => [23-R*Math.cos(i*Math.PI/12),h+R*Math.sin(i*Math.PI/12),Z];
-  for (let i=0;i<12;i++) {
-    m.face([point(i,r+w,front),point(i,r,front),point(i+1,r,front),point(i+1,r+w,front)],
-      i%2 ? m.stone : m.wet,2,sign);
-    for (const R of [r,r+w]) {
-      m.face([point(i,R,back),point(i,R,front),point(i+1,R,front),point(i+1,R,back)],m.trim,1,R===r?-1:1);
+// The upper fan is welded to the grille. Leave the lower bars vertical
+// so the central arch remains clearly sealed from across the basin.
+function fan(m,r,y) {
+  for (let i=1;i<12;i++) {
+    const a=i*Math.PI/12, c=Math.cos(a), s=Math.sin(a);
+    const p=(u,v,z)=>[23+c*u-s*v,y+s*u+c*v,z];
+    const end=r+.04;
+    for (const side of [-1,1]) {
+      const z=10.26+side*.08, v=.05*side;
+      m.face([p(.19,.05,z),p(.19,-.05,z),p(end,-.05,z),p(end,.05,z)],m.iron,2,side);
+      m.face([p(.19,v,10.18),p(.19,v,10.34),p(end,v,10.34),p(end,v,10.18)],m.hoop,0,-side);
     }
-    // Cover the gap above the south portal, or shade the recess of the north grate.
-    const a=point(i,r,z), b=point(i+1,r,z), y=grated ? h-.03 : 4;
-    m.face([a,[a[0],y,z],[b[0],y,z],b],grated ? m.deep : m.wet,2,sign);
   }
-  for (const s of [-1,1]) {
-    const x=23+s*(r+w/2), Z=(back+front)/2;
-    m.box(x,0,Z,w,h,Math.abs(front-back),m.stone,1);
-    m.box(x,h-.22,Z,w+.14,.22,depth+.13,m.trim);
-    m.box(x,0,Z,w+.12,.33,depth+.11,m.wet);
+  m.turn(2,[23,y,10.35],[[0,.44],[.12,.44,m.iron],[.16,.33,m.hoop],
+    [.16,.19,m.rust],[.23,.14,m.iron],[.23,.01,m.hoop]],12);
+  for (let i=0;i<12;i++) {
+    const a=i*Math.PI/12,b=(i+1)*Math.PI/12;
+    const p=(v,R)=>[23+Math.cos(v)*R,y+Math.sin(v)*R,10.36];
+    m.face([p(a,1.62),p(a,1.5),p(b,1.5),p(b,1.62)],m.rust,2);
   }
-  m.box(23,h+r-.09,(z+front)/2,w+.06,w+.21,depth+.16,m.trim);
+}
+
+// Keep the black, irregular burrows painted in the original headwall.
+// A split collar follows the sides and leaves their mouths uncovered.
+function burrow(m,x) {
+  const edge=(i,r,z)=>[x+r*Math.cos(i*Math.PI/7),.28+r*Math.sin(i*Math.PI/7),z];
+  for (let i=0;i<7;i++) {
+    const d=10.12+(i%3)*.035;
+    m.face([edge(i,.7,d),edge(i,.46,d),edge(i+1,.46,d),edge(i+1,.7,d)],i===2?m.shadow:m.vault,2);
+    for (const r of [.46,.7]) {
+      m.face([edge(i,r,10),edge(i,r,d),edge(i+1,r,d),edge(i+1,r,10)],m.iron,1,r>.5 ? 1 : -1);
+    }
+  }
+  for (const s of [-1,1]) m.box(x+s*.58,0,10.06,.24,.28,.18,m.vault);
+  m.box(x,.01,10.3,1.24,.024,.57,m.shadow);
+  for (let i=-3;i<=3;i++) m.box(x+.17*i,.034,10.3,.063,.029,.57,m.iron);
 }
 
 function sluice(m) {
   const r=2.4, h=2.1;
-  arch(m,10.025,1,h,r,.6,.5,true);
+  portal(m,23,0,10.025,1,h,r,.6,.5,true);
   m.face([[23-r,h,10.04],[23-r,0,10.04],[23+r,0,10.04],[23+r,h,10.04]],m.shadow,2);
   for (let i=-5;i<=5;i++) {
-    const d=i*.425, top=h+Math.sqrt(r*r-d*d);
-    m.box(23+d,0,10.24,.115,top+.07,.19,m.iron,1);
+    m.box(23+i*.425,0,10.24,.115,h,.19,m.iron,1);
   }
-  for (const y of [.54,1.91,3.1]) {
-    const count=y>h ? 4 : 5;
+  fan(m,r,h);
+  for (const x of [18.94,26.94]) burrow(m,x);
+  for (const y of [.54,1.91]) {
+    const count=5;
     m.box(23,y,10.37,count*2*.425+.25,.15,.1,m.iron);
     for (let i=-count;i<=count;i+=2) m.box(23+i*.425,y+.025,10.43,.095,.1,.065,m.hoop);
   }
@@ -76,6 +92,11 @@ function basin(m) {
       m.box(x+s*.23,4.04,z,1.43,.1,.2,m.iron);
       for (const dx of [-.38,.84]) m.box(x+s*dx,4.14,z,.09,2.5,.1,m.iron,1);
     }
+    // The amber at the opening is flanked by colder vertical supports.
+    m.box(23+s*3.68,2.13,21.79,.52,3.84,.48,m.vault,1);
+    m.box(23+s*3.68,2.07,21.69,.75,.32,.65,m.wet);
+    m.box(23+s*3.68,5.51,21.69,.75,.32,.65,m.trim);
+    m.box(23+s*2.88,2.27,21.82,1.71,.19,.52,m.hoop);
     m.lantern(23+s*4.25,3.16,11.45,7.5);
     m.lantern(23+s*2.22,3.18,21.14,7.75);
     // Two return lines finish in the portal abutments. The fittings sit
@@ -91,6 +112,8 @@ function basin(m) {
     m.box(23+s*5,0,21.86,6,.38,.28,m.wet,0);
     m.box(23+s*5,.38,21.79,6,.11,.42,m.trim,0);
   }
+  m.box(23,5.83,21.74,8.35,.33,.68,m.wet);
+  m.box(23,6.16,21.66,8.68,.19,.76,m.trim);
   m.lantern(23,4.85,16,7.36);
 }
 
@@ -98,64 +121,17 @@ function basin(m) {
 // walls and sink the narrow arch bands into the walls below the spring.
 function culvert(m) {
   const h=2.34, bands=[23,27,31,35,39,43];
-  arch(m,22,-1,h,1,.46,.51);
+  portal(m,23,0,22,-1,h,1,.46,.51);
   for (const y of [4,6])
     m.face([[22,y+2,22],[22,y,22],[24,y,22],[24,y+2,22]],m.wet,2,-1);
-  const point=(i,z,r=1) => [23-r*Math.cos(i*Math.PI/6),h+r*Math.sin(i*Math.PI/6),z];
-  for (let i=0;i<6;i++) {
-    const span=(a,b,r,mat) =>
-      m.face([point(i,a,r),point(i,b,r),point(i+1,b,r),point(i+1,a,r)],mat,1,-1);
-    for (let a=22;a<43.56;a+=2) span(a,Math.min(a+2,43.56),1,m.vault);
-    for (const z of bands) {
-      span(z-.14,z+.14,.88,m.trim);
-      for (const s of [-1,1]) {
-        const k=z+.14*s;
-        m.face([point(i,k),point(i,k,.88),point(i+1,k,.88),point(i+1,k)],m.stone,2,s);
-      }
-    }
-  }
-  for (const s of [-1,1]) {
-    for (const z of bands)
-      m.box(23+s*.95,0,z,.14,h,.28,m.wet,1);
-    for (let z=22;z<44;z+=2)
-      m.box(23+s*.93,0,z+1,.15,.19,2,m.trim,2);
-  }
+  fanlight(m,23,4.92,22);
+  bore(m,23,0,22,44,h,bands);
   // Flush bronze lights instead of hanging lanterns in the narrow bore.
   for (const z of [25,33,41]) {
     m.box(23,3.02,z,.58,.31,.64,m.iron);
     m.box(23,2.94,z,.4,.09,.46,m.glass);
     for (const dx of [-.1,.1]) m.box(23+dx,2.91,z,.04,.1,.48,m.iron);
   }
-}
-
-// e2 transfers on contact at z=43. Use the last 0.44 blocks beyond its
-// centre for a receding continuation of the channel. All face origins stay
-// inside the map, with no standee or fake floor under the exit itself.
-function outlet(m) {
-  const p=(x,y,s) => [23+s*x,1.55+s*(y-1.55),44-.44*s];
-  const scales=[1,.68,.42,.27,.15];
-  const stones=[m.wet,m.vault,m.shadow,m.deep];
-  // A single stretched trapezoid would shear the mortar and water line
-  // along its diagonal. Break each receding face into narrow strips.
-  for (let i=0;i<4;i++) {
-    const a=scales[i], b=scales[i+1];
-    for (let j=0;j<8;j++) {
-      const u=a+(b-a)*j/8, v=a+(b-a)*(j+1)/8;
-      const [x,y]=m.water.uv[0], t=y+j*4;
-      const water={...m.water,uv:[[x,t],[x,t+4],[x+32,t+4],[x+32,t]]};
-      for (const s of [-1,1]) {
-        m.face([p(s,2,u),p(s,0,u),p(s,0,v),p(s,2,v)],stones[i],0,-s);
-        m.face([p(s,2.34,u),p(s,2,u),p(s,2,v),p(s,2.34,v)],stones[i],0,-s);
-      }
-      m.face([p(-1,0,u),p(-1,0,v),p(1,0,v),p(1,0,u)],water,1);
-    }
-    const crown=(j,s)=>p(-Math.cos(j*Math.PI/6),2.34+Math.sin(j*Math.PI/6),s);
-    for (let j=0;j<6;j++) {
-      m.face([crown(j,a),crown(j,b),crown(j+1,b),crown(j+1,a)],stones[i],1,-1);
-    }
-  }
-  const k=scales.at(-1);
-  m.face([p(-1,3.35,k),p(-1,0,k),p(1,0,k),p(1,3.35,k)],m.deep,2,-1);
 }
 
 export function underBridge(grid,quads,prepare) {
@@ -166,5 +142,5 @@ export function underBridge(grid,quads,prepare) {
   const m=mesh(quads,prepare,palette);
   basin(m);
   culvert(m);
-  outlet(m);
+  outlet(m,23,0,44,2.34,m.water);
 }

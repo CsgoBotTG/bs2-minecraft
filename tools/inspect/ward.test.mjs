@@ -23,6 +23,31 @@ test('reception ceiling faces down over both doors and the entrance', () => {
   }
 });
 
+test('12/e7 has a cushion below the doll and a back clear of her billboard', () => {
+  const grid = {w:30,h:25,tile:(x,y,d) => ({'4,5,0':6835,'14,8,2':68,'14,9,2':76})[[x,y,d]]};
+  const source = [tile(43,-1,16), tile(43,-3,16), tile(29,-4,45)];
+  const cross = [-1,-3].flatMap(y => [[1,0,0],[0,0,1]].map(n =>
+    ({...tile(29,y,19), solid:false, both:true, n})));
+  const quads = [...source,...cross];
+  reception(grid, quads, q => {
+    // Reuse the normal and decal checks on the sunken floor.
+    check({...q, p:q.p.map(([x,y,z]) => [x,y+4,z])});
+    return q;
+  });
+  assert.ok(cross.every(q => !quads.includes(q)));
+  const chair = quads.filter(q => q.detail && q.p.every(([,y]) => y<0));
+  assert.equal(chair.length, 12*6);
+  assert.ok(chair.some(q => q.n[1]===1 && q.p.every(([,y]) => y===-3.15)));
+  for (const q of chair) {
+    assert.ok(q.p.every(([x,y,z]) => x>=28 && x<=30 && y>=-4 && z>=18 && z<=20));
+    assert.ok(q.p.every(([,y]) => y<=-3.15) || q.p.every(([, ,z]) => z<18.4+1e-6) ||
+      q.p.every(([x]) => Math.abs(x-29)>.7));
+  }
+  const partial = [...source,...cross.slice(1)];
+  reception(grid, partial, q=>q);
+  assert.ok(cross.slice(1).every(q => partial.includes(q)));
+});
+
 test('ward spans the lower corridor and leaves raised surfaces alone', () => {
   const quads = [tile(69,-3,36), {...tile(69,-5,36), n:[0,0,1]}, tile(61,-6,39), tile(41,-6,49), tile(61,1,35), tile(41,-5,35)];
   wardCeiling({w:65,h:45}, quads, check);

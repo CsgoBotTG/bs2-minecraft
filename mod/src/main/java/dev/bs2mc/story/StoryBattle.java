@@ -13,7 +13,9 @@ import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * A battle an event started (Battle Processing, 301), fought in the world as the VR mod fights it: the troop's members
@@ -49,6 +51,7 @@ final class StoryBattle implements Interpreter.Battle {
     private final ServerLevel level;
     private final BattleFooting footing;
     private final List<Bs2Enemy> enemies = new ArrayList<>();
+    private final Map<Bs2Enemy, Vec3> landings = new IdentityHashMap<>();
     /** The troop's members by their index (as its battle events name them); null: hidden, not out yet. */
     private final List<Bs2Enemy> byMember = new ArrayList<>();
     private StoryData.Troop troop;
@@ -59,7 +62,7 @@ final class StoryBattle implements Interpreter.Battle {
     }
     private Interpreter.Host host;
     private Vec3 ahead = Vec3.ZERO;
-    private float yaw;
+    private Vec3 starter;
     private boolean boss, patrol;
     private float fieldHeight;
     /** Its battle events (Game_Troop's pages): the one running, what has run, ticks of fighting, the turn seen. */
@@ -161,8 +164,9 @@ final class StoryBattle implements Interpreter.Battle {
         StoryData.Page shown = event == null ? null : StoryState.get(level.getServer()).page(m.mapId(), event);
         int[] cell = event == null ? null : EventMotion.cell(m.mapId(), event.id());     // (where it walked to)
         int ex = event == null ? 0 : cell != null ? cell[0] : event.x(), ey = event == null ? 0 : cell != null ? cell[1] : event.y();
-        if (event != null && shown != null && !shown.characterName().isEmpty()
-                && Math.hypot(ex - m.cellX(who.getBlockX()), ey - m.cellY(who.getBlockZ())) < 9) {
+        boolean visible = event != null && shown != null && !shown.characterName().isEmpty()
+                && Math.hypot(ex - m.cellX(who.getBlockX()), ey - m.cellY(who.getBlockZ())) < 9;
+        if (visible) {
             int top = m.top(Math.clamp(ex, 0, m.width() - 1), Math.clamp(ey, 0, m.height() - 1));
             anchor = new Vec3(m.ox() + ex * MapLayout.BLOCKS + 1.0, top == MapLayout.NO_TOP ? who.getY() : top + 1.0,
                     m.oz() + ey * MapLayout.BLOCKS + 1.0);
@@ -176,12 +180,15 @@ final class StoryBattle implements Interpreter.Battle {
             }
             anchor = who.position().add(ahead.scale(d));
         }
-        var footing = BattleFooting.at(level, m, event == null ? 0 : event.id(), anchor, who.position());
+        // An invisible trigger has no patrol body. Check the approach from the hero too,
+        // otherwise an open view over a gap could seed the entire fight on the other bank.
+        var footing = BattleFooting.at(level, m, event == null ? 0 : event.id(), visible ? anchor : who.position(), who.position());
         StoryBattle b = new StoryBattle(footing, anchor, canEscape, canLose);
         b.troop = troop;
         b.host = host;
-        b.ahead = ahead;
-        b.yaw = who.getYRot() + 180.0F;
+        b.starter = who.position();
+        Vec3 approach = anchor.subtract(b.starter).multiply(1, 0, 1);
+        b.ahead = approach.horizontalDistanceSqr() > 1e-6 ? approach.normalize() : ahead;
         b.boss = boss || troop.ownMusic();
         b.patrol = !b.boss && shown != null
                 && (Symbols.symbolId(shown) >= 0 || PatrolGroup.accepts(m.mapId(), event.id(), shown));
@@ -242,13 +249,17 @@ final class StoryBattle implements Interpreter.Battle {
         e.setBoss(boss);
         e.setPatrol(patrol);
         e.matchFieldHeight(dev.bs2mc.entity.SpriteScale.battleHeight(m.enemyId(), fieldHeight));
-        Vec3 at = footing.find(e, anchor.add(side.scale(-lateral)), enemies);
+        // In a narrow lane fill ranks back from the patrol before using space behind the hero.
+        Vec3 at = footing.find(e, anchor.add(side.scale(-lateral)), enemies,
+                point -> ahead.dot(point.subtract(starter)) >= e.getBbWidth() / 2.0);
         if (at == null) {
             com.mojang.logging.LogUtils.getLogger().warn("BS2: no footing on map {} for troop {} member {} near {}",
                     footing.map().mapId(), troop.id(), index, anchor);
             return null;
         }
+        float yaw = (float) Math.toDegrees(Math.atan2(at.x - starter.x, starter.z - at.z));
         e.snapTo(at.x, at.y, at.z, yaw, 0.0F);
+        e.setYHeadRot(yaw);
         e.setPersistenceRequired();
         e.onStoryDeath(() -> {
             if (host == null || result >= 0 || !ACTIVE.contains(this)) return;
@@ -257,13 +268,15 @@ final class StoryBattle implements Interpreter.Battle {
             if (saved != null) state.updateBattle(saved.defeated(index, e.enemyId()));
         });
         if (!level.addFreshEntity(e)) return null;
-        PerformanceLog.record("story_enemy_spawn", "enemy=%d member=%d boss=%s tick=%d map=%d event=%d troop=%d",
-                m.enemyId(), index, boss, level.getGameTime(), encounterMap, encounterEvent, troop.id());
+        PerformanceLog.record("story_enemy_spawn", "enemy=%d member=%d boss=%s tick=%d map=%d event=%d troop=%d cell=%d,%d",
+                m.enemyId(), index, boss, level.getGameTime(), encounterMap, encounterEvent, troop.id(),
+                footing.map().cellX(e.getBlockX()), footing.map().cellY(e.getBlockZ()));
         if (host != null && m.hidden()) {
             BattleCheckpoint saved = savedEncounter();
             if (saved != null && !saved.revealed().contains(index)) host.state().updateBattle(saved.revealed(index));
         }
         enemies.add(e);
+        landings.put(e, at);
         return e;
     }
 
@@ -273,8 +286,22 @@ final class StoryBattle implements Interpreter.Battle {
 
     /** Once a tick: the running battle event goes on, else the first page whose conditions hold starts. */
     private void updateEvents() {
-        if (host == null || troop == null || troop.pages().isEmpty() || level.getGameTime() == lastTick) return;
+        if (level.getGameTime() == lastTick) return;
         lastTick = level.getGameTime();
+        for (var enemy : enemies) {
+            if (!enemy.isAlive() || enemy.isRemoved()) continue;
+            Vec3 previous = landings.get(enemy);
+            var at = footing.track(enemy, previous, enemies);
+            if (at == previous) continue;
+            if (at == null) {
+                com.mojang.logging.LogUtils.getLogger().warn("BS2: lost footing on map {} for troop {} enemy {}",
+                        footing.map().mapId(), troop.id(), enemy.enemyId());
+                abandon(); // never count a fall into the void as a win
+                return;
+            }
+            landings.put(enemy, at);
+        }
+        if (host == null || troop == null || troop.pages().isEmpty()) return;
         if (troopEvent != null && troopEvent.running()) {
             troopEvent.tick();
             hold(troopEvent.running() && troopEvent.awaiting());

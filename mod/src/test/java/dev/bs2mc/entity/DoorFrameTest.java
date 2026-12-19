@@ -24,6 +24,7 @@ class DoorFrameTest {
     @Test void fromOwnCellAndObliquelyTheRayMustReachTheDrawing() {
         for (var door : DoorFrame.values()) {
             var base = new Vec3(83, 64, 20.04);
+            assertEquals(0.26, door.hit(base.add(0, 1.62, 0.26), NORTH, base, 1, 2, 3.6), 1e-6);
             var eye = base.add(0, 1.62, 0.96);
             assertEquals(0.96, door.hit(eye, NORTH, base, 1, 2, 3.6), 1e-6);
             assertEquals(-1, door.hit(eye, new Vec3(0, -1, 0), base, 1, 2, 3.6));
@@ -32,7 +33,7 @@ class DoorFrameTest {
             var diagonal = new Vec3(-0.6, 0, -0.8);
             assertEquals(2.5, door.hit(base.add(2, 1, 2), diagonal, base, 1, 2, 3.6), 1e-6);
             assertEquals(-1, door.hit(base.add(3, 1, 2), diagonal, base, 1, 2, 3.6));
-            assertEquals(-1, door.hit(base.add(0, 0.02, 1), NORTH, base, 1, 2, 3.6));
+            assertEquals(door == DoorFrame.ARCH ? 1 : -1, door.hit(base.add(0, 0.02, 1), NORTH, base, 1, 2, 3.6));
         }
     }
 
@@ -40,7 +41,7 @@ class DoorFrameTest {
         var path = Path.of(System.getProperty("bs2mc.gameDir", ""), "Graphics/Characters/!_doors.png");
         Assumptions.assumeTrue(Files.isRegularFile(path));
         var sheet = ImageIO.read(path.toFile());
-        for (int index : new int[]{3, 4}) {
+        for (int index : new int[]{0, 3, 4}) {
             var door = DoorFrame.of("!_doors", index);
             for (int pose = 0; pose < 12; pose++) {
                 int col = index % 4 * 3 + pose % 3, row = index / 4 * 4 + pose / 3;

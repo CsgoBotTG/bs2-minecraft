@@ -51,7 +51,21 @@ public final class EvadeKey {
             readyAt = now + PlayerCombat.EVADE_COOLDOWN;
         }
 
-        Vec3 step(Vec3 velocity) {
+        Vec3 step(Vec3 velocity, boolean grounded, boolean hitWall) {
+            // A glancing impact has already zeroed the blocked axis. Reapplying the dash
+            // would pin the player to the wall, and a vector projection could reverse that axis.
+            if (active() && ticks < DASH_TICKS && hitWall) {
+                cancel();
+                double speed = velocity.horizontalDistance();
+                if (speed > 0.22 && speed <= DASH_SPEED + 0.15 && velocity.x * x + velocity.z * z > 0)
+                    return velocity.multiply(0.22 / speed, 1, 0.22 / speed);
+                return velocity;
+            }
+            // Once the feet leave a descending stair, let gravity take over.
+            if (ticks > 0 && ticks < DASH_TICKS && !grounded && velocity.y < 0) {
+                ticks = 0;
+                coast = true;
+            }
             // Air drag is much weaker than ground friction. A dash off a stair used to keep
             // nearly a full impulse for the next flight. Only trim its own forward component.
             if (coast) {
@@ -133,7 +147,7 @@ public final class EvadeKey {
         }
         while (KEY.consumeClick()) tryEvade(mc, p);
         Vec3 velocity = p.getDeltaMovement();
-        Vec3 next = dash.step(velocity);
+        Vec3 next = dash.step(velocity, p.onGround(), p.horizontalCollision);
         if (next != velocity) p.setDeltaMovement(next);
     }
 

@@ -23,10 +23,21 @@ public final class DreamMeadow {
 
     private DreamMeadow() {}
 
+    public static final int SHAFT_X = 15, SHAFT_Z = 9;
+
+    // Close the north gap between the two runs of region 10, including a diagonal jump.
+    public static boolean northLip(int id, int x, int z) {
+        return id == 97 && z == 9 && x >= 14 && x <= 17;
+    }
+
+    public static boolean behindTree(int id, int x, int z) {
+        return id == 99 && Math.abs(x - SHAFT_X) <= 1 && Math.abs(z - SHAFT_Z) <= 1;
+    }
+
     // At 99/e2 open a shaft below the last safe cell. Invisible support keeps the party
     // together across a save, disconnect or an interrupted cutscene. Only touch our own floor.
     public static void collapse(ServerLevel level, boolean open) {
-        BlockPos center = MapWorld.corner(99).offset(11 * STEP + 1, 0, 13 * STEP + 1);
+        BlockPos center = MapWorld.corner(99).offset(SHAFT_X * STEP + 1, 0, SHAFT_Z * STEP + 1);
         var floor = Bs2Mc.TILE.get();
         var support = Bs2Mc.SHUT.get();
         for (int dx = -4; dx < 4; dx++) for (int dz = -4; dz < 4; dz++) {

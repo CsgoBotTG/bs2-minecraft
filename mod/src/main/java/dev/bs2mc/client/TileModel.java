@@ -255,36 +255,41 @@ public final class TileModel implements DynamicBlockStateModel {
         }
         List<BakedQuad> inside = new ArrayList<>();
         if (cached.ground != null) parkEdge(cached, look.faces()[Direction.UP.ordinal()], inside);
-        for (VoxMap.Free q : look.free()) {
-            ClientVox.Region s = q.sprite() < sprites.length ? sprites[q.sprite()] : null;
-            if (s == null) continue;
-            Vector3f[] vs = new Vector3f[4];
-            for (int i = 0; i < 4; i++) vs[i] = new Vector3f(q.pos()[i * 3], q.pos()[i * 3 + 1], q.pos()[i * 3 + 2]);
-            float[] n = q.normal();
-            Direction d = Direction.getApproximateNearest(n[0], n[1], n[2]);
-            var shade = cached.ward != null && !q.diffuser() ? cached.ward.surface(q.x(), q.z(), vs, false) : BakedColors.DEFAULT;
-            inside.add(pixelQuad(vs, q.uv(), s, v.spriteSize[q.sprite()], d, false, shade,
-                    q.lit() || q.diffuser() && cached.ward != null ? 14 : v.mapId == 101 && LibraryLight.flight(q) ? 9 : 0));
-            if (q.bothSides()) inside.add(pixelQuad(vs, q.uv(), s, v.spriteSize[q.sprite()], d.getOpposite(), true,
-                    cached.ward != null ? cached.ward.surface(q.x(), q.z(), vs, true) : BakedColors.DEFAULT, 0));
-        }
+        for (VoxMap.Free q : look.free()) addProp(cached, q, 0, 0, inside);
         if (quads.isEmpty() && inside.isEmpty()) return null;
         return new Part(quads, inside, fallback);
     }
 
-    /** Draw a strip of the opposite lawn beyond each crossing. No duplicate entities or walkable blocks. */
+    private static void addProp(ClientVox cached, VoxMap.Free q, int dx, int dy, List<BakedQuad> inside) {
+        ClientVox.Region s = q.sprite() < cached.sprites.length ? cached.sprites[q.sprite()] : null;
+        if (s == null) return;
+        Vector3f[] vs = new Vector3f[4];
+        for (int i = 0; i < 4; i++) vs[i] = new Vector3f(q.pos()[i * 3] + dx, q.pos()[i * 3 + 1] + dy, q.pos()[i * 3 + 2]);
+        float[] n = q.normal();
+        Direction d = Direction.getApproximateNearest(n[0], n[1], n[2]);
+        var shade = cached.ward != null && !q.diffuser() ? cached.ward.surface(q.x(), q.z(), vs, false) : BakedColors.DEFAULT;
+        inside.add(pixelQuad(vs, q.uv(), s, cached.map.spriteSize[q.sprite()], d, false, shade,
+                q.lit() || q.diffuser() && cached.ward != null ? 14 : cached.map.mapId == 101 && LibraryLight.flight(q) ? 9 : 0));
+        if (q.bothSides()) inside.add(pixelQuad(vs, q.uv(), s, cached.map.spriteSize[q.sprite()], d.getOpposite(), true,
+                cached.ward != null ? cached.ward.surface(q.x(), q.z(), vs, true) : BakedColors.DEFAULT, 0));
+    }
+
+    /** Continue the opposite lawn, lamps and trees beyond each crossing. No duplicate entities or walkable blocks. */
     private static void parkEdge(ClientVox cached, VoxMap.Face edge, List<BakedQuad> out) {
         if (edge == null || edge.y() != -1) return;
         int span = cached.map.sx;
         int sign = edge.x() == 0 ? -1 : edge.x() == span - 1 ? 1 : 0;
         if (sign == 0) return;
         int up = Direction.UP.ordinal();
-        for (int step = 1; step <= 24; step++) {
+        for (int step = 1; step <= ParkGround.DEPTH; step++) {
             int offset = sign * step;
             int x = edge.x() + offset - sign * span;
             var look = cached.map.looks().get(VoxMap.key(x, edge.y(), edge.z()));
-            if (look == null || look.faces()[up] == null || look.faces()[up].layers().length == 0) continue;
-            var layer = look.faces()[up].layers()[0];
+            // Use grass underneath raised scenery where there is no face at lawn height.
+            var floor = look == null ? null : look.faces()[up];
+            if (floor == null || floor.layers().length == 0) floor = edge;
+            if (floor.layers().length == 0) continue;
+            var layer = floor.layers()[0];
             var sprite = cached.sprites[layer.sprite()];
             if (sprite == null) continue;
             Vector3f[] vs = new Vector3f[4];
@@ -292,6 +297,8 @@ public final class TileModel implements DynamicBlockStateModel {
             out.add(pixelQuad(vs, layer.uv(), sprite, cached.map.spriteSize[layer.sprite()], Direction.UP,
                     false, cached.ground.surface(x, edge.y(), edge.z()), 0));
         }
+        for (var q : cached.ground.across(edge.x(), edge.z()))
+            addProp(cached, q, q.x() + sign * span - edge.x(), q.y() - edge.y(), out);
     }
 
     /** The corners of a unit block's face per direction, in Minecraft's order (as {@link #quad}). */

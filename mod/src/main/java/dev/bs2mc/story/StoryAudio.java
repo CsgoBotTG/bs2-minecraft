@@ -67,6 +67,10 @@ public final class StoryAudio {
         }
     }
 
+    private static boolean ward(int map) {
+        return map >= 66 && map <= 69 || map == 85;
+    }
+
     /** A fight begins: its music (the troop's own - a boss's -, else the one chosen for fights, else the system's). */
     static void battleStarts(MinecraftServer server, StoryData.Troop troop) {
         beforeBattle = bgm;
@@ -92,7 +96,9 @@ public final class StoryAudio {
         if (partyMap != lastMap && partyMap > 0) {
             RObject[] a = StoryData.mapAudio(partyMap);
             if (a[0] != null && !a[0].s("name").isEmpty()) play(server, "bgm", a[0], 0);
-            if (a[1] != null && !a[1].s("name").isEmpty()) play(server, "bgs", a[1], 0);
+            // An empty autoplay track means silence. A missing track inherits the previous map.
+            if (a[1] != null) play(server, "bgs", a[1].s("name").isEmpty() ? null : a[1], 0);
+            else if (ward(lastMap) && !ward(partyMap) && bgs != null) play(server, "bgs", null, 0);
         }
         if (partyMap > 0) lastMap = partyMap;
         ServerLevel w = server.getLevel(MapWorld.WONDERLAND);

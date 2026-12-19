@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { bridge, brokenSpan, marketGate, marketStall, streetDetails } from '../lib/bridge.mjs';
 import { alley, cityArt, forge, gallery, scaffolds } from '../lib/city.mjs';
 import { street } from '../lib/lutwidge.mjs';
+import { fogPark } from '../lib/fog-park.mjs';
 
 const prepare = q => {
   q.c = [0, 1, 2].map(i => q.p.reduce((sum, v) => sum + v[i], 0) / 4);
@@ -209,4 +210,60 @@ test('5 elevated galleries meet both houses, supported by the original posts', (
     assert.ok(quads.every(q => q.detail && q.decal && !q.both));
     assert.ok(!gallery(map,group.slice(1),row,[],picture,prepare));
   }
+});
+
+function parkFixture(x, z, columns, drop = 0) {
+  const X = 2 * x + columns.length, Z = 2 * z + 1;
+  const source = columns.flatMap((column, i) => column.flatMap((id, j) => {
+    const dx = i * 2 + 1 - columns.length, y = 1 + j * 2 - drop;
+    const uv = [[id * 48, 0]];
+    return [tile(X + dx, y, Z, 0, 1, uv), tile(X, y, Z - dx, 1, 0, uv)]
+      .map(q => ({ ...q, solid: false, both: true }));
+  }));
+  const floor = tile(X, 0, Z, 0, 0);
+  const map = { w: 75, h: 75, tile: (i, j, layer) => layer === 2 ? columns[i - x]?.[z - j] ?? 0 : 0,
+    anyPassable: (i, j) => j !== z || i < x || i >= x + columns.length };
+  const build = (rows = source, overrides = {}) =>
+    fogPark({ ...map, ...overrides }, [floor, ...rows], picture, prepare);
+  return { build, floor, source };
+}
+
+test('fog park scenery stands on the blocked footprint, including the dropped and double-width trees', () => {
+  for (const [x, z, columns, drop] of [
+    [37,63,[[49]]], [40,39,[[98,90,82],[99,91,83]]], [55,53,[[636,628]]],
+    [32,19,[[227,218],[228,220]]], [56,53,[[227,219],[228,220]]], [26,36,[[233,226]]],
+    [56,55,[[617]]], [53,53,[[612]],.125], [60,52,[[615]]],
+    [50,5,[[46,38],[47,39]]], [40,15,[[61,53]]], [35,67,[[58,50]],.25],
+    [50,9,[[64,56],[65,57]],.0625], [46,12,[[688,680]]],
+  ]) {
+    const { build, floor, source } = parkFixture(x, z, columns, drop);
+    const [ground, ...out] = build();
+    assert.equal(ground, floor);
+    assert.ok(out.some(q => q.p.some(p => p[1] === 0)));
+    for (const q of out) {
+      assert.ok(q.detail && q.decal && !q.solid && !q.both && q.lampGain && q.atlas === 0);
+      assert.ok(q.p.every(([u, h, v]) => u > 2*x && u < 2*(x+columns.length) &&
+        h >= -1e-8 && h < 6 && v > 2*z && v < 2*z+2));
+      assert.ok(Math.hypot(...q.n) > 1e-5);
+      for (const p of q.p)
+        assert.ok(Math.abs(q.n.reduce((sum, n, i) => sum + n * (p[i] - q.c[i]), 0)) < 1e-7);
+    }
+    assert.deepEqual(build(source.slice(1)), [floor, ...source.slice(1)]);
+    assert.deepEqual(build(source, { anyPassable: () => true }), [floor, ...source]);
+    const wrong = [...source.slice(0, -1), { ...source.at(-1), uv: [[1, 2]] }];
+    assert.deepEqual(build(wrong), [floor, ...wrong]);
+  }
+});
+
+test('park sign keeps the front art and the well leaves the e42 pickup visible from both paths', () => {
+  const [, ...sign] = parkFixture(37, 63, [[49]]).build();
+  const board = sign.find(q => q.n[2] === 1 && q.width === 1.94);
+  assert.deepEqual(board.uv, [49 * 48, 4, 49 * 48 + 32, 27]);
+  assert.ok(sign.some(q => q.c[1] === 0 && q.c[2] > 127));
+  const [, ...well] = parkFixture(40, 39, [[98,90,82],[99,91,83]]).build();
+  const low = well.filter(q => q.p.some(p => p[1] < 2));
+  assert.ok(low.every(q => q.p.every(p => p[0] < 82.45) || q.p.every(p => p[0] > 83.55)));
+  assert.ok(low.some(q => q.c[0] > 83.55));
+  assert.ok(well.some(q => q.c[1] > 5 && q.c[2] < 78.4));
+  assert.ok(well.some(q => q.c[1] > 5 && q.c[2] > 79.6));
 });

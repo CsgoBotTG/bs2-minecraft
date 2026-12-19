@@ -59,10 +59,45 @@ class CellPathTest {
     @Test void noTraceOnResetTransferWrapOrLocalStep() {
         assertTrue(crossed(null, at(3, 1)).isEmpty());
         assertTrue(crossed(at(-1, 1), at(3, 1)).isEmpty());
-        assertTrue(crossed(at(3, 1), at(-1, 1)).isEmpty());
+        assertTrue(crossed(at(1, 1), at(-1, 1)).isEmpty());
         assertTrue(crossed(at(1, 1), at(180, 1)).isEmpty());
         assertTrue(crossed(at(1, 1), at(3, 1)).isEmpty());
         assertTrue(crossed(at(1, 1), at(1, 1)).isEmpty());
+    }
+
+    @Test void leavingTheMapKeepsTheLastExitButNeverVisitsOutsideCells() {
+        assertEquals(List.of("0,0"), crossed(at(3, 1), at(-1, 1)));
+        assertEquals(List.of("0,0"), crossed(at(1, 3), at(1, -3)));
+        assertEquals(List.of("109,0"), crossed(at(217, 1), at(220, 1)));
+        assertEquals(List.of("0,109"), crossed(at(1, 217), at(1, 222)));
+        assertEquals(List.of("0,0"), crossed(at(3, 3), at(-2, -2)));
+        assertTrue(crossed(at(7, 3), at(-3, 3)).isEmpty());
+    }
+
+    @Test void aBatchedDashCanCrossTheParkSeamButAWarpOrFallCannot() {
+        var park = new MapLayout(6, 7, -100, 64, 40, 75, 75, new int[0], new int[0], new int[0], true);
+        Vec3 west = new Vec3(-97, 64, 137), east = new Vec3(47, 64, 137);
+        assertEquals(150, MapWorld.parkOffset(park, west, west.add(-4.69, 0, 0)));
+        assertEquals(-150, MapWorld.parkOffset(park, east, east.add(4.69, -0.5, 1)));
+        assertEquals(0, MapWorld.parkOffset(park, east, east.add(4.69, -4, 0)));
+        assertEquals(0, MapWorld.parkOffset(park, west, west.add(-8.1, 0, 0)));
+    }
+
+    @Test void parkCornersHaveFootingOnBothSidesAndNoNorthSouthWrap() {
+        int[] tops = new int[75 * 75];
+        java.util.Arrays.fill(tops, 63);
+        var park = new MapLayout(6, 7, -100, 64, 40, 75, 75, new int[0], tops, new int[0], true);
+        for (double z : new double[]{40.1, 189.9}) {
+            double inward = z < 100 ? 40.5 : 189.5;
+            double out = z < 100 ? -0.5 : 0.5;
+            var west = new Vec3(-99.9, 64, z);
+            var east = new Vec3(49.9, 64, z);
+            assertEquals(new Vec3(49.5, 64, inward), MapWorld.parkLanding(park, west, west.add(-0.2, 0, 0)));
+            assertEquals(new Vec3(-99.5, 64, inward), MapWorld.parkLanding(park, east, east.add(0.2, 0, 0)));
+            assertEquals(new Vec3(-99.5, 64, inward), MapWorld.parkLanding(park, west, west.add(0, 0, out)));
+            assertEquals(new Vec3(49.5, 64, inward), MapWorld.parkLanding(park, east, east.add(1, 0, out)));
+            assertNull(MapWorld.parkLanding(park, west, west.add(0, 0, out * 20)));
+        }
     }
 
     @Test void fallAndForwardMovementAreBoundedSeparately() {
@@ -79,6 +114,22 @@ class CellPathTest {
         assertSame(under, CellPath.surface(a, b, under, MapLayout.NO_TOP));
         assertSame(under, CellPath.surface(a, b, under, 73));
         assertSame(under, CellPath.surface(a.add(0, 5, 0), b, under, 71));
+    }
+
+    @Test void stairsRequireConnectedTreadsUnderTheJump() {
+        var stairs = new MapLayout(56, 1, -64, 64, 150, 1, 5, new int[0],
+                new int[]{63, 62, 60, 58, 56}, new int[0], true);
+        Vec3 from = at(1, 1), to = at(1, 7);
+        assertTrue(CellPath.stairs(stairs, from, to.add(0, 1.25, 0)));
+        assertFalse(CellPath.stairs(stairs, from, to.add(0, 2, 0)));
+        assertFalse(CellPath.stairs(stairs, from.add(0, 4, 0), to));
+        assertFalse(CellPath.stairs(stairs, null, to));
+        stairs.tops()[2] = MapLayout.NO_TOP;
+        assertFalse(CellPath.stairs(stairs, from, to));
+        stairs.tops()[2] = 62;
+        assertFalse(CellPath.stairs(stairs, from, to));
+        stairs.tops()[2] = 59;
+        assertFalse(CellPath.stairs(stairs, from, to));
     }
 
     @Test void twoBlockDropStillTouchesTheFloorButHighFlightDoesNot() {

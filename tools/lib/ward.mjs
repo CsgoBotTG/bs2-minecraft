@@ -6,6 +6,7 @@ export function reception(grid, quads, prepare) {
   const plaster = wall(43, -1, 16), trim = wall(43, -3, 16);
   if (!plaster || !trim || !wall(29, -4, 45)) return;
   const face = (p, n, uv) => quads.push(prepare({ p, n, uv, atlas: 0, solid: false, both: false, detail: true, decal: true }));
+  medicineChair(grid, quads, face);
   const underside = (l, r, a, b, y, uv) => face([[l,y,b],[l,y,a],[r,y,a],[r,y,b]], [0,-1,0], uv);
   const [u,v] = trim.uv[0];
   const wood = [[u+2,v+23],[u+2,v+30],[u+30,v+30],[u+30,v+23]];
@@ -20,6 +21,45 @@ export function reception(grid, quads, prepare) {
     }
   }
   for (let z = 42; z < 50; z += 2) underside(28,30,z,z+2,1,plaster.uv);
+}
+
+// The four planes of 68/76 intersect the moving billboard of 12/e7. Keep the
+// empty chair after the saleswoman leaves and leave all collision to the event.
+function medicineChair(grid, quads, face) {
+  if (grid.tile(14,8,2) !== 68 || grid.tile(14,9,2) !== 76) return;
+  const cross = quads.filter(q => q.both && !q.solid && q.atlas === 0 && q.c[0] === 29 && q.c[2] === 19
+    && (q.c[1] === -1 || q.c[1] === -3));
+  if (cross.length !== 4) return;
+  const front = y => cross.find(q => q.c[1] === y && q.n[2] === 1);
+  const top = front(-1), bottom = front(-3);
+  if (!top || !bottom || ![-1,-3].every(y => cross.some(q => q.c[1] === y && q.n[0] === 1))) return;
+  for (const q of cross) quads.splice(quads.indexOf(q), 1);
+
+  const swatch = (q, x, y, w, h) => {
+    const u = Math.round(q.uv[0][0])+x, v = Math.round(q.uv[0][1])+y;
+    return [[u,v],[u,v+h],[u+w,v+h],[u+w,v]];
+  };
+  const timber = swatch(bottom, 1, 8, 3, 10), gold = swatch(top, 6, 19, 20, 3);
+  const velvet = swatch(bottom, 6, 13, 20, 10), back = swatch(bottom, 7, 0, 18, 11);
+  function box(l,r,y,h,a,b,uv) {
+    face([[l,h,b],[l,y,b],[r,y,b],[r,h,b]], [0,0,1], uv);
+    face([[r,h,a],[r,y,a],[l,y,a],[l,h,a]], [0,0,-1], uv);
+    face([[l,h,a],[l,y,a],[l,y,b],[l,h,b]], [-1,0,0], uv);
+    face([[r,h,b],[r,y,b],[r,y,a],[r,h,a]], [1,0,0], uv);
+    face([[l,h,a],[l,h,b],[r,h,b],[r,h,a]], [0,1,0], uv);
+    face([[l,y,b],[l,y,a],[r,y,a],[r,y,b]], [0,-1,0], uv);
+  }
+  // The floor is at -4. The fixed pose sinks 0.15 below its pivot at -3.
+  box(28.24,29.76,-3.47,-3.32,18.19,19.81,timber);
+  box(28.24,29.76,-3.32,-3.15,18.37,19.81,velvet);
+  box(28.24,29.76,-3.32,-1.34,18.19,18.37,back);
+  box(28.24,29.76,-1.34,-1.18,18.19,18.37,gold);
+  for (const x of [28.15,29.85]) {
+    box(x-.09,x+.09,-4,-1.12,18.18,18.38,timber);
+    box(x-.09,x+.09,-4,-2.81,19.61,19.81,timber);
+    box(x-.09,x+.09,-2.81,-2.68,18.38,19.81,timber);
+    box(x-.11,x+.11,-1.12,-.98,18.16,18.4,gold);
+  }
 }
 
 // Replace only the uniform white ceramic in the ward. Keep blood, trim and event decals.

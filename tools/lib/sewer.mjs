@@ -1,6 +1,8 @@
 // Map 56. Distances are in Minecraft blocks. Keep the original solid shell,
 // waterfall faces and landings, including the two drops at z=18 and z=146.
 import { fittings } from './sewer-fittings.mjs';
+import { waterfall, upperSill } from './sewer-shaft.mjs';
+import { portal, bore, outlet, cityStairs, fanlight, crossing } from './sewer-portals.mjs';
 
 export function swatch(q, gain, l = 0, t = 0, r = 32, b = 32) {
   const [u,v] = q.uv[0].map(Math.round);
@@ -12,11 +14,14 @@ function materials(quads) {
   const ashlar = source(71,23,37), moss = source(71,3,38), coping = source(59,25,12);
   const post = source(59,25,13), lamp = source(59,27,13), barrel = source(77,1,51);
   const timber = source(23,22,15), flagstone = source(35,22,15);
-  const growth = source(65,23,12);
+  const growth = source(65,23,12), stair = source(45,22,3) ?? flagstone;
   const stream = quads.find(q => q.atlas===1 && q.c[0]===49 && q.c[2]===146 && q.c[1]===-5);
   const copper = quads.find(q => q.atlas===0 && q.n[2]===1 && q.c[0]>27 && q.c[0]<28 && q.c[1]===9 && q.c[2]>45 && q.c[2]<46);
   if (![ashlar,moss,coping,post,lamp,barrel,timber,flagstone,stream,copper].every(Boolean)) return;
   return {
+    tread: swatch(stair, .85,0,0,32,8), riser: swatch(stair, .46,0,7,32,15),
+    market: swatch(source(49,-42,215) ?? flagstone, 0), deep: swatch(moss,.18),
+    reflection: swatch(lamp, 1.18,12,17,20,22),
     seep: swatch(growth ?? moss, .72), masonry: swatch(moss, .87), vault: swatch(ashlar, .73), wet: swatch(ashlar, .95),
     stone: swatch(flagstone, 1), trim: swatch(coping, 1.08, 0,16,32,31),
     shadow: swatch(ashlar, .35), silt: swatch(ashlar, .19), iron: swatch(post, .88, 13,5,19,29),
@@ -156,6 +161,8 @@ function screen(m,z,left,right,bottom,top,sign) {
 
 function headworks(m) {
   vault(m,2,0,12,38,54,25.9,4,[2,10]);
+  cityStairs(m);
+  upperSill(m);
   vault(m,0,22,88,12,36,25.9,5,[]);
   // Entry lintel. Keep the two stair heads through R7 open underneath.
   screen(m,12,38,54,25.9,30,-1);
@@ -198,6 +205,7 @@ function drop(m) {
   // Full 42-block fall. No surface crosses a player trajectory from
   // z=146 to z=189. The side pipes descend into the shaft itself.
   screen(m,192,38,60,-38,10,-1);
+  waterfall(m);
   for (const x of [38.35,59.65]) for (const z of [153,169,184]) {
     pipe(m,1,[x,-50,z],55,.3,m.rust);
     for (const y of [-31,-17,-3,3.4]) m.box(x,y,z,.75,.38,.93,m.iron);
@@ -207,7 +215,7 @@ function drop(m) {
     m.box(x,1.89,191.48,2,.41,1.16,m.trim);
     m.lantern(x,.48,191.13,2);
     for (const y of [-33,-23,-13,-3]) {
-      m.box(x,y,191.25,1.84,.37,1.53,m.trim);
+      if (y!==-13 || x===40 || x===58) m.box(x,y,191.25,1.84,.37,1.53,m.trim);
       m.box(x,y,191.8,1.46,10,.78,m.stone);
     }
   }
@@ -228,11 +236,13 @@ function drop(m) {
   vault(m,2,192,206,38,60,-38.1,4.6,[197,204]);
   screen(m,206,38,60,-38,-33,-1);
   m.lantern(49,-38,197,-33.5);
-  m.lantern(49,-38,204,-33.5);
+  for (const x of [46.5,51.5]) m.lantern(x,-38,204,-33.5);
   // The last narrow drain to e43. Keep the transfer cell open.
-  for (let z=206; z<220; z+=2) m.face([[48,-38,z],[48,-38,z+2],[50,-38,z+2],[50,-38,z]],m.vault,1,-1);
+  bore(m,49,-42,206,220,3,[207,211,215,219]);
   for (const z of [208,216]) m.lantern(49,-39.34,z,-38);
-  screen(m,219.98,48,50,-42,-38,-1);
+  portal(m,49,-42,206,-1,2.45,1,.54,.59);
+  fanlight(m,49,-36.86,206);
+  outlet(m,49,-42,220,3,m.market);
 }
 
 function channel(m) {
@@ -293,6 +303,22 @@ function branches(m) {
   // The first rung meets the landing at an angle. Line its exposed
   // cheeks without extending the landing across any of the R9 cells.
   for (const x of [24.024,25.976,28.024]) side(m,x,52,54,6,8,x===25.976 ? -1 : 1);
+  // Follow the two distinct slopes. Leave the last strip as a coping
+  // so a player's view from below reads a ramp, not the voxel staircase.
+  for (const [x,sign,grade] of [[24,-1,7/6],[26,1,7/6],[28,-1,1]]) {
+    const X=x+sign*.026;
+    for (let z=54;z<60;z+=2) {
+      const a=(60-z)*grade,b=(58-z)*grade;
+      for (let y=-1;y<b-.03;y+=2) {
+        const h=Math.min(y+2,b-.03);
+        m.face([[X,h,z],[X,y,z],[X,y,z+2],[X,h,z+2]],m.masonry,0,sign);
+      }
+      m.face([[X,a,z],[X,b-.03,z],[X,b-.03,z+2],[X,b,z+2]],m.wet,0,sign);
+      const u=X+sign*.035;
+      m.face([[u,a,z],[u,a-.25,z],[u,b-.25,z+2],[u,b,z+2]],m.trim,0,sign);
+      m.face([[x,a,z],[u,a,z],[u,b,z+2],[x,b,z+2]],m.trim,1);
+    }
+  }
   m.lantern(20,11.4,48,15.1);
   for (const x of [13,21,28]) {
     for (let y=0; y<16; y+=4) m.box(x,y,65.82,.76,4,.54,m.wet,1);
@@ -356,6 +382,7 @@ function galleries(m) {
   // Junction. The opening at x=78..80 leads to the stair through R7.
   vault(m,0,38,86,38,52,3.9,4.65,[40,55,65,75,83]);
   grate(m);
+  portal(m,49,0,38,1,2.34,1,.46,.51);
   pipe(m,0,[60,2.91,51.53],26,.32,m.rust);
   pipe(m,0,[60,2.17,51.7],26,.17,m.iron);
   for (const x of [46,65,83]) m.lantern(x,4.15,45,8.55);
@@ -373,11 +400,36 @@ function galleries(m) {
     }
   }
   for (const z of [68,100,130]) m.lantern(49,5.4,z,9.7);
+  crossing(m);
   channel(m);
   sumps(m);
   supply(m);
   drop(m);
   branches(m);
+}
+
+// The VR mesh stretches one 32-pixel brick over the full height of the
+// R9 landing. Repeat it every two blocks on those vertical planes, keeping
+// the exact top and bottom and the original stone sample.
+function courses(quads,prepare) {
+  const lined=[];
+  for (const q of quads) {
+    const [x,,z]=q.c;
+    if (!q.solid || q.atlas || !q.n[2] || !q.p ||
+        !(x>=10 && x<=28 && z===54 || x===53 && z===18)) {
+      lined.push(q);
+      continue;
+    }
+    const [a,b,c,d]=q.p, count=Math.floor(Math.min(a[1]-b[1],d[1]-c[1])/2);
+    if (count<2) { lined.push(q); continue; }
+    const lower=([x,y,z],i)=>[x,y-i*2,z];
+    for (let i=0;i<count;i++) {
+      const last=i===count-1;
+      const p=[lower(a,i),last ? b : lower(a,i+1),last ? c : lower(d,i+1),lower(d,i)];
+      lined.push(prepare({...q,p}));
+    }
+  }
+  return lined;
 }
 
 export function sewer(grid,quads,prepare) {
@@ -387,6 +439,6 @@ export function sewer(grid,quads,prepare) {
   if (!palette) return quads;
   const result=[], m=mesh(result,prepare,palette);
   galleries(m);
-  fittings(m,grid,quads,result);
+  fittings(m,grid,courses(quads,prepare),result);
   return result;
 }

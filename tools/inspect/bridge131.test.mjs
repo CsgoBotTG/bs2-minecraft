@@ -54,3 +54,22 @@ test('both vaults face down, with overhead lights and a visible outlet beyond e2
   assert.ok(water.length && water.every(q=>q.p.every(([,y,z])=>y<1.55 && z>43.5 && z<44)));
   assert.ok(details.some(q=>q.n[2]<0 && q.p.every(p=>p[2]>43.9)));
 });
+
+test('the north grille has a radial fan, but the south portal carries the lit round window',()=>{
+  const north=details.filter((q,i)=>boxes[i][2][0]>=10 && boxes[i][2][1]<10.65);
+  const spokes=north.filter(q=>q.n[2]>0 && q.p.every(p=>p[2]===10.34) &&
+    q.p.some(([x,y])=>Math.hypot(x-23,y-2.1)>2.4));
+  assert.equal(spokes.length,11);
+  for (const x of [18.94,26.94]) {
+    assert.ok(north.some(q=>q.p.every(([u,y])=>Math.abs(u-x)<.71 && y<1) && q.n[2]>0));
+  }
+  assert.ok(north.every(q=>!q.lit));
+  const panes=details.filter((q,i)=>q.lit && boxes[i][2][0]>21.9 && boxes[i][2][1]<22);
+  assert.equal(panes.length,16);
+  for (const q of panes) {
+    assert.ok(q.n[2]<0);
+    assert.ok(q.p.every(([x,y])=>Math.hypot(x-23,y-4.92)<.821 && y>4));
+  }
+  const exit=details.filter((q,i)=>boxes[i][2][0]>43.5);
+  assert.ok(exit.some(q=>q.lit && q.n[2]<0 && q.p.every(p=>p[2]>43.9)));
+});

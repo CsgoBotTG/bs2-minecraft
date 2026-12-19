@@ -1,5 +1,7 @@
 import { bridge, brokenSpan, marketGate, marketStall, streetDetails } from './bridge.mjs';
 import { alley, forge, gallery, lampSites, scaffolds } from './city.mjs';
+import { fogPark } from './fog-park.mjs';
+import { sewerLanding, tavern } from './lower-street.mjs';
 
 // Fixed scenery for the two City_TileB streets. Coordinates below are in half tiles (blocks).
 // Keep the event frame in atlas 2. Sample the painted side, planks and canvas separately.
@@ -89,7 +91,7 @@ export function yard(grid, quads, prepare) {
 // Give the passable upper-layer shop fronts a lintel above head level and narrow end posts.
 // Their texture stays on the VR box. None of the posts take a full block out of the street.
 export function street(mapId, grid, input, picture, prepare, art) {
-  let quads = mapId === 6 ? input : marketGate(grid, input, picture, prepare);
+  let quads = mapId === 6 ? fogPark(grid, input, picture, prepare) : marketGate(grid, input, picture, prepare);
   if (mapId === 2) {
     quads = bridge(grid, quads, picture, prepare);
     marketStall(grid, quads, picture, prepare);
@@ -100,6 +102,7 @@ export function street(mapId, grid, input, picture, prepare, art) {
     quads = scaffolds(grid, quads, picture, prepare);
     quads = streetDetails(grid, quads, picture, prepare);
     quads = forge(grid, quads, picture, prepare, art);
+    quads = tavern(grid, quads, picture, prepare);
   }
   const detail = (...args) => quads.push(prepare({ ...picture(...args, 0), decal: true, detail: true }));
   const post = (x, z, y, h, width, tex) => {
@@ -190,6 +193,7 @@ export function street(mapId, grid, input, picture, prepare, art) {
     }
   }
   const out = quads.filter(q => !removed.has(q));
+  if (mapId === 5) sewerLanding(grid, out, prepare);
   return mapId === 5 ? brokenSpan(grid, out, picture, prepare, art) : out;
 }
 

@@ -12,6 +12,20 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
 class FlyoverTest {
+    @Test void nestApproachClearsTheParapetAndLandsOnTheDialogueCell() {
+        var pl = new MapEvents.Place(5, 31, 0, 15, 0, 0, 1);
+        double previous = pl.z();
+        for (int i = 0; i <= 256; i++) {
+            var pos = MapEvents.nestApproach(pl, i / 32.0);
+            assertTrue(pos.z() >= previous && pos.z() <= 31);
+            if (pos.z() <= 30.3) assertTrue(pos.y() > 4);
+            previous = pos.z();
+        }
+        var end = MapEvents.nestApproach(pl, 8);
+        assertEquals(31, end.z());
+        assertEquals(0, end.y());
+    }
+
     @Test void onlyLutwidgeBirdUsesTheElevatedPath() {
         assertTrue(MapEvents.flyover(2, 87));
         assertFalse(MapEvents.flyover(2, 88));

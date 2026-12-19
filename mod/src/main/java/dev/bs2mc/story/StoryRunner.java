@@ -3,12 +3,15 @@ package dev.bs2mc.story;
 import com.mojang.logging.LogUtils;
 import dev.bs2mc.diagnostics.PerformanceLog;
 import dev.bs2mc.data.RObject;
+import dev.bs2mc.entity.TeaCat;
 import dev.bs2mc.entity.AnimEntity;
 import dev.bs2mc.entity.FloorDrawing;
+import dev.bs2mc.entity.PickupGlow;
 import net.minecraft.world.entity.Entity;
 import dev.bs2mc.map.MapLayout;
 import dev.bs2mc.map.MapPlacements;
 import dev.bs2mc.map.MapWorld;
+import dev.bs2mc.map.DreamMeadow;
 import dev.bs2mc.net.StoryHintPayload;
 import dev.bs2mc.net.StoryPayload;
 import dev.bs2mc.net.StoryInputPayload;
@@ -66,6 +69,7 @@ public final class StoryRunner {
     private static final Set<String> noted = new HashSet<>();
 
     private static final Telescope telescope = new Telescope();
+    private static final BattleTone battleTone = new BattleTone();
 
     private StoryRunner() {}
 
@@ -73,7 +77,7 @@ public final class StoryRunner {
         if (!canAnswer(player) || !telescope.accepts(token)) return;
         var server = player.level().getServer();
         var story = StoryState.get(server);
-        if (!story.sw(394)) closeTelescope(server, story);
+        if (telescope.showingPortrait() || !story.sw(394)) closeTelescope(server, story);
     }
 
     private static void closeTelescope(MinecraftServer server, StoryState story) {
@@ -196,6 +200,7 @@ public final class StoryRunner {
     /** Back to nothing running (the server stopped). */
     public static void reset() {
         telescope.reset();
+        battleTone.map(new int[5]);
         StoryBattle.reset();
         patrols.clear();
         PlayerRoute.reset();
@@ -251,7 +256,7 @@ public final class StoryRunner {
         if (busy()) {
             if (current != null && current.fighting()) {
                 Found target = facing(player);
-                if (target != null && !escapeThrough(player, target))
+                if (target != null && !escapeThrough(player, target) && !takePickup(player, target))
                     player.sendSystemMessage(net.minecraft.network.chat.Component.translatable("hud.bs2mc.in_combat"), true);
             }
             return;
@@ -279,12 +284,18 @@ public final class StoryRunner {
         });
     }
 
-    // Only the verified 602 (set B, end) may finish synchronously. The original event,
-    // including its route and any ring or death checks, still owns the transition.
-    private static boolean leaveEncounter(ServerPlayer who, int map, java.util.function.BooleanSupplier ready,
-                                          java.util.function.IntConsumer after) {
-        MinecraftServer server = who.level().getServer();
-        var story = StoryState.get(server);
+    private static boolean takePickup(ServerPlayer player, Found target) {
+        if (!canAnswer(player) || !fieldEncounter(target.map) || PlayerRoute.active()) return false;
+        var server = player.level().getServer();
+        var state = StoryState.get(server);
+        if (!ordinaryEncounter(state, target.map) || !patrols.canEscape(state)
+                || !PickupGlow.matches(MapEvents.live(target.map, target.event.id()))) return false;
+        if (!FieldPickup.take(new ServerHost(server), target.map, target.event, target.page)) return false;
+        LOGGER.info("BS2 story: map {} picked up event {} during pursuit", target.map, target.event.id());
+        return true;
+    }
+
+    private static boolean ordinaryEncounter(StoryState story, int map) {
         var saved = story.battle();
         if (saved == null || saved.frames().size() != 1
                 || saved.arena() != map || saved.map() != map || saved.event() != current.eventId)
@@ -294,6 +305,17 @@ public final class StoryRunner {
         if (!EscapeDoor.matches(page, saved) || source.pages().indexOf(page) != saved.source()
                 || (EscapeDoor.rolled(page.list()) && !PatrolGroup.valid(story, saved)
                     && !PatrolGroup.wardExit(saved.map(), saved.event(), page))) return false;
+        return true;
+    }
+
+    // Only the verified 602 (set B, end) may finish synchronously. The original event,
+    // including its route and any ring or death checks, still owns the transition.
+    private static boolean leaveEncounter(ServerPlayer who, int map, java.util.function.BooleanSupplier ready,
+                                          java.util.function.IntConsumer after) {
+        MinecraftServer server = who.level().getServer();
+        var story = StoryState.get(server);
+        if (!ordinaryEncounter(story, map)) return false;
+        var saved = story.battle();
         // A missing export must not resolve the battle or spend a key.
         if (!ready.getAsBoolean()) return false;
         var fight = current.fieldBattle();
@@ -406,44 +428,69 @@ public final class StoryRunner {
         var fight = StoryData.event(arena, arena == 52 ? 23 : 9);
         if (fog == null || fight == null || x != fog.x()) return false;
         if (current != null && currentEvent == (((long) arena << 32) | fog.id()) && y == fight.y()) {
+            // A diagonal can finish beside the one-cell entrance, over a wall or a gap.
+            double lane = map.ox() + (fog.x() + 0.5) * MapLayout.BLOCKS;
             double z = map.oz() + (fog.y() + 0.5) * MapLayout.BLOCKS;
-            player.connection.teleport(player.getX(), player.getY(), z, player.getYRot(), player.getXRot());
+            MapWorld.stopAt(player, map, fog.x(), fog.y(), new Vec3(lane, player.getY(), z));
         }
         // These are vertical thresholds, not floor switches. A jump still crosses them.
         return y == fog.y() || y == fight.y();
     }
 
-    /** Player {@code player} on cell (x, y) of a map: a touch event there starts. True when one did. */
-    public static boolean touch(ServerPlayer player, MapLayout m, int x, int y) {
+    /** A bump stays on the approach side even when the last packet already returned there. */
+    public enum Touch { NONE, STARTED, BLOCKED }
+
+    public static Touch touch(ServerPlayer player, MapLayout m, int x, int y) {
         long cell = cellKey(m, x, y);
         Long blocked = blockedCell.get(player.getUUID());
         if (blocked != null && blocked != cell) blockedCell.remove(player.getUUID());
         Long was = lastCell.put(player.getUUID(), cell);
+        // The last clearing remains playable until someone reaches the far side of the tree.
+        if (current == null && DreamMeadow.behindTree(m.mapId(), x, y)) {
+            var server = player.level().getServer();
+            var e = StoryData.event(m.mapId(), PrologueCheckpoint.ABYSS_EVENT);
+            var p = e == null ? null : StoryState.get(server).page(m.mapId(), e);
+            if (p != null && p.trigger() == 3 && !empty(p)) {
+                start(server, player, m.mapId(), e, p, null);
+                return Touch.STARTED;
+            }
+        }
         if (current == null) regionCall(player, m.mapId(), x, y, was == null || was != cell);
-        if (current != null || (was != null && was == cell)) return busy();
+        if (current != null || (was != null && was == cell)) return busy() ? Touch.STARTED : Touch.NONE;
         StoryState s = StoryState.get(player.level().getServer());
         for (StoryData.Event e : StoryData.events(m.mapId())) {
             if (!at(m.mapId(), e, x, y)) continue;
             StoryData.Page p = s.page(m.mapId(), e);
             EventMotion.Contact contact = EventMotion.contact(m.mapId(), e, p);
             if (contact == EventMotion.Contact.NONE || empty(p)) continue;
+            // 152/e38 and e39 seal these exits until Nod's greeting. A jump or an old save
+            // can leave someone behind the panels. Return only that player to the approach.
+            if (m.mapId() == 152 && (e.id() == 31 || e.id() == 32) && !s.sw(174)) {
+                MapWorld.stopAt(player, m, 2, y, new Vec3(m.ox() + 2.5 * MapLayout.BLOCKS,
+                        player.getY(), m.oz() + (y + 0.5) * MapLayout.BLOCKS));
+                lastCell.put(player.getUUID(), cellKey(m, 2, y));
+                return Touch.BLOCKED;
+            }
+            Touch result = Touch.STARTED;
             // Walked into a barrier by momentum: return to the cell before it.
             if (contact == EventMotion.Contact.BUMP && was != null && (was >>> 40) == m.mapId()) {
                 int px = (int) ((was >>> 20) & 0xFFFFF), py = (int) (was & 0xFFFFF);
-                if (Math.abs(px - x) + Math.abs(py - y) == 1) {
+                // At an exact corner the previous cell is diagonal. Neither side cell was visited.
+                if (Math.max(Math.abs(px - x), Math.abs(py - y)) == 1) {
                     // ServerPlayer.teleportTo(x,y,z) preserves client velocity with Relative.DELTA.
                     // Stop both ends, or momentum reopens 52/e22 immediately after declining the fog.
                     MapWorld.stopAt(player, m, px, py, new Vec3(m.ox() + px * MapLayout.BLOCKS + 1.0,
                             player.getY(), m.oz() + py * MapLayout.BLOCKS + 1.0));
                     lastCell.put(player.getUUID(), was);
-                    if (blocked != null && blocked == cell) return true;
+                    if (blocked != null && blocked == cell) return Touch.BLOCKED;
                     blockedCell.put(player.getUUID(), cell);
+                    result = Touch.BLOCKED;
                 }
             }
             start(player.level().getServer(), player, m.mapId(), e, p, null);
-            return true;
+            return result;
         }
-        return !pendingCommons.isEmpty();
+        return pendingCommons.isEmpty() ? Touch.NONE : Touch.STARTED;
     }
 
     /** Event {@code eventId} of map {@code m} walked into the player on cell (x, y): it starts (trigger "event touch"). */
@@ -465,7 +512,7 @@ public final class StoryRunner {
 
     /** The map note's region calls (StoryData.regionCalls): a common event when one steps into (or stands in) a region. */
     private static void regionCall(ServerPlayer player, int mapId, int x, int y, boolean moved) {
-        int region = StoryData.region(mapId, x, y);
+        int region = DreamMeadow.northLip(mapId, x, y) ? 10 : StoryData.region(mapId, x, y);
         Integer was = lastRegion.put(player.getUUID(), mapId << 8 | region);
         int[] call = StoryData.regionCalls(mapId).get(region);
         if (call == null) return;
@@ -551,10 +598,11 @@ public final class StoryRunner {
 
     private static final double EXAMINE_REACH = 3.6;
 
-    // Two conversations are on empty cells in front of the event that actually draws Cheshire.
+    // Conversations on empty cells use the event that actually draws Cheshire.
     static int examineDrawing(int map, int event) {
         if (map == 51 && event == 95) return 59;
         if (map == 2 && event == 47) return 46;
+        if (map == 156 && event == 46) return 45;
         return event;
     }
 
@@ -618,37 +666,37 @@ public final class StoryRunner {
             boolean ok = p.trigger() == 0 || (!own && p.priority() == 1
                     && EventMotion.contact(m.mapId(), e, p) != EventMotion.Contact.NONE);
             if (!ok) continue;
-            // These wall doors have below-player priority even while standing on their action cell.
-            if (m.mapId() == 8 && e.id() == 48 || m.mapId() == 12 && e.id() == 3) {
-                var door = MapEvents.live(m.mapId(), e.id());
-                if (door == null || door.opacity() == 0) continue;
-                var frame = door.doorFrame();
-                // Only 8/e48p0 (the locked message) has no facing condition.
-                boolean locked = m.mapId() == 8 && p == e.pages().getFirst();
-                if (frame == null || !locked && player.getDirection() != net.minecraft.core.Direction.NORTH) continue;
-                double distance = frame.hit(eye, look, door.position(), door.scale(), door.dir(), EXAMINE_REACH);
-                if (distance > 0 && distance * 0.1 < bestScore && clearView(player, eye, look, distance)) {
-                    bestScore = distance * 0.1;
-                    best = new Found(m.mapId(), e, p);
-                }
-                continue;
-            }
             int drawing = examineDrawing(m.mapId(), e.id());
             var ent = MapEvents.live(m.mapId(), drawing);
-            // A visible floor drawing requires a hit even when standing on its own cell.
-            if (FloorDrawing.lying(ent)) {
-                double distance = FloorDrawing.hit(ent, eye, look, EXAMINE_REACH);
-                if (distance > 0 && distance * 0.1 < bestScore && clearView(player, eye, look, distance)) {
-                    bestScore = distance * 0.1;
+            // Wall doors have below-player priority even while standing on their action cell.
+            boolean locked = m.mapId() == 8 && e.id() == 48 && p == e.pages().getFirst();
+            boolean wallDoor = locked || EscapeDoor.facesNorth(p);
+            double artHit = Double.NaN;
+            if (wallDoor) {
+                if (ent == null || ent.opacity() == 0 || !ent.sheet().equals("!_doors")
+                        || !locked && player.getDirection() != net.minecraft.core.Direction.NORTH) continue;
+                var frame = ent.doorFrame();
+                if (frame != null) artHit = frame.hit(eye, look, ent.position(), ent.scale(), ent.dir(), EXAMINE_REACH);
+            } else if (FloorDrawing.lying(ent)) artHit = FloorDrawing.hit(ent, eye, look, EXAMINE_REACH);
+            else if (PickupGlow.matches(ent)) artHit = PickupGlow.hit(ent, eye, look, EXAMINE_REACH);
+            if (!Double.isNaN(artHit)) {
+                if (artHit > 0 && artHit * 0.1 < bestScore && clearView(player, eye, look, artHit)) {
+                    bestScore = artHit * 0.1;
                     best = new Found(m.mapId(), e, p);
                 }
                 continue;
             }
             // Keep the underfoot fallback for action cells without a floor drawing.
-            if (own && p.priority() != 1) { if (under == null && look.y < -0.75) under = new Found(m.mapId(), e, p); continue; }
+            if (own && !wallDoor && p.priority() != 1) {
+                if (under == null && look.y < -0.75) under = new Found(m.mapId(), e, p);
+                continue;
+            }
             if (drawing != e.id() && (ent == null || ent.sheet().isEmpty() || ent.opacity() == 0)) continue;
-            if (m.mapId() == 2 && e.id() == 47) {
-                double distance = lutwidgeCatHit(eye, look, ent.position(), ent.scale());
+            boolean perched = m.mapId() == 156 && e.id() == 46 && ent.sheet().equals(TeaCat.SHEET)
+                    && TeaCat.perched(m, ent.position());
+            if (perched || m.mapId() == 2 && e.id() == 47) {
+                double distance = perched ? TeaCat.hit(eye, look, ent.position(), ent.scale(), EXAMINE_REACH)
+                        : lutwidgeCatHit(eye, look, ent.position(), ent.scale());
                 if (distance > 0 && distance * 0.1 < bestScore && clearView(player, eye, look, distance)) {
                     bestScore = distance * 0.1;
                     best = new Found(m.mapId(), e, p);
@@ -745,7 +793,7 @@ public final class StoryRunner {
                     who.sendSystemMessage(net.minecraft.network.chat.Component.translatable("message.bs2mc.god_gate_blocked"));
                     return;
                 }
-                who.connection.teleport(dest.x, dest.y, dest.z, who.getYRot(), who.getXRot());
+                MapWorld.correctPosition(who, dest);
                 MapWorld.arrived(who, map, map.cellX(who.getBlockX()), map.cellY(who.getBlockZ()));
                 MapWorld.cancelDash(who);
                 who.sendSystemMessage(net.minecraft.network.chat.Component.translatable("message.bs2mc.god_gate"));
@@ -1022,6 +1070,7 @@ public final class StoryRunner {
             EventMotion.unlockAll();
         }
         StoryState story = StoryState.get(server);
+        if (!StoryBattle.active() || PartyDeath.wipePending()) finishBattleTone(server);
         if (telescope.interrupted(story, telescope.active() ? partyMap(server) : 0)
                 || telescope.active() && (PartyDeath.wipePending() || !canAnswer(ownerPlayer(server))))
             closeTelescope(server, story);
@@ -1042,6 +1091,14 @@ public final class StoryRunner {
         undark(server);
         parallel(server);
         if (telescope.active() && current == null) {
+            if (telescope.showingPortrait()) {
+                // Run the original update only when the clock changes the face. Input closes the dedicated layer.
+                if (telescope.needsRefresh(story)) {
+                    var event = StoryData.event(160, 10);
+                    start(server, ownerPlayer(server), 160, event, story.page(160, event), "e160:10:0");
+                }
+                return;
+            }
             // e43p0 polls Cancel. Hold the view without spending the autorun or replaying picture 1.
             if (story.sw(394)) {
                 var event = StoryData.event(9, 43);
@@ -1154,6 +1211,7 @@ public final class StoryRunner {
         if (mapId > 0) for (StoryData.Event e : StoryData.events(mapId)) {
             StoryData.Page p = s.page(mapId, e);
             if (p == null || p.trigger() != 3 || empty(p)) continue;
+            if (PrologueCheckpoint.abyss(mapId, e.id())) continue; // started by touch behind the tree
             String key = "e" + mapId + ":" + e.id() + ":" + e.pages().indexOf(p);
             if (spent.contains(key + "@" + s.version())) continue;
             start(server, party.getFirst(), mapId, e, p, key);
@@ -1201,7 +1259,21 @@ public final class StoryRunner {
 
     /** Every few ticks per player: the "[R] examine" hint, when what is in front of them changes. */
     public static void hint(ServerPlayer player) {
-        boolean show = !busy() && !player.isSpectator() && player.level().dimension() == MapWorld.WONDERLAND && facing(player) != null;
+        boolean show = false;
+        if (!player.isSpectator() && player.level().dimension() == MapWorld.WONDERLAND) {
+            if (!busy()) show = facing(player) != null;
+            else if (canAnswer(player) && current != null && fieldEncounter(current.mapId) && !PlayerRoute.active()) {
+                var target = facing(player);
+                var state = StoryState.get(player.level().getServer());
+                if (target != null && target.map == current.mapId && ordinaryEncounter(state, target.map)
+                        && patrols.canEscape(state)) {
+                    int dest = EscapeDoor.exit(target.map, target.event.id(), target.page,
+                            player.getDirection() == net.minecraft.core.Direction.NORTH);
+                    show = dest > 0 && dest != target.map || PickupGlow.matches(MapEvents.live(target.map, target.event.id()))
+                            && FieldPickup.available(state, target.map, target.event, target.page);
+                }
+            }
+        }
         Boolean was = hint.put(player.getUUID(), show);
         if (was == null || was != show) PacketDistributor.sendToPlayer(player, new StoryHintPayload(show));
     }
@@ -1498,6 +1570,7 @@ public final class StoryRunner {
     private static void sendOne(ServerPlayer p, StoryPayload base) {
         if (p.connection.hasChannel(StoryPayload.TYPE)) {
             if (base == shown && faceAlice) AliceView.turn(p, mapOf(p));
+            else if (base == shown && !base.adult() && canAnswer(p)) SpeakerView.turn(p, current, base.face());
             PacketDistributor.sendToPlayer(p, base.forReader(p.getUUID().equals(owner) && canAnswer(p), base.prompt()));
         }
     }
@@ -1658,9 +1731,19 @@ public final class StoryRunner {
     private static boolean dark;
     private static int idleDark;
 
+    private static void finishBattleTone(MinecraftServer server) {
+        int[] original = battleTone.finish();
+        if (original != null) screen(server, "tone", original, "", false);
+    }
+
     /** Sends a screen effect to everyone in Wonderland. */
     static void screen(MinecraftServer server, String op, int[] args, String name, boolean adult) {
         if (op.equals("fade")) dark = args[0] == 0;
+        if (op.equals("tone")) battleTone.map(args);
+        if (op.equals("battle_tone")) {
+            op = "tone";
+            args = battleTone.show(args);
+        }
         ServerLevel w = server.getLevel(MapWorld.WONDERLAND);
         if (w == null) return;
         List<Integer> list = new java.util.ArrayList<>();
@@ -1928,7 +2011,18 @@ public final class StoryRunner {
                     x = 11;
                     y = 13;
                 }
-                MapWorld.transfer(server, mapId, x, y, dir);
+                // 154/e5 cuts to the opening bookcase. The original overhead viewpoint
+                // is on the roof in 3D. Watch 155/e7 from the stairs until e66 returns us.
+                if (current != null && current.mapId == 154 && current.eventId == 5
+                        && mapId == 155 && x == 31 && y == 3) {
+                    MapWorld.transfer(server, mapId, 31, 8, 8, -40);
+                } else MapWorld.transfer(server, mapId, x, y, dir);
+                if (mapId == 1 && current != null && (current.mapId == 110 || current.mapId == 99)) {
+                    // The skip bypasses the abyss page's cleanup. Keep the original fade-in.
+                    effects(server, "rich_fog_stop");
+                    effects(server, "end_noise");
+                    StoryRunner.screen(server, "tone", new int[] {0, 0, 0, 0, 0}, "", false);
+                }
             } catch (IOException e) {
                 LOGGER.warn("BS2 story: no map {} to go to: {}", mapId, e.getMessage());
             }
@@ -1956,6 +2050,7 @@ public final class StoryRunner {
 
         @Override
         public void battleOver(int result, int map, int event) {
+            if (!StoryBattle.active()) finishBattleTone(server);
             boolean background = patrols.contains(map, event);
             var saved = state().battleFor(map, event);
             if (saved != null && PatrolGroup.valid(state(), saved))
@@ -2000,7 +2095,30 @@ public final class StoryRunner {
 
         @Override
         public void screen(String op, int[] args, String name) {
-            if (current != null && current.mapId == 9 && current.eventId == 25 && op.equals("pic") && args[0] == 1) {
+            // The first roll of 17/e4 takes place against the cliff. Look across the crater
+            // once, before the remaining colours, leaving mouse control with the player.
+            if (current != null && current.mapId == 17 && current.eventId == 4 && op.equals("tone")
+                    && args.length >= 3 && args[0] == 119 && args[1] == -187 && args[2] == -170) {
+                for (var reader : party(server)) {
+                    var m = mapOf(reader);
+                    if (m != null && m.mapId() == 17) reader.lookAt(
+                            net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES,
+                            new net.minecraft.world.phys.Vec3(m.ox()+20, m.oy(), m.oz()+30));
+                }
+            }
+            if (op.equals("tone") && current != null && current.fighting()) {
+                StoryRunner.screen(server, "battle_tone", args, name, false);
+            } else if (current != null && op.equals("pic") && (current.mapId == 160 || current.mapId == 76)) {
+                int token = telescope.portrait(current.mapId, current.eventId, args[0]);
+                if (token != 0) {
+                    int[] view = java.util.Arrays.copyOf(args, 10);
+                    view[9] = token;
+                    StoryRunner.screen(server, "portrait", view, name, false);
+                } else if (!(current.mapId == 160 && current.eventId == 10)) {
+                    // A cancel may arrive between starting the clock refresh and executing it.
+                    StoryRunner.screen(server, op, args, name, current.adult());
+                }
+            } else if (current != null && current.mapId == 9 && current.eventId == 25 && op.equals("pic") && args[0] == 1) {
                 int[] view = java.util.Arrays.copyOf(args, 10);
                 view[9] = telescope.open();
                 StoryRunner.screen(server, "telescope", view, name, false);

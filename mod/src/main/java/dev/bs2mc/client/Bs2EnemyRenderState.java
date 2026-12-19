@@ -10,6 +10,7 @@ public class Bs2EnemyRenderState extends EntityRenderState {
     public float width = 1.0F;
     public float height = 2.0F;
     EnemyArt art;
+    float headYaw;
     public boolean hurt;
     public float recoil;
     /** The fight's phase (Bs2Enemy.Phase): a wind-up shows a warning above the sprite, a Break reels it in gold, a guard is blue. */

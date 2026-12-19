@@ -3,9 +3,11 @@ package dev.bs2mc.client;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
+import dev.bs2mc.entity.TeaCat;
 import dev.bs2mc.entity.FloorDrawing;
 import dev.bs2mc.entity.FountainKind;
 import dev.bs2mc.entity.MapEventEntity;
+import java.util.WeakHashMap;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
@@ -23,10 +25,11 @@ import net.minecraft.world.phys.AABB;
  * a plane keeps its own yaw; a lying one lies on the floor.
  */
 public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRenderer.State> {
+    private final WeakHashMap<MapEventEntity, PatrolWalk> walks = new WeakHashMap<>();
+
     public static class State extends EntityRenderState {
         Identifier texture;
-        EnemyArt patrol;
-        float stride;
+        boolean patrol, perched;
         float u0, v0, u1, v1, w, h, yaw;
         int mode, dir, index, pattern, opacity;
         boolean single, rowsFixed, corpse, note;
@@ -44,7 +47,7 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
 
     @Override
     protected float getShadowRadius(State state) {
-        return state.patrol == null ? 0 : Math.clamp(state.patrol.width() * 0.33F, 0.28F, 0.68F);
+        return state.patrol ? Math.clamp(state.boundingBoxWidth * .4F, .28F, .68F) : 0;
     }
 
     @Override
@@ -73,9 +76,8 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
 
     @Override
     public void extractRenderState(MapEventEntity e, State s, float partialTicks) {
-        s.patrol = EnemyArt.field(e);
+        s.patrol = e.mode() == MapEventEntity.BILLBOARD && (e.patrolArt() > 0 || e.isPickable());
         super.extractRenderState(e, s, partialTicks);
-        s.stride = (float) Math.clamp(Math.hypot(e.getX() - e.xo, e.getZ() - e.zo) * 12, 0, 1);
         String sheet = e.sheet();
         s.fountain = e.fountain();
         s.opacity = e.opacity();
@@ -124,8 +126,14 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
         s.flame = sheet.equals("!Flame");
         s.lantern = s.mode == MapEventEntity.PLANE && s.opacity == 255
                 && WallLantern.matches(sheet, e.index(), s.dir, size[0], size[1]);
-        s.index = e.index();
-        s.pattern = e.pattern();
+        s.index = ci;
+        s.perched = sheet.equals(TeaCat.SHEET) && s.mode == MapEventEntity.BILLBOARD && ci == 0
+                && size[0] == 132 && size[1] == 192 && TeaCat.perched(ClientMaps.at(e.getBlockX(), e.getBlockZ()), e.position());
+        s.pattern = s.perched ? TeaCat.pattern(e.level().getGameTime()) : e.pattern();
+        if (s.patrol && !s.rowsFixed && info != null && info.canWalk(ci)) {
+            s.pattern = walks.computeIfAbsent(e, key -> new PatrolWalk())
+                    .pattern(s.pattern, e.tickCount, e.getX(), e.getZ());
+        }
         // a picture whose rows are different drawings (a corpse slumped, a sword stuck in the ground): it stands on the
         // lowest pixel of the frame shown - each frame is drawn at its own height in its cell - and sinks a little into
         // the floor, lying low as the 2D drawing does, never hanging in the air
@@ -149,18 +157,7 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
         int dir = s.dir;
         if (s.mode == MapEventEntity.BILLBOARD && !s.rowsFixed)
             dir = view(dir, camera.pos.x - s.x, camera.pos.z - s.z);
-        float head = s.h;
-        var art = s.patrol;
-        if (art != null && dir == 8) art = art.reverse();
-        if (art != null) {
-            // Fall back to the original rear frame where the painting has no reverse view.
-            float tilt = s.stride * 2.1F * (float) Math.sin(s.ageInTicks * 0.65F);
-            art.draw(poseStack, collector, EnemyArt.angle(camera, s.x, s.z), dir == 6 || dir == 8, tilt, 0,
-                    (s.opacity << 24) | 0xFFFFFF, OverlayTexture.NO_OVERLAY, s.lightCoords);
-            head = art.height();
-        } else {
-            sheet(s, poseStack, collector, camera, dir);
-        }
+        sheet(s, poseStack, collector, camera, dir);
 
         if (s.balloon > 0 && s.mode != MapEventEntity.LYING) {
             Identifier tex = BattlerTextures.system("Balloon");
@@ -169,7 +166,7 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
                 float u0b = s.balloonFrame * 32F / size[0], u1b = (s.balloonFrame + 1) * 32F / size[0];
                 float v0b = (s.balloon - 1) * 32F / size[1], v1b = s.balloon * 32F / size[1];
                 poseStack.pushPose();
-                poseStack.translate(0.0F, head + 0.1F, 0.0F);
+                poseStack.translate(0.0F, s.h + 0.1F, 0.0F);
                 poseStack.mulPose(Axis.YP.rotationDegrees(180.0F - camera.yRot));
                 poseStack.scale(1.2F, 1.2F, 1.0F);
                 int bright = 0xF000F0;                       // (a balloon is never in the dark)
@@ -187,17 +184,22 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
 
     /** Direction in the observer's frame. The rear cone matches the server's backstab check. */
     static int view(int dir, double dx, double dz) {
-        double forward = switch (dir) { case 4 -> -dx; case 6 -> dx; case 8 -> -dz; default -> dz; };
-        double right = switch (dir) { case 4 -> -dz; case 6 -> dz; case 8 -> dx; default -> -dx; };
-        if (forward < -Math.abs(right)) return 8;
-        return forward >= Math.abs(right) ? 2 : right > 0 ? 6 : 4;
+        return switch (dir) {
+            case 4 -> EnemyArt.view(-1, 0, dx, dz);
+            case 6 -> EnemyArt.view(1, 0, dx, dz);
+            case 8 -> EnemyArt.view(0, -1, dx, dz);
+            default -> EnemyArt.view(0, 1, dx, dz);
+        };
     }
 
     private static void sheet(State s, PoseStack poseStack, SubmitNodeCollector collector, CameraRenderState camera, int dir) {
         poseStack.pushPose();
         if (s.mode == MapEventEntity.BILLBOARD) {
             poseStack.translate(0.0F, -s.drop, 0.0F);
-            poseStack.mulPose(Axis.YP.rotationDegrees(180.0F - camera.yRot));
+            if (s.patrol || s.perched) poseStack.mulPose(Axis.YP.rotation(EnemyArt.angle(camera, s.x, s.z)));
+            else poseStack.mulPose(Axis.YP.rotationDegrees(180.0F - camera.yRot));
+            // Keep the paws on the branch without sharing its plane at a straight-on angle.
+            if (s.perched) poseStack.translate(0, 0, TeaCat.BIAS);
             // a dead body lies back on the floor (its 2D drawing is a body seen from above): leaning away from the
             // camera, so it reads as lying there from any side, still a picture, not a flat decal
             if (s.corpse) poseStack.mulPose(Axis.XP.rotationDegrees(CORPSE_LEAN));
@@ -239,7 +241,8 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
             });
             poseStack.popPose();
         }
-        int color = (s.opacity << 24) | 0xFFFFFF;
+        // Under the tea tree canopy the pale sprite otherwise receives full skylight.
+        int color = (s.opacity << 24) | (s.perched ? 0xD4D4D4 : 0xFFFFFF);
         var layer = s.opacity == 255 && !s.flame ? RenderTypes.entityCutout(s.texture) : RenderTypes.entityTranslucent(s.texture);
         boolean gear = s.gear, body = s.body;
         collector.submitCustomGeometry(poseStack, layer, (pose, buffer) -> {

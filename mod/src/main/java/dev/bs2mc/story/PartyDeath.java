@@ -194,11 +194,42 @@ public final class PartyDeath {
         } else if (downed(player)) crawl(player, true);
     }
 
+    /** Only an unconditional CE11 at the start of this 603 owns the return to light.
+     * The first boss and Edith clear a switch before calling it. Stop at any scene or branch. */
+    static boolean deathTransfer(BattleCheckpoint saved) {
+        if (saved == null || saved.frames().size() != 1 || StoryData.common(DEATH_EVENT) == null) return false;
+        var list = saved.root();
+        var cursor = saved.frames().getFirst();
+        int at = cursor.index();
+        if (at < 0 || at >= list.size() || cursor.layout() != BattleCheckpoint.Cursor.layout(list)) return false;
+        var battle = list.get(at);
+        if (battle.code() != 301 || !battle.b(3) || battle.i(0) == 0 && battle.i(1) != saved.troop()) return false;
+        for (int i = at + 1; i < list.size(); i++) {
+            var c = list.get(i);
+            if (c.indent() > battle.indent()) continue;
+            if (c.indent() < battle.indent() || c.code() == 604) return false;
+            if (c.code() == 601 || c.code() == 602) continue;
+            if (c.code() != 603) return false;
+            for (int j = i + 1; j < list.size(); j++) {
+                var next = list.get(j);
+                if (next.indent() != battle.indent() + 1) return false;
+                if (next.code() == 121 || next.code() == 132 || next.code() == 283) continue;
+                return next.code() == 117 && next.i(0) == DEATH_EVENT;
+            }
+            return false;
+        }
+        return false;
+    }
+
     private static void wipe(MinecraftServer server) {
         Rest.get(server).revived();
         if (StoryBattle.takeLostOnPurpose() || StoryRunner.resumeDefeat(server)) {          // a battle the story lets one lose: up again where they fell
             for (ServerPlayer p : server.getPlayerList().getPlayers()) if (ghost(p)) revive(p);
-            screen(server, "fade", List.of(255, 30));
+            // Restore the reader for the original loss message, but leave the world dark until
+            // CE11's fade-in at the destination. Other scripted losses can continue in place.
+            if (deathTransfer(StoryState.get(server).battle()))
+                StoryRunner.screen(server, "fade", new int[] {0, 0}, "", false);
+            else screen(server, "fade", List.of(255, 30));
             StoryRunner.settlePatrolWipe(server);
             return;
         }
@@ -402,7 +433,9 @@ public final class PartyDeath {
 
     private static void screen(MinecraftServer server, String op, List<Integer> args) {
         var payload = new dev.bs2mc.net.ScreenPayload(op, args, "", false);
-        for (ServerPlayer p : server.getPlayerList().getPlayers()) PacketDistributor.sendToPlayer(p, payload);
+        // StoryRunner sends the matching CE11 fade-in to Wonderland only.
+        for (ServerPlayer p : server.getPlayerList().getPlayers())
+            if (p.level().dimension() == MapWorld.WONDERLAND) PacketDistributor.sendToPlayer(p, payload);
     }
 
     /** The party's bonfire: where the last one to rest stood (SavedData, kept with the world). */

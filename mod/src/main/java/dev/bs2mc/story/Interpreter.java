@@ -48,7 +48,7 @@ public final class Interpreter {
         /** CE11's variable transfer. False uses the game's destination, including scripted losses. */
         default boolean returnToBonfire() { return false; }
 
-        /** Personal playtest override for fall traps only. CE77 still records the actual ring. */
+        /** Personal playtest override for verified traps. CE77 still records the actual ring. */
         default boolean protectsFall() { return false; }
 
         /** CE11 normally spends the speaker's souls. A party wipe already handled every player's penalty. */
@@ -567,6 +567,20 @@ public final class Interpreter {
         return skipped;
     }
 
+    // Clock tower: CE56 checks for exactly 1 HP and can call CE11 even if the hit was suppressed.
+    // Match the source page, not another 500 HP cost or a common event called on this map.
+    private static boolean gearTrap(Frame f) {
+        if (f.mapId != 157 || f.index != 2 || f.list.size() != 5) return false;
+        var event = StoryData.event(157, f.eventId);
+        if (event == null || event.pages().isEmpty()) return false;
+        var page = event.pages().getFirst();
+        return page.list() == f.list && page.trigger() == 2 && page.characterIndex() == 5
+                && "!歯刃".equals(page.characterName()) && f.list.get(0).code() == 250 && f.list.get(1).code() == 224
+                && f.list.get(2).params().equals(List.of(0, 0, 1, 0, 500, false))
+                && f.list.get(3).code() == 117 && f.list.get(3).params().equals(List.of(56))
+                && f.list.getLast().code() == 0;
+    }
+
     private void step() {
         Frame f = stack.peek();
         if (f.index >= f.list.size()) {
@@ -670,7 +684,13 @@ public final class Interpreter {
                     s.companion(actor, add);
                 }
             }
-            case 311 -> host.hero("hp", (c.i(2) == 0 ? 1 : -1) * operand(c.i(3), c.i(4), s), c.b(5) ? 1 : 0);
+            case 311 -> {
+                if (gearTrap(f) && host.protectsFall()) {
+                    f.index += 2;  // leave the contact sound and flash, skip damage and its death check
+                    return;
+                }
+                host.hero("hp", (c.i(2) == 0 ? 1 : -1) * operand(c.i(3), c.i(4), s), c.b(5) ? 1 : 0);
+            }
             case 312 -> host.hero("mp", (c.i(2) == 0 ? 1 : -1) * operand(c.i(3), c.i(4), s), 0);
             case 313 -> {
                 // V14 names the story protagonist even when the current speaker has a different origin (CE11).

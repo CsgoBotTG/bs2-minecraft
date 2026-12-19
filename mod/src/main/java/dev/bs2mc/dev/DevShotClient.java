@@ -24,7 +24,42 @@ public final class DevShotClient {
     private DevShotClient() {}
 
     public static void register() {
-        if (DevShot.ON) NeoForge.EVENT_BUS.addListener((ClientTickEvent.Post e) -> tick());
+        if (!DevShot.ON) return;
+        NeoForge.EVENT_BUS.addListener((ClientTickEvent.Post e) -> tick());
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.RenderFrameEvent.Post e) -> terrainFrame());
+    }
+
+    private static int terrainStart = -1, terrainFrames;
+
+    // A client can process several ticks in one frame. Count actual draws after the move.
+    private static void terrainFrame() {
+        if (terrainStart < 0) return;
+        var mc = Minecraft.getInstance();
+        var p = mc.player;
+        if (mc.level == null || p == null || mc.screen != null || mc.getOverlay() != null
+                || !mc.level.hasChunkAt(p.blockPosition()) || mc.levelRenderer.countRenderedSections() == 0
+                || !mc.levelRenderer.isSectionCompiledAndVisible(p.blockPosition().below())
+                || !mc.levelRenderer.hasRenderedAllSections() || !nearbyTerrain(mc, p)) {
+            terrainFrames = 0;
+            return;
+        }
+        terrainFrames++;
+    }
+
+    // A view change can expose a section that was outside the previous frustum.
+    private static boolean nearbyTerrain(Minecraft mc, net.minecraft.client.player.LocalPlayer p) {
+        double yaw = Math.toRadians(p.getYRot());
+        double dx = -Math.sin(yaw), dz = Math.cos(yaw);
+        var map = dev.bs2mc.client.ClientMaps.at(p.getBlockX(), p.getBlockZ());
+        if (map == null) return false;
+        for (int side = -1; side <= 1; side++) {
+            var pos = net.minecraft.core.BlockPos.containing(p.getX() + 8 * dx + side * 4 * dz,
+                    p.getY() - 0.1, p.getZ() + 8 * dz - side * 4 * dx);
+            if (!map.covers(pos.getX(), pos.getZ())) continue;
+            if (!mc.level.hasChunkAt(pos)) return false;
+            if (!mc.level.isEmptyBlock(pos) && !mc.levelRenderer.isSectionCompiledAndVisible(pos)) return false;
+        }
+        return true;
     }
 
     private static void tick() {
@@ -136,7 +171,7 @@ public final class DevShotClient {
 
     // Scripted client actions use the normal input packets. Never answer a prompt twice.
     private static int action, delay;
-    private static int walkPromptDeadline, waypointDeadline;
+    private static int walkPromptDeadline, waypointDeadline, cellDeadline;
     private static DevShotDuel duel;
     private static long answered;
     private static dev.bs2mc.net.MenuPayload picked;
@@ -166,6 +201,15 @@ public final class DevShotClient {
         var map = dev.bs2mc.client.ClientMaps.at(player.getBlockX(), player.getBlockZ());
         switch (args[0]) {
             case "wait" -> delay = Integer.parseInt(args[1]);
+            case "terrain" -> {
+                if (terrainStart < 0) terrainStart = ticks;
+                if (ticks - terrainStart >= 400) throw playFailure(mc, "terrain still loading");
+                if (terrainFrames < 3 || ticks - terrainStart < 8) return;
+                LOGGER.info("devShot: terrain ready after {} ticks, {} visible sections", ticks - terrainStart,
+                        mc.levelRenderer.countRenderedSections());
+                terrainStart = -1;
+                terrainFrames = 0;
+            }
             case "reloadpack" -> {
                 reloadStarted = System.nanoTime();
                 packReload = mc.reloadResourcePacks();
@@ -271,9 +315,12 @@ public final class DevShotClient {
             case "cell" -> {
                 String[] target = args[1].split(" +");
                 if (target.length != 3) throw playFailure(mc, "expected cell MAP X Y");
+                if (cellDeadline == 0) cellDeadline = ticks + 600;
+                if (ticks > cellDeadline) throw playFailure(mc, "did not reach cell " + args[1]);
                 int id = Integer.parseInt(target[0]), x = Integer.parseInt(target[1]), y = Integer.parseInt(target[2]);
                 if (mc.level.dimension() != dev.bs2mc.map.MapWorld.WONDERLAND || map == null || map.mapId() != id
                         || map.cellX(player.getBlockX()) != x || map.cellY(player.getBlockZ()) != y) return;
+                cellDeadline = 0;
             }
             case "portrait" -> {
                 int id = Integer.parseInt(args[1]);

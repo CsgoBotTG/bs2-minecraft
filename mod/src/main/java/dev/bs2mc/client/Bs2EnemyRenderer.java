@@ -29,11 +29,12 @@ public class Bs2EnemyRenderer extends EntityRenderer<Bs2Enemy, Bs2EnemyRenderSta
 
     @Override
     public void extractRenderState(Bs2Enemy enemy, Bs2EnemyRenderState state, float partialTicks) {
-        super.extractRenderState(enemy, state, partialTicks);
         state.texture = BattlerTextures.get(enemy.battler(), enemy.hue());
         state.art = enemy.isBoss() || state.texture.equals(net.minecraft.client.renderer.texture.MissingTextureAtlasSprite.getLocation())
-                ? new EnemyArt(state.texture, enemy.pictureWidth(), enemy.pictureHeight(), 0, 1, 0.5F)
+                ? new EnemyArt(state.texture, enemy.pictureWidth(), enemy.pictureHeight(), 0, 1, 0.5F, null)
                 : EnemyArt.frame(state.texture, enemy.pictureHeight());
+        super.extractRenderState(enemy, state, partialTicks);
+        state.headYaw = enemy.getViewYRot(partialTicks);
         state.width = state.art.width();
         state.height = state.art.height();
         state.hurt = enemy.hurtTime > 0;
@@ -68,6 +69,11 @@ public class Bs2EnemyRenderer extends EntityRenderer<Bs2Enemy, Bs2EnemyRenderSta
     }
 
     @Override
+    protected float getShadowRadius(Bs2EnemyRenderState state) {
+        return state.art.shadow();
+    }
+
+    @Override
     protected net.minecraft.world.phys.AABB getBoundingBoxForCulling(Bs2Enemy enemy) {
         var body = super.getBoundingBoxForCulling(enemy);
         double radius = enemy.pictureWidth() * 0.7;
@@ -88,7 +94,9 @@ public class Bs2EnemyRenderer extends EntityRenderer<Bs2Enemy, Bs2EnemyRenderSta
                 (float) (state.arenaZ - state.z), state.arenaR, state.time, poseStack, collector);
         float tilt = lean(state);
         if (state.phase == Bs2Enemy.Phase.STAGGER) tilt += 8F * (float) Math.sin(state.time * 6F);
-        state.art.draw(poseStack, collector, EnemyArt.angle(camera, state.x, state.z), false, tilt, state.dying,
+        int dir = state.art.views() == null ? 2 : view(state, camera.pos.x - state.x, camera.pos.z - state.z);
+        if (dir == 4) tilt = -tilt;
+        state.art.draw(poseStack, collector, EnemyArt.angle(camera, state.x, state.z), dir, tilt, state.dying,
                 tint(state), OverlayTexture.pack(0F, state.hurt), state.lightCoords);
         Telegraph.State warning = nextWarning(state);
         if (state.showBar || warning != null) submitIndicators(state, warning, poseStack, collector, camera);
@@ -98,6 +106,15 @@ public class Bs2EnemyRenderer extends EntityRenderer<Bs2Enemy, Bs2EnemyRenderSta
         if (warning != null) poseStack.translate(0F, 0.35F, 0F);
         super.submit(state, poseStack, collector, camera);
         poseStack.popPose();
+    }
+
+    // A committed strike points along the actual warning, even if the victim has circled behind.
+    static int view(Bs2EnemyRenderState state, double dx, double dz) {
+        var warning = nextWarning(state);
+        if (warning != null && (warning.shape == 1 || warning.shape == 3))
+            return EnemyArt.view(Math.cos(warning.aim), Math.sin(warning.aim), dx, dz);
+        double yaw = Math.toRadians(state.headYaw);
+        return EnemyArt.view(-Math.sin(yaw), Math.cos(yaw), dx, dz);
     }
 
     /** A wound alone must not leave a permanent marker on a distant patrol. */

@@ -9,6 +9,7 @@ final class PatrolBack {
         if (hue % 360 != 0) return false;
         return width == 125 && height == 200 && (name.equals("10") || name.equals("11"))
                 || width == 187 && height == 195 && name.equals("15")
+                || width == 192 && height == 256 && name.equals("8")
                 || width == 168 && height == 190 && name.equals("9")
                 || width == 77 && height == 180 && name.equals("1");
     }
@@ -17,6 +18,7 @@ final class PatrolBack {
     static boolean matches(String name, java.util.function.IntBinaryOperator pixel) {
         return switch (name) {
             case "1" -> pixel.applyAsInt(26, 42) == 0xFF545046;
+            case "8" -> pixel.applyAsInt(95, 54) == 0xFF59645A && pixel.applyAsInt(72, 132) == 0xFF394C42;
             case "9" -> pixel.applyAsInt(89, 24) == 0xFF564139;
             case "10" -> pixel.applyAsInt(59, 48) == 0xFFD1CECC;
             case "11" -> pixel.applyAsInt(59, 48) == 0xFF48454A;
@@ -27,9 +29,9 @@ final class PatrolBack {
 
     static int shade(String name, int x, int y, int pixel) {
         boolean rat = name.equals("15");
-        int alpha = pixel & 0xFF000000;
-        if (alpha == 0) return pixel;
+        if (pixel >>> 24 == 0) return pixel;
         int value = ((pixel >> 16 & 255) * 3 + (pixel >> 8 & 255) * 6 + (pixel & 255)) / 10;
+        if (name.equals("8")) return giant(x, y, pixel, value);
         if (name.equals("9") || name.equals("1")) {
             return turn(name.equals("9"), x, y, pixel, value);
         }
@@ -46,12 +48,53 @@ final class PatrolBack {
             double width = 17 + Math.max(0, 65 - y) * .16;
             edge = Math.min((width - Math.abs(d)) / 5, (102. - y) / 6);
         }
-        double weight = Math.clamp(edge, 0, 1);
-        return alpha | mix(pixel, shade, 16, weight) | mix(pixel, shade, 8, weight) | mix(pixel, shade, 0, weight);
+        return blend(pixel, shade, Math.clamp(edge, 0, 1));
+    }
+
+    private static int blend(int pixel, int shade, double weight) {
+        return (pixel & 0xFF000000) | mix(pixel, shade, 16, weight)
+                | mix(pixel, shade, 8, weight) | mix(pixel, shade, 0, weight);
     }
 
     private static int mix(int a, int b, int shift, double amount) {
         return (int) (((a >> shift) & 255) * (1 - amount) + ((b >> shift) & 255) * amount) << shift;
+    }
+
+    // A round nape above the crossed harness and a furrow down the back.
+    // Keep the spiked pauldrons, club and hands on their original silhouette.
+    private static int giant(int x, int y, int pixel, int value) {
+        if (y < 46) return pixel;
+        double d = x - 95 + (y - 57) * .14;
+        double r = Math.abs(d);
+        double grain = Math.sin(.79 * x + .24 * y) + Math.cos(.57 * y - .51 * x)
+                + .65 * Math.cos(1.7 * x - .33 * y) + .5 * Math.sin(y * .94 + x * 1.16);
+        double weight, light;
+        if (y < 84) {
+            double q = Math.hypot((d - 1) / 22, (y - 65) / 18.);
+            weight = Math.clamp((1.13 - q) * 6, 0, 1);
+            light = 84 + grain * 10 - 60 * q * q + (64 - y) * 2.2 - d * .9;
+            light += 55 * Math.exp(-((d + 6) * (d + 6) + (y - 54) * (y - 54)) / 19);
+            if (r > 14) light -= 21;
+            if (y > 69) light -= 14 * Math.cos((y - 72 + d * d * .011) * 1.5);
+        } else if (y > 167) {
+            double axis = x < 83 ? 58 + Math.max(0, y - 205) * .19 : 114 + Math.min(0, y - 215) * .14;
+            double offset = Math.abs(x - axis);
+            weight = Math.clamp(Math.min((y - 168) / 9., (18 - offset) / 9.), 0, .8);
+            light = 15 + grain * 4 + .32 * value + 26 * Math.cos((y - 185) * .15) + offset;
+            if (y > 205) light = 36 + grain * 3 + .25 * value - Math.abs(y - 219) * .7;
+            if (y > 234) light += 19 * Math.cos(offset * .27) + 10;
+        } else {
+            if (y < 112 || value < 13) return pixel;
+            double width = 17 + Math.min(20, (y - 110) * 1.2);
+            weight = Math.clamp(Math.min((width - r) / 4, Math.min((y - 112) / 4., (162 - y) / 8.)), 0, 1);
+            light = 23 + value * .50 + grain * 9 + 25 * Math.cos((r - 12) * .16);
+            light -= 25 * Math.exp(-d * d * .08);
+            light += 12 * Math.cos((y + r * .34) * .7) * Math.exp(-r / 18);
+            if (y > 138) light -= (y - 138) * 1.4;
+        }
+        int c = Math.clamp((int) light, 6, 204);
+        int shade = c << 16 | (c + (y < 167 ? 11 : 4)) << 8 | (c + (y < 167 ? 7 : 12));
+        return blend(pixel, shade, weight);
     }
 
     // Fur sweeps from the ears into the white ruff. On the hollow expose the spine and ribs
@@ -78,7 +121,7 @@ final class PatrolBack {
         double strength = Math.clamp(Math.min((width - r) / 4, Math.min((y - (dog ? 9 : 13)) / 6., (99 - y) / 17.)), 0, 1);
         int c = Math.clamp((int) light, 8, 203);
         int shade = c << 16 | (int) (c * (dog ? .81 : .94)) << 8 | (int) (c * .87);
-        return (pixel & 0xFF000000) | mix(pixel, shade, 16, strength) | mix(pixel, shade, 8, strength) | mix(pixel, shade, 0, strength);
+        return blend(pixel, shade, strength);
     }
 
     private static int coat(int x, int y, int value) {

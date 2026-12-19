@@ -24,6 +24,7 @@ public class Bs2McClient {
         FlaskKey.register(modEventBus);
         MenuScreen.register(modEventBus);
         StatesHud.register(modEventBus);
+        LocationTitle.register(modEventBus);
         ThreatHud.register(modEventBus);
         QuickSkillHud.register(modEventBus);
         // the maps built from the game: their tiles - the pack of sheets, the block model, the layouts from the server

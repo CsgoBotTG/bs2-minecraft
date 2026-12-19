@@ -42,6 +42,9 @@ public final class MapWorld {
 
     private static final Map<UUID, Vec3> PREVIOUS = new java.util.HashMap<>();
 
+    // A lip can be crossed one packet before gravity moves the feet below it.
+    private static final Map<UUID, Vec3> PIT_ENTRY = new java.util.HashMap<>();
+
     // Only intermediate cells accepted by the same collision and height tests as story events.
     private static final Map<UUID, List<Vec3>> CROSSED = new java.util.HashMap<>();
 
@@ -88,7 +91,7 @@ public final class MapWorld {
             throw new IOException("no opening transfer on map " + mapId);
         }
         supportOpening(level, start, x, y);
-        if (!moveParty(level, start, x, y, 2)) throw new IOException("player transfer refused");
+        if (!moveParty(level, start, x, y, 2, 0)) throw new IOException("player transfer refused");
     }
 
     /** Map 185 has no floor during its fade. Also repair worlds where its empty layout is already cached. */
@@ -119,12 +122,16 @@ public final class MapWorld {
 
     /** Takes every player of the server (the party) to cell (x, y) of map {@code mapId}, facing {@code dir}. */
     public static void transfer(MinecraftServer server, int mapId, int x, int y, int dir) throws IOException {
-        ServerLevel level = server.getLevel(WONDERLAND);
-        if (level == null) throw new IOException("no Wonderland dimension");
-        if (!moveParty(level, ensure(level, mapId), x, y, dir)) throw new IOException("player transfer refused");
+        transfer(server, mapId, x, y, dir, 0);
     }
 
-    private static boolean moveParty(ServerLevel level, MapLayout m, int x, int y, int dir) {
+    public static void transfer(MinecraftServer server, int mapId, int x, int y, int dir, float pitch) throws IOException {
+        ServerLevel level = server.getLevel(WONDERLAND);
+        if (level == null) throw new IOException("no Wonderland dimension");
+        if (!moveParty(level, ensure(level, mapId), x, y, dir, pitch)) throw new IOException("player transfer refused");
+    }
+
+    private static boolean moveParty(ServerLevel level, MapLayout m, int x, int y, int dir, float pitch) {
         int mapId = m.mapId();
         int cx = Math.clamp(x, 0, m.width() - 1), cy = Math.clamp(y, 0, m.height() - 1);
         float yaw = switch (dir) {               // Minecraft: 0 faces south (+z), 90 west, -90 east, 180 north
@@ -138,7 +145,7 @@ public final class MapWorld {
         long started = PerformanceLog.active() ? System.nanoTime() : 0;
         boolean all = !players.isEmpty();
         for (ServerPlayer p : players) {
-            if (!moveOne(p, level, m, cx, cy, dir == 0 ? p.getYRot() : yaw, dir == 0 ? p.getXRot() : 0, false)) all = false;
+            if (!moveOne(p, level, m, cx, cy, dir == 0 ? p.getYRot() : yaw, dir == 0 ? p.getXRot() : pitch, false)) all = false;
         }
         if (all) PartyPosition.get(level.getServer()).remember(m, cx, cy, dir == 0 ? players.getFirst().getYRot() : yaw);
         if (started != 0) PerformanceLog.record("map_transfer", "map=%d players=%d success=%s elapsed_ms=%d",
@@ -191,6 +198,7 @@ public final class MapWorld {
     }
 
     public static void arrived(ServerPlayer p, MapLayout m, int cx, int cy) {
+        PIT_ENTRY.remove(p.getUUID());
         CROSSED.remove(p.getUUID());
         PREVIOUS.put(p.getUUID(), p.position());
         SAFE.put(p.getUUID(), p.position());
@@ -211,6 +219,7 @@ public final class MapWorld {
         ARRIVED.clear();
         WALKED.clear();
         PREVIOUS.clear();
+        PIT_ENTRY.clear();
         CROSSED.clear();
         TOLD.clear();
     }
@@ -274,10 +283,19 @@ public final class MapWorld {
             player.sendSystemMessage(Component.translatable("message.bs2mc.help_hint").withStyle(net.minecraft.ChatFormatting.GRAY));
         ServerLevel level = (ServerLevel) player.level();
         int bx = player.getBlockX(), bz = player.getBlockZ();
-        for (MapLayout m : MapPlacements.get(level).maps()) {
-            if (!m.covers(bx, bz) && (m.mapId() != 6 || !crossParkEdge(player, level, m))) continue;
+        var maps = MapPlacements.get(level).maps();
+        for (MapLayout m : maps) {
+            if (!m.covers(bx, bz)) continue;
             advance(player, m);
             return;
+        }
+        // A batched dash can end outside the level after crossing an exit on its last row.
+        Vec3 from = PREVIOUS.get(player.getUUID());
+        if (from != null) for (MapLayout m : maps) {
+            if (CellPath.local(m, from, player.position())) {
+                advance(player, m);
+                return;
+            }
         }
         discontinuity(player);
         rescue(player);
@@ -285,6 +303,7 @@ public final class MapWorld {
 
     /** A command teleport can be shorter than a dash. Never invent footsteps in between. */
     public static void discontinuity(ServerPlayer player) {
+        PIT_ENTRY.remove(player.getUUID());
         PREVIOUS.remove(player.getUUID());
         CROSSED.remove(player.getUUID());
         WALKED.remove(player.getUUID());
@@ -297,23 +316,65 @@ public final class MapWorld {
         Vec3 from = PREVIOUS.put(id, to);
         if (PerformanceLog.active() && dev.bs2mc.combat.PlayerCombat.invincible(player, player.level().getGameTime())) {
             Vec3 d = from == null ? Vec3.ZERO : to.subtract(from);
-            PerformanceLog.record("evade_motion", "tick=%d delta=%.2f,%.2f,%.2f ground=%s busy=%s",
-                    player.tickCount, d.x, d.y, d.z, player.onGround(), StoryRunner.busy());
+            PerformanceLog.record("evade_motion", "tick=%d delta=%.2f,%.2f,%.2f ground=%s busy=%s segments=%d",
+                    player.tickCount, d.x, d.y, d.z, player.onGround(), StoryRunner.busy(), player.finalMovementsThisTick.size());
         }
         int cx = m.cellX(player.getBlockX()), cy = m.cellY(player.getBlockZ());
         // A diagonal can visit two cells in one tick even at normal speed. Check the path before
         // bumping the door ahead or rescuing a player whose fall arrived in the same packet batch.
-        if (from != null && (from.x != to.x || from.z != to.z)
-                && CellPath.trace(m, from, to, new CellPath.Visitor() {
-                    private Boolean clear;
-                    public boolean stop(int x, int y, Vec3 at) {
-                        if (clear == null) clear = clearPath(player, from, to);
-                        return clear && visit(player, m, x, y, CellPath.surface(from, to, at, m.top(x, y)), true);
-                    }
-                })) return;
+        Vec3 safe = SAFE.get(id);
+        boolean falling = from != null && to.y < from.y && (safe == null || to.y < safe.y)
+                && !player.onGround() && !player.getAbilities().flying;
+        Vec3 entry = PIT_ENTRY.get(id);
+        if (entry != null && (!CellPath.local(m, entry, to) || m.top(cx, cy) != MapLayout.NO_TOP)) {
+            PIT_ENTRY.remove(id);
+        } else if (entry != null && falling) {
+            PIT_ENTRY.remove(id);
+            if (visit(player, m, m.cellX((int) Math.floor(entry.x)), m.cellY((int) Math.floor(entry.z)),
+                    entry, true, true)) return;
+        }
+        if (from != null && traceMovement(player, m, from, to, falling)) return;
+        if (!m.inside(cx, cy)) {
+            // R7 can be on either side of the loop. Check the departure edge before wrapping.
+            if (m.mapId() == 6 && crossParkEdge(player, (ServerLevel) player.level(), m)) {
+                PREVIOUS.put(id, player.position());
+                visit(player, m, m.cellX(player.getBlockX()), m.cellY(player.getBlockZ()), player.position(), false, false);
+                return;
+            }
+            discontinuity(player);
+            rescue(player);
+            return;
+        }
         if (player.onGround() && CellPath.nearFloor(to.y, m.top(cx, cy))) SAFE.put(id, to);
-        if (rescue(player) || visit(player, m, cx, cy, to, false)) return;
+        if (rescue(player) || visit(player, m, cx, cy, to, false, falling)) return;
         if (player.tickCount % 4 == 0 && player.onGround() && StoryRunner.bump(player, m)) cancelDash(player);
+    }
+
+    /** Entity has already removed rejected movement and cleared pre-teleport samples.
+     * Each subsequent move begins at the server's accepted position for the preceding one. */
+    private static boolean traceMovement(ServerPlayer player, MapLayout m, Vec3 from, Vec3 to, boolean falling) {
+        var moves = player.finalMovementsThisTick;
+        if (moves.size() > 1 && moves.getFirst().from().equals(from)
+                && moves.getLast().to().distanceToSqr(to) < 1e-9) {
+            for (int i = 1; i < moves.size(); i++) {
+                Vec3 next = moves.get(i).from();
+                if (traceSegment(player, m, from, next, true, falling)) return true;
+                from = next;
+            }
+        }
+        return traceSegment(player, m, from, to, false, falling);
+    }
+
+    private static boolean traceSegment(ServerPlayer player, MapLayout m, Vec3 from, Vec3 to, boolean intermediate, boolean falling) {
+        if (from.x == to.x && from.z == to.z) return false;
+        int x = m.cellX((int) Math.floor(to.x)), y = m.cellY((int) Math.floor(to.z));
+        int dx = x - m.cellX((int) Math.floor(from.x)), dy = y - m.cellY((int) Math.floor(from.z));
+        if (Math.abs(dx) + Math.abs(dy) < (intermediate ? 1 : 2)) return false;
+        if (!CellPath.local(m, from, to) || !clearPath(player, from, to)) return false;
+        if (CellPath.trace(m, from, to, (cx, cy, at) ->
+                visit(player, m, cx, cy, CellPath.surface(from, to, at, m.top(cx, cy)), true, falling))) return true;
+        // A turn or an immediate reversal may have no intermediate cell on either segment.
+        return intermediate && m.inside(x, y) && visit(player, m, x, y, to, true, falling);
     }
 
     private static boolean rescue(ServerPlayer player) {
@@ -326,14 +387,23 @@ public final class MapWorld {
 
     private static boolean clearPath(ServerPlayer player, Vec3 from, Vec3 to) {
         double height = Math.max(from.y, to.y) + 0.5;
-        return player.level().clip(new net.minecraft.world.level.ClipContext(
-                new Vec3(from.x, height, from.z), new Vec3(to.x, height, to.z),
+        return unobstructed(player, new Vec3(from.x, height, from.z), new Vec3(to.x, height, to.z));
+    }
+
+    private static boolean unobstructed(ServerPlayer player, Vec3 from, Vec3 to) {
+        return player.level().clip(new net.minecraft.world.level.ClipContext(from, to,
                 net.minecraft.world.level.ClipContext.Block.COLLIDER, net.minecraft.world.level.ClipContext.Fluid.NONE,
                 player)).getType() == net.minecraft.world.phys.HitResult.Type.MISS;
     }
 
+    private static boolean supported(ServerPlayer player) {
+        var box = player.getBoundingBox();
+        var feet = new net.minecraft.world.phys.AABB(box.minX, box.minY - 0.001, box.minZ, box.maxX, box.minY, box.maxZ);
+        return player.level().getBlockCollisions(player, feet).iterator().hasNext();
+    }
+
     /** A true result consumes the movement. Never play a second event after a scene takes control. */
-    private static boolean visit(ServerPlayer player, MapLayout m, int x, int y, Vec3 at, boolean crossed) {
+    private static boolean visit(ServerPlayer player, MapLayout m, int x, int y, Vec3 at, boolean crossed, boolean falling) {
         UUID id = player.getUUID();
         ServerLevel level = (ServerLevel) player.level();
         int top = m.top(x, y);
@@ -349,14 +419,27 @@ public final class MapWorld {
         Long arrival = ARRIVED.get(id);
         if (arrival != null && arrival == here) return false;
         ARRIVED.remove(id);
-        // Descending a staircase can leave the ground for longer than a whole dodge.
-        if (!pit && !threshold && (crossed || !player.onGround())
-                && (player.getAbilities().flying || !CellPath.nearFloor(at.y, top))) return false;
-        if (pit && player.getAbilities().flying) return false;
+        if (pit) {
+            if (player.getAbilities().flying) return false;
+            if (!falling || supported(player)) {
+                PIT_ENTRY.putIfAbsent(id, at);
+                return false;
+            }
+        } else {
+            PIT_ENTRY.remove(id);
+            if (!threshold && !CellPath.nearFloor(at.y, top)) {
+                Vec3 landing = new Vec3(at.x, top + 1.0, at.z);
+                if (player.onGround() && !crossed || !CellPath.stairs(m, SAFE.get(id), at)
+                        || !hasStandingRoom(player, level, landing)
+                        || !unobstructed(player, at, landing)) return false;
+                at = landing;
+            }
+            if (!threshold && player.getAbilities().flying) return false;
+        }
         boolean fighting = StoryRunner.busy();
-        boolean hit = fighting ? StoryRunner.fieldTouch(player, m, x, y)
-                : StoryRunner.touch(player, m, x, y);
-        boolean moved = !before.equals(player.position());
+        var touch = fighting ? StoryRunner.Touch.NONE : StoryRunner.touch(player, m, x, y);
+        boolean hit = fighting ? StoryRunner.fieldTouch(player, m, x, y) : touch != StoryRunner.Touch.NONE;
+        boolean moved = touch == StoryRunner.Touch.BLOCKED || !before.equals(player.position());
         if (crossed && !moved && !hit && !pit)
             CROSSED.computeIfAbsent(id, ignored -> new java.util.ArrayList<>(2)).add(at);
         if (!fighting && !pit && !moved) {
@@ -370,14 +453,14 @@ public final class MapWorld {
             // A closed door has already put us on its approach side. A transfer may even have changed maps.
             if (!moved && (crossed || m.mapId() == 56 && StoryData.region(56, x, y) == 9)) {
                 var safe = SAFE.get(id);
-                if (pit && safe != null && at.y < safe.y && CellPath.local(m, safe, at)) {
+                if (pit && safe != null && CellPath.local(m, safe, at)) {
                     at = new Vec3(at.x, safe.y, at.z);
                     player.resetFallDistance();
                 }
                 stopAt(player, m, x, y, at);
             }
             else if (!moved && dev.bs2mc.combat.PlayerCombat.invincible(player, level.getGameTime()))
-                player.connection.teleport(at.x, at.y, at.z, player.getYRot(), player.getXRot());
+                correctPosition(player, at);
             PREVIOUS.put(id, player.position());
             cancelDash(player);
             return true;
@@ -392,6 +475,13 @@ public final class MapWorld {
             ARRIVED.put(id, here);
         }
         return true;
+    }
+
+    /** PlayerTickEvent.Post runs inside tickPlayer. Keep its final snap on the corrected
+     * position even if the client's teleport acknowledgement takes several ticks. */
+    public static void correctPosition(ServerPlayer player, Vec3 at) {
+        player.connection.teleport(at.x, at.y, at.z, player.getYRot(), player.getXRot());
+        player.connection.resetPosition();
     }
 
     /** Use the floor on the approach side, never the elevation on the far side of a stair. */
@@ -409,7 +499,7 @@ public final class MapWorld {
             if (safe != null && CellPath.local(m, safe, fallback)
                     && hasStandingRoom(player, (ServerLevel) player.level(), safe)) target = safe;
         }
-        player.connection.teleport(target.x, target.y, target.z, player.getYRot(), player.getXRot());
+        correctPosition(player, target);
         PREVIOUS.put(player.getUUID(), target);
     }
 
@@ -418,27 +508,44 @@ public final class MapWorld {
     private static boolean crossParkEdge(ServerPlayer player, ServerLevel level, MapLayout m) {
         Vec3 last = SAFE.get(player.getUUID());
         if (last == null || player.isPassenger()) return false;
-        int offset = parkOffset(m, last, player.position());
-        if (offset == 0) return false;
-        int row = m.cellY(player.getBlockZ());
-        int dest = offset > 0 ? m.width() - 1 : 0;
-        int top = m.top(dest, row);
-        double x = Math.clamp(player.getX() + offset, m.ox() + 0.5, m.ox() + Math.abs(offset) - 0.5);
-        Vec3 at = new Vec3(x, top + 1.0, player.getZ());
-        if (top == MapLayout.NO_TOP || !hasStandingRoom(player, level, at)) {
-            player.connection.teleport(last.x, last.y, last.z, player.getYRot(), player.getXRot());
-            return false;
-        }
-        player.connection.teleport(at.x, at.y, at.z, player.getYRot(), player.getXRot());
+        Vec3 at = parkLanding(m, last, player.position());
+        if (at == null) return false;
+        if (!hasStandingRoom(player, level, at)) at = last;
+        correctPosition(player, at);
+        player.resetFallDistance();
+        cancelDash(player);
         SAFE.put(player.getUUID(), at);
         return true;
     }
 
-    static int parkOffset(MapLayout m, Vec3 last, Vec3 now) {
-        if (m.mapId() != 6 || m.width() != 75 || m.height() != 75 || !m.vox()) return 0;
+    /** Only the east and west edges loop. A north/south overrun, including a diagonal
+     * through a corner, stops at the last support instead of waiting for a void rescue. */
+    static Vec3 parkLanding(MapLayout m, Vec3 last, Vec3 now) {
+        if (!parkStep(m, last, now)) return null;
         int span = m.width() * MapLayout.BLOCKS;
-        if (now.z < m.oz() || now.z >= m.oz() + span || last.distanceToSqr(now) > 9
-                || !m.covers((int) Math.floor(last.x), (int) Math.floor(last.z))) return 0;
+        int offset = parkOffset(m, last, now);
+        if (offset == 0) {
+            if (now.z >= m.oz() && now.z < m.oz() + span) return null;
+            return new Vec3(Math.clamp(last.x, m.ox() + 0.5, m.ox() + span - 0.5), last.y,
+                    Math.clamp(last.z, m.oz() + 0.5, m.oz() + span - 0.5));
+        }
+        int dest = offset > 0 ? m.width() - 1 : 0;
+        int top = m.top(dest, m.cellY((int) Math.floor(now.z)));
+        if (top == MapLayout.NO_TOP) return last;
+        // A batched dash may overshoot the seam by several blocks.
+        int edge = m.ox() + dest * MapLayout.BLOCKS;
+        return new Vec3(Math.clamp(now.x + offset, edge + 0.5, edge + MapLayout.BLOCKS - 0.5),
+                top + 1.0, Math.clamp(now.z, m.oz() + 0.5, m.oz() + span - 0.5));
+    }
+
+    private static boolean parkStep(MapLayout m, Vec3 last, Vec3 now) {
+        return m.mapId() == 6 && m.width() == 75 && m.height() == 75 && m.vox()
+                && CellPath.local(m, last, now) && Math.abs(last.y - now.y) <= 3;
+    }
+
+    static int parkOffset(MapLayout m, Vec3 last, Vec3 now) {
+        int span = m.width() * MapLayout.BLOCKS;
+        if (!parkStep(m, last, now) || now.z < m.oz() || now.z >= m.oz() + span) return 0;
         if (now.x < m.ox()) return span;
         if (now.x >= m.ox() + span) return -span;
         return 0;

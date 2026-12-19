@@ -54,6 +54,31 @@ class BeastChargeTest {
     }
 
     @Test
+    void dinahUsesClawsThenChargesAndReleasesUnlessInterrupted() {
+        assumeTrue(Files.isDirectory(Path.of(System.getProperty("bs2mc.gameDir", ""), "Data")));
+        for (int id : List.of(268, 269)) {
+            var actions = Bs2Game.enemy(id).actions();
+            int[] cycle = {518, 519, 520, 521, 518, 522, 518};
+            for (int turn = 1; turn <= cycle.length; turn++) {
+                var ready = EnemyCombatGoal.dinahActions(actions, turn, turn == 3 ? java.util.Set.of(34) : java.util.Set.of());
+                assertEquals(cycle[turn - 1], EnemyCombatGoal.chooseAction(ready, 1, state, random));
+            }
+            var interrupted = EnemyCombatGoal.dinahActions(actions, 3, java.util.Set.of());
+            assertEquals(12, EnemyCombatGoal.chooseAction(interrupted, 1, state, random));
+        }
+        var wave = Bs2Game.skill(520);
+        EnemyCombatGoal.chargeEvents(Bs2Game.skill(519), state);
+        assertTrue(state.sw(24));
+        EnemyCombatGoal.chargeEvents(wave, state);
+        assertFalse(state.sw(24));
+        assertEquals(990, EnemyCombatGoal.waveDamage(wave, 1000, 1));
+        assertEquals(49, EnemyCombatGoal.waveDamage(wave, 100, 0.5));
+        var plan = Moves.plan(wave, Moves.style(wave), true, 0.9);
+        assertFalse(plan.blockable());
+        assertFalse(plan.certain());
+    }
+
+    @Test
     void originalPreparationArmsOneReleaseAndRetryClearsAnUnusedCharge() {
         assumeTrue(Files.isDirectory(Path.of(System.getProperty("bs2mc.gameDir", ""), "Data")));
         var pages = StoryData.troop(174).pages();

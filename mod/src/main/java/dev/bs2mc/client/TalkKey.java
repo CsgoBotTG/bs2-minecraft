@@ -27,6 +27,7 @@ import org.lwjgl.glfw.GLFW;
 public final class TalkKey {
     public static final KeyMapping KEY = new KeyMapping("key.bs2mc.talk", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_R, EvadeKey.CATEGORY);
     private static int seen;
+    private static boolean held;
 
     private TalkKey() {}
 
@@ -36,6 +37,7 @@ public final class TalkKey {
                 event.registerAboveAll(Identifier.fromNamespaceAndPath(Bs2Mc.MODID, "examine"), TalkKey::hud));
         NeoForge.EVENT_BUS.addListener(TalkKey::tick);
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent.LoggingOut e) -> {
+            held = false;
             StoryPayload.latest = null;
             seen = StoryPayload.received = 0;
             StoryHintPayload.shown = false;
@@ -59,8 +61,15 @@ public final class TalkKey {
                 else if (mc.screen == null || p.canAnswer()) mc.setScreen(new StoryScreen(p));
             }
         }
-        while (KEY.consumeClick())
-            if (mc.screen == null) ClientPacketDistributor.sendToServer(StoryInputPayload.examine());
+        // One press opens the portrait, a second press closes it. Ignore key repeat across both transitions.
+        while (KEY.consumeClick()) {
+            if (mc.screen == null && !held) {
+                if (ScreenFx.viewingPortrait()) ScreenFx.cancelTelescope();
+                else ClientPacketDistributor.sendToServer(StoryInputPayload.examine());
+            }
+            held = true;
+        }
+        if (!KEY.isDown()) held = false;
     }
 
     private static void hud(GuiGraphicsExtractor g, DeltaTracker delta) {

@@ -7,7 +7,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 MOVES = {"guard", "walk", "back", "left", "right"}
-BARE = {"reloadpack", "sneak", "stand", "strike", "evade", "hero", "skills", "close", "confirm", "talk", "prompt", "shot", "stop"}
+BARE = {"terrain", "reloadpack", "sneak", "stand", "strike", "evade", "hero", "skills", "close", "confirm", "talk", "prompt", "shot", "stop"}
 
 
 def properties(options):

@@ -9,6 +9,15 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class RegionTest {
+    @Test void finalApproachFollowsOnlyTheTwoBlockCorridor() {
+        assertFalse(LastCorridor.PANELS.isEmpty());
+        for (var q : LastCorridor.PANELS) for (var p : List.of(q.a(), q.b(), q.c(), q.d())) {
+            assertTrue(p.x() > 20 && p.x() < 22 && p.z() >= 0 && p.z() <= 50);
+            assertTrue(p.y() < .02 || Math.abs(p.x() - 21) > .99);
+            assertEquals(255, p.colour() >>> 24);
+        }
+    }
+
     @Test
     void sceneryHasOneOwnerAndNeverReplacesTheOpening() {
         for (int i=1; i<=410; i++) {
@@ -75,7 +84,7 @@ class RegionTest {
         int[] tops = new int[24*21];
         Arrays.fill(tops,MapLayout.NO_TOP);
         tops[3+3*24] = 63;
-        for (int id : new int[]{27,61,77,106,138,143,168}) {
+        for (int id : new int[]{27,61,77,106,138,143,168,172}) {
             var layout = new MapLayout(id,4,0,64,0,24,21,new int[0],tops,new int[0],true);
             var room = RoomCeiling.at(id);
             assertEquals(List.of(new RoomCeiling.Lamp(7,7)),

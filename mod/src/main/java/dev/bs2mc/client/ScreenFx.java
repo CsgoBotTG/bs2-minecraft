@@ -22,6 +22,11 @@ public final class ScreenFx {
     /** The game's screen (script "EX WINDOW": resize_screen(640, 480)). */
     private static final int W = 640, H = 480;
 
+    // Picture coordinates are in VX screen units before fitting the entire scene to the GUI.
+    static float inspectionScale(int width, int height) {
+        return Math.min(W / (float) width, H / (float) height);
+    }
+
     /** A value that goes to a target over some ticks. */
     private static final class Ramp {
         float now, from, to;
@@ -60,10 +65,16 @@ public final class ScreenFx {
     private static final Map<Integer, Picture> pictures = new TreeMap<>();
 
     private static int telescope;
+    private static boolean portrait;
 
     private ScreenFx() {}
 
     static boolean viewingTelescope() { return telescope != 0; }
+    static boolean viewingPortrait() { return portrait; }
+
+    static boolean obscuresLocation() {
+        return viewingTelescope() || falling() || flyover.active() || transferOpacity.now > 0 || brightness.now < 254;
+    }
 
     public static boolean cancelTelescope() {
         if (telescope == 0 || Minecraft.getInstance().screen != null) return false;
@@ -111,11 +122,14 @@ public final class ScreenFx {
         transferHold = 0;
         for (Ramp r : tone) r.go(0, 0);
         flash.go(0, 0);
+        fogOn = noiseOn = false;
+        brainLeft = 0;
         telescope = 0;
+        portrait = false;
         pictures.clear();
     }
 
-    private static void apply(ScreenPayload p) {
+    static void apply(ScreenPayload p) {
         switch (p.op()) {
             case "flyover_ready" -> flyover.prepare(p.arg(0));
             case "fade" -> brightness.go(p.arg(0), p.arg(1));
@@ -125,7 +139,7 @@ public final class ScreenFx {
             }
             case "mirror_entry" -> EvadeKey.enterMirror();
             case "scroll" -> {
-                // Only this paired scroll has a verified first-person focus.
+                if (p.arg(0) == 43 && p.arg(1) == 10 && p.arg(2) == 8) flyover.nest();
                 if (p.arg(0) == 2 && p.arg(1) == 58) {
                     if (p.arg(2) == 2) {
                         EvadeKey.releaseMirror();
@@ -153,11 +167,13 @@ public final class ScreenFx {
             }
             case "telescope_end" -> {
                 telescope = 0;
+                portrait = false;
                 pictures.remove(Integer.MAX_VALUE);
             }
-            case "pic", "telescope" -> {
+            case "pic", "telescope", "portrait" -> {
                 int n = p.arg(0), ticks = p.arg(8);
-                if (p.op().equals("telescope")) {
+                if (!p.op().equals("pic")) {
+                    portrait = p.op().equals("portrait");
                     telescope = p.arg(9);
                     n = Integer.MAX_VALUE;
                 }
@@ -241,8 +257,10 @@ public final class ScreenFx {
             }
     }
 
+    static boolean hasScreenEffects() { return fogOn || noiseOn || brainLeft > 0; }
+
     private static void renderEffects(GuiGraphicsExtractor g, int gw, int gh) {
-        if (!fogOn && !noiseOn && brainLeft <= 0) return;
+        if (!hasScreenEffects()) return;
         float scale = Math.max(gw / (float) W, gh / (float) H);         // (covering the window: of the screen, not the world)
         float ox = (gw - W * scale) / 2.0F, oy = (gh - H * scale) / 2.0F;
         if (fogOn) {
@@ -335,9 +353,27 @@ public final class ScreenFx {
                 if (alpha == 0) continue;
                 Identifier tex = BattlerTextures.picture(p.name);
                 int[] size = BattlerTextures.size(tex);
-                if (size[0] <= 1) continue;
+                if (size[0] <= 1) {
+                    if (telescope != 0 && p == pictures.get(Integer.MAX_VALUE)) {
+                        var missing = net.minecraft.network.chat.Component.translatable(
+                                portrait ? "hud.bs2mc.portrait_missing" : "hud.bs2mc.moon_missing");
+                        int half = mc.font.width(missing) / 2 + 5;
+                        g.fill(gw / 2 - half, gh / 2 - 7, gw / 2 + half, gh / 2 + 7, 0xD7100D14);
+                        g.centeredText(mc.font, missing, gw / 2, gh / 2 - 4, 0xFFE8DCC0);
+                    }
+                    continue;
+                }
                 float w = size[0] * p.zx.now / 100.0F, h = size[1] * p.zy.now / 100.0F;
                 float x = p.x.now - (p.origin == 1 ? w / 2.0F : 0), y = p.y.now - (p.origin == 1 ? h / 2.0F : 0);
+                // Keep the entire inspected picture visible, even with a non-640x480 translation asset.
+                if (telescope != 0 && p == pictures.get(Integer.MAX_VALUE)) {
+                    g.fill(0, 0, gw, gh, 0xFF000000);
+                    float fit = inspectionScale(size[0], size[1]);
+                    w = size[0] * fit;
+                    h = size[1] * fit;
+                    x = (W - w) / 2;
+                    y = (H - h) / 2;
+                }
                 g.pose().pushMatrix();
                 g.pose().translate(ox + x * scale, oy + y * scale);
                 g.pose().scale(w * scale / size[0], h * scale / size[1]);
@@ -348,7 +384,9 @@ public final class ScreenFx {
         renderEffects(g, gw, gh);
         if (telescope != 0) {
             var font = Minecraft.getInstance().font;
-            var hint = net.minecraft.network.chat.Component.translatable("hud.bs2mc.telescope_exit");
+            var hint = portrait
+                    ? net.minecraft.network.chat.Component.translatable("hud.bs2mc.portrait_exit", TalkKey.KEY.getTranslatedKeyMessage())
+                    : net.minecraft.network.chat.Component.translatable("hud.bs2mc.telescope_exit");
             int x = (gw - font.width(hint)) / 2, y = gh - font.lineHeight - 34;
             g.fill(x - 4, y - 3, gw - x + 4, y + font.lineHeight + 3, 0xC0000000);
             g.text(font, hint, x, y, 0xFFE8DCC0, true);

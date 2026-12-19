@@ -68,10 +68,28 @@ class BattlerTexturesTest {
         assertEquals(0xFFA08070, PatrolBack.shade("10", 10, 60, 0xFFA08070));
     }
 
+    @Test void giantKeepsItsClubSpikesAndBothFeetWhenTurning() throws IOException {
+        var path = Path.of(System.getProperty("bs2mc.gameDir", ""), "Graphics/Battlers/8.png");
+        Assumptions.assumeTrue(Files.isRegularFile(path));
+        var giant = ImageIO.read(path.toFile());
+        int[] pixels = giant.getRGB(0, 0, 192, 256, null, 0, 192);
+        var pivot = BattlerTextures.pivot("8", 192, pixels);
+        assertTrue(pivot > .43F && pivot < .49F);
+        prepare("8", 192, pixels);
+        assertEquals(pivot, BattlerTextures.pivot("8", 192, pixels));
+        for (int[] pt : new int[][]{{77, 18}, {131, 73}, {161, 121}}) {
+            int x = pt[0], y = pt[1], pixel = giant.getRGB(x, y);
+            assertTrue(pixel >>> 24 > 0);
+            assertEquals(pixel, PatrolBack.shade("8", x, y, pixel));
+        }
+        int eye = giant.getRGB(105, 72);
+        assertNotEquals(eye, PatrolBack.shade("8", 105, 72, eye));
+    }
+
     @Test void originalPatrolReversesKeepTheWholeSilhouette() throws IOException {
         Path dir = Path.of(System.getProperty("bs2mc.gameDir", ""), "Graphics/Battlers");
         Assumptions.assumeTrue(Files.isDirectory(dir));
-        for (String name : new String[]{"1", "9", "10", "11", "15"}) {
+        for (String name : new String[]{"1", "8", "9", "10", "11", "15"}) {
             var image = ImageIO.read(dir.resolve(name + ".png").toFile());
             assertTrue(PatrolBack.supported(name, image.getWidth(), image.getHeight(), 360));
             assertTrue(PatrolBack.matches(name, image::getRGB), name);

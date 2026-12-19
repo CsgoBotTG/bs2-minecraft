@@ -13,6 +13,12 @@ final class FlyoverView {
     private float yaw, pitch, turn, tilt, previousTurn, previousTilt;
     private int age, release;
     private boolean dismissed;
+    private int nestTicks;
+
+    void nest() {
+        clear();
+        nestTicks = 80;
+    }
 
     private int request, remaining;
 
@@ -36,6 +42,7 @@ final class FlyoverView {
 
     void clear() {
         bird = null;
+        nestTicks = 0;
         age = release = 0;
         dismissed = false;
     }
@@ -54,24 +61,26 @@ final class FlyoverView {
         if (remaining > 0) remaining--;
         var p = mc.player;
         if (p == null || p.level().dimension() != MapWorld.WONDERLAND) { clear(); return; }
-        var map = ClientMaps.find(2);
+        boolean nest = nestTicks > 0;
+        var map = ClientMaps.find(nest ? 43 : 2);
         if (map == null || !map.covers(p.getBlockX(), p.getBlockZ())) { clear(); return; }
-        if (remaining > 0) reportReady(mc, map);
+        if (nest && --nestTicks == 0) { clear(); return; }
+        if (!nest && remaining > 0) reportReady(mc, map);
         if (bird == null) {
             if ((p.tickCount & 1) != 0 || mc.screen != null || !mc.options.getCameraType().isFirstPerson()) return;
-            var actors = p.level().getEntitiesOfClass(MapEventEntity.class, p.getBoundingBox().inflate(48), FlyoverView::visible);
+            var actors = p.level().getEntitiesOfClass(MapEventEntity.class, p.getBoundingBox().inflate(48),
+                    e -> nest ? !e.isRemoved() && e.opacity() > 0 && e.sheet().equals("$ジャブジャブ") : visible(e));
             if (actors.isEmpty()) return;
             bird = actors.getFirst();
             yaw = p.getYRot();
             pitch = p.getXRot();
             turn = tilt = previousTurn = previousTilt = 0;
         }
-        // Never re-grab the camera if the player looked away or started fighting.
+        // Ordinary mouse motion should not cancel the shot. Combat still takes priority.
         if (otherScene || p.isSpectator() || mc.screen != null || !mc.options.getCameraType().isFirstPerson()
-                || mc.options.keyAttack.isDown() || mc.options.keyUse.isDown()
-                || Math.abs(Mth.wrapDegrees(p.getYRot() - yaw)) > 12 || Math.abs(p.getXRot() - pitch) > 12)
+                || mc.options.keyAttack.isDown() || mc.options.keyUse.isDown())
             dismissed = true;
-        if (!visible(bird) || ++age > 90) {
+        if ((nest ? bird.isRemoved() || bird.opacity() == 0 : !visible(bird)) || ++age > 90) {
             if (dismissed || ++release > 9) clear();
             return;
         }
@@ -82,6 +91,11 @@ final class FlyoverView {
         double dx = center + 0.18 * (bird.getX() - center) - p.getX();
         double dz = map.oz() + 20.5 * MapLayout.BLOCKS - p.getZ();
         double dy = map.oy() + 13.0 - p.getEyeY();
+        if (nest) {
+            dx = bird.getX() - p.getX();
+            dz = bird.getZ() - p.getZ();
+            dy = bird.getY() + 1.4 - p.getEyeY();
+        }
         turn += Mth.wrapDegrees((float) Math.toDegrees(Math.atan2(-dx, dz)) - yaw - turn);
         tilt = (float) Math.toDegrees(Math.atan2(-dy, Math.hypot(dx, dz))) - pitch;
         if (age == 1) { previousTurn = turn; previousTilt = tilt; }
@@ -91,7 +105,8 @@ final class FlyoverView {
         if (!active()) return;
         float dt = (float) e.getPartialTick();
         float weight = release == 0 ? ease((age - 1 + dt) / 9) : ease((10 - release - dt) / 9);
-        e.setYaw(e.getYaw() + weight * Mth.lerp(release == 0 ? dt : 1, previousTurn, turn));
-        e.setPitch(e.getPitch() + weight * Mth.lerp(release == 0 ? dt : 1, previousTilt, tilt));
+        float target = yaw + Mth.lerp(release == 0 ? dt : 1, previousTurn, turn);
+        e.setYaw(e.getYaw() + weight * Mth.wrapDegrees(target - e.getYaw()));
+        e.setPitch(Mth.lerp(weight, e.getPitch(), pitch + Mth.lerp(release == 0 ? dt : 1, previousTilt, tilt)));
     }
 }

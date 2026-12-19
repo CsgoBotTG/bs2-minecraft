@@ -6,6 +6,7 @@ import com.google.gson.JsonParser;
 import dev.bs2mc.Bs2Mc;
 import dev.bs2mc.combat.PlayerCombat;
 import dev.bs2mc.diagnostics.PerformanceLog;
+import dev.bs2mc.entity.TeaCat;
 import dev.bs2mc.entity.MapEventEntity;
 import dev.bs2mc.map.MapBuilder;
 import dev.bs2mc.map.MapLayout;
@@ -223,6 +224,11 @@ public final class MapEvents {
         if (mode == MapEventEntity.PLANE) return false;
         if (dev.bs2mc.entity.BodyFootprint.debris(map, id, sheet, index)) return true;
         if (map == 1 && id == 9) return sheet.equals("Damage2") || sheet.equals("!Map1_a");
+        // The ward uses the same sheets for bodies and signs. At 67/e65 an upright body
+        // made the four-block parapet beside the patient reachable from its top.
+        if (map == 66 && id == 39) return sheet.equals("Damage2") && index == 3;
+        if (map == 66 && id == 41 || map == 67 && (id >= 16 && id <= 19 || id == 65 || id == 86 || id == 89)
+                || map == 69 && id == 55) return sheet.equals("死体・血・サイン") && index == 0;
         return switch (map) {
             case 2, 3, 4, 5, 6, 8, 45, 51, 52, 56, 131, 161 ->
                     sheet.equals("Damage1") || sheet.equals("Damage2") || sheet.equals("Damage3")
@@ -509,13 +515,31 @@ public final class MapEvents {
         return new Place(pl.id(), x, y, z, MapEventEntity.BILLBOARD, pl.yaw(), pl.scale());
     }
 
+    // 43/e10 sends e5 south eight times, slowing down over the last four steps.
+    // The projected VX path crosses the parapet at z=28..30, four blocks high.
+    static Place nestApproach(Place pl, double steps) {
+        double t = Math.clamp(steps / 8, 0, 1);
+        double z = pl.z() + 16 * (1 - Math.pow(1 - t, 3));
+        double altitude = 10 * (1 - t) * (1 + t);
+        return new Place(pl.id(), pl.x(), pl.y() + altitude, z, pl.mode(), pl.yaw(), pl.scale());
+    }
+
     /** The entity where the event is now: its place, moved by as many cells as the event went (on that cell's floor). */
     private static void moveTo(MapEventEntity ent, MapLayout m, Place pl, StoryData.Event e, EventMotion.State st) {
         double x = m.ox() + pl.x() + (st.x - e.x()) * MapLayout.BLOCKS, z = m.oz() + pl.z() + (st.y - e.y()) * MapLayout.BLOCKS;
         double y = m.oy() + pl.y();
         // The original basin extends north of the event. Keep 5/e86 one cell south clear.
         if (m.mapId() == 5 && e.id() == 3) z -= 2;
-        if (flyover(m.mapId(), e.id())) {
+        // The seated doll clears the counter. Its posed frame drops 0.15 onto the cushion.
+        if (m.mapId() == 12 && e.id() == 7 && st.cellX() == 14 && st.cellY() == 9
+                && st.page != null && st.page.characterName().equals("人形") && st.page.characterIndex() == 6
+                && st.graphic == null) y += 1;
+        if (m.mapId() == 43 && e.id() == 5 && e.y() == 7 && st.y <= 15 && st.x == e.x()
+                && st.page != null && st.page.characterName().equals("$ジャブジャブ")) {
+            Place flight = nestApproach(pl, st.y - e.y());
+            y = m.oy() + flight.y();
+            z = m.oz() + flight.z();
+        } else if (flyover(m.mapId(), e.id())) {
             Place flight = flightAt(pl, flightSteps(e, st));
             x = m.ox() + flight.x();
             y = m.oy() + flight.y();
@@ -544,6 +568,27 @@ public final class MapEvents {
         }
     }
 
+    /** Two cells across a westbound passage. The generic south-facing placement leaves the
+     * southern edge of e39 open, letting the player walk around it onto e32 before meeting Nod. */
+    static void archiveGate(List<Place> out) {
+        for (int id : new int[]{38, 39}) {
+            var e = StoryData.event(152, id);
+            if (e == null || e.pages().isEmpty() || !e.pages().getFirst().characterName().equals("!Doorh3k")) continue;
+            out.removeIf(place -> place.id() == id);
+            out.add(new Place(id, (e.x() + 0.5) * MapLayout.BLOCKS, 0, (e.y() + 0.5) * MapLayout.BLOCKS,
+                    MapEventEntity.PLANE, -90, 1));
+        }
+    }
+
+    static Place teaPartyCat(Place place, StoryData.Event event) {
+        if (place.id() != 45 || place.x() != 73 || place.y() != 2 || place.z() != 67
+                || place.mode() != MapEventEntity.BILLBOARD || event == null || event.id() != 45
+                || event.x() != 36 || event.y() != 33 || event.pages().isEmpty()
+                || !event.pages().getFirst().characterName().equals(TeaCat.SHEET)) return place;
+        var fork = TeaCat.PERCH;
+        return new Place(place.id(), fork.x, fork.y, fork.z, place.mode(), place.yaw(), place.scale());
+    }
+
     /** Where map {@code mapId}'s living events stand (empty when it was voxelized before they were written). */
     static List<Place> places(int mapId) {
         return PLACES.computeIfAbsent(mapId, id -> {
@@ -551,6 +596,7 @@ public final class MapEvents {
             List<Place> out = new ArrayList<>();
             if (!Files.exists(f)) {
                 if (id == 101) libraryTorches(out);
+                if (id == 152) archiveGate(out);
                 return out;
             }
             try {
@@ -567,7 +613,9 @@ public final class MapEvents {
             } catch (Exception ex) {
                 com.mojang.logging.LogUtils.getLogger().warn("BS2: bad {}: {}", f, ex.toString());
             }
+            if (id == 156) out.replaceAll(place -> place.id() == 45 ? teaPartyCat(place, StoryData.event(156, 45)) : place);
             if (id == 101) libraryTorches(out);
+            if (id == 152) archiveGate(out);
             return out;
         });
     }

@@ -73,6 +73,26 @@ class DreamMeadowTest {
     }
 
     @Test
+    void thirdRuptureWaitsForTheFarSideOfTheTree() {
+        assertFalse(DreamMeadow.behindTree(99, 11, 13));
+        assertFalse(DreamMeadow.behindTree(99, 15, 12));
+        assertFalse(DreamMeadow.behindTree(98, 15, 9));
+        assertFalse(DreamMeadow.northLip(98, 15, 9));
+        withGame();
+        var last = StoryData.passage(99);
+        for (int x = 14; x <= 17; x++) {
+            assertTrue(DreamMeadow.northLip(97, x, 9));
+            assertFalse(DreamMeadow.blocked(StoryData.passage(97), x, 9));
+        }
+        // The left lane around the trunk must allow walking all the way to the new contact.
+        for (int z = 10; z <= 13; z++) assertFalse(DreamMeadow.blocked(last, 12, z));
+        for (int x = 12; x <= 16; x++) {
+            assertFalse(DreamMeadow.blocked(last, x, 10));
+            assertEquals(x >= 14, DreamMeadow.behindTree(99, x, 10));
+        }
+    }
+
+    @Test
     void collapseChangesTheGroundWithoutWallsOrBlockingItsTriggers() throws IOException {
         withGame();
         int previous = 0;

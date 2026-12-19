@@ -47,16 +47,17 @@ public class EnemyCombatGoal extends Goal {
     /** Telegraph colours: a blow a guard holds; one it does not (heavy, a spell on the floor); a sure hit. */
     /** The VR mod's four (damage.js markLook): a guard holds / only a perfect guard / no dodge / neither. */
     private static final int ORANGE = 0xFF6A1A, PINK = 0xFF5FD0, PURPLE = 0x9A4CFF, CRIMSON = 0xB0001E;
-    /** The edge flashes and clicks this long before the blow (s; the client's Telegraph.FLASH_TICKS). */
-    private static final double Telegraph_FLASH = 4 * DT;
+    /** The edge flashes and clicks this long before the blow (the client's Telegraph.FLASH_TICKS). */
+    private static final long FLASH_TICKS = 4;
 
     private final Bs2Enemy enemy;
     private final Random rnd = new Random();
-    private int repath, chaseTicks;
+    private int repath, chaseTicks, searchTicks;
     Vec3 lastSeen;
     private boolean searching;
     private double initialAim;
-    private int initialTarget;
+    private double targetFloor;
+    private long lastWindupTick;
 
     public EnemyCombatGoal(Bs2Enemy enemy) {
         this.enemy = enemy;
@@ -87,7 +88,7 @@ public class EnemyCombatGoal extends Goal {
     public void stop() {
         lastSeen = null;
         searching = false;
-        repath = chaseTicks = 0;
+        repath = chaseTicks = searchTicks = 0;
         enemy.getNavigation().stop();
     }
 
@@ -98,24 +99,20 @@ public class EnemyCombatGoal extends Goal {
         LivingEntity target = targetOk() ? enemy.getTarget() : null;
         if (lastSeen != null && (target != null || enemy.phase() != Bs2Enemy.Phase.CHASE)) stop();
         if (enemy.storyControlled() && dev.bs2mc.story.StoryRunner.patrolPromptOpen()) {
-            stop();
             // Cancel instead of resuming a stale telegraph on the reader's first free tick.
-            if (enemy.phase() == Bs2Enemy.Phase.WINDUP) {
-                traceSwing(level, target, "cancel");
-                enemy.setPhase(Bs2Enemy.Phase.CHASE);
-                enemy.plan = null;
-                enemy.zone = null;
-                enemy.comboStep = 0;
-            }
+            if (enemy.phase() == Bs2Enemy.Phase.WINDUP) traceSwing(level, "cancel");
+            enemy.cancelWindup();
             return;
         }
-        enemy.timer -= DT;
         switch (enemy.phase()) {
             case CHASE -> chase(level, target);
-            case WINDUP -> { if (enemy.move != null) moveTick(level, target); else windup(level, target); }
+            case WINDUP -> {
+                advanceWindup(level.getGameTime());
+                if (enemy.move != null) moveTick(level); else windup(level, target);
+            }
             default -> {                                     // RECOVER, STAGGER, GUARD: wait it out
                 stop();
-                if (enemy.timer <= 0) {
+                if ((enemy.timer -= DT) <= 0) {
                     enemy.setPhase(Bs2Enemy.Phase.CHASE);
                     enemy.cooldown = 0.5 + rnd.nextDouble();
                 }
@@ -142,7 +139,7 @@ public class EnemyCombatGoal extends Goal {
     /** One path to the last visible spot, no target and no attack through cover. */
     private void investigate() {
         var nav = enemy.getNavigation();
-        if (lastSeen == null || enemy.tickCount > 60 || !enemy.patrol() || (searching && nav.isDone())) {
+        if (lastSeen == null || !enemy.patrol() || ++searchTicks > Bs2Enemy.UNSEEN_TICKS || (searching && nav.isDone())) {
             stop();
         } else if (!searching && enemy.onGround()) {
             searching = nav.moveTo(lastSeen.x, lastSeen.y, lastSeen.z, Math.sqrt(1 + MapWorld.PACE_UP));
@@ -214,8 +211,9 @@ public class EnemyCombatGoal extends Goal {
     }
 
     private int attackersOn(ServerLevel level, LivingEntity target) {
+        // Drawing aggro mid-swing does not transfer an existing warning to another player.
         return level.getEntitiesOfClass(Bs2Enemy.class, target.getBoundingBox().inflate(32),
-                e -> e != enemy && e.getTarget() == target && e.phase() == Bs2Enemy.Phase.WINDUP).size();
+                e -> e != enemy && e.phase() == Bs2Enemy.Phase.WINDUP && e.windupTarget == target.getId()).size();
     }
 
     private static SkillData skill(int id) {
@@ -224,7 +222,21 @@ public class EnemyCombatGoal extends Goal {
     }
 
     private SkillData chooseSkill(ServerLevel level) {
-        return skill(chooseAction(enemy.actions(), enemy.getHealth() / enemy.getMaxHealth(), StoryState.get(level.getServer()), rnd));
+        var actions = enemy.actions();
+        if (enemy.dinah()) actions = dinahActions(actions, enemy.dinahTurn, enemy.statesNow());
+        return skill(chooseAction(actions, enemy.getHealth() / enemy.getMaxHealth(), StoryState.get(level.getServer()), rnd));
+    }
+
+    /** T309: skills repeat every six actions. Only state 34 lets the wave outrank the third action. */
+    static List<EnemyData.Action> dinahActions(List<EnemyData.Action> actions, int turn, java.util.Set<Integer> states) {
+        return actions.stream().filter(a -> switch (a.conditionType()) {
+            case 1 -> {
+                int first = (int) a.param1(), period = (int) a.param2();
+                yield period == 0 ? turn == first : turn >= first && (turn - first) % period == 0;
+            }
+            case 4 -> states.contains((int) a.param1());
+            default -> true;
+        }).toList();
     }
 
     /** Test HP and switches before rating. E184's skill 53 outweighs the entire action table when S24 is on. */
@@ -306,36 +318,42 @@ public class EnemyCombatGoal extends Goal {
     }
 
     private void startWindup(ServerLevel level, LivingEntity target) {
-        enemy.timer = enemy.timer0;
         enemy.windupAge = 0;
         enemy.aim = Math.atan2(target.getZ() - enemy.getZ(), target.getX() - enemy.getX());
         initialAim = enemy.aim;
-        initialTarget = target.getId();
+        enemy.windupTarget = target.getId();
         enemy.zone = zone(level, target);
         enemy.windupStart = level.getGameTime();
-        enemy.windupEnd = enemy.windupStart + Math.round(enemy.timer0 * 20);
+        lastWindupTick = enemy.windupStart;
+        // The server used to round the warning down but wait one more tick for the strike.
+        enemy.windupEnd = enemy.windupStart + (long) Math.ceil(enemy.timer0 * 20);
         enemy.setPhase(Bs2Enemy.Phase.WINDUP);
         enemy.showCombo();
-        traceSwing(level, target, "start");
+        traceSwing(level, "start");
         publish(true);
     }
 
-    private void traceSwing(ServerLevel level, LivingEntity target, String phase) {
-        AttackZone z = enemy.zone;
-        if (!dev.bs2mc.dev.DevShot.ON || target == null || z == null) return;
+    private void traceSwing(ServerLevel level, String phase) {
+        traceSwing(level, phase, enemy.zone, enemy.windupEnd);
+    }
+
+    private void traceSwing(ServerLevel level, String phase, AttackZone z, long end) {
+        if (!dev.bs2mc.dev.DevShot.ON || z == null || !(level.getEntity(enemy.windupTarget) instanceof LivingEntity target)) return;
         double distance = Math.hypot(target.getX() - z.x(), target.getZ() - z.z());
         com.mojang.logging.LogUtils.getLogger().info(String.format(java.util.Locale.ROOT,
-                "devShot: swing %s E%d #%d skill=%d start=%d tick=%d duration=%.2fs %s radius=%.2f distance=%.2f inside=%s hp=%.2f spectator=%s aim=%.3f offset=%.3f",
+                "devShot: swing %s E%d #%d skill=%d start=%d tick=%d duration=%.2fs %s radius=%.2f distance=%.2f inside=%s hp=%.2f spectator=%s aim=%.3f offset=%.3f end=%d visible=%s target=%d",
                 phase, enemy.enemyId(), enemy.getId(), enemy.skill.id(), enemy.windupStart, level.getGameTime(),
                 enemy.timer0, z.shape(), z.radius(), distance,
                 z.contains(target.getX(), target.getZ(), target.getBbWidth() / 2.0), target.getHealth(), target.isSpectator(),
-                z.aim(), AttackZone.angleDiff(Math.atan2(target.getZ() - z.z(), target.getX() - z.x()), z.aim())));
+                z.aim(), AttackZone.angleDiff(Math.atan2(target.getZ() - z.z(), target.getX() - z.x()), z.aim()),
+                end, enemy.hasLineOfSight(target), enemy.windupTarget));
     }
 
     /** The plan laid on the floor, in blocks: where the enemy stands now (or the target, for a spell on the floor). */
     private AttackZone zone(ServerLevel level, LivingEntity target) {
         Moves.Plan p = enemy.plan;
         if (p == null) return null;
+        if (p.onTarget() && target != null) targetFloor = target.getY();
         double r = p.radius() * M;
         return switch (p.shape()) {
             case SECTOR -> AttackZone.sector(enemy.getX(), enemy.getZ(), enemy.aim, r, p.half());
@@ -350,12 +368,31 @@ public class EnemyCombatGoal extends Goal {
         Vec3 from = new Vec3(enemy.getX(), enemy.getY() + enemy.getBbHeight() * 0.6, enemy.getZ());
         Vec3 to = from.add(Math.cos(aim) * max, 0, Math.sin(aim) * max);
         var hit = level.clip(new ClipContext(from, to, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, enemy));
-        return hit.getType() == HitResult.Type.MISS ? max : Math.max(0.5, hit.getLocation().distanceTo(from));
+        Vec3 end = hit.getType() == HitResult.Type.MISS ? to : hit.getLocation();
+        return Math.max(0.5, Math.min(end.distanceTo(from), enemy.doorDistance(from, end)));
+    }
+
+    /** Troop messages suspend AI. Preserve all remaining warnings when the reader regains control. */
+    private void advanceWindup(long now) {
+        enemy.getNavigation().stop();
+        long paused = now - lastWindupTick - 1;
+        if (paused > 0) {
+            enemy.windupStart += paused;
+            enemy.windupEnd += paused;
+            if (enemy.move == null) publish(true);
+            else {
+                for (MovePart part : enemy.moveParts) if (!part.done) part.at += paused;
+                enemy.setParts(enemy.parts().stream().map(t -> new TelegraphData(t.shape(), t.x(), t.z(), t.y(),
+                        t.aim(), t.radius(), t.half(), t.width(), t.color(), t.start() + paused, t.end() + paused)).toList());
+            }
+        }
+        lastWindupTick = now;
+        enemy.windupAge = (now - enemy.windupStart) / 20.0;
     }
 
     private void windup(ServerLevel level, LivingEntity target) {
-        enemy.getNavigation().stop();
-        enemy.windupAge += DT;
+        long ticksLeft = enemy.windupEnd - level.getGameTime();
+        enemy.timer = ticksLeft / 20.0;
         Moves.Plan p = enemy.plan;
         // a sure hit keeps turning to the player, a shot's line too - until a moment before it flies (it held on to the
         // player to the last tick: no step aside got out of it); an area on the player's spot stays
@@ -363,14 +400,15 @@ public class EnemyCombatGoal extends Goal {
         boolean keepOn = p != null && (p.onTarget()
                 ? p.follow() || (p.lockAt() >= 0 && enemy.timer > p.lockAt())
                 : p.certain() || (p.shot() && enemy.timer > Moves.SHOT_LOCK));
-        if (target != null && keepOn) {
+        boolean tracking = target != null && target.getId() == enemy.windupTarget;
+        if (tracking && keepOn && enemy.getSensing().hasLineOfSight(target)) {
             enemy.aim = Math.atan2(target.getZ() - enemy.getZ(), target.getX() - enemy.getX());
             enemy.zone = zone(level, target);
             publish(false);
-        } else if (target != null && target.getId() == initialTarget && enemy.style == Moves.Style.MELEE) {
+        } else if (tracking && enemy.style == Moves.Style.MELEE) {
             double bearing = Math.atan2(target.getZ() - enemy.getZ(), target.getX() - enemy.getX());
             double next = Moves.openingAim(p, enemy.isBoss(), enemy.comboStep, enemy.timer, initialAim, enemy.aim, bearing);
-            if (Math.abs(next - enemy.aim) > 0.001 && enemy.hasLineOfSight(target)) {
+            if (Math.abs(next - enemy.aim) > 0.001 && enemy.getSensing().hasLineOfSight(target)) {
                 enemy.aim = next;
                 enemy.zone = zone(level, target);
                 publish(true);
@@ -381,14 +419,14 @@ public class EnemyCombatGoal extends Goal {
         enemy.getLookControl().setLookAt(lookX, enemy.getEyeY(), lookZ, 30.0F, 30.0F);
         if (enemy.timer > 0) {
             // a click as the edge flashes, a moment before the blow: the cue for a perfect guard
-            if (enemy.timer <= Telegraph_FLASH && enemy.timer + DT > Telegraph_FLASH)
+            if (ticksLeft == FLASH_TICKS)
                 level.playSound(null, enemy.getX(), enemy.getY(), enemy.getZ(), SoundEvents.NOTE_BLOCK_HAT.value(), SoundSource.HOSTILE, 1.0F, 1.6F);
             return;
         }
-        traceSwing(level, target, "release");
+        traceSwing(level, "release");
         enemy.releasedBlow();
         strike(level);
-        traceSwing(level, target, "after");
+        traceSwing(level, "after");
         if (enemy.phase() != Bs2Enemy.Phase.WINDUP) return;     // (something ended it)
         if (!chainNext(level, target)) {
             enemy.setPhase(Bs2Enemy.Phase.RECOVER);
@@ -401,11 +439,13 @@ public class EnemyCombatGoal extends Goal {
     /** A string of blows: after a plain melee blow now and then one or two more, each laid where the player is now. */
     private boolean chainNext(ServerLevel level, LivingEntity target) {
         Moves.Plan p = enemy.plan;
-        if (target == null || enemy.style != Moves.Style.MELEE || p == null || p.certain() || p.heavy()) {
+        if (target == null || target != enemy.getTarget() || !targetOk()
+                || enemy.style != Moves.Style.MELEE || p == null || p.certain() || p.heavy()) {
             enemy.comboStep = 0;
             return false;
         }
-        if (++enemy.comboStep >= enemy.comboLen || !Moves.canChain(p, enemy.isBoss(),
+        if (++enemy.comboStep >= enemy.comboLen || target.getId() != enemy.windupTarget
+                || !enemy.getSensing().hasLineOfSight(target) || !Moves.canChain(p, enemy.isBoss(),
                 Math.hypot(target.getX() - enemy.getX(), target.getZ() - enemy.getZ()) / M,
                 target.getBbWidth() / (2.0 * M))) {
             enemy.comboStep = 0;
@@ -433,9 +473,19 @@ public class EnemyCombatGoal extends Goal {
 
     // ---- the blow ---------------------------------------------------------------------------------------------
 
+    // White Shockwave has no ordinary damage. Its negative HP recovery uses the recipient's REC.
+    static double waveDamage(SkillData skill, int maxHp, double rec) {
+        for (var effect : skill.effects()) if (effect.code() == 11)
+            return Math.floor(Math.max(0, -(maxHp * effect.value1() + effect.value2()) * rec));
+        return 0;
+    }
+
     private void strike(ServerLevel level) {
         SkillData s = enemy.skill;
-        if (enemy.enemyId() == 184 && enemy.comboStep == 0) chargeEvents(s, StoryState.get(level.getServer()));
+        if ((enemy.enemyId() == 184 || enemy.dinah()) && enemy.comboStep == 0)
+            chargeEvents(s, StoryState.get(level.getServer()));
+        boolean wave = enemy.dinah() && s.id() == 520;
+        if (wave) enemy.clearDinahCharge();
         Moves.Plan p = enemy.plan;
         int[] me = enemy.params();
         if (enemy.style == Moves.Style.HEAL) {
@@ -458,8 +508,12 @@ public class EnemyCombatGoal extends Goal {
         double drained = 0;                                   // HP taken, in the game's units (an HP drain gives it back)
         for (Player pl : level.getEntitiesOfClass(Player.class, box, pl -> pl.isAlive() && !pl.isSpectator())) {
             if (!z.contains(pl.getX(), pl.getZ(), pl.getBbWidth() / 2.0)) continue;
+            // Check every victim at release. A lob or a spell already laid on the floor lands independently.
+            if (!p.onTarget() && (enemy.style == Moves.Style.MELEE || p.shot()) && !enemy.hasLineOfSight(pl)) continue;
             int[] hero = PlayerStates.withRates(dev.bs2mc.rpg.Hero.params(pl), pl);
-            double raw = rawDamage(s, me, hero) * p.hits() * dev.bs2mc.rpg.Skills.heroElementRate(pl, s.id());
+            double raw = wave && pl instanceof net.minecraft.server.level.ServerPlayer serverPlayer
+                    ? waveDamage(s, hero[0], dev.bs2mc.rpg.Skills.recoveryRate(serverPlayer))
+                    : rawDamage(s, me, hero) * p.hits() * dev.bs2mc.rpg.Skills.heroElementRate(pl, s.id());
             float dmg = (float) (raw / hero[0] * pl.getMaxHealth());
             if (Moves.executes(s)) {                       // an execution: death below 30% of HP, else 60% of max HP
                 dmg = pl.getHealth() < pl.getMaxHealth() * Moves.EXECUTION_KILL_BELOW ? pl.getHealth() + 1000F
@@ -512,8 +566,7 @@ public class EnemyCombatGoal extends Goal {
     }
 
     private double floorY(Moves.Plan p) {
-        LivingEntity t = enemy.getTarget();
-        return (p.onTarget() && t != null ? t.getY() : enemy.getY()) + 0.1;
+        return (p.onTarget() ? targetFloor : enemy.getY()) + 0.1;
     }
 
     private void strikeEffects(ServerLevel level, Moves.Plan p, AttackZone z, double y) {
@@ -569,7 +622,7 @@ public class EnemyCombatGoal extends Goal {
     static final class MovePart {
         final AttackZone zone;
         final double y;
-        final long at;
+        long at;
         boolean done;
 
         MovePart(AttackZone zone, double y, long at) {
@@ -577,6 +630,19 @@ public class EnemyCombatGoal extends Goal {
             this.y = y;
             this.at = at;
         }
+    }
+
+    /** Charge along the deck. Unlike a leap, it needs continuous support and clearance at foot level. */
+    private double chargeRun(ServerLevel level, double aim, double max) {
+        double length = clearRun(level, aim, max);
+        Vec3 feet = enemy.position().add(0, 0.1, 0);
+        double dx = Math.cos(aim), dz = Math.sin(aim);
+        for (double d = 0.125; d <= length; d += 0.125) {
+            var p = net.minecraft.core.BlockPos.containing(feet.x + dx * d, feet.y, feet.z + dz * d);
+            if (!level.getBlockState(p).getCollisionShape(level, p).isEmpty()
+                    || level.getBlockState(p.below()).getCollisionShape(level, p.below()).isEmpty()) return d - 0.125;
+        }
+        return length;
     }
 
     /** The skill as one of the boss's own moves, if it is one and the player is in its reach: true when it began. */
@@ -587,10 +653,11 @@ public class EnemyCombatGoal extends Goal {
         double ex = enemy.getX() / M, ez = enemy.getZ() / M, tx = target.getX() / M, tz = target.getZ() / M;
         if (!BossMoves.fits(fam, Math.hypot(tx - ex, tz - ez), body, enemy.hasLineOfSight(target))) return false;
         BossMoves.Plan plan = BossMoves.plan(fam, s, ex, ez, body, tx, tz, rnd,
-                (a, max) -> clearRun(level, a, max * M) / M,
+                (a, max) -> (fam == BossMoves.Family.CHARGE ? chargeRun(level, a, max * M) : clearRun(level, a, max * M)) / M,
                 (x, z) -> standable(level, x * M, target.getY(), z * M));
         if (plan.parts().isEmpty()) return false;
         enemy.move = plan;
+        enemy.windupTarget = target.getId();
         enemy.plan = null;
         enemy.zone = null;
         enemy.moveParts.clear();
@@ -598,10 +665,10 @@ public class EnemyCombatGoal extends Goal {
         enemy.aim = Math.atan2(target.getZ() - enemy.getZ(), target.getX() - enemy.getX());
         double t = plan.windup() * (enemy.bossPhase() > 0 ? 0.85 : 1) * dev.bs2mc.combat.Tune.get("windup");
         enemy.windupStart = level.getGameTime();
+        lastWindupTick = enemy.windupStart;
         enemy.windupEnd = enemy.windupStart + Math.round(t * 20);
         enemy.windupAge = 0;
         enemy.timer0 = t;
-        enemy.timer = t + plan.length() - plan.windup() + 0.05;
         java.util.List<TelegraphData> shown = new java.util.ArrayList<>();
         int color = plan.certain() ? (plan.blockable() ? PURPLE : CRIMSON) : plan.blockable() ? ORANGE : PINK;
         for (BossMoves.Part part : plan.parts()) {
@@ -614,6 +681,7 @@ public class EnemyCombatGoal extends Goal {
             double y = (nearPlayer ? target.getY() : enemy.getY()) + 0.1;
             long at = enemy.windupEnd + Math.round(part.at() * 20);
             enemy.moveParts.add(new MovePart(b, y, at));
+            traceSwing(level, "start", b, at);
             shown.add(new TelegraphData(b.shape().ordinal() + 1, b.x(), b.z(), y, b.aim(), b.radius(), b.half(), b.width(), color,
                     enemy.windupStart, at));
         }
@@ -637,9 +705,7 @@ public class EnemyCombatGoal extends Goal {
     }
 
     /** Each tick of a boss's move: it turns to its aim, every area lands at its tick, then it gets its breath back. */
-    private void moveTick(ServerLevel level, LivingEntity target) {
-        enemy.getNavigation().stop();
-        enemy.windupAge += DT;
+    private void moveTick(ServerLevel level) {
         BossMoves.Plan plan = enemy.move;
         long now = level.getGameTime();
         double lookX = enemy.getX() + Math.cos(enemy.aim) * 4, lookZ = enemy.getZ() + Math.sin(enemy.aim) * 4;
@@ -647,7 +713,7 @@ public class EnemyCombatGoal extends Goal {
         boolean left = false, struck = false;
         for (MovePart part : enemy.moveParts) {
             if (part.done) continue;
-            if (part.at - now == Telegraph_FLASH_TICKS)
+            if (part.at - now == FLASH_TICKS)
                 level.playSound(null, enemy.getX(), enemy.getY(), enemy.getZ(), SoundEvents.NOTE_BLOCK_HAT.value(), SoundSource.HOSTILE, 1.0F, 1.6F);
             if (part.at > now) { left = true; continue; }
             part.done = true;
@@ -655,7 +721,9 @@ public class EnemyCombatGoal extends Goal {
             if (enemy.enemyId() == 184 && part == enemy.moveParts.getFirst())
                 chargeEvents(enemy.skill, StoryState.get(level.getServer()));
             enemy.releasedBlow();
+            traceSwing(level, "release", part.zone, part.at);
             strikePart(level, plan, part);
+            traceSwing(level, "after", part.zone, part.at);
             if (enemy.phase() != Bs2Enemy.Phase.WINDUP || enemy.move == null) return;   // (it fell, a Break...)
         }
         if (struck) {
@@ -670,8 +738,6 @@ public class EnemyCombatGoal extends Goal {
         enemy.timer = (plan.heavy() || !plan.blockable() ? Moves.RECOVER_HEAVY : Moves.RECOVER_PLAIN) + rnd.nextDouble() * 0.3;
         enemy.nextMove = now + Math.round((2.5 + rnd.nextDouble() * 2.5) * 20);
     }
-
-    private static final long Telegraph_FLASH_TICKS = 4;
 
     /** One area of the move lands: what the boss does with it (a charge, a leap, a blink), the blast, the blows. */
     private void strikePart(ServerLevel level, BossMoves.Plan plan, MovePart part) {
@@ -778,6 +844,7 @@ public class EnemyCombatGoal extends Goal {
         TelegraphData old = enemy.telegraph();
         if (!force && !old.none()
                 && Math.abs(AttackZone.angleDiff(old.aim(), z.aim())) < 0.04
+                && Math.abs(old.y() - floorY(p)) < 0.2
                 && Math.hypot(old.x() - z.x(), old.z() - z.z()) < 0.2
                 && Math.abs(old.radius() - z.radius()) < 0.3) return;
         TelegraphData t = new TelegraphData(z.shape().ordinal() + 1, z.x(), z.z(), floorY(p), z.aim(), z.radius(), z.half(), z.width(),

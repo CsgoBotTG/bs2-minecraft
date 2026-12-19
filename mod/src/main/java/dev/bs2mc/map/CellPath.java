@@ -21,7 +21,7 @@ final class CellPath {
         if (!local(m, from, to)) return false;
         int x = m.cellX((int) Math.floor(from.x)), y = m.cellY((int) Math.floor(from.z));
         int endX = m.cellX((int) Math.floor(to.x)), endY = m.cellY((int) Math.floor(to.z));
-        if (!m.inside(endX, endY) || Math.abs(endX - x) + Math.abs(endY - y) < 2) return false;
+        if (Math.abs(endX - x) + Math.abs(endY - y) < 2) return false;
         int sx = Integer.compare(endX, x), sy = Integer.compare(endY, y);
         double dx = to.x - from.x, dz = to.z - from.z;
         while (x != endX || y != endY) {
@@ -31,7 +31,8 @@ final class CellPath {
             // An exact corner touches neither of the two side cells.
             if (tx <= enter + 1e-10) x += sx;
             if (ty <= enter + 1e-10) y += sy;
-            if (x == endX && y == endY) break;
+            // Some exits (85/e3) occupy the outermost row. Keep the path up to the edge.
+            if (!m.inside(x, y) || x == endX && y == endY) break;
             double leave = Math.min(x == endX ? 1 : (edge(m.ox(), x, sx) - from.x) / dx,
                     y == endY ? 1 : (edge(m.oz(), y, sy) - from.z) / dz);
             if (leave > enter && visitor.stop(x, y, from.lerp(to, (enter + leave) * 0.5))) return true;
@@ -50,6 +51,27 @@ final class CellPath {
         double support = top + 1.0;
         if (Math.abs((to.y < from.y ? from.y : to.y) - support) > 0.1) return at;
         return new Vec3(at.x, support, at.z);
+    }
+
+    /** A jump over descending steps can be several blocks above the current tread.
+     * Follow only a short, continuous descent from a known floor, never a drop to another storey. */
+    static boolean stairs(MapLayout m, Vec3 safe, Vec3 at) {
+        if (!local(m, safe, at) || at.y > safe.y + 1.3) return false;
+        int start = m.top(m.cellX((int) Math.floor(safe.x)), m.cellY((int) Math.floor(safe.z)));
+        if (start == MapLayout.NO_TOP || Math.abs(safe.y - start - 1) > 0.1) return false;
+        int end = m.top(m.cellX((int) Math.floor(at.x)), m.cellY((int) Math.floor(at.z)));
+        if (end == MapLayout.NO_TOP || end >= start || at.y < end + 1.0) return false;
+        class Descent implements Visitor {
+            int previous = start;
+            public boolean stop(int x, int y, Vec3 inside) {
+                int next = m.top(x, y);
+                if (next > previous || next < previous - MapLayout.BLOCKS) return true;
+                previous = next;
+                return false;
+            }
+        }
+        var path = new Descent();
+        return !trace(m, safe, at, path) && end <= path.previous && end >= path.previous - MapLayout.BLOCKS;
     }
 
     /** A step down briefly has no onGround packet. Use the same two-block rise as the stair assist. */

@@ -143,11 +143,11 @@ public class MapEventEntity extends Entity {
         var body = footprint();
         if (body != null) return body.bounds(position, scale(), getYRot());
         AABB box = super.makeBoundingBox(position);
-        // The stair assist steps up 2.1 blocks. Keep the usual upright collision for short NPCs
-        // without changing the sprite height used to examine them or aim at patrols.
+        // Stair assist adds 2.1 blocks even from the raised body at 51/e44 (+0.75) beside
+        // the rabbit 51/e52. Keep examine height and passable patrol hitboxes unchanged.
         if (mode() == BILLBOARD && solid() && !corpse() && !sheet().startsWith("!") && !isPickable()
                 && fountain() == FountainKind.NONE)
-            return box.setMaxY(Math.max(box.maxY, position.y + super.getDimensions(getPose()).height()));
+            return box.setMaxY(Math.max(box.maxY, position.y + 3.0));
         return box;
     }
 

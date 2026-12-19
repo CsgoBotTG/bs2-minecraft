@@ -531,7 +531,7 @@ public final class Skills {
     }
 
     // VX Ace REC (special parameter 2) belongs to the recipient. PHA only affects items.
-    static double recoveryRate(ServerPlayer target) {
+    public static double recoveryRate(ServerPlayer target) {
         double rate = 1;
         for (RObject src : sources(target)) if (src != null) for (Object o : src.list("features"))
             if (o instanceof RObject f && f.i("code") == 23 && f.i("data_id") == 2) rate *= f.d("value");

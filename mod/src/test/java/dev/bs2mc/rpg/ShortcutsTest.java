@@ -4,10 +4,25 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import com.google.gson.JsonParser;
 import com.mojang.serialization.JsonOps;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
 class ShortcutsTest {
+    @Test void handIconsComeFromTheEquippedWeaponAndArmourTables() {
+        Assumptions.assumeTrue(Files.isRegularFile(Path.of(System.getProperty("bs2mc.gameDir", ""), "Data/Actors.rvdata2")));
+        assertEquals(398, Shortcuts.equipmentIcon('w', 101)); // knight
+        assertEquals(497, Shortcuts.equipmentIcon('a', 51));
+        assertEquals(285, Shortcuts.equipmentIcon('w', 222)); // hunter
+        assertEquals(706, Shortcuts.equipmentIcon('a', 65));
+        assertEquals(0, Shortcuts.equipmentIcon('w', 0));
+        assertEquals(0, Shortcuts.equipmentIcon('a', 0));
+        assertEquals(-1, Shortcuts.equipmentIcon('w', 1)); // blank database record
+        assertEquals(-1, Shortcuts.equipmentIcon('a', Integer.MAX_VALUE));
+    }
+
     @Test void oldSaveGetsPersonalFlaskAndClearingItSurvivesReload() {
         var old = JsonParser.parseString("{\"actor\":1,\"level\":1,\"flasks\":2}");
         var first = Hero.Data.CODEC.parse(JsonOps.INSTANCE, old).getOrThrow();

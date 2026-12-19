@@ -1,6 +1,8 @@
 package dev.bs2mc.client;
 
 import dev.bs2mc.Bs2Mc;
+import dev.bs2mc.item.KnightSwordItem;
+import dev.bs2mc.net.MenuPayload;
 import dev.bs2mc.net.StatesPayload;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -41,8 +43,12 @@ public final class StatesHud {
     }
 
     private static void replaceVanilla(RenderGuiLayerEvent.Pre event) {
-        if (!customBar(Minecraft.getInstance())) return;
+        var mc = Minecraft.getInstance();
+        if (!customBar(mc)) return;
         Identifier name = event.getName();
+        // The guard item always calls itself a knight's sword, even for an unarmed hero.
+        if (name.equals(VanillaGuiLayers.SELECTED_ITEM_NAME) && MenuPayload.weaponIcon >= 0
+                && mc.player.getMainHandItem().getItem() instanceof KnightSwordItem) event.setCanceled(true);
         if (name.equals(VanillaGuiLayers.HOTBAR) || name.equals(VanillaGuiLayers.PLAYER_HEALTH)
                 || name.equals(VanillaGuiLayers.ARMOR_LEVEL) || name.equals(VanillaGuiLayers.FOOD_LEVEL)
                 || name.equals(VanillaGuiLayers.EXPERIENCE_LEVEL)
@@ -62,7 +68,9 @@ public final class StatesHud {
             int x = left + i * 20;
             var stack = inv.getItem(i);
             boolean selected = i == inv.getSelectedSlot();
-            int edge = selected ? 0xFFDEC38B : (stack.isEmpty() ? 0xFF453A35 : 0xFF816B52);
+            int weapon = stack.getItem() instanceof KnightSwordItem ? MenuPayload.weaponIcon : -1;
+            boolean empty = stack.isEmpty() || weapon == 0;
+            int edge = selected ? 0xFFDEC38B : (empty ? 0xFF453A35 : 0xFF816B52);
             g.fill(x, y, x + 19, y + 19, edge);
             g.fill(x + 1, y + 1, x + 18, y + 18, selected ? 0xFF482428 : 0xFF17131A);
             if (selected) {
@@ -75,15 +83,15 @@ public final class StatesHud {
                 }
             }
             if (Hotbar.draw(g, i, x, y, selected, true)) {
-                if (!stack.isEmpty()) {
+                if (!empty && MenuScreen.icon(g, weapon, x, y, 8) == 0) {
                     g.pose().pushMatrix();
                     g.pose().translate(x, y);
                     g.pose().scale(0.5F, 0.5F);
                     g.item(stack, 0, 0, i + 1);
                     g.pose().popMatrix();
                 }
-            } else if (!stack.isEmpty()) {
-                g.item(stack, x + 2, y + 2, i + 1);
+            } else if (!empty) {
+                if (MenuScreen.icon(g, weapon, x + 2, y + 2, 16) == 0) g.item(stack, x + 2, y + 2, i + 1);
                 g.itemDecorations(mc.font, stack, x + 2, y + 2);
             } else {
                 String label = mc.options.keyHotbarSlots[i].getTranslatedKeyMessage().getString();
@@ -93,12 +101,15 @@ public final class StatesHud {
             }
         }
         var off = mc.player.getOffhandItem();
-        if (!off.isEmpty()) {
+        if (!off.isEmpty() || MenuPayload.offhandIcon > 0) {
             int x = left + 185;
             g.fill(x, y, x + 19, y + 19, 0xFF80694B);
             g.fill(x + 1, y + 1, x + 18, y + 18, 0xFF17131A);
-            g.item(off, x + 2, y + 2);
-            g.itemDecorations(mc.font, off, x + 2, y + 2);
+            if (off.isEmpty()) MenuScreen.icon(g, MenuPayload.offhandIcon, x + 2, y + 2, 16);
+            else {
+                g.item(off, x + 2, y + 2);
+                g.itemDecorations(mc.font, off, x + 2, y + 2);
+            }
         }
     }
 

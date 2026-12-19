@@ -35,6 +35,20 @@ class MapBuilderTest {
     }
 
     @Test
+    void fogCanActuallyBeWalkedThroughAfterTheChoice() {
+        org.junit.jupiter.api.Assumptions.assumeTrue(Files.isDirectory(Path.of(System.getProperty("bs2mc.gameDir", ""), "Data")));
+        var json = JsonParser.parseString("{\"cells\":[]}").getAsJsonObject();
+        for (int[] gates : List.of(new int[]{172,46}, new int[]{109,8}, new int[]{408,3,8,15,39,53,67})) {
+            int map = gates[0];
+            var result = MapBuilder.buildData(json, map, 64, 230, StoryData.events(map));
+            for (int i = 1; i < gates.length; i++) {
+                var e = StoryData.event(map, gates[i]);
+                assertFalse(result.blocked()[e.x()+64*e.y()], map + "/e" + e.id());
+            }
+        }
+    }
+
+    @Test
     void dungeonRebuildClearsOldWallsOnlyAtTheGates() {
         assertFalse(MapBuilder.current(new MapLayout(152, 3, 0, 64, 0, 1, 1, new int[3], new int[1], new int[0], true)));
         assertTrue(MapBuilder.current(new MapLayout(152, 4, 0, 64, 0, 1, 1, new int[3], new int[1], new int[0], true)));

@@ -34,6 +34,7 @@ record RoomCeiling(Material material, int height) {
             case 30,92,94,95,102,105,106 -> new RoomCeiling(Material.IRON,4);
             case 138,145,169 -> new RoomCeiling(Material.GILT,4);
             case 168,197 -> new RoomCeiling(Material.GILT,6);
+            case 172 -> new RoomCeiling(Material.GILT,8);
             case 135,137,143,144,148 -> new RoomCeiling(Material.GILT,12);
             default -> null;
         };

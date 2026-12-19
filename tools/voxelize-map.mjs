@@ -15,13 +15,21 @@
 //  MapNNN.vox (gzip, big-endian; read by the Minecraft mod, dev.bs2mc.map.VoxMap) and MapNNN_vox0.png / _vox1.png
 //  (the VR mod's atlases: static tiles, and frame 0 of the animated ones), which the mod puts in its generated pack;
 //  and MapNNN.json as export-map.mjs writes it (the mod reads entrances and bonfires from it).
+import { clockGears, hiddenWalk, rampHeight } from './lib/clock-tower.mjs';
 import { sewer } from './lib/sewer.mjs';
+import { movesOnPage } from './lib/event-route.mjs';
 import { underBridge } from './lib/bridge131.mjs';
 import { isolation } from './lib/isolation.mjs';
 import { canopy } from './lib/canopy.mjs';
 import { cottage, cottageInside, roofEdge } from './lib/cottage.mjs';
 import { cityArt } from './lib/city.mjs';
 import { street, streetCores, wagon, passage } from './lib/lutwidge.mjs';
+import { clinic } from './lib/clinic.mjs';
+import { plush } from './lib/plush.mjs';
+import { lunarSurface } from './lib/lunar.mjs';
+import { clockNest } from './lib/clock-nest.mjs';
+import { dorothyFence, dorothyCores } from './lib/dorothy.mjs';
+import { nursery, nurseryCores } from './lib/nursery.mjs';
 import { wallWalk, isolationWard, wardFittings } from './lib/ward-corridors.mjs';
 import { reception, ceramic, wardCeiling, treatmentRooms } from './lib/ward.mjs';
 import fs from 'node:fs';
@@ -160,6 +168,29 @@ export async function voxelizeMap(mapId, arrivals) {
   const streetArt = mapId === 5 ? cityArt(M) : null;
   const view = await buildMeshes(M);              // (builds the atlases; and says where the VR mod sets its sprites)
   let quads = sceneQuads(M);
+  let surfaceAtlas;
+  if (mapId === 17 && map.parallax_name === '月面') {
+    const image = await loadImage('Graphics/Parallaxes', map.parallax_name).catch(() => null);
+    const surface = lunarSurface(grid, image, picture);
+    if (surface) {
+      surfaceAtlas = createCanvas(704, 560);
+      surfaceAtlas.getContext('2d').drawImage(image, 0, 0);
+      quads = surface.map(prepare);
+    }
+  }
+  if (mapId === 172 && map.parallax_name === '') {
+    const image = await loadImage('Graphics/Tilesets', '子供部屋').catch(() => null);
+    if (image?.width === 512 && image.height === 512) {
+      const toys = plush(grid, quads, prepare);
+      if (toys !== quads) {
+        surfaceAtlas = createCanvas(96, 128);
+        surfaceAtlas.getContext('2d').drawImage(image, 352,384,96,128,0,0,96,128);
+        quads = toys;
+      }
+    }
+  }
+  if (mapId === 43) clockNest(grid, quads, picture, prepare);
+  if (mapId === 310) quads = clinic(grid, quads, picture, prepare);
   // The crossed arch reaches a quarter block below the road. Retain the original foundation.
   const foundation = mapId === 4 ? Math.min(...quads.map(q => Math.min(...q.p.map(v => v[1])))) : Infinity;
   if (mapId === 4) quads = passage(grid, quads, prepare);
@@ -171,6 +202,8 @@ export async function voxelizeMap(mapId, arrivals) {
   if (mapId === 67) treatmentRooms(grid, quads, prepare);
   const projectTiles = mapId === 68 && wallWalk(grid, quads, prepare) || mapId === 20 && cottage(grid, quads, prepare);
   const projected = projectTiles ? (await render2D(grid, 1)).getContext('2d') : null;
+  if (mapId === 20 && projectTiles) quads = dorothyFence(grid, quads, picture, prepare);
+  if (mapId === 172) quads = nursery(grid, quads, picture, prepare);
   if (mapId === 69) isolationWard(grid, quads, prepare);
   if (mapId >= 66 && mapId <= 69) wardFittings(mapId, grid, quads, prepare);
   if (mapId === 2 || mapId === 5 || mapId === 6) quads = street(mapId, grid, quads, picture, prepare, streetArt);
@@ -197,11 +230,12 @@ export async function voxelizeMap(mapId, arrivals) {
   const nScene = quads.length;
   const living = [];
   const evAtlas = await eventPictures(map, view, quads, living);
+  if (mapId === 157) clockGears(grid, living, view);
   for (let k = nScene; k < quads.length; k++) prepare(quads[k]).decal = true;
   if (mapId === 56) quads = sewer(grid, quads, prepare);
   if (mapId === 131) underBridge(grid, quads, prepare);
   const nEv = quads.length;
-  const parAtlas = await parallaxFloor(map, grid, quads);
+  const parAtlas = surfaceAtlas ?? await parallaxFloor(map, grid, quads);
   for (let k = nEv; k < quads.length; k++) prepare(quads[k]);
 
   // ---- the block grid: x 0..sx (east), z 0..sz (south), y from y0 up
@@ -233,7 +267,8 @@ export async function voxelizeMap(mapId, arrivals) {
       if (!Number.isFinite(k)) continue;
       const st = paramOf(q, [c[0], k, c[2]]);
       if (!st || st[0] < -1e-4 || st[0] > 1 + 1e-4 || st[1] < -1e-4 || st[1] > 1 + 1e-4) continue;
-      surf[x + z * sx].push({ y: k, up: q.n[1] > 0 });
+      const y = q.ramp && (mapId === 56 || mapId === 157 || mapId === 160) ? rampHeight(k) : k;
+      surf[x + z * sx].push({ y, up: q.n[1] > 0 });
       if (mapId === 1 && q.ramp) {
         steps.set(x + z * sx, q);
         q.used = true;
@@ -382,6 +417,9 @@ export async function voxelizeMap(mapId, arrivals) {
       for (let y = bottom; y < top; y++) solid[vi(i, y, j)] = 1;
   };
   if (mapId === 5) streetCores(grid, fillCore);
+  if (mapId === 20) dorothyCores(grid, fillCore, free, isSolid);
+  if (mapId === 172) nurseryCores(grid, fillCore, free, isSolid);
+  if (mapId === 159) hiddenWalk(grid, fillCore);
   if (courses.length === 6) fillCore(190, 64, 4, 2, -4, 8);
 
   // MapBuilder omits interior blocks. A floor or chassis anchored inside a wagon core
@@ -586,7 +624,7 @@ async function eventPictures(map, view, quads, living) {
       continue;
     }
     // it moves or animates (a door opening by its own move route, a walking guard): it lives too
-    const moves = ev.pages.some(p => p.move_type > 0 || p.list.some(c => c.code === 205 && (c.parameters[0] === 0 || c.parameters[0] === ev.id)));
+    const moves = ev.pages.some(p => movesOnPage(p, ev.id));
     // The Library's wall torches share the bonfire sheet, but their event pages switch the flame on.
     const changingTorch = sg?.character_index === 0 && looks.size > 1;
     if (sg?.character_name && !sg.tile_id && (!/篝火/.test(sg.character_name) || changingTorch)) {

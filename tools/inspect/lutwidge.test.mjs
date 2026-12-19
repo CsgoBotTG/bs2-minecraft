@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { street, wagon, passage } from '../lib/lutwidge.mjs';
 
 const picture = (base, right, up, normal, width, height, uv) => ({ base, right, up, normal, width, height, uv });
@@ -70,6 +73,30 @@ test('park leaves incomplete stacks and unrelated city tile numbers alone', () =
     if (id === 100) stack.pop();
     assert.deepEqual(street(6, grid, [...stack], picture, q => q), stack);
   }
+});
+
+const parkMap = path.resolve(process.env.BS2_GAME_DIR || fileURLToPath(new URL('../../gamedata/', import.meta.url)),
+  'Data', 'Map006.rvdata2');
+
+test('each original park lamp has one east pane for the glow, including both sides of the loop', {
+  skip: !fs.existsSync(parkMap),
+}, async () => {
+  const { loadMarshal } = await import('../../vendor/bs2vr/BLACKSOULS_VR/app/src/marshal.js');
+  const { width: w, height: h, data, scroll_type } = loadMarshal(fs.readFileSync(parkMap));
+  assert.equal(scroll_type, 2);
+  const tile = (x, z, layer) => data.data[x + w * (z + layer * h)];
+  const lamps = [], stack = [];
+  for (let z = 2; z < h; z++) for (let x = 0; x < w; x++) {
+    if (tile(x, z, 2) !== 100) continue;
+    lamps.push([x, z]);
+    for (const y of [1, 3, 5]) for (const n of [[0, 0, 1], [1, 0, 0]])
+      stack.push({ c: [x * 2 + 1, y, z * 2 + 1], n, uv: [[0, 0]] });
+  }
+  assert.equal(lamps.length, 20);
+  assert.deepEqual(lamps.filter(([x]) => x < 5 || x > 70), [[0, 25], [4, 49], [72, 52]]);
+  const faces = street(6, { w, h, tile, anyPassable: () => true }, stack, picture, q => q);
+  const panes = faces.filter(q => q.lit && q.normal[0] === 1);
+  assert.deepEqual(panes.map(({ base: [x, , z] }) => [(Math.round(x) - 1) / 2, (z - 1) / 2]), lamps);
 });
 
 test('4/e18 vault preserves two blocks of headroom and the original triggers', () => {

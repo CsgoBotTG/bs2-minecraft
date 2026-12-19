@@ -84,6 +84,14 @@ final class WorldAtmosphere {
                 || scene.fogType != FogType.NONE && scene.fogType != FogType.ATMOSPHERIC) return;
         var m = ClientMaps.at(scene.blockPos.getX(), scene.blockPos.getZ());
         if (m == null) return;
+        if (m.mapId() == 175 && m.width() == 23 && m.height() == 25 && m.vox() && Bs2ClientConfig.ROOMS.get()) {
+            submit(event, m, LastCorridor.PANELS, false);
+            return;
+        }
+        if (m.mapId() == 6) {
+            ParkGround.glow(event, m);
+            return;
+        }
         boolean woods = CottageBackdrop.outside(m.mapId());
         Region region = Region.at(m.mapId());
         RoomCeiling room = RoomCeiling.at(m.mapId());
