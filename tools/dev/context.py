@@ -47,6 +47,8 @@ def followups():
             raise ValueError(f"{PLAN}: неверный статус, ID или пустой результат в {row}")
         if state in {"Готово", "Снято"} and not re.search(r"\]\(|\b[0-9a-f]{7,40}\b", note):
             raise ValueError(f"{PLAN}: для {keys} нужно основание закрытия, ссылка или SHA")
+        if state == "При условии" and not links:
+            raise ValueError(f"{PLAN}: для {keys} укажи связь для возврата")
         yield keys.split(), state, note, links.split()
 
 
@@ -67,10 +69,12 @@ def improvements():
             yield cells
 
 
-def reminders(topics):
+def reminders(topics, deferred=False):
     if "WINDOWS" in topics:
-        topics = topics | {"W01", "W02"}
+        topics = topics | {"W01", "W02", "W57", "V09", "W66"}
     for keys, state, note, links in followups():
+        if deferred and state != "При условии":
+            continue
         if topics and not topics.intersection(keys + links):
             continue
         if topics and state in {"Снято", "Готово"} and not topics.intersection(keys):
@@ -78,15 +82,68 @@ def reminders(topics):
         yield f"{state} · {' '.join(keys)} — {note}"
 
     # Match the trigger column only, never incidental mentions in the history.
-    if topics:
+    if topics and not deferred:
         for key, _, trigger, action in improvements():
             if key not in topics and triggered(trigger, topics):
                 yield f"{key} · {action}"
 
 
+def playtest_index():
+    """Each leaf of P5 and later has one entry. Resolve by heading, never by saved line number."""
+    block = excerpt(PLAN, r"### Указатель повторных проверок$", True)
+    reports = {}
+    files = sorted((ROOT / "docs/reports").glob("PLAYTEST-*.md"), reverse=True)
+    for date in ("2026-12-19", "2026-12-20"):
+        if ROOT / f"docs/reports/PLAYTEST-{date}.md" not in files:
+            raise ValueError(f"Нет отчёта за {date}")
+    for path in files:
+        if path.name <= Path(FOURTH).name:
+            continue
+        name = path.relative_to(ROOT).as_posix()
+        headers = [(n, len(m[1]), m[2]) for n, line in enumerate(lines(name))
+                   if (m := re.fullmatch(r"(##|###) (.+)", line))]
+        if not headers:
+            raise ValueError(f"{name}: нет разделов плейтеста")
+        for i, (start, depth, title) in enumerate(headers):
+            if i + 1 < len(headers) and headers[i+1][1] > depth:
+                continue  # grouping heading
+            if (name, title) in reports:
+                raise ValueError(f"{name}: повторный заголовок {title}")
+            reports[name, title] = start
+    for row in block.splitlines():
+        if not row.startswith("|") or row.startswith(("| Раздел ", "|---")):
+            continue
+        m = re.fullmatch(r"\| \[(.+?)\]\(\.\./(reports/PLAYTEST-[\w-]+\.md)#([^)]+)\) \| (.+?) \|", row)
+        if not m:
+            raise ValueError(f"{PLAN}: проверь указатель {row}")
+        title, path, anchor, ids = m.groups()
+        name = "docs/" + path
+        start = reports.pop((name, title), None)
+        if start is None or anchor != re.sub(r"[^\w -]", "", title.lower()).replace(" ", "-"):
+            raise ValueError(f"{PLAN}: повтор или неверная ссылка {row}")
+        yield name, start, title, ids.split()
+    if reports:
+        raise ValueError(f"{PLAN}: добавь в указатель {list(reports)}")
+
+
+def evidence(topics, full=False):
+    sections = sorted(playtest_index(), reverse=True)
+    for path, start, title, ids in sections:
+        if topics.intersection(ids):
+            if full:
+                yield excerpt(path, rf"^#{{2,3}} {re.escape(title)}$", True)
+            else:
+                yield f"[{path}:{start + 1}] {title}"
+
+
+def locations():
+    yield excerpt("docs/design/ART-DIRECTION.md", "## Обход локации с камерой$", True)
+    yield excerpt("docs/dev/CODEX-CLOUD.md", "### Сравнение ракурсов$", True)
+
+
 def check_queue():
     # Keep baseline IDs even if someone removes a finding and its queue row together.
-    counts = dict(W=63, D=20, P=6, V=9, U=6, A=20)
+    counts = dict(W=69, D=20, P=6, V=9, U=6, A=20)
     expected = {f"{prefix}{n}" if prefix == "A" else f"{prefix}{n:02d}"
                 for prefix, total in counts.items() for n in range(1, total + 1)}
     # Also pick up newly added findings directly from the source reports.
@@ -108,6 +165,13 @@ def check_queue():
     missing = seen ^ {key for key in expected if not key.startswith("D")}
     if missing:
         raise ValueError(f"{PLAN}: проверь очередь и источники {sorted(missing)}")
+    for path, _, title, ids in playtest_index():
+        if not ids or len(ids) != len(set(ids)) or set(ids) - expected:
+            raise ValueError(f"{path}: проверь ID раздела {title} {ids}")
+    guide = "\n".join(locations())
+    for command in ("shot_pairs.py", "shot_gallery.py"):
+        if command not in guide or not (ROOT / "tools/dev" / command).is_file():
+            raise ValueError(f"Проверь методику локаций и {command}")
     for key in sorted(expected):
         list(select(key))
     cases = [part.splitlines()[0] for n in range(52, 58) for part in select(f"W{n}")
@@ -117,11 +181,11 @@ def check_queue():
     return len(expected)
 
 
-def open_tasks():
+def open_tasks(deferred=False):
     """Summarize the live roadmap even when the last handoff omits a task."""
     sections = {"Очередь": [], "При условии": []}
     for keys, state, note, _ in followups():
-        if state not in sections:
+        if state not in sections or (deferred and state != "При условии"):
             continue
         title = re.match(r"\*\*([^*]+)\*\*", note)
         ids = " ".join(keys)
@@ -133,9 +197,21 @@ def open_tasks():
             yield f"[{PLAN} · {state} · {len(tasks)} групп]\n" + "\n".join(tasks)
 
 
-def startup():
+def startup(brief=False):
     yield excerpt("PROGRESS.md", r"^# ", True)
-    yield from open_tasks()
+    yield from open_tasks(deferred=brief)
+    yield ("После перерыва — python3 tools/dev/context.py --brief\n"
+           "Условия возврата — python3 tools/dev/context.py --deferred [ID ...]\n"
+           "Перед правкой карты — python3 tools/dev/context.py --locations")
+    if not brief:
+        yield from owner_context()
+    for keys, state, note, _ in followups():
+        if state == "Очередь":
+            yield f"[{PLAN} · возврат к задачам]\nПовторная проверка из очереди · {' '.join(keys)} — {note}"
+            break
+
+
+def owner_context():
     decisions = excerpt("CLAUDE.md", r"## 9\. ", True)
     for n in range(1, 19):
         if not re.search(rf"^{n}\. ", decisions, re.M):
@@ -149,10 +225,6 @@ def startup():
     yield active
     for key in dict.fromkeys(ids):
         yield from select(key)
-    for keys, state, note, _ in followups():
-        if state == "Очередь":
-            yield f"[{PLAN} · возврат к задачам]\nПовторная проверка из очереди · {' '.join(keys)} — {note}"
-            break
 
 
 def playtest_cases(row):
@@ -203,13 +275,20 @@ def select(key):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("topics", nargs="*", help="W29 W36 D12, P06, V05, U04, A20, windows")
-    parser.add_argument("--queue", action="store_true", help="Show follow-ups, optionally by ID")
-    parser.add_argument("--check", action="store_true", help="Check startup and known IDs")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--queue", action="store_true", help="Show follow-ups, optionally by ID")
+    mode.add_argument("--deferred", action="store_true", help="Only conditional follow-ups, optionally by ID")
+    mode.add_argument("--brief", action="store_true", help="Short handoff after interruption")
+    mode.add_argument("--locations", action="store_true", help="Map review procedure and camera commands")
+    mode.add_argument("--evidence", action="store_true", help="Full matching playtest sections since P5")
+    mode.add_argument("--check", action="store_true", help="Check startup and known IDs")
     args = parser.parse_args()
+    if args.topics and (args.check or args.brief or args.locations):
+        parser.error("--check, --brief и --locations запускаются отдельно")
+    if args.evidence and not args.topics:
+        parser.error("Укажи ID, например --evidence W63")
     try:
         if args.check:
-            if args.topics or args.queue:
-                parser.error("--check запускается отдельно")
             base = "\n\n".join(startup())
             total = check_queue()
             list(select("WINDOWS"))
@@ -217,19 +296,29 @@ def main():
                 raise ValueError("Проверь передачу PROGRESS.md")
             size = len(base) + 1 + len((ROOT / "AGENTS.md").read_text(encoding="utf-8"))
             print(f"OK · {total} ID + Windows · старт с AGENTS.md {size} знаков")
-        elif args.topics or args.queue:
+        elif args.locations:
+            print("\n\n".join(locations()))
+        elif args.topics or args.queue or args.deferred:
             topics = list(dict.fromkeys(topic.upper() for topic in args.topics))
-            parts = [part for key in topics for part in select(key)]
-            notes = list(reminders(set(topics)))
-            if args.queue:
-                print("\n".join(notes) or "Связанных проверок нет")
+            if args.evidence or args.queue or args.deferred:
+                for key in topics:
+                    next(select(key))  # Verify the ID without expanding historical follow-ups.
+            if args.evidence:
+                print("\n\n".join(evidence(set(topics), True)) or "Нет разделов с П5")
+            elif args.queue or args.deferred:
+                print("\n".join(reminders(set(topics), args.deferred)) or "Связанных проверок нет")
             else:
+                parts = [part for key in topics for part in select(key)]
+                refs = list(evidence(set(topics)))
+                if refs:
+                    parts.insert(0, "Проверки с П5, сначала поздние (полный текст через --evidence)\n" + "\n".join(refs))
+                notes = list(reminders(set(topics)))
                 if notes:
                     parts.append(f"[{PLAN} · возврат к задачам]\n" + "\n".join(notes))
                 print("\n\n".join(dict.fromkeys(parts)))
         else:
             check_queue()
-            print("\n\n".join(startup()))
+            print("\n\n".join(startup(args.brief)))
     except (OSError, ValueError) as err:
         parser.error(str(err))
 

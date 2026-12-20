@@ -11,8 +11,38 @@ class HandoffTest(unittest.TestCase):
         changed = transform(original(context.PLAN).copy())
         return patch.object(context, "lines", lambda path: changed if path == context.PLAN else original(path))
 
+    def test_later_evidence_and_grouping(self):
+        refs = list(context.evidence({"W53", "W69"}))
+        self.assertIn("PLAYTEST-2026-12-20.md", refs[0])
+        self.assertEqual(sum("Движение и лифты" in r for r in refs), 1)
+        self.assertTrue(any("PLAYTEST-2026-12-19.md" in r for r in refs))
+        self.assertIn("(31,53)", "\n".join(context.evidence({"W63"}, True)))
+
+    def test_missing_or_corrupt_index(self):
+        target = next(r for r in context.lines(context.PLAN) if r.startswith("| [Движение и лифты]"))
+        for replacement in ("", target.replace("W53", "W998"), target.replace("#движение", "#test"), target+"\n"+target):
+            with self.subTest(row=replacement), self.plan(lambda rows: [replacement if r == target else r for r in rows]):
+                with self.assertRaises(ValueError):
+                    context.check_queue()
+        with self.plan(lambda rows: [r for r in rows if not r.startswith("| W69 ")]):
+            with self.assertRaisesRegex(ValueError, "W69"):
+                context.check_queue()
+
+    def test_resume_without_previous_handoff(self):
+        original = context.lines
+        with patch.object(context, "lines", lambda p: ["# Перерыв"] if p == "PROGRESS.md" else original(p)):
+            brief = "\n".join(context.startup(True))
+            deferred = list(context.reminders(set(), True))
+            self.assertIn("Повторная проверка из очереди", brief)
+            self.assertNotIn(" · Очередь · ", brief)
+            self.assertTrue(all(entry.startswith("При условии · ") for entry in deferred))
+            for keys, state, *_ in context.followups():
+                if state == "При условии":
+                    self.assertIn(" ".join(keys)+" — ", brief)
+            self.assertIn("shot_gallery.py", "\n".join(context.locations()))
+
     def test_inventory(self):
-        self.assertGreaterEqual(context.check_queue(), 124)
+        self.assertGreaterEqual(context.check_queue(), 130)
         for key in ("A1", "A10", "A20", "W19", "W51", "D20", "P06", "V05", "U06"):
             self.assertIn(key, next(context.select(key)))
         self.assertIn("W06–08", "\n".join(context.select("W07")))
@@ -91,6 +121,7 @@ class HandoffTest(unittest.TestCase):
 
         for replacement in ([], ["| W16 | Снято | Нет основания | W31 |"],
                             ["| W16 | Очередь | Проверка | W999 |"],
+                            ["| W16 | При условии | **Пример** |  |"],
                             ["| W16 | Очередь | Проверка | W31 |"] * 2):
             with self.subTest(replacement=replacement), self.plan(lambda r: corrupt(r, replacement)):
                 with self.assertRaises(ValueError):

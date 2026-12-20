@@ -48,6 +48,29 @@ class ChecksTest(unittest.TestCase):
         self.assertIn("node --test tools/inspect/*.test.mjs", lines)
         self.assertIn("без gamedata и vendor", "\n".join(lines))
 
+    def test_handoff(self):
+        lines = list(checks.suggest({"tools/dev/shot_gallery.py", "tools/dev/shot_pairs.py"}))
+        for test in ("test_shot_gallery", "test_shot_pairs"):
+            self.assertEqual(lines.count(f"python3 -B tools/dev/{test}.py"), 1)
+        lines = list(checks.suggest({"tools/dev/start-session.sh", "tools/dev/shot_pairs.py"}))
+        self.assertIn("bash tools/dev/start-session.sh", lines)
+        self.assertIn("python3 -B -m unittest discover -s tools/dev", lines)
+        self.assertNotIn("python3 -B tools/dev/test_shot_pairs.py", lines)
+
+    def test_related_issues_from_changed_classes(self):
+        from context import reminders, select
+        paths = {"mod/src/main/java/dev/bs2mc/story/" + name + ".java"
+                 for name in ("StoryRunner", "PartyDeath", "StoryBattle", "DoorFrame", "EnemyRoster",
+                              "Skills", "SkillGesture")}
+        lines = [s for s in checks.suggest(paths) if "context.py --queue " in s]
+        self.assertEqual(len(lines), 1)
+        ids = lines[0].split()[3:]
+        self.assertEqual(len(ids), len(set(ids)))
+        for key in ids:
+            self.assertTrue(next(select(key)))
+        self.assertTrue({"W53", "W61", "W64", "W55"}.issubset(ids))
+        self.assertTrue(any("W66" in row for row in reminders(set(ids))))
+
     def test_docs_and_tools(self):
         lines = "\n".join(checks.suggest({"README.md", "tools/dev/check-opening.sh", "new file"}))
         self.assertIn("context.py --check", lines)

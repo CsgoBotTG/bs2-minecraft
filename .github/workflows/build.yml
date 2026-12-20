@@ -21,6 +21,7 @@ jobs:
           sparse-checkout: |
             mod
             .github
+            docs
             tools/dev
             tools/inspect
             tools/lib
@@ -33,7 +34,10 @@ jobs:
       - name: Check developer tools without game files
         working-directory: .
         run: |
-          node --test tools/inspect/coverage.test.mjs
+          bash -n tools/dev/start-session.sh
+          python3 tools/dev/context.py --check
+          python3 -B -m unittest discover -s tools/dev
+          node --test tools/inspect/coverage.test.mjs tools/inspect/transfer.test.mjs
           tools/dev/check-shot.sh
 
       - name: Setup JDK 25

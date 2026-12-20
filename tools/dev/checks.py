@@ -71,8 +71,13 @@ def suggest(paths):
             commands.update(["python3 tools/dev/context.py --check", "python3 -B tools/dev/test_context.py"])
         elif p in {"tools/dev/checks.py", "tools/dev/test_checks.py"}:
             commands.add("python3 -B tools/dev/test_checks.py")
-        elif p in {"tools/dev/shot_pairs.py", "tools/dev/test_shot_pairs.py"}:
-            commands.add("python3 -B tools/dev/test_shot_pairs.py")
+        elif p in {"tools/dev/shot_pairs.py", "tools/dev/test_shot_pairs.py",
+                   "tools/dev/shot_gallery.py", "tools/dev/test_shot_gallery.py"}:
+            commands.update(["python3 -B tools/dev/test_shot_pairs.py", "python3 -B tools/dev/test_shot_gallery.py",
+                             "python3 tools/dev/context.py --locations"])
+        elif p in {"tools/dev/start-session.sh", ".github/workflows/build.yml"}:
+            commands.update(["bash tools/dev/start-session.sh", "python3 -B -m unittest discover -s tools/dev",
+                             "Проверить выборочную копию без gamedata и vendor по docs/dev/CODEX-CLOUD.md."])
         elif p in {"tools/dev/check-shot.sh", "tools/dev/check-opening.sh", "tools/dev/check-park.sh", "tools/dev/check-ward.sh", "tools/dev/check-world.sh", "tools/dev/shot.sh", "tools/dev/shot_check.py"}:
             commands.add("bash tools/dev/check-shot.sh")
         elif p in {"tools/dev/Pair.java", "tools/dev/pair.py"}:
@@ -99,6 +104,25 @@ def suggest(paths):
     classes = {Path(p).stem for p in java}
     if classes & {"DevShot", "DevShotDuel", "DevShotClient", "Bs2Commands", "Catalog"} or "mod/build.gradle" in paths:
         commands.add("bash tools/dev/check-shot.sh")
+    # Hints only. The roadmap owns all conditions and statuses.
+    topics = set()
+    for names, ids in (
+        ({"StoryRunner", "Interpreter", "LiftRide"}, {"W53", "W63", "W69", "D07"}),
+        ({"PartyDeath", "StoryBattle", "BattleCheckpoint"}, {"W61", "W64", "W27"}),
+        ({"EnemyRoster", "PatrolGroup", "EnemyCombatGoal"}, {"W54", "W43"}),
+        ({"DoorFrame", "EscapeDoor", "MapEventRenderer"}, {"W55", "D11"}),
+        ({"EnemyAfflictions", "Skills", "AnimRenderer"}, {"W61", "W62", "W67"}),
+        ({"Bs2EnemyRenderer", "SkillGesture"}, {"W43", "W62", "W68"}),
+    ):
+        if classes & names:
+            topics.update(ids)
+    if "tools/voxelize-map.mjs" in paths:
+        topics.update({"W55", "W59", "W60"})
+        commands.add("python3 tools/dev/context.py --locations")
+    if topics:
+        commands.add("python3 tools/dev/context.py --queue " + " ".join(sorted(topics)))
+    if "python3 -B -m unittest discover -s tools/dev" in commands:
+        commands = {c for c in commands if not c.startswith("python3 -B tools/dev/test_")}
     yield from sorted(commands)
     if java:
         yield from junit(java)
