@@ -82,6 +82,9 @@ reject_before_launch tools/dev/shot.sh new '-PshotPlay=cmd bs2 enter 53'
 reject_before_launch tools/dev/shot.sh new '-PshotCmd=bs2 enter 51 18 1000'
 reject_before_launch tools/dev/shot.sh new '-PshotCmd=bs2 tune'
 grep -Fq 'use bs2 dev tune' result
+reject_before_launch tools/dev/shot.sh new '-PshotPlay=cmd bs2 dev skill learn 35'
+grep -Fq 'use bs2 skill' result
+python3 tools/dev/shot_check.py new '-PshotPlay=cmd bs2 skill learn 35;cmd bs2 skill 35;stop'
 python3 tools/dev/shot_check.py new '-PshotCmd=bs2 dev tune;bs2 enter 51 18 29'
 reject_before_launch tools/dev/shot.sh -1 -PshotSideTck=500
 grep -Fq 'unknown Gradle property' result

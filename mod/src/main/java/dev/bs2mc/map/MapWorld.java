@@ -3,6 +3,7 @@ package dev.bs2mc.map;
 import dev.bs2mc.Bs2Mc;
 import dev.bs2mc.diagnostics.PerformanceLog;
 import dev.bs2mc.net.ScreenPayload;
+import dev.bs2mc.story.RegionJump;
 import dev.bs2mc.story.StoryData;
 import dev.bs2mc.story.StoryRunner;
 import dev.bs2mc.story.StoryState;
@@ -451,7 +452,7 @@ public final class MapWorld {
                     m.mapId(), x, y, crossed, hit, moved, pit, fighting);
         if (hit || moved) {
             // A closed door has already put us on its approach side. A transfer may even have changed maps.
-            if (!moved && (crossed || m.mapId() == 56 && StoryData.region(56, x, y) == 9)) {
+            if (!moved && (crossed || RegionJump.at(m, x, y) != null)) {
                 var safe = SAFE.get(id);
                 if (pit && safe != null && CellPath.local(m, safe, at)) {
                     at = new Vec3(at.x, safe.y, at.z);

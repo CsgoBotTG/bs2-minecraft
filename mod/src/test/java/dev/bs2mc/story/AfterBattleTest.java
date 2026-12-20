@@ -24,7 +24,8 @@ class AfterBattleTest implements Interpreter.Host {
         if (fights > 0) messages++;
     }
     public void transfer(int map, int x, int y, int direction) {
-        assertEquals(101, map);
+        if (result == 2) assertEquals(101, map);
+        else assertEquals(List.of(155, 31, 3, 0), List.of(map, x, y, direction));
         transfers++;
     }
     public Interpreter.Battle battle(int troop, boolean escape, boolean lose, boolean boss, int map, int id) {
@@ -113,6 +114,80 @@ class AfterBattleTest implements Interpreter.Host {
         assertEquals(0, transfers);
         assertEquals(1, state.count('i', 273));
         assertTrue(state.finishBattle(0).isEmpty());
+    }
+
+    @Test void jackDeathFinishesAfterTheTransferAndUnlocksTheRematch() {
+        run(153, 20, 0, 2);
+        assertTrue(state.sw(385));
+        assertTrue(state.sw(386));
+        assertFalse(state.sw(7) || state.sw(90));
+        var jack = StoryData.event(153, 20);
+        assertSame(jack.pages().get(1), state.page(153, jack));
+    }
+
+    @Test void onlyTheOriginalOxwardEncountersKeepTheirVictory() {
+        for (int[] source : new int[][] {{153, 20, 183, 2}, {154, 5, 184, 1}, {149, 9, 185, 1}}) {
+            int map = source[0], id = source[1], troop = source[2];
+            var root = new Interpreter(this, map, id, List.of());
+            for (var unrelated : List.of(root.checkpoint(map, source[3], troop),
+                    root.checkpoint(map, 0, troop + 1),
+                    new Interpreter(this, map, id + 1, List.of()).checkpoint(map, 0, troop),
+                    new Interpreter(this, map + 1, id, List.of()).checkpoint(map + 1, 0, troop))) {
+                state.setBattle(unrelated);
+                state.finishBattle(0);
+                assertFalse(state.pendingEncounter());
+            }
+        }
+    }
+
+    @Test void librarianVictoryReachesTheBookcaseOnceEvenAfterItsPageChanges() {
+        run(154, 5, 0, 0);
+        assertEquals(1, transfers);
+        assertTrue(state.sw(391) && state.sw(7));
+        assertFalse(state.sw(392));
+        assertEquals(3, state.page(155, StoryData.event(155, 66)).trigger());
+        assertNull(state.page(155, StoryData.event(155, 67)));
+        assertEquals(0, state.var(11));
+    }
+
+    @Test void deanVictoryRemovesTheSpiritAndAwardsOnlyTheSummonedBranch() {
+        for (boolean summoned : List.of(false, true)) {
+            var encounter = new AfterBattleTest();
+            encounter.state.setSw(93, summoned);
+            encounter.state.companion(57, summoned);
+            encounter.run(149, 9, 0, 0);
+            var story = encounter.state;
+            assertTrue(story.sw(91));
+            assertFalse(story.sw(7) || story.hasCompanion(57));
+            assertEquals(summoned ? 1 : 0, story.count('i', 207));
+            assertEquals(1, story.var(11));
+            assertEquals(0, encounter.transfers);
+        }
+    }
+
+    @Test void deanDefeatClearsSummonWithoutItsReward() {
+        state.setSw(93, true);
+        run(149, 9, 0, 2);
+        assertFalse(state.sw(7) || state.sw(91) || state.sw(93));
+        assertEquals(0, state.count('i', 207));
+    }
+
+    @Test void jackVictoryStillAdvancesProgressAfterSavingOnTheVictoryMessage() {
+        for (int page : List.of(0, 1)) {
+            var encounter = new AfterBattleTest();
+            var story = encounter.state;
+            story.setVar(11, 3);
+            story.setVar(38, page == 0 ? 100 : 30);
+            story.setSw(385, page == 1);
+            story.setSw(386, page == 1);
+            encounter.run(153, 20, page, 0);
+            story = encounter.state;
+            assertEquals(4, story.var(11));
+            assertTrue(story.sw(90));
+            assertFalse(story.sw(7));
+            var jack = StoryData.event(153, 20);
+            assertSame(jack.pages().get(2), story.page(153, jack));
+        }
     }
 
     @Test void escapedAndLostBattlesDiscardPendingDrops() {

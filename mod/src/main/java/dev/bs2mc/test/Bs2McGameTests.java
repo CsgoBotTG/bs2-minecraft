@@ -14,6 +14,7 @@ import java.util.List;
 import dev.bs2mc.data.Bs2Game;
 import dev.bs2mc.entity.Bs2Enemy;
 import dev.bs2mc.entity.EnemyRoster;
+import dev.bs2mc.entity.MapEventEntity;
 import dev.bs2mc.map.MapLayout;
 import dev.bs2mc.map.PartyPosition;
 import dev.bs2mc.net.StoryInputPayload;
@@ -109,6 +110,8 @@ public final class Bs2McGameTests {
                     survivalPlayerInLevel(h, new Vec3(1, 1, 1))));
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> FOOTING =
             FUNCTIONS.register("battle_footing", () -> dev.bs2mc.story.BattleFootingTest::run);
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> REVIVE =
+            FUNCTIONS.register("troop_revive", () -> dev.bs2mc.story.TroopReviveGameTest::run);
 
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> PURSUIT =
             FUNCTIONS.register("patrol_pursuit", () -> helper -> patrolPursuit(helper, false));
@@ -121,6 +124,8 @@ public final class Bs2McGameTests {
 
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> PATROL_RETALIATION =
             FUNCTIONS.register("patrol_retaliation", () -> PatrolCombatGameTest::retaliation);
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> PATROL_PARTY_COVER =
+            FUNCTIONS.register("patrol_party_cover", () -> PatrolCombatGameTest::partyCover);
 
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> PATROL_GROUP =
             FUNCTIONS.register("patrol_group", () -> PatrolCombatGameTest::group);
@@ -150,6 +155,8 @@ public final class Bs2McGameTests {
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> BOSS_PHASE =
             FUNCTIONS.register("frederick_roars_at_half", () -> Bs2McGameTests::frederickRoarsAtHalf);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> ART_ANIMATION =
+            FUNCTIONS.register("weapon_art_animation", () -> Bs2McGameTests::weaponArtAnimation);
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> OPENING_STRIKE =
             FUNCTIONS.register("patrol_opening_strike", () -> Bs2McGameTests::patrolOpeningStrike);
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> BREAK =
@@ -188,6 +195,8 @@ public final class Bs2McGameTests {
 
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> SPELL_GROUP =
             FUNCTIONS.register("spell_group", () -> Bs2McGameTests::spellGroup);
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> POISON =
+            FUNCTIONS.register("spell_poison", () -> Bs2McGameTests::spellPoison);
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> DRAIN =
             FUNCTIONS.register("spell_drain", () -> Bs2McGameTests::spellDrain);
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> PARTY_HEAL =
@@ -270,6 +279,8 @@ public final class Bs2McGameTests {
                 new TestData<>(event.registerEnvironment(id("alone_patrol_cover")), Identifier.withDefaultNamespace("empty"), 130, 0, true)));
         event.registerTest(id("patrol_retaliation"), new FunctionGameTestInstance(PATROL_RETALIATION.getKey(),
                 new TestData<>(event.registerEnvironment(id("alone_patrol_retaliation")), Identifier.withDefaultNamespace("empty"), 180, 0, true)));
+        event.registerTest(id("patrol_party_cover"), new FunctionGameTestInstance(PATROL_PARTY_COVER.getKey(),
+                new TestData<>(event.registerEnvironment(id("alone_patrol_party_cover")), Identifier.withDefaultNamespace("empty"), 275, 0, true)));
         event.registerTest(id("patrol_group"), new FunctionGameTestInstance(PATROL_GROUP.getKey(),
                 new TestData<>(event.registerEnvironment(id("alone_patrol_group")), Identifier.withDefaultNamespace("empty"), 110, 0, true)));
         event.registerTest(id("patrol_circle"), new FunctionGameTestInstance(PATROL_CIRCLE.getKey(),
@@ -291,6 +302,9 @@ public final class Bs2McGameTests {
         event.registerTest(id("execution_spares_the_healthy"), new FunctionGameTestInstance(EXECUTION.getKey(),
                 new TestData<>(aloneExecution, Identifier.withDefaultNamespace("empty"), 100, 0, true)));
         if (Bs2Game.files() != null) {
+            if (net.neoforged.neoforge.server.loading.ServerModLoader.isGameTestServer())
+                event.registerTest(id("weapon_art_animation"), new FunctionGameTestInstance(ART_ANIMATION.getKey(),
+                        new TestData<>(event.registerEnvironment(id("alone_weapon_art")), Identifier.withDefaultNamespace("empty"), 40, 0, true)));
             event.registerTest(id("dinah"), new FunctionGameTestInstance(DINAH.getKey(),
                     new TestData<>(event.registerEnvironment(id("alone_dinah")), Identifier.withDefaultNamespace("empty"), 315, 0, true)));
             event.registerTest(id("dinah_transform"), new FunctionGameTestInstance(DINAH_TRANSFORM.getKey(),
@@ -298,8 +312,14 @@ public final class Bs2McGameTests {
             event.registerTest(id("library_boss"), new FunctionGameTestInstance(LIBRARY_BOSS.getKey(),
                     new TestData<>(event.registerEnvironment(id("alone_library_boss")), Identifier.withDefaultNamespace("empty"), 130, 0, true)));
             if (net.neoforged.neoforge.server.loading.ServerModLoader.isGameTestServer())
+                event.registerTest(id("troop_revive"), new FunctionGameTestInstance(REVIVE.getKey(),
+                        new TestData<>(event.registerEnvironment(id("alone_troop_revive")), Identifier.withDefaultNamespace("empty"), 40, 0, true)));
+            if (net.neoforged.neoforge.server.loading.ServerModLoader.isGameTestServer())
                 event.registerTest(id("spell_group"), new FunctionGameTestInstance(SPELL_GROUP.getKey(),
                         new TestData<>(event.registerEnvironment(id("alone_spell_group")), Identifier.withDefaultNamespace("empty"), 40, 0, true)));
+            if (net.neoforged.neoforge.server.loading.ServerModLoader.isGameTestServer())
+                event.registerTest(id("spell_poison"), new FunctionGameTestInstance(POISON.getKey(),
+                        new TestData<>(event.registerEnvironment(id("alone_poison")), Identifier.withDefaultNamespace("empty"), 64, 0, true)));
             if (net.neoforged.neoforge.server.loading.ServerModLoader.isGameTestServer())
                 event.registerTest(id("spell_drain"), new FunctionGameTestInstance(DRAIN.getKey(),
                         new TestData<>(event.registerEnvironment(id("alone_drain")), Identifier.withDefaultNamespace("empty"), 40, 0, true)));
@@ -730,6 +750,7 @@ public final class Bs2McGameTests {
         PlayerCombat.recordSwing(p, level.getGameTime(), 1.0F);
         boss.hurtServer(level, level.damageSources().playerAttack(p), 1.0F);
         helper.assertTrue(boss.bossPhase() == 1, "half HP crossed: phase 2, got " + boss.bossPhase());
+        helper.assertFalse(boss.acceptsSpell(), "a roar must block targeting before MP payment");
         float hp = boss.getHealth();
         boss.forgetHits();
         helper.assertFalse(boss.hurtServer(level, level.damageSources().playerAttack(p), 1.0F) && boss.getHealth() < hp, "unhurt while it roars");
@@ -987,6 +1008,48 @@ public final class Bs2McGameTests {
     }
 
 
+    private static List<dev.bs2mc.entity.AnimEntity> effectsOn(net.minecraft.world.entity.Entity target, int animation) {
+        return target.level().getEntitiesOfClass(dev.bs2mc.entity.AnimEntity.class, target.getBoundingBox().inflate(3),
+                effect -> effect.targetId() == target.getId() && effect.animation() == animation);
+    }
+
+    private static void weaponArtAnimation(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var player = survivalPlayerInLevel(helper, new Vec3(0.5, 1, 1.5));
+        try {
+            var enemy = helper.spawnWithNoFreeWill(Bs2Mc.ENEMY.get(), new Vec3(0.5, 1, 0.5));
+            tough(enemy);
+            Hero.learn(player, 117, true);
+            Hero.addParam(player, 1, 100);
+            Hero.addMp(player, 100);
+            player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Bs2Mc.KNIGHT_SWORD.get()));
+            int mp = Hero.mp(player);
+            helper.assertTrue(Skills.use(player, 117) && effectsOn(enemy, 233).isEmpty(), "art before impact");
+            var source = level.damageSources().playerAttack(player);
+            helper.assertTrue(enemy.hurtServer(level, source, 1) && !enemy.hurtServer(level, source, 1), "one hit");
+            enemy.forgetHits();
+            helper.assertTrue(enemy.hurtServer(level, source, 1), "plain follow-up");
+            var arts = effectsOn(enemy, 233);
+            helper.assertTrue(arts.size() == 1 && arts.getFirst().life == 8 && arts.getFirst().rate() == 2
+                    && Hero.mp(player) == mp - 10, "one blade animation and cost");
+            double hp = enemy.hp();
+            helper.assertTrue(dev.bs2mc.story.StoryRunner.animateSkill(enemy, 218, false), "backstab effect");
+            var stabs = effectsOn(enemy, 218);
+            helper.assertTrue(stabs.size() == 1 && stabs.getFirst().rate() == 4 && stabs.getFirst().life == 9
+                    && hp == enemy.hp(), "337 must leave damage to 331");
+            enemy.discard();
+            // The test chunk may start ticking entities after the GameTest clock.
+            helper.succeedWhen(() -> {
+                helper.assertTrue(arts.getFirst().isRemoved() && stabs.getFirst().isRemoved(),
+                        "effect outlived target, ages " + arts.getFirst().tickCount + "/" + stabs.getFirst().tickCount);
+                helper.assertTrue(arts.getFirst().tickCount == 1 && stabs.getFirst().tickCount == 1,
+                        "must discard on first effect tick, not wait for animation timeout");
+            });
+        } finally {
+            level.getServer().getPlayerList().remove(player);
+        }
+    }
+
     private static void patrolOpeningStrike(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         Player player = helper.makeMockPlayer(GameType.SURVIVAL);
@@ -1036,6 +1099,7 @@ public final class Bs2McGameTests {
         var corner = helper.absoluteVec(new Vec3(dx + 12.5, 8, dz + 12.5));
         // Use height for the two distance boundaries so both actors stay in this chunk.
         var near = helper.absoluteVec(new Vec3(dx + 1.5, 8, dz + 9.5));
+        var turn = new StringBuilder();
         helper.onEachTick(() -> {
             player.setDeltaMovement(Vec3.ZERO);
             boolean done = false;
@@ -1046,6 +1110,13 @@ public final class Bs2McGameTests {
                     done = patrolSearch(helper, player, enemy, start);
                     if (done) helper.succeed();
                     return;
+                }
+                if (enemy.tickCount >= 40 && enemy.tickCount <= 90 && enemy.tickCount % 10 == 0) {
+                    var path = enemy.getNavigation().getPath();
+                    turn.append(" t").append(enemy.tickCount).append(" at ").append(enemy.position().subtract(start))
+                            .append(" toward ").append(path == null || path.isDone() ? "none" : path.getNextEntityPos(enemy).subtract(start))
+                            .append(" blocked=").append(enemy.horizontalCollision).append(" speed=").append(enemy.getSpeed())
+                            .append(" target=").append(enemy.getTarget() == player);
                 }
                 switch (enemy.tickCount) {
                     case 5 -> helper.assertTrue(enemy.getTarget() == player, "missed a visible player");
@@ -1065,7 +1136,7 @@ public final class Bs2McGameTests {
                             "still pursuing the previous position");
                     case 90 -> {
                         helper.assertTrue(enemy.getTarget() == player && enemy.hasLineOfSight(player)
-                                && enemy.getZ() > start.z + 2, "did not round the corner: " + enemy.position().subtract(start));
+                                && enemy.getZ() > start.z + 2, "did not round the corner:" + turn);
                         for (int x = 11; x <= 13; x++) for (int z = 11; z <= 13; z++) if (x != 12 || z != 12)
                             for (int y = 8; y <= 10; y++) stone.accept(new BlockPos(x, y, z));
                     }
@@ -1543,6 +1614,98 @@ public final class Bs2McGameTests {
         helper.succeed();
     }
 
+    private static void spellPoison(GameTestHelper helper) {
+        // Keep the entire radius away from neighbouring templates and the other spell tests.
+        Vec3 origin = new Vec3(0.5, Skills.RANGE * 3 + 16, 0.5);
+        var caster = survivalPlayerInLevel(helper, origin);
+        var door = helper.spawn(Bs2Mc.MAP_EVENT.get(), origin.add(0, 0, 3));
+        var foes = new java.util.ArrayList<Bs2Enemy>();
+        try {
+            Hero.learn(caster, 35, true);
+            Hero.addMp(caster, 20);
+            int mp = Hero.mp(caster);
+            caster.setYRot(0);
+            caster.setXRot(0);
+            var front = helper.spawnWithNoFreeWill(Bs2Mc.ENEMY.get(), origin.add(0, 0, 6));
+            foes.add(front);
+            front.setEnemy(13, true);
+            door.place(MapEventEntity.PLANE, 1);
+            door.show("!_doors", 3, 2, 1, true);
+            helper.assertTrue(!Skills.use(caster, 35) && Hero.mp(caster) == mp && front.getTarget() == null,
+                    "closed event door must cancel the cast before cost and aggro");
+            door.show("!_doors", 3, 2, 1, false);
+            for (int id : new int[]{42, 272, 212, 13}) {
+                var enemy = helper.spawnWithNoFreeWill(Bs2Mc.ENEMY.get(), origin.add(foes.size() * 3, 0, 6));
+                enemy.setEnemy(id, true);
+                foes.add(enemy);
+            }
+            foes.get(4).eventState(25, true);
+            // LegacyRandomSource seed 6144 rolls 0.281, between 0.5 and 0.5 × 0.3.
+            for (var enemy : foes) enemy.getRandom().setSeed(6144L);
+            helper.assertTrue(Skills.use(caster, 35) && Hero.mp(caster) == mp - 4, "one group poison cost");
+            for (var enemy : foes) {
+                helper.assertTrue(enemy.getTarget() == caster, "visible enemy missed: " + enemy.enemyId());
+                helper.assertTrue(enemy.statesNow().contains(2) == (enemy == front), "wrong state rate on " + enemy.enemyId());
+            }
+            // Seed 4096 rolls 0.098. Resistance allows this hit, immunity still prevents it.
+            for (var enemy : foes) enemy.getRandom().setSeed(4096L);
+            helper.assertTrue(Skills.use(caster, 35) && Hero.mp(caster) == mp - 8
+                    && foes.get(3).statesNow().contains(2) && !foes.get(1).statesNow().contains(2)
+                    && !foes.get(2).statesNow().contains(2) && !foes.get(4).statesNow().contains(2), "partial resistance");
+            var level = helper.getLevel();
+            front.addGameMp(-50);
+            var out = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, level.registryAccess());
+            front.saveWithoutId(out);
+            var copy = Bs2Mc.ENEMY.get().create(level, EntitySpawnReason.LOAD);
+            var tag = out.buildResult();
+            copy.load(TagValueInput.create(ProblemReporter.DISCARDING, level.registryAccess(), tag));
+            helper.assertTrue(copy.mp() == 0 && copy.statesNow().contains(2) && copy.spellStates().equals(front.spellStates()),
+                    "loading reset MP or the poison timer");
+            tag.remove("EnemyMp");
+            tag.remove("EnemyEffects");
+            var legacy = Bs2Mc.ENEMY.get().create(level, EntitySpawnReason.LOAD);
+            legacy.load(TagValueInput.create(ProblemReporter.DISCARDING, level.registryAccess(), tag));
+            helper.assertTrue(legacy.mp() == 50 && legacy.statesNow().isEmpty(), "legacy save defaults");
+            // T174 p1 transforms before recovery. The two commands have distinct effects.
+            legacy.setEnemy(185, true);
+            legacy.restoreMagic(7, front.spellStates());
+            legacy.setHealth(legacy.getMaxHealth() / 2);
+            int remaining = Math.min(legacy.mp(), Bs2Game.enemy(184).mmp());
+            legacy.transform(184);
+            helper.assertTrue(legacy.enemyId() == 184 && legacy.mp() == remaining
+                    && legacy.spellStates().equals(front.spellStates())
+                    && Math.abs(legacy.getHealth() / legacy.getMaxHealth() - 0.5f) < 0.001f,
+                    "336 reset health, MP or the poison timer before recovery");
+            legacy.transform(-1);
+            helper.assertTrue(legacy.enemyId() == 184 && legacy.mp() == remaining
+                    && legacy.spellStates().equals(front.spellStates()), "unknown form corrupted the active enemy");
+            legacy.recoverAll();
+            helper.assertTrue(legacy.mp() == Bs2Game.enemy(184).mmp() && legacy.statesNow().isEmpty()
+                    && legacy.getHealth() == legacy.getMaxHealth(), "334 must recover the new form");
+            front.recoverAll();
+            helper.assertTrue(front.mp() == 50 && front.statesNow().isEmpty(), "334 must restore MP and remove poison");
+            copy.setUUID(UUID.randomUUID());
+            copy.setNoGravity(true);
+            copy.setNoAi(true);
+            helper.assertTrue(level.addFreshEntity(copy), "could not spawn the loaded target");
+            helper.runAfterDelay(42, () -> {
+                try {
+                    helper.assertTrue(Math.round(copy.hp()) == 343 && copy.mp() == 0,
+                            "first poison pulse after load: " + copy.hp() + " HP, " + copy.mp() + " MP");
+                    copy.eventState(2, false);
+                    helper.assertFalse(copy.statesNow().contains(2), "333 must remove spell poison");
+                    helper.succeed();
+                } finally {
+                    copy.discard();
+                }
+            });
+        } finally {
+            door.discard();
+            for (var enemy : foes) enemy.discard();
+            helper.getLevel().getServer().getPlayerList().remove(caster);
+        }
+    }
+
     private static void spellDrain(GameTestHelper helper) {
         // This one-tick test needs an empty spell radius after the kill. The tiny
         // empty structures are closer together than RANGE, even across batches.
@@ -1599,9 +1762,20 @@ public final class Bs2McGameTests {
                     && Hero.mp(caster) == mp - 24 && Hero.mp(ally) == guestMp, "two wounds, one cost");
             caster.setHealth(caster.getMaxHealth());
             ally.setHealth(2);
+            var door = helper.spawn(Bs2Mc.MAP_EVENT.get(), new Vec3(0.5, 1, 2));
+            try {
+                door.place(MapEventEntity.PLANE, 1);
+                door.show("!_doors", 3, 2, 1, true);
+                helper.assertTrue(!Skills.use(caster, 15) && ally.getHealth() == 2 && Hero.mp(caster) == mp - 24,
+                        "closed door hides the only wounded ally");
+            } finally {
+                door.discard();
+            }
             helper.assertTrue(Skills.use(caster, 15) && ally.getHealth() > 2 && Hero.mp(caster) == mp - 36, "healthy caster");
             ally.setHealth(ally.getMaxHealth());
             helper.assertTrue(!Skills.use(caster, 15) && Hero.mp(caster) == mp - 36, "healthy party");
+            helper.assertTrue(effectsOn(caster, 37).size() == 2 && effectsOn(ally, 37).size() == 2,
+                    "one heal animation for each wound, none on a healthy player");
 
             caster.setYRot(0);
             caster.setXRot(0);

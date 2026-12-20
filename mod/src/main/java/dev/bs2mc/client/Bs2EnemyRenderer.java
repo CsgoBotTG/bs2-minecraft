@@ -54,7 +54,7 @@ public class Bs2EnemyRenderer extends EntityRenderer<Bs2Enemy, Bs2EnemyRenderSta
         state.popups.clear();
         for (Bs2Enemy.DamagePopup p : enemy.popups()) {
             float age = (enemy.tickCount - p.tick() + partialTicks) / Bs2Enemy.POPUP_TICKS;
-            if (age < 1F) state.popups.add(new Bs2EnemyRenderState.Popup(Integer.toString(p.amount()), age, p.big() ? 0xFFB030 : 0xFFE0A0));
+            if (age < 1F) state.popups.add(new Bs2EnemyRenderState.Popup(Integer.toString(p.amount()), age, p.big() ? 0xFFB030 : 0xFFE0A0, p.left()));
         }
         state.showBar = enemy.isAlive() && showBar(state);
         Telegraph.read(enemy.isAlive() ? enemy.telegraph() : dev.bs2mc.combat.TelegraphData.NONE, enemy.level().getGameTime(), partialTicks, state.telegraph);
@@ -200,21 +200,21 @@ public class Bs2EnemyRenderer extends EntityRenderer<Bs2Enemy, Bs2EnemyRenderSta
     /** Damage numbers: they rise beside the shoulders and fade (VR: popup), in the game's units. */
     private static void submitPopups(Bs2EnemyRenderState state, PoseStack poseStack, SubmitNodeCollector collector, CameraRenderState camera) {
         var font = net.minecraft.client.Minecraft.getInstance().font;
-        int i = 0;
+        // The original animation editor allows 16 cells per frame. Keep numbers above all of them.
+        var textLayer = collector.order(17);
         for (Bs2EnemyRenderState.Popup p : state.popups) {
             poseStack.pushPose();
             float rise = 1.0F - (1.0F - p.age()) * (1.0F - p.age());          // fast, then slowing
             poseStack.translate(0, state.height * 0.65F + rise * Math.min(0.72F, state.height * 0.28F), 0);
             poseStack.mulPose(camera.orientation);
-            poseStack.translate((i % 2 == 0 ? 1 : -1) * Math.clamp(state.width * 0.4F, 0.48F, 1F), 0, 0);
+            poseStack.translate((p.left() ? -1 : 1) * Math.clamp(state.width * 0.4F, 0.48F, 1F), 0, 0.12F);
             float scale = 0.035F * (p.age() < 0.15F ? 1.0F + (0.15F - p.age()) * 3F : 1.0F);
             poseStack.scale(scale, -scale, scale);
             var text = net.minecraft.network.chat.Component.literal(p.text()).getVisualOrderText();
             int alpha = Math.round(255 * Math.min(1.0F, (1.0F - p.age()) * 3F));
-            if (alpha > 8) collector.submitText(poseStack, -font.width(text) / 2.0F, 0.0F, text, true,
+            if (alpha > 8) textLayer.submitText(poseStack, -font.width(text) / 2.0F, 0.0F, text, true,
                     net.minecraft.client.gui.Font.DisplayMode.NORMAL, 0xF000F0, alpha << 24 | p.color(), 0, 0);
             poseStack.popPose();
-            i++;
         }
     }
 

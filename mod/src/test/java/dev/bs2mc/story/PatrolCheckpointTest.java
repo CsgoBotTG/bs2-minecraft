@@ -2,6 +2,7 @@ package dev.bs2mc.story;
 
 import java.util.List;
 import java.util.Map;
+import dev.bs2mc.entity.EnemyAfflictions;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
 import org.junit.jupiter.api.Test;
@@ -70,6 +71,26 @@ class PatrolCheckpointTest {
         state = load(save(state));
         assertEquals(primary, state.battle());
         assertTrue(state.additionalBattles().isEmpty());
+    }
+
+    @Test void magicTracksMemberAndEncounterAcrossReinforcementsAndLosses() {
+        var state = new StoryState();
+        var primary = patrol(14, 1);
+        var second = patrol(13, 1);
+        state.setBattle(primary);
+        assertTrue(state.putAdditional(second));
+        var poison = new EnemyAfflictions.Saved(140, List.of(new EnemyAfflictions.Effect(2, 9, 1300)));
+        var first = new BattleCheckpoint.Magic(0, 1, 7, poison);
+        var other = new BattleCheckpoint.Magic(1, 1, 0, EnemyAfflictions.Saved.EMPTY);
+        assertTrue(state.updateBattle(second.withMagic(first).revealed(1).withMagic(other)));
+        state = load(save(state));
+        assertEquals(primary, state.battle());
+        var saved = state.battleFor(51, 13);
+        assertEquals(List.of(first, other), saved.magic());
+        var killed = saved.defeated(1, 1);
+        assertSame(killed, killed.withMagic(other));
+        assertTrue(state.updateBattle(killed));
+        assertEquals(List.of(first), load(save(state)).battleFor(51, 13).magic());
     }
 
     @Test void oldSingleBattleAndOutcomeNeedNoExtraFields() {

@@ -24,7 +24,7 @@ import java.util.Map;
  * (that come out later in the game's battle events) stay out for now. It is won when they are all down, lost when
  * the whole party is, escaped (where allowed) when the party has left the battlefield and shaken off the troop.
  */
-final class StoryBattle implements Interpreter.Battle {
+final class StoryBattle implements Interpreter.Battle, Interpreter.Troop {
     /** Blocks from the place of the battle the party must be, all of it, to have escaped. */
     static final double ESCAPE = 28.0;
     private final Escape escape = new Escape();
@@ -212,8 +212,10 @@ final class StoryBattle implements Interpreter.Battle {
         members.sort(Comparator.comparingInt(index -> troop.members().get(index).x()));
         for (int k = 0; k < members.size(); k++) {
             int index = members.get(k);
-            Bs2Enemy enemy = b.spawn(index, (k - (members.size() - 1) / 2.0) * 2.2);
-            if (enemy == null && (saved == null || !saved.defeated().contains(index))) {
+            if (saved != null && saved.defeated().contains(index)) continue;
+            Bs2Enemy enemy = b.spawn(index, (k - (members.size() - 1) / 2.0) * 2.2,
+                    troop.members().get(index).enemyId(), false);
+            if (enemy == null) {
                 b.end();
                 if (bossFight == b) bossFight = null;
                 return null; // a failed spawn cannot count as a kill
@@ -238,17 +240,15 @@ final class StoryBattle implements Interpreter.Battle {
     }
 
     /** Member {@code index} comes out {@code lateral} blocks to the side of the anchor (to the player's left: minus). */
-    private Bs2Enemy spawn(int index, double lateral) {
+    private Bs2Enemy spawn(int index, double lateral, int form, boolean revive) {
         var checkpoint = savedEncounter();
-        if (checkpoint != null && checkpoint.defeated().contains(index)) return null;
         StoryData.Member m = troop.members().get(index);
         Bs2Enemy e = Bs2Mc.ENEMY.get().create(level, EntitySpawnReason.EVENT);
         if (e == null) return null;
         Vec3 side = new Vec3(-ahead.z, 0, ahead.x);       // to the player's right... as seen by them: left to right
-        e.setEnemy(m.enemyId(), true);
+        e.setEnemy(form, true);
         e.setBoss(boss);
-        e.setPatrol(patrol);
-        e.matchFieldHeight(dev.bs2mc.entity.SpriteScale.battleHeight(m.enemyId(), fieldHeight));
+        e.matchFieldHeight(dev.bs2mc.entity.SpriteScale.battleHeight(form, fieldHeight));
         // In a narrow lane fill ranks back from the patrol before using space behind the hero.
         Vec3 at = footing.find(e, anchor.add(side.scale(-lateral)), enemies,
                 point -> ahead.dot(point.subtract(starter)) >= e.getBbWidth() / 2.0);
@@ -259,17 +259,33 @@ final class StoryBattle implements Interpreter.Battle {
         }
         float yaw = (float) Math.toDegrees(Math.atan2(at.x - starter.x, starter.z - at.z));
         e.snapTo(at.x, at.y, at.z, yaw, 0.0F);
+        e.setPatrol(patrol);
         e.setYHeadRot(yaw);
         e.setPersistenceRequired();
+        if (checkpoint != null) {
+            for (var entry : checkpoint.magic()) {
+                if (entry.member() == index && entry.form() == e.enemyId()) {
+                    e.restoreMagic(entry.mp(), entry.states());
+                    break;
+                }
+            }
+            e.onMagicChanged(() -> {
+                if (result >= 0 || !ACTIVE.contains(this)) return;
+                var saved = savedEncounter();
+                if (saved != null) host.state().updateBattle(saved.withMagic(
+                        new BattleCheckpoint.Magic(index, e.enemyId(), e.mp(), e.spellStates())));
+            });
+        }
         e.onStoryDeath(() -> {
             if (host == null || result >= 0 || !ACTIVE.contains(this)) return;
             StoryState state = host.state();
             BattleCheckpoint saved = savedEncounter();
             if (saved != null) state.updateBattle(saved.defeated(index, e.enemyId()));
-        });
+        }, revive || checkpoint != null && checkpoint.revived().contains(index));
         if (!level.addFreshEntity(e)) return null;
+        if (revive && checkpoint != null) host.state().updateBattle(checkpoint.revive(index));
         PerformanceLog.record("story_enemy_spawn", "enemy=%d member=%d boss=%s tick=%d map=%d event=%d troop=%d cell=%d,%d",
-                m.enemyId(), index, boss, level.getGameTime(), encounterMap, encounterEvent, troop.id(),
+                form, index, boss, level.getGameTime(), encounterMap, encounterEvent, troop.id(),
                 footing.map().cellX(e.getBlockX()), footing.map().cellY(e.getBlockZ()));
         if (host != null && m.hidden()) {
             BattleCheckpoint saved = savedEncounter();
@@ -332,7 +348,7 @@ final class StoryBattle implements Interpreter.Battle {
             if (p.switchValid() && !s.sw(p.switchId())) continue;
             pageDone.add(key);
             com.mojang.logging.LogUtils.getLogger().info("BS2 story: troop {} battle event page {} (turn {})", troop.id(), i + 1, turn);
-            troopEvent = new Interpreter(host, 0, 0, p.list()).troop(this::command);
+            troopEvent = new Interpreter(host, 0, 0, p.list()).troop(troop.id(), i, this);
             troopEvent.tick();                        // at once, as the game runs it
             hold(troopEvent.running() && troopEvent.awaiting());
             return;
@@ -345,8 +361,24 @@ final class StoryBattle implements Interpreter.Battle {
         for (Bs2Enemy e : enemies) if (!e.isRemoved() && e.isNoAi() != on) e.setNoAi(on);
     }
 
+    /** Game_Interpreter 111/5: appearance means alive. An unrevealed member has no death state. */
+    @Override
+    public boolean enemyCondition(int member, int test, int state) {
+        if (result >= 0 || member < 0 || member >= byMember.size()) return false;
+        Bs2Enemy enemy = byMember.get(member);
+        if (test == 0) return enemy != null && enemy.isAlive();
+        if (test != 1 || state <= 0) return false;
+        if (state == 1) {
+            if (enemy != null) return enemy.isDeadOrDying();
+            var saved = savedEncounter();
+            return saved != null && saved.defeated().contains(member);
+        }
+        return enemy != null && enemy.isAlive() && enemy.statesNow().contains(state);
+    }
+
     /** A battle event's command on its enemies (331-340; -1: all of them, else the member's index). */
-    private void command(int code, StoryData.Cmd c) {
+    @Override
+    public void command(int code, StoryData.Cmd c) {
         if (result >= 0) return;
         if (code == 340) { end(); result = 1; return; }              // abort battle
         if (code == 339 && c.i(0) != 0) return;                       // (force action of a party member: not here)
@@ -355,18 +387,27 @@ final class StoryBattle implements Interpreter.Battle {
         for (int k = 0; k < byMember.size(); k++) {
             if (at >= 0 && k != at) continue;
             Bs2Enemy e = byMember.get(k);
-            if (code == 335) {                                        // a hidden one appears
-                if (e == null && troop != null && k < troop.members().size()) {
-                    var saved = savedEncounter();
-                    if (saved != null && saved.defeated().contains(k)) continue;
-                    var reinforcements = spawn(k, (k - (byMember.size() - 1) / 2.0) * 2.2);
-                    if (reinforcements == null) {
-                        troopEvent.stopTroopPage();
-                        abandon(); // do not award a win for a member that never appeared
-                        return;
-                    }
-                    byMember.set(k, reinforcements);
+            // 335 only reveals. 334 can revive a fallen member, including after the corpse despawns.
+            if (code == 335 && e != null) continue;
+            if (code == 335 || code == 334 && (e == null || e.isDeadOrDying())) {
+                var saved = savedEncounter();
+                boolean fallen = e != null || saved != null && saved.defeated().contains(k);
+                if (fallen != (code == 334)) continue;
+                int form = troop.members().get(k).enemyId();
+                if (e != null) form = e.enemyId();
+                else if (fallen) form = saved.fallenForm(k, form);
+                var replacement = spawn(k, (k - (byMember.size() - 1) / 2.0) * 2.2, form, fallen);
+                if (replacement == null) {
+                    if (troopEvent != null) troopEvent.stopTroopPage();
+                    abandon(); // do not award a win for a member that never appeared
+                    return;
                 }
+                if (e != null) {
+                    enemies.remove(e);
+                    landings.remove(e);
+                    if (!e.isRemoved()) e.discard();
+                }
+                byMember.set(k, replacement);
                 continue;
             }
             if (e == null || e.isRemoved()) continue;

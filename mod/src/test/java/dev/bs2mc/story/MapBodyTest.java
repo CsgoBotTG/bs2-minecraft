@@ -51,6 +51,18 @@ class MapBodyTest {
         assertTrue(flat(2, 36, 0));
     }
 
+    @Test void searchableRemainsStayLowUntilRemovedButJacksActorKeepsItsRoute() {
+        for (int[] t : new int[][]{{25, 26}, {153, 21}, {157, 63}, {159, 7}}) {
+            for (int page = 0; page < 4; page++) {
+                assertEquals(page < 2, flat(t[0], t[1], page), t[0] + "/e" + t[1] + "p" + page);
+                var p = StoryData.event(t[0], t[1]).pages().get(page);
+                assertEquals(page < 2, blocks(p, p.through()));
+            }
+        }
+        assertFalse(flat(153, 35, 0));
+        assertFalse(MapEvents.floorBody(153, 21, "Damage4", 3, MapEventEntity.PLANE));
+    }
+
     @Test void soldierIsTangibleBeforeAndAfterSearchAndWhenTheDoorOpens() {
         assertTrue(flat(1, 9, 2));
         var state = new StoryState();

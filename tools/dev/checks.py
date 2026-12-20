@@ -71,6 +71,8 @@ def suggest(paths):
             commands.update(["python3 tools/dev/context.py --check", "python3 -B tools/dev/test_context.py"])
         elif p in {"tools/dev/checks.py", "tools/dev/test_checks.py"}:
             commands.add("python3 -B tools/dev/test_checks.py")
+        elif p in {"tools/dev/shot_pairs.py", "tools/dev/test_shot_pairs.py"}:
+            commands.add("python3 -B tools/dev/test_shot_pairs.py")
         elif p in {"tools/dev/check-shot.sh", "tools/dev/check-opening.sh", "tools/dev/check-park.sh", "tools/dev/check-ward.sh", "tools/dev/check-world.sh", "tools/dev/shot.sh", "tools/dev/shot_check.py"}:
             commands.add("bash tools/dev/check-shot.sh")
         elif p in {"tools/dev/Pair.java", "tools/dev/pair.py"}:

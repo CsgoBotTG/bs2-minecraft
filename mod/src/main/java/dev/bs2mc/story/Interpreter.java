@@ -189,9 +189,30 @@ public final class Interpreter {
     /** What a troop's battle event does to its enemies (331-340); null in events on the map. */
     public interface Troop {
         void command(int code, Cmd c);
+        default boolean enemyCondition(int member, int test, int state) { return false; }
     }
 
     private Troop troop;
+    private int troopId, troopPage;
+
+    public Interpreter troop(int id, int page, Troop t) {
+        troopId = id;
+        troopPage = page;
+        return troop(t);
+    }
+
+    /** Non-dialogue troop notices only. Keep the window and battle hold until StoryCard's timer expires. */
+    private boolean timedNotice(int at, int next) {
+        if (troop == null || stack.size() != 1 || adult()) return false;
+        return switch (troopId) {
+            case 24 -> troopPage == 1 && at == 2 && next == 121;  // failed summons
+            case 179 -> troopPage == 2 && at == 3 && next == 121;
+            case 42 -> troopPage == 1 && at == 9 && next == 333;  // gravedigger arrives
+            case 196, 197, 316 -> troopPage == 1 && (at == 4 || at == 12 || at == 20) && next == 0; // cake
+            case 544 -> troopPage == 1 && at == 0 && next == 250; // snow before 223 and 339
+            default -> false;
+        };
+    }
 
     /** This interpreter runs a troop's battle event: its enemy commands go to {@code t}. */
     public Interpreter troop(Troop t) {
@@ -792,7 +813,11 @@ public final class Interpreter {
             case 224 -> {                                   // flash
                 var col = audioFile(c);
                 int ticks = (c.i(1) + 2) / 3;
-                if (col != null) host.screen("flash", new int[] {col.i("red"), col.i("green"), col.i("blue"), col.i("alpha"), ticks}, "");
+                if (col != null) {
+                    int r = col.i("red"), g = col.i("green"), b = col.i("blue"), alpha = col.i("alpha");
+                    if (troop != null && stack.size() == 1) alpha = BattleTone.flashAlpha(r, g, b, alpha);
+                    host.screen("flash", new int[] {r, g, b, alpha, ticks}, "");
+                }
                 if (c.b(2)) waitTicks = Math.max(1, ticks);
             }
             case 225 -> {                                   // shake the screen: power, speed, frames, wait
@@ -924,7 +949,7 @@ public final class Interpreter {
             case 318 -> host.actorEffect(c.i(0) == 0 ? c.i(1) : s.var(c.i(1)), c.i(2) == 0 ? "learn" : "forget", c.i(3), 0);   // change skills: [kind, actor, op, skill]
             case 604 -> {
                 // A concurrent patrol or CE11 can overwrite V4. Never enter another roll after the result.
-                if (indent == 1 && EscapeDoor.rolled(f.list)) f.index = f.list.size() - 1;
+                if (indent == 1 && EscapeDoor.rolled(f.mapId, f.eventId, f.list)) f.index = f.list.size() - 1;
             }
             case 352, 206, 283, 284, 281, 138, 211, 216, 261 -> {}   // save screen, vehicles, battle end, battle
                                                             // background, parallax, map name, window colour, transparency,
@@ -1007,6 +1032,10 @@ public final class Interpreter {
             host.backstab(t.replace("\\.", "").replace("\\^", ""));
             return;
         }
+        // Two seconds plus the original character time. Never reinterpret explicit waits or inputs.
+        if (k == f.index + 2 && k < f.list.size() && c.s(0).isEmpty()
+                && timedNotice(f.index, f.list.get(k).code()) && !t.contains("\\") && !t.startsWith("\""))
+            t += "\\|\\|\\^";
         awaiting = true;
         if (k < f.list.size() && f.list.get(k).code() == 102) {
             Cmd ch = f.list.get(k);
@@ -1153,6 +1182,16 @@ public final class Interpreter {
                 case 2, 3, 4, 5, 6 -> host.actorCondition(c.i(1), c.i(2), c.i(3));
                 default -> { skip("if actor " + c.i(2)); yield false; }
             };
+            case 5 -> {
+                // In 111 the index always addresses one troop slot, never the whole party (-1 in 331).
+                if (troop == null || c.params().size() < 3 || !(c.params().get(1) instanceof Number)
+                        || !(c.params().get(2) instanceof Number) || c.i(1) < 0
+                        || !(c.i(2) == 0 || c.i(2) == 1 && c.i(3) > 0)) {
+                    skip("if 5");
+                    yield false;
+                }
+                yield troop.enemyCondition(c.i(1), c.i(2), c.i(3));
+            }
             case 7 -> {
                 int g = host.gold(), v = c.i(1);
                 yield switch (c.i(2)) {

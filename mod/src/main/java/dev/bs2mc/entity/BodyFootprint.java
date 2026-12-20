@@ -33,6 +33,7 @@ public enum BodyFootprint {
     // Direction selects a drawing, not a rotation. Only the placed event's yaw rotates the quad.
     static BodyFootprint frame(String sheet, int index, int direction, int pattern) {
         if (sheet.equals("Damage2") && index == 3 && direction == 6) return SOLDIER;
+        if (sheet.equals("Damage4") && index == 3 && direction == 8 && pattern == 2) return FALLEN;
         if (sheet.equals("Damage1") || sheet.equals("Damage2") || sheet.equals("Damage3")) return FALLEN;
         if (sheet.equals("犬死体") && index == 4 && (direction == 2 || direction == 4 && pattern < 2)) return HOUND;
         if (sheet.equals("死体・血・サイン") && index == 0) return BODY;

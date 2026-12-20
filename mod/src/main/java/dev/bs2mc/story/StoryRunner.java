@@ -6,6 +6,7 @@ import dev.bs2mc.data.RObject;
 import dev.bs2mc.entity.TeaCat;
 import dev.bs2mc.entity.AnimEntity;
 import dev.bs2mc.entity.FloorDrawing;
+import dev.bs2mc.entity.MapEventEntity;
 import dev.bs2mc.entity.PickupGlow;
 import net.minecraft.world.entity.Entity;
 import dev.bs2mc.map.MapLayout;
@@ -97,7 +98,7 @@ public final class StoryRunner {
 
     /** Only the battle itself leaves controls free while the interpreter is running. */
     public static boolean canEvade() {
-        if (PlayerRoute.active()) return false;
+        if (PlayerRoute.active() || PlayerRoute.riding()) return false;
         return !busy() || current != null && current.fighting() && !windowOpen && !current.awaiting()
                 && !PartyDeath.wipePending() && !telescope.active();
     }
@@ -146,6 +147,10 @@ public final class StoryRunner {
         if (state.page(mapId, e) != p) return false;
         if (!busy()) {
             start(server, player, mapId, e, p, null, notice);
+            if (current != null && notice != null) {
+                PatrolGroup.openAlert(current, p);
+                if (!current.running()) finishCurrent(server, state);
+            }
             return current != null;
         }
         if (!canJoin(state, mapId, e, p)) return false;
@@ -303,8 +308,8 @@ public final class StoryRunner {
         var source = StoryData.event(map, saved.event());
         var page = source == null ? null : story.page(map, source);
         if (!EscapeDoor.matches(page, saved) || source.pages().indexOf(page) != saved.source()
-                || (EscapeDoor.rolled(page.list()) && !PatrolGroup.valid(story, saved)
-                    && !PatrolGroup.wardExit(saved.map(), saved.event(), page))) return false;
+                || (EscapeDoor.rolled(map, saved.event(), page.list()) && !PatrolGroup.valid(story, saved)
+                    && !PatrolGroup.soloExit(map, saved.event(), page))) return false;
         return true;
     }
 
@@ -359,17 +364,14 @@ public final class StoryRunner {
         int regionKey = map.mapId() << 8 | region;
         Integer prevRegion = lastRegion.put(id, regionKey);
         if (region != 0 && (prevRegion == null || prevRegion != regionKey)) {
-            // CE211 crosses a gap on the same map. Only its SE and forced jump may overlap
-            // an ordinary encounter. Keep the pursuers and the 301 interpreter alive.
-            if (map.mapId() == 56 && region == 9 && PlayerRoute.sewerTakeoff(map, x, y)) {
-                var call = StoryData.regionCalls(56).get(region);
-                var jump = PlayerRoute.sewerJump();
-                if (call != null && call[0] == 211 && jump != null) {
-                    StoryAudio.routeSe(StoryData.common(211).list().getFirst().params());
-                    PlayerRoute.start(who.level().getServer(), 56, jump, 0);
-                    LOGGER.info("BS2 story: map 56 region 9 jumps during pursuit at {},{}", x, y);
-                    return true;
-                }
+            // Keep the 301 interpreter and pursuers alive during a same-map jump.
+            var strip = RegionJump.at(map, x, y);
+            var jump = strip == null ? null : strip.route();
+            if (jump != null) {
+                StoryAudio.routeSe(StoryData.common(strip.common).list().getFirst().params());
+                PlayerRoute.start(who.level().getServer(), map.mapId(), jump, 0);
+                LOGGER.info("BS2 story: map {} region {} jumps during pursuit at {},{}", map.mapId(), region, x, y);
+                return true;
             }
             var exit = EscapeDoor.regionExit(map.mapId(), region, x, y);
             if (exit != null && leaveEncounter(who, map.mapId(),
@@ -680,7 +682,7 @@ public final class StoryRunner {
             } else if (FloorDrawing.lying(ent)) artHit = FloorDrawing.hit(ent, eye, look, EXAMINE_REACH);
             else if (PickupGlow.matches(ent)) artHit = PickupGlow.hit(ent, eye, look, EXAMINE_REACH);
             if (!Double.isNaN(artHit)) {
-                if (artHit > 0 && artHit * 0.1 < bestScore && clearView(player, eye, look, artHit)) {
+                if (artHit > 0 && artHit * 0.1 < bestScore && clearView(player, eye, look, artHit, ent)) {
                     bestScore = artHit * 0.1;
                     best = new Found(m.mapId(), e, p);
                 }
@@ -697,7 +699,7 @@ public final class StoryRunner {
             if (perched || m.mapId() == 2 && e.id() == 47) {
                 double distance = perched ? TeaCat.hit(eye, look, ent.position(), ent.scale(), EXAMINE_REACH)
                         : lutwidgeCatHit(eye, look, ent.position(), ent.scale());
-                if (distance > 0 && distance * 0.1 < bestScore && clearView(player, eye, look, distance)) {
+                if (distance > 0 && distance * 0.1 < bestScore && clearView(player, eye, look, distance, ent)) {
                     bestScore = distance * 0.1;
                     best = new Found(m.mapId(), e, p);
                 }
@@ -736,14 +738,17 @@ public final class StoryRunner {
                 if (enter < 0 && d <= 0.3) enter = t;
             }
             if (bestD > 0.3) continue;
-            if (!clearView(player, eye, look, enter)) continue;
+            if (!clearView(player, eye, look, enter, ent)) continue;
             double score = bestD * 4 + enter * 0.1;
             if (score < bestScore) { bestScore = score; best = new Found(m.mapId(), e, p); }
         }
         return best != null ? best : under;
     }
 
-    private static boolean clearView(ServerPlayer player, Vec3 eye, Vec3 look, double enter) {
+    static boolean clearView(ServerPlayer player, Vec3 eye, Vec3 look, double enter, MapEventEntity target) {
+        // A closed event panel is not part of the block ray. It can itself be the action.
+        if (Double.isFinite(MapEventEntity.doorDistance(player.level(), eye, eye.add(look.scale(enter)), target)))
+            return false;
         // Stop just short of the surface: a door in a wall is reached at its face.
         Vec3 to = eye.add(look.scale(Math.max(0.0, enter - 0.35)));
         var hit = player.level().clip(new net.minecraft.world.level.ClipContext(eye, to,
@@ -824,6 +829,7 @@ public final class StoryRunner {
         int page = e == null ? -1 : e.pages().indexOf(p);
         current = new Interpreter(new ServerHost(server, page, false, notice), mapId, e == null ? 0 : e.id(), list);
         story.beginPrologue(current, page);
+        PlayerRoute.board(mapId, e);
         // In VX the mirror owns movement from the first turn, well before the camera pan.
         // Otherwise holding forward through a dash moves the retreat a cell closer to e49.
         if (mapId == 2 && e != null && e.id() == 58 && (page == 0 || page == 1) && who != null) {
@@ -1037,9 +1043,10 @@ public final class StoryRunner {
             return true;
         }
         var saved = story.prologue();
+        String scene = saved.bookcase() ? "bookcase" : "prologue";
         current = saved.resume(new ServerHost(server, saved.page()));
         if (current == null) {
-            LOGGER.warn("BS2 story: incompatible prologue checkpoint {}/e{}p{}", saved.map(), saved.event(), saved.page());
+            LOGGER.warn("BS2 story: incompatible {} checkpoint {}/e{}p{}", scene, saved.map(), saved.event(), saved.page());
             story.checkpointPrologue(null);
             return false;
         }
@@ -1050,7 +1057,7 @@ public final class StoryRunner {
         autorunKey = null;
         shown = null;
         if (saved.inAbyssBlackout()) screen(server, "fade", new int[] {0, 0}, "", false);
-        LOGGER.info("BS2 story: resuming prologue at {}", current.where());
+        LOGGER.info("BS2 story: resuming {} at {}", scene, current.where());
         return true;
     }
 
@@ -1084,7 +1091,11 @@ public final class StoryRunner {
             for (ServerPlayer player : party(server)) recoverBattle(player);
             if (current == null) return;
         }
-        StoryAudio.tick(server, partyMap(server));
+        int map = partyMap(server);
+        // Do not run down the route timeout, change floors or transfer an empty lift.
+        if (map == 0 && PlayerRoute.riding()) return;
+        StoryAudio.tick(server, map);
+        if (current == null) PlayerRoute.idleLift(map, story);
         PlayerRoute.tick(server);
         if (server.getTickCount() % 20 == 7) bonfiresLit(server);
         animationTick(server);
@@ -1192,6 +1203,7 @@ public final class StoryRunner {
             sendAll(server, StoryPayload.closed());
             return;
         }
+        if (PlayerRoute.riding()) PlayerRoute.idleLift(current.mapId, s);
         if (autorunKey != null && s.version() == versionAtStart) spent.add(autorunKey + "@" + s.version());
         if (current.skipped() > 0) LOGGER.debug("BS2 story: {} commands passed over (not ported yet)", current.skipped());
         battleCell.clear();
@@ -1305,27 +1317,37 @@ public final class StoryRunner {
 
     private static void scheduleSounds(MinecraftServer server, RObject a, AnimEntity effect) {
         long now = server.getTickCount();
-        for (Object t : a.list("timings")) {                // VX Ace: an animation frame is 4 of 60 a second
+        int rate = effect == null ? AnimEntity.NORMAL_RATE : effect.rate();
+        for (Object t : a.list("timings")) {
             if (!(t instanceof RObject tm) || tm.o("se") == null || tm.o("se").s("name").isEmpty()) continue;
-            animationSounds.add(new AnimationSound(now + tm.i("frame") * 4L / 3, tm.o("se"), effect));
+            animationSounds.add(new AnimationSound(now + tm.i("frame") * (long) rate / 3, tm.o("se"), effect));
         }
     }
 
     /** One world effect per target. Only the first target of a group plays the party-wide SE track. */
     public static boolean animateSkill(Entity target, int animationId, boolean sound) {
+        return animateSkill(target, animationId, sound, AnimEntity.NORMAL_RATE);
+    }
+
+    /** VR damage.js playerHitEnemy plays the blade's frames and sound cues at double speed. */
+    public static boolean animateWeaponArt(Entity target, int animationId) {
+        return animateSkill(target, animationId, true, AnimEntity.BLADE_RATE);
+    }
+
+    private static boolean animateSkill(Entity target, int animationId, boolean sound, int rate) {
         if (target == null || target.isRemoved() || !(target.level() instanceof ServerLevel level)) return false;
         RObject a = animationData(animationId);
         if (a == null) return false;
         var effect = new AnimEntity(dev.bs2mc.Bs2Mc.ANIM.get(), level);
-        effect.set(animationId, target instanceof ServerPlayer ? 0.45F : 1.0F, animationLife(a));
+        effect.set(animationId, target instanceof ServerPlayer ? 0.45F : 1.0F, animationLife(a, rate), rate);
         effect.follow(target, a.i("position"));
         if (!level.addFreshEntity(effect)) return false;
         if (sound) scheduleSounds(level.getServer(), a, effect);
         return true;
     }
 
-    private static int animationLife(RObject a) {
-        return Math.max(1, a.i("frame_max") * 4 / 3);
+    private static int animationLife(RObject a, int rate) {
+        return Math.max(1, a.i("frame_max") * rate / 3);
     }
 
     static int animation(MinecraftServer server, int target, int animationId, int mapId, int eventId) {
@@ -1359,11 +1381,11 @@ public final class StoryRunner {
             }
             if (at != null) at = at.add(0, h / 2 + (a.i("position") == 0 ? h / 2 : a.i("position") == 2 ? -h / 2 : 0), 0);
         }
-        int life = animationLife(a);
+        int life = animationLife(a, AnimEntity.NORMAL_RATE);
         if (at != null && w != null && p != null && p.level() == w) {
             var anim = new dev.bs2mc.entity.AnimEntity(dev.bs2mc.Bs2Mc.ANIM.get(), w);
             anim.setPos(at.x, at.y, at.z);
-            anim.set(animationId, size, life);
+            anim.set(animationId, size, life, AnimEntity.NORMAL_RATE);
             w.addFreshEntity(anim);
         }
         return life;
@@ -2016,6 +2038,11 @@ public final class StoryRunner {
                 if (current != null && current.mapId == 154 && current.eventId == 5
                         && mapId == 155 && x == 31 && y == 3) {
                     MapWorld.transfer(server, mapId, 31, 8, 8, -40);
+                } else if (current != null && current.mapId == 149 && current.eventId == 3
+                        && mapId == 156 && x == 31 && y == 63 && dir == 0) {
+                    // A diagonal approach to the Dean's door otherwise faces the near wall
+                    // in the one-cell aisle. Its only exit is due north.
+                    MapWorld.transfer(server, mapId, x, y, 8, 0);
                 } else MapWorld.transfer(server, mapId, x, y, dir);
                 if (mapId == 1 && current != null && (current.mapId == 110 || current.mapId == 99)) {
                     // The skip bypasses the abyss page's cleanup. Keep the original fade-in.

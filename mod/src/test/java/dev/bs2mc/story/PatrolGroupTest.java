@@ -196,6 +196,28 @@ class PatrolGroupTest implements Interpreter.Host {
         assertEquals(0, story.var(39));
     }
 
+    @Test void simultaneousLutwidgeAlertsReachBothBattlesWithoutAnotherSighting() {
+        var first = story.page(5, StoryData.event(5, 116));
+        front = new Interpreter(this, 5, 116, first.list());
+        PatrolGroup.openAlert(front, first);
+        assertTrue(PatrolGroup.valid(story, story.battle()));
+        begin(5, 123);
+        assertEquals(19, story.battleFor(5, 116).troop());
+        assertEquals(16, story.battleFor(5, 123).troop());
+        results.put(116, 1);
+        results.put(123, 1);
+        group.tick();
+        front.tick();
+        assertTrue(story.self(5, 116, "B") && story.self(5, 123, "B"));
+        assertFalse(story.pendingEncounter());
+
+        var exclusive = story.page(5, StoryData.event(5, 127));
+        front = new Interpreter(this, 5, 127, exclusive.list());
+        PatrolGroup.openAlert(front, exclusive);
+        assertFalse(story.pendingEncounter());
+        assertFalse(front.fighting());
+    }
+
     @Test void lutwidgePatrolsSurviveSaveAndResolveIndependently() {
         begin(5, 35);
         begin(5, 37);

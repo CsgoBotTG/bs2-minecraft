@@ -6,10 +6,13 @@ import dev.bs2mc.entity.Bs2Enemy;
 import dev.bs2mc.entity.MapEventEntity;
 import dev.bs2mc.entity.SpriteScale;
 import dev.bs2mc.map.MapLayout;
+import dev.bs2mc.rpg.Hero;
+import dev.bs2mc.rpg.Skills;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EntityDimensions;
@@ -17,6 +20,7 @@ import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
@@ -218,6 +222,12 @@ public final class BattleFootingTest {
                         MapEvents.blocksPassage(152, page, page.through(), page.characterName(), page.characterIndex()));
                 h.assertTrue(pl.yaw() == -90, "archive door was parallel to the passage");
             }
+            Vec3 west = new Vec3(-1, 0, 0);
+            for (var panel : panels) {
+                var eye = panel.position().add(2, 1.6, 0);
+                h.assertFalse(StoryRunner.clearView(player, eye, west, 3.5, null), "examined through the archive gate");
+                h.assertTrue(StoryRunner.clearView(player, eye, west, 2, panel), "gate hid its own action");
+            }
             for (double z : new double[]{1.5, 3, 4.5}) {
                 player.snapTo(h.absoluteVec(new Vec3(5, 3, z)), 90, 0);
                 player.setOnGround(true);
@@ -231,6 +241,9 @@ public final class BattleFootingTest {
             }
             state.setSw(174, true);
             for (var panel : panels) panel.show("", 0, 2, 1, false);
+            for (var panel : panels)
+                h.assertTrue(StoryRunner.clearView(player, panel.position().add(2, 1.6, 0), west, 3.5, null),
+                        "hidden gate still caught the examine ray");
             for (int z : new int[]{2, 4}) {
                 player.snapTo(h.absoluteVec(new Vec3(5, 3, z)), 90, 0);
                 player.move(MoverType.SELF, new Vec3(-4, 0, 0));
@@ -271,6 +284,13 @@ public final class BattleFootingTest {
         try {
             walk(player, start);
             h.assertTrue(player.getX() < start.x + 1 && player.getY() == start.y, "walked onto the NPC");
+            for (int step = 1; step <= 2; step++) {
+                h.setBlock(new BlockPos(2, 2 + step, 3), Blocks.STONE);
+                walk(player, start.add(0, step, 0));
+                h.assertTrue(player.getX() < start.x + 1 && player.getY() == start.y + step,
+                        "used the NPC as the next stair from +" + step);
+            }
+            for (int y = 3; y <= 4; y++) h.setBlock(new BlockPos(2, y, 3), Blocks.AIR);
             // 51/e44 is the raised body next to 51/e52. The 2.1-block step still applies on top of it.
             var body = Bs2Mc.MAP_EVENT.get().create(level, EntitySpawnReason.EVENT);
             body.snapTo(start, 0, 0);
@@ -280,7 +300,7 @@ public final class BattleFootingTest {
             level.addFreshEntity(body);
             try {
                 var onBody = start.add(0, body.getBbHeight(), 0);
-                h.assertTrue(onBody.y == start.y + 0.75, "51/e44 lost its raised collision");
+                h.assertTrue(onBody.y == start.y + 0.375, "51/e44 should have the same low footprint as 157/e63");
                 walk(player, onBody);
                 h.assertTrue(player.getX() < start.x + 1 && player.getY() == onBody.y,
                         "stepped from 51/e44 onto the rabbit 51/e52: " + player.position());
@@ -322,20 +342,22 @@ public final class BattleFootingTest {
     }
 
     private static void wardStairs(GameTestHelper h, ServerPlayer player, MapEventEntity actor, Vec3 start) {
-        // 67/e65 has a four-block wall at the edge of its cell. Mirror it onto the test lane.
-        var body = StoryData.event(67, 65).pages().getFirst();
-        boolean flat = MapEvents.floorBody(67, 65, body.characterName(), body.characterIndex(), MapEventEntity.BILLBOARD);
-        actor.place(flat ? MapEventEntity.LYING : MapEventEntity.BILLBOARD, 1);
-        actor.show(body.characterName(), body.characterIndex(), body.direction(), body.pattern(), true);
-        actor.look(1, false, false, true, true, false);
+        // 67/e65 and 153/e21 have a four-block wall at the edge of their cell.
         for (int y = 3; y <= 6; y++) h.setBlock(new BlockPos(5, y, 3), Blocks.STONE);
         try {
-            walk(player, start);
-            h.assertTrue(player.getX() == start.x + 2 && player.getY() == start.y + 0.375,
-                    "ward body still stands upright or lost its footprint: " + player.position());
-            walk(player, player.position());
-            h.assertTrue(player.getX() < start.x + 3 && player.getY() == start.y + 0.375,
-                    "stepped onto the wall from 67/e65: " + player.position());
+            for (int[] t : new int[][]{{67, 65}, {153, 21}, {157, 63}, {159, 7}, {25, 26}}) {
+                var body = StoryData.event(t[0], t[1]).pages().getFirst();
+                boolean flat = MapEvents.floorBody(t[0], t[1], body.characterName(), body.characterIndex(), MapEventEntity.BILLBOARD);
+                actor.place(flat ? MapEventEntity.LYING : MapEventEntity.BILLBOARD, 1);
+                actor.show(body.characterName(), body.characterIndex(), body.direction(), body.pattern(), true);
+                actor.look(1, false, false, true, true, false);
+                walk(player, start);
+                h.assertTrue(player.getX() == start.x + 2 && player.getY() == start.y + 0.375,
+                        "wrong footprint on " + t[0] + "/e" + t[1] + ": " + player.position());
+                walk(player, player.position());
+                h.assertTrue(player.getX() < start.x + 3 && player.getY() == start.y + 0.375,
+                        "stepped onto wall from " + t[0] + "/e" + t[1] + ": " + player.position());
+            }
         } finally {
             for (int y = 3; y <= 6; y++) h.setBlock(new BlockPos(5, y, 3), Blocks.AIR);
         }
@@ -417,6 +439,41 @@ public final class BattleFootingTest {
         }
     }
 
+    /** A blocked swing must leave the armed blade and the per-enemy hit timer untouched. */
+    private static void meleeAtDoor(GameTestHelper h, ServerPlayer player, MapEventEntity door, boolean art) {
+        var level = h.getLevel();
+        var start = player.position();
+        var enemy = h.spawnWithNoFreeWill(Bs2Mc.ENEMY.get(), new Vec3(4, 3, 5));
+        try {
+            player.snapTo(h.absoluteVec(new Vec3(4, 3, 2)), 0, 0);
+            enemy.getAttribute(Attributes.MAX_HEALTH).setBaseValue(1000);
+            enemy.setHealth(1000);
+            var source = level.damageSources().playerAttack(player);
+            float hp = enemy.getHealth();
+            h.assertTrue(player.isWithinEntityInteractionRange(enemy, 0) && player.hasLineOfSight(enemy),
+                    "door test needs a reachable enemy with a clear block ray");
+            h.assertFalse(enemy.hasLineOfSight(player), "closed gate allowed sight");
+            if (art) {
+                Hero.learn(player, 117, true);
+                Hero.addParam(player, 1, 100);
+                Hero.addMp(player, 100);
+                player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Bs2Mc.KNIGHT_SWORD.get()));
+                h.assertTrue(Skills.use(player, 117), "could not arm skill 117");
+            }
+            int mp = Hero.mp(player);
+            h.assertTrue(!enemy.hurtServer(level, source, 1) && enemy.getHealth() == hp
+                    && Hero.mp(player) == mp && Skills.cooling(player, 117) == 0, "hit through a closed door");
+            door.show(door.sheet(), door.index(), door.dir(), door.pattern(), false);
+            h.assertTrue(enemy.hasLineOfSight(player), "open gate still blocked sight");
+            h.assertTrue(enemy.hurtServer(level, source, 1) && enemy.getHealth() < hp
+                    && (!art || Hero.mp(player) == mp - 10 && Skills.cooling(player, 117) > 0),
+                    "opening the door did not allow the same hit");
+        } finally {
+            enemy.discard();
+            player.snapTo(start, 0, 0);
+        }
+    }
+
     private static void bridge(GameTestHelper h, ServerPlayer player) {
         var level = h.getLevel();
         BlockPos o = h.absolutePos(BlockPos.ZERO);
@@ -462,8 +519,23 @@ public final class BattleFootingTest {
         try {
             var initialEnemies = level.getEntitiesOfClass(Bs2Enemy.class, area);
             h.assertTrue(initialEnemies.size() == 1, "wrong initial formation on " + area + ": " + initialEnemies);
+            h.assertTrue(battle.enemyCondition(0, 0, 1) && !battle.enemyCondition(1, 0, 1)
+                    && !battle.enemyCondition(1, 1, 1), "hidden reinforcement was alive or dead");
+            h.assertTrue(!battle.enemyCondition(-1, 0, 1) && !battle.enemyCondition(7, 0, 1)
+                    && !battle.enemyCondition(0, 2, 1), "unknown slot or enemy test");
+            if (dev.bs2mc.data.Bs2Game.files() != null) {
+                var first = initialEnemies.getFirst();
+                first.addGameMp(-43);
+                first.getRandom().setSeed(4096L);
+                first.skillHit(level, player, dev.bs2mc.data.Bs2Game.skill(35), dev.bs2mc.rpg.Skills.raw(35));
+                h.assertTrue(first.mp() == 7 && first.statesNow().contains(2), "pre-reload MP and poison");
+            }
             h.assertTrue(battle.result() < 0 && host.state().battle().revealed().equals(List.of(1)), "335 lost the reinforcement");
             h.assertTrue(host.state().sw(57), "empty slot interrupted the troop page");
+            h.assertTrue(battle.enemyCondition(1, 0, 1) && !battle.enemyCondition(1, 1, 1), "335 did not reveal slot 1");
+            if (dev.bs2mc.data.Bs2Game.files() != null)
+                h.assertTrue(battle.enemyCondition(0, 1, 2) && !battle.enemyCondition(1, 1, 2),
+                        "poison condition leaked to an identical reinforcement");
             var enemies = level.getEntitiesOfClass(Bs2Enemy.class, area);
             h.assertTrue(enemies.size() == 2, "missing troop member");
             for (var e : enemies) {
@@ -487,6 +559,14 @@ public final class BattleFootingTest {
         h.assertTrue(resumed != null, "could not resume a partially defeated troop");
         try {
             var survivor = level.getEntitiesOfClass(Bs2Enemy.class, area).getFirst();
+            h.assertTrue(resumed.enemyCondition(0, 0, 1) && !resumed.enemyCondition(1, 0, 1)
+                    && resumed.enemyCondition(1, 1, 1), "lost slot 1 death across reload");
+            if (dev.bs2mc.data.Bs2Game.files() != null) {
+                h.assertTrue(survivor.mp() == 7 && survivor.statesNow().contains(2), "MP or poison lost on story reload");
+                survivor.recoverAll();
+                var restored = host.state().battle().magic().getFirst();
+                h.assertTrue(restored.mp() == 50 && restored.states().effects().isEmpty(), "334 not saved after reload");
+            }
             var safe = survivor.position();
             survivor.setHealth(survivor.getMaxHealth() / 2);
             float hp = survivor.getHealth();
@@ -519,14 +599,33 @@ public final class BattleFootingTest {
         door.place(MapEventEntity.PLANE, 1);
         door.show("!Door1", 0, 2, 1, true);
         level.addFreshEntity(door);
+        var sprite = Bs2Mc.MAP_EVENT.get().create(level, EntitySpawnReason.EVENT);
+        sprite.snapTo(patrol, 0, 0);
         try {
+            h.assertTrue(player.hasLineOfSight(sprite) && !MapEvents.strikeVisible(player, sprite),
+                    "a closed event door admitted an opening strike");
             var closed = footing.find(probe, wanted, List.of());
             h.assertTrue(closed != null && closed.z >= o.getZ() + 4, "formation crossed a closed door");
             var fromDoor = BattleFooting.at(level, map, 1, door.position(), player.position());
             var beyond = fromDoor.find(probe, patrol, List.of());
             h.assertTrue(beyond != null && beyond.z < door.getZ(), "formed on the far side from inside a closed door");
-            door.show("!Door1", 0, 2, 1, false);
+            meleeAtDoor(h, player, door, false);
+            h.assertTrue(MapEvents.strikeVisible(player, sprite), "open door still blocked an opening strike");
             h.assertTrue(wanted.equals(footing.find(probe, wanted, List.of())), "an open door still split the formation");
+            if (dev.bs2mc.data.Bs2Game.files() != null) {
+                // 152/e2 occupies a passable tile. Only its live billboard shuts the cell.
+                var gate = StoryData.event(152, 2).pages().getFirst();
+                door.mapId = 152;
+                door.eventId = 2;
+                door.place(MapEventEntity.BILLBOARD, 1);
+                door.show(gate.characterName(), gate.characterIndex(), gate.direction(), gate.pattern(),
+                        MapEvents.blocksPassage(152, gate, gate.through(), gate.characterName(), gate.characterIndex()));
+                h.assertFalse(MapEvents.strikeVisible(player, sprite), "opening strike crossed a cell gate");
+                h.assertTrue(BattleFooting.at(level, map, 1, door.position(), player.position()).origin().equals(player.position()),
+                        "formation started inside the cell gate");
+                meleeAtDoor(h, player, door, true);
+                h.assertTrue(MapEvents.strikeVisible(player, sprite), "open cell gate kept blocking the patrol");
+            }
         } finally {
             door.discard();
         }
@@ -562,6 +661,20 @@ public final class BattleFootingTest {
         h.assertTrue(returned != null && returned.equals(probe.position()) && returned.y == patrol.y
                 && !probe.getBoundingBox().intersects(player.getBoundingBox()), "returned inside the player");
         player.snapTo(start, 0, 0);
+
+        // A ledge catches the mob exactly two blocks down. A real mapped descent remains valid.
+        for (int x = 3; x <= 4; x++) for (int z = 5; z <= 6; z++) h.setBlock(new BlockPos(x, 4, z), Blocks.STONE);
+        var deck = patrol.add(0, 2, 0);
+        var raised = BattleFooting.at(level, map, 1, deck, start);
+        probe.snapTo(wanted.add(0, 0.5, 0), 0, 0);
+        probe.move(MoverType.SELF, new Vec3(0, -1, 0));
+        h.assertTrue(probe.onGround() && probe.position().equals(wanted), "missed the lower ledge");
+        h.assertTrue(raised.track(probe, deck, List.of()).equals(wanted), "rejected the mapped step down");
+        Arrays.fill(tops, o.getY() + 4);
+        h.assertTrue(deck.equals(raised.track(probe, deck, List.of())) && probe.position().equals(deck),
+                "stayed on an unmapped ledge under the bridge");
+        Arrays.fill(tops, o.getY() + 2);
+        for (int x = 3; x <= 4; x++) for (int z = 5; z <= 6; z++) h.setBlock(new BlockPos(x, 4, z), Blocks.AIR);
 
         host.state().setSw(57, false);
         host.state().setBattle(initial);

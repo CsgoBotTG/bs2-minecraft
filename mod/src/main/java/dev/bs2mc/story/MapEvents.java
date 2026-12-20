@@ -90,6 +90,12 @@ public final class MapEvents {
             for (Place pl : places(mapId)) {
                 StoryData.Event e = StoryData.event(mapId, pl.id());
                 if (e == null) continue;
+                if (mapId == 154 && e.id() == 10) pl = libraryPickup(m, pl, e);
+                // 34/e84 is on the intermediate landing, not at the foot of the wall.
+                boolean ledgePickup = mapId == 34 && e.id() == 84 && m.top(e.x(), e.y()) != MapLayout.NO_TOP;
+                if (ledgePickup) pl = new Place(pl.id(), (e.x() + 0.5) * MapLayout.BLOCKS,
+                        m.top(e.x(), e.y()) + 1.02 - m.oy(), (e.y() + 0.5) * MapLayout.BLOCKS,
+                        pl.mode(), pl.yaw(), pl.scale());
                 long key = ((long) mapId << 32) | pl.id();
                 MapEventEntity ent = LIVE.get(key);
                 StoryData.Page page = state.page(mapId, e);
@@ -151,7 +157,7 @@ public final class MapEvents {
                         ent.look(page.priority(), st.through, true, true);
                         continue;
                     }
-                    boolean solid = blocksPassage(mapId, page, st.through, sheet, index)
+                    boolean solid = !ledgePickup && blocksPassage(mapId, page, st.through, sheet, index)
                             && (moving || !oysterWall(mapId,e.id(),mode,sheet,index));
                     ent.show(sheet, index, st.dir, page.pattern(), solid);
                     ent.look(page.priority(), st.through, moving, page.directionFix() && (!moving || drop != null) && st.graphic == null,
@@ -224,6 +230,11 @@ public final class MapEvents {
         if (mode == MapEventEntity.PLANE) return false;
         if (dev.bs2mc.entity.BodyFootprint.debris(map, id, sheet, index)) return true;
         if (map == 1 && id == 9) return sheet.equals("Damage2") || sheet.equals("!Map1_a");
+        // Searchable remains only. 153/e35 belongs to Jack's opening route.
+        if (map == 153 && id == 21) return sheet.equals("Damage4") && index == 3;
+        if (map == 159 && id == 7) return sheet.equals("Damage3") && index == 5;
+        if (map == 25 && id == 26 || map == 157 && id == 63)
+            return sheet.equals("死体・血・サイン") && index == 0;
         // The ward uses the same sheets for bodies and signs. At 67/e65 an upright body
         // made the four-block parapet beside the patient reachable from its top.
         if (map == 66 && id == 39) return sheet.equals("Damage2") && index == 3;
@@ -301,12 +312,17 @@ public final class MapEvents {
         };
     }
 
+    static boolean strikeVisible(ServerPlayer player, MapEventEntity sprite) {
+        return player.hasLineOfSight(sprite) && MapEventEntity.doorDistance(player.level(), player.getEyePosition(),
+                sprite.getEyePosition(), sprite) == Double.POSITIVE_INFINITY;
+    }
+
     public static boolean strike(ServerPlayer player, MapEventEntity sprite) {
         int map = sprite.mapId, id = sprite.eventId;
         if (sprite != live(map, id) || !sprite.isPickable()
                 || player.level() != sprite.level() || player.isSpectator() || player.isCreative()
                 || StoryRunner.battling(map, id) || !player.isWithinEntityInteractionRange(sprite, 0)
-                || !player.hasLineOfSight(sprite)) return false;
+                || !strikeVisible(player, sprite)) return false;
         long key = ((long) map << 32) | id;
         var event = StoryData.event(map, id);
         if (event == null) return false;
@@ -333,7 +349,7 @@ public final class MapEvents {
         }
 
         Vec3 forBattle(java.util.UUID owner, long now) {
-            // A joining patrol starts immediately, the first one on the next interpreter tick.
+            // Ordinary alerts start immediately. Exclusive pages still wait for the interpreter tick.
             return player.equals(owner) && now >= readyAt && now <= readyAt + 1 ? lastSeen : null;
         }
     }
@@ -367,9 +383,7 @@ public final class MapEvents {
         if (level.clip(new ClipContext(from, eye, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, ent))
                 .getType() != HitResult.Type.MISS) return false;
         // Closed doors are event planes and do not participate in the block ray.
-        return level.getEntitiesOfClass(MapEventEntity.class, new net.minecraft.world.phys.AABB(from, eye).inflate(0.01),
-                e -> e != ent && e.solid() && e.mode() == MapEventEntity.PLANE
-                        && e.getBoundingBox().clip(from, eye).isPresent()).isEmpty();
+        return MapEventEntity.doorDistance(level, from, eye, ent) == Double.POSITIVE_INFINITY;
     }
 
     record Sighting(int x, int y, int steps, int range, Vec3 feet) {}
@@ -578,6 +592,18 @@ public final class MapEvents {
             out.add(new Place(id, (e.x() + 0.5) * MapLayout.BLOCKS, 0, (e.y() + 0.5) * MapLayout.BLOCKS,
                     MapEventEntity.PLANE, -90, 1));
         }
+    }
+
+    // The old export puts 154/e10 on the west face of the desk, at floor level.
+    // Only move the measured wall plane when the table is one block above the aisle.
+    static Place libraryPickup(MapLayout m, Place place, StoryData.Event event) {
+        if (m.mapId() != 154 || !m.vox() || place.id() != 10 || place.mode() != MapEventEntity.PLANE
+                || place.x() != 63.95 || place.y() != 0 || place.z() != 73 || place.yaw() != 90
+                || event.id() != 10 || event.x() != 32 || event.y() != 36 || event.pages().isEmpty()
+                || m.top(32, 36) != m.oy() || m.top(31, 36) != m.oy() - 1) return place;
+        var pickup = event.pages().getFirst();
+        if (!pickup.characterName().equals("!Flame") || pickup.characterIndex() != 6) return place;
+        return new Place(10, 65, 1.02, 73, MapEventEntity.BILLBOARD, 0, place.scale());
     }
 
     static Place teaPartyCat(Place place, StoryData.Event event) {

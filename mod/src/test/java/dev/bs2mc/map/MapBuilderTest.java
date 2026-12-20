@@ -35,6 +35,64 @@ class MapBuilderTest {
     }
 
     @Test
+    void deanChairsLeaveBothAislesAndTheScriptedApproachOpen() {
+        var json = JsonParser.parseString("""
+                {"cells":[{"x":9,"y":20,"pass":true},{"x":10,"y":20,"pass":true,"tiles":[3584,0,226]},
+                          {"x":11,"y":20,"pass":true,"tiles":[3584,0,227]},
+                          {"x":12,"y":20,"pass":true,"tiles":[3584,0,228]},
+                          {"x":13,"y":20,"pass":true,"tiles":[3584,0,229]},
+                          {"x":14,"y":20,"pass":true,"tiles":[3584,0,0]}]}
+                """).getAsJsonObject();
+        var room = MapBuilder.buildData(json, 149, 30, 33, List.of()).blocked();
+        var other = MapBuilder.buildData(json, 154, 30, 33, List.of()).blocked();
+        for (int x = 9; x <= 14; x++) {
+            assertEquals(x >= 10 && x <= 13, room[x + 600]);
+            assertFalse(other[x + 600]);
+        }
+        json.getAsJsonArray("cells").get(3).getAsJsonObject().remove("tiles");
+        assertFalse(MapBuilder.buildData(json, 149, 30, 33, List.of()).blocked()[612]);
+    }
+
+    @Test
+    void changingPropsCannotOpenAHoleInTheCounter() {
+        org.junit.jupiter.api.Assumptions.assumeTrue(Files.isDirectory(Path.of(System.getProperty("bs2mc.gameDir", ""), "Data")));
+        for (int[] group : List.of(new int[]{12, 4}, new int[]{67, 71, 72}, new int[]{76, 71, 81, 82},
+                new int[]{101, 3, 10}, new int[]{154, 10}, new int[]{155, 46, 47}, new int[]{156, 3, 10, 23})) {
+            int map = group[0];
+            for (int i = 1; i < group.length; i++) {
+                var e = StoryData.event(map, group[i]);
+                int w = e.x() + 1, h = e.y() + 1;
+                var json = JsonParser.parseString("""
+                        {"cells":[{"x":%d,"y":%d,"pass":false,"kind":"low"}]}
+                        """.formatted(e.x(), e.y())).getAsJsonObject();
+                var cell = json.getAsJsonArray("cells").get(0).getAsJsonObject();
+                assertTrue(MapBuilder.buildData(json, map, w, h, List.of(e)).blocked()[w*h-1], map + "/e" + e.id());
+                cell.addProperty("pass", true);
+                assertFalse(MapBuilder.buildData(json, map, w, h, List.of(e)).blocked()[w*h-1]);
+                cell.addProperty("pass", false);
+                json.add("exits", json.get("cells"));
+                assertFalse(MapBuilder.buildData(json, map, w, h, List.of(e)).blocked()[w*h-1]);
+            }
+        }
+    }
+
+    @Test
+    void memoryBookIsReadFromTheAisleAndTheWalkableLibraryExitStaysOpen() {
+        org.junit.jupiter.api.Assumptions.assumeTrue(Files.isDirectory(Path.of(System.getProperty("bs2mc.gameDir", ""), "Data")));
+        var json = JsonParser.parseString("""
+                {"cells":[{"x":32,"y":36,"pass":false,"kind":"low"},{"x":31,"y":36,"pass":true},
+                          {"x":15,"y":41,"pass":false}],
+                 "exits":[{"x":32,"y":36,"trigger":0},{"x":15,"y":41,"trigger":1}]}
+                """).getAsJsonObject();
+        var blocked = MapBuilder.buildData(json, 101, 44, 50, StoryData.events(101)).blocked();
+        assertTrue(blocked[32 + 36 * 44]);
+        assertFalse(blocked[15 + 41 * 44]);
+        var back = StoryData.event(100, 8).pages().getFirst().list().get(1);
+        assertEquals(new StoryData.Cmd(201, 0, List.of(0, 101, 31, 36, 6, 1)), back);
+        assertFalse(blocked[back.i(2) + back.i(3) * 44]);
+    }
+
+    @Test
     void fogCanActuallyBeWalkedThroughAfterTheChoice() {
         org.junit.jupiter.api.Assumptions.assumeTrue(Files.isDirectory(Path.of(System.getProperty("bs2mc.gameDir", ""), "Data")));
         var json = JsonParser.parseString("{\"cells\":[]}").getAsJsonObject();

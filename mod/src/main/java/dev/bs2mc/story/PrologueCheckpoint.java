@@ -22,12 +22,18 @@ record PrologueCheckpoint(int map, int event, int page, List<BattleCheckpoint.Cu
                     || event >= 3 && event <= 11 && page == 0;
             case 110 -> event == 8 && page == 0;
             case ABYSS_MAP -> abyss(map, event) && page == 0;
+            // The bookcase cutaway hides its own autorun with S392 before returning to the Library.
+            case 155 -> event == 66 && page == 0;
             default -> false;
         };
     }
 
     static boolean abyss(int map, int event) {
         return map == ABYSS_MAP && event == ABYSS_EVENT;
+    }
+
+    boolean bookcase() {
+        return map == 155 && event == 66 && page == 0;
     }
 
     boolean inAbyssBlackout() {
@@ -41,6 +47,13 @@ record PrologueCheckpoint(int map, int event, int page, List<BattleCheckpoint.Cu
         var source = StoryData.event(map, event);
         if (source == null || page >= source.pages().size()) return null;
         var in = new Interpreter(host, map, event, source.pages().get(page).list());
-        return in.restoreStack(frames) ? in : null;
+        if (!in.restoreStack(frames)) return null;
+        // A live opening animation cannot survive a restart. Replay only the visual lead-in
+        // until S392 commits, then respect the saved pre/post-transfer position.
+        if (bookcase()) {
+            if (!host.state().sw(391)) return null;
+            if (!host.state().sw(392)) return new Interpreter(host, map, event, source.pages().get(page).list());
+        }
+        return in;
     }
 }

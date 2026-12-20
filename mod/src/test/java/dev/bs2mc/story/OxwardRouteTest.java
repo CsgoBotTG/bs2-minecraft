@@ -2,11 +2,13 @@ package dev.bs2mc.story;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import dev.bs2mc.data.RObject;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.nbt.NbtOps;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -15,6 +17,7 @@ import org.junit.jupiter.api.Test;
 class OxwardRouteTest implements Interpreter.Host {
     private record Landing(int map, int x, int y, int dir) {}
     private final List<Landing> transfers = new ArrayList<>();
+    private final List<Integer> speakers = new ArrayList<>();
     private StoryState state = new StoryState();
     private int map = 153, facing = 8, battles;
     private boolean ring;
@@ -23,13 +26,36 @@ class OxwardRouteTest implements Interpreter.Host {
         Assumptions.assumeTrue(Files.isDirectory(Path.of(System.getProperty("bs2mc.gameDir", ""), "Data")));
     }
 
+    @AfterEach void reset() { EventMotion.reset(); }
+
     @Override public StoryState state() { return state; }
     @Override public int currentMap() { return map; }
     @Override public void transfer(int dest, int x, int y, int dir) {
         transfers.add(new Landing(dest, x, y, dir));
         map = dest;
     }
-    @Override public void message(String face, int index, int pos, String text, List<String> choices, int cancel) {}
+    @Override public java.util.function.BooleanSupplier route(int target, RObject route, int on, int id) {
+        if (target <= 0 || on != 153 || id != 20) return null;
+        var actor = StoryData.event(on, target);
+        return EventMotion.start(on, actor, state.page(on, actor), route);
+    }
+
+    @Override public void message(String face, int index, int pos, String text, List<String> choices, int cancel) {
+        if (map != 153) return;
+        var speaker = SpeakerView.jackSpeaker(state, face);
+        if (state.sw(90)) {
+            assertNull(speaker); // CE12
+            return;
+        }
+        assertNotNull(speaker);
+        speakers.add(speaker.event());
+        var actor = StoryData.event(map, speaker.event());
+        var page = state.page(map, actor);
+        var motion = EventMotion.of(map, actor, page);
+        assertEquals(speaker.sheet(), motion.graphic == null ? page.characterName() : motion.graphic);
+        assertEquals(speaker.index(), motion.graphic == null ? page.characterIndex() : motion.graphicIndex);
+        assertArrayEquals(new int[] {14, speaker.event() == 37 ? 7 : 6}, EventMotion.cell(map, speaker.event()));
+    }
     @Override public int gameData(int type, int a, int b, int on, int event) {
         return type == 5 && a == -1 && b == 2 ? facing : 0;
     }
@@ -53,6 +79,7 @@ class OxwardRouteTest implements Interpreter.Host {
         for (int tick = 0; tick < 1800 && scene.running(); tick++) {
             scene.tick();
             if (scene.awaiting()) scene.answer(choice);
+            if (on == 153 && id == 20) EventMotion.tick(on, state, List.of());
         }
         assertFalse(scene.running(), scene::where);
         assertEquals(List.of(expected), transfers, on + "/e" + id);
@@ -69,6 +96,22 @@ class OxwardRouteTest implements Interpreter.Host {
         assertEquals(count, state.count('a', 116));
         assertEquals(count, state.count('i', 326));
         assertEquals(count, state.count('i', 332));
+    }
+
+    @Test void jackSpeaksAfterLandingAndFromHisRematchPositionAtBothSenLevels() {
+        for (int sen : List.of(30, 31)) {
+            for (boolean retry : List.of(false, true)) {
+                EventMotion.reset();
+                speakers.clear();
+                state = new StoryState();
+                state.setVar(38, sen);
+                state.setSw(385, retry);
+                state.setSw(386, retry);
+                play(153, 20, 1, 1);
+                if (retry) assertEquals(List.of(37, 37, 37), speakers);
+                else assertEquals(sen == 30 ? List.of(35, 19, 19) : List.of(35, 35, 19, 19), speakers);
+            }
+        }
     }
 
     @Test void jackToChapelAndBack() {

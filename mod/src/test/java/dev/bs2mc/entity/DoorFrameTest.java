@@ -15,7 +15,9 @@ class DoorFrameTest {
 
     @Test void onlyMeasuredVariantsAreRepositioned() {
         assertNull(DoorFrame.of("!Door1", 3));
-        assertNull(DoorFrame.of("!_doors", 2));
+        assertNull(DoorFrame.of("!_doors", 1));
+        assertEquals(30 / 16F, DoorFrame.of("!_doors", 2).drop(1));
+        assertEquals(29 / 16F, DoorFrame.of("!_doors", 5).drop(1));
         assertEquals(29 / 16F, DoorFrame.of("!_doors", 3).drop(1));
         // The last faint row of variant 4 is discarded by entityCutout.
         assertEquals(28 / 16F, DoorFrame.of("!_doors", 4).drop(1));
@@ -30,9 +32,12 @@ class DoorFrameTest {
             assertEquals(-1, door.hit(eye, new Vec3(0, -1, 0), base, 1, 2, 3.6));
             assertEquals(-1, door.hit(eye.add(0, 0, 3), NORTH, base, 1, 2, 3.6));
             assertEquals(-1, door.hit(eye.add(0, 3, 0), NORTH, base, 1, 2, 3.6));
+            assertEquals(-1, door.hit(base.add(door.width(1) / 2 + 0.01, 1, 0.26), NORTH, base, 1, 2, 3.6));
             var diagonal = new Vec3(-0.6, 0, -0.8);
             assertEquals(2.5, door.hit(base.add(2, 1, 2), diagonal, base, 1, 2, 3.6), 1e-6);
-            assertEquals(-1, door.hit(base.add(3, 1, 2), diagonal, base, 1, 2, 3.6));
+            assertEquals(door == DoorFrame.COLLEGE ? 2.5 : -1,
+                    door.hit(base.add(3, 1, 2), diagonal, base, 1, 2, 3.6), 1e-6);
+            assertEquals(-1, door.hit(base.add(4.1, 1, 2), diagonal, base, 1, 2, 3.6));
             assertEquals(door == DoorFrame.ARCH ? 1 : -1, door.hit(base.add(0, 0.02, 1), NORTH, base, 1, 2, 3.6));
         }
     }
@@ -41,7 +46,7 @@ class DoorFrameTest {
         var path = Path.of(System.getProperty("bs2mc.gameDir", ""), "Graphics/Characters/!_doors.png");
         Assumptions.assumeTrue(Files.isRegularFile(path));
         var sheet = ImageIO.read(path.toFile());
-        for (int index : new int[]{0, 3, 4}) {
+        for (int index : new int[]{0, 2, 3, 4, 5}) {
             var door = DoorFrame.of("!_doors", index);
             for (int pose = 0; pose < 12; pose++) {
                 int col = index % 4 * 3 + pose % 3, row = index / 4 * 4 + pose / 3;

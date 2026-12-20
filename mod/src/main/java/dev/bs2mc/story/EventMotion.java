@@ -191,6 +191,8 @@ public final class EventMotion {
      * ({x, y}) - the nearest one is "the player" of "toward / away from the player".
      */
     public static void tick(int mapId, StoryState story, List<int[]> players) {
+        // A spectator can keep the level loaded while the last rider is offline.
+        if (players.isEmpty() && PlayerRoute.ridingOn(mapId)) return;
         Ground g = new Ground(mapId, StoryData.passage(mapId), players, story);
         for (Map.Entry<Long, State> en : STATES.entrySet()) {
             if ((int) (en.getKey() >> 32) != mapId) continue;
@@ -208,7 +210,8 @@ public final class EventMotion {
                 double step = 3.0 * Math.pow(2, s.speed) / 256.0;     // the game: 2^speed / 256 cells a frame, 3 frames a tick
                 s.x = approach(s.x, s.tx, step);
                 s.y = approach(s.y, s.ty, step);
-                continue;
+                // 330/e2 reverses with the riders. Queue its next step on the landing tick.
+                if (mapId != 330 || s.eventId != 2 || s.dir != 2 || s.route == null || s.moving()) continue;
             }
             if (s.waitTicks > 0) { s.waitTicks--; continue; }
             int[] player = nearest(s, players);

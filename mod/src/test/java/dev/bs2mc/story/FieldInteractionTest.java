@@ -2,6 +2,8 @@ package dev.bs2mc.story;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import dev.bs2mc.entity.MapEventEntity;
+import dev.bs2mc.map.MapLayout;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -39,6 +41,25 @@ class FieldInteractionTest {
         assertEquals(56, EscapeDoor.exit(131, 2, p, false));
         assertEquals(0, EscapeDoor.exit(131, 3, p, false));
         assertTrue(EscapeDoor.ordinary(story.page(131, StoryData.event(131, 4))));
+    }
+
+    @Test void onlyTheBuriedLibrarySparkleMovesToTheConfirmedDeskHeight() {
+        int[] tops = new int[44 * 50];
+        var m = new MapLayout(154, 4, 1000, 64, 800, 44, 50, new int[0], tops, new int[0], true);
+        var event = StoryData.event(154, 10);
+        var plane = new MapEvents.Place(10, 63.95, 0, 73, MapEventEntity.PLANE, 90, 1);
+        tops[31 + 36 * 44] = 63;
+        tops[32 + 36 * 44] = 63;
+        assertSame(plane, MapEvents.libraryPickup(m, plane, event));
+        tops[32 + 36 * 44] = 64;
+        var item = MapEvents.libraryPickup(m, plane, event);
+        assertEquals(new MapEvents.Place(10, 65, 1.02, 73, MapEventEntity.BILLBOARD, 0, 1), item);
+        assertSame(item, MapEvents.libraryPickup(m, item, event));
+        assertSame(plane, MapEvents.libraryPickup(m, plane, StoryData.event(154, 5)));
+        var state = new StoryState();
+        assertTrue(FieldPickup.available(state, 154, event, state.page(154, event)));
+        state.setSelf(154, 10, "A", true);
+        assertTrue(state.page(154, event).characterName().isEmpty());
     }
 
     @Test void sparkleRunsOnceEvenWithTwoRequestsOnTheSamePage() {

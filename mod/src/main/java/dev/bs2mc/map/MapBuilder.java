@@ -51,8 +51,9 @@ public final class MapBuilder {
         return switch (mapId) {
             case 5 -> 9;
             case 2, 6 -> 8;
-            case 1, 12, 20, 51, 56, 66, 131 -> 5;
-            case 4, 17, 21, 22, 43, 44, 67, 68, 69, 85, 101, 109, 130, 152, 157, 159, 160, 161, 162, 172, 220, 310, 408 -> 4;
+            case 12 -> 6;
+            case 1, 20, 51, 56, 66, 67, 101, 131 -> 5;
+            case 4, 9, 17, 21, 22, 23, 43, 44, 68, 69, 76, 85, 109, 130, 149, 152, 153, 154, 155, 156, 157, 159, 160, 161, 162, 172, 220, 310, 408 -> 4;
             default -> BUILD;
         };
     }
@@ -386,13 +387,27 @@ public final class MapBuilder {
 
     static BuildData buildData(JsonObject root, int mapId, int w, int h, List<StoryData.Event> events) {
         boolean[] out = new boolean[w * h];
+        var tables = new java.util.BitSet();
+        boolean hasCounters = switch (mapId) {
+            case 12, 67, 76, 101, 154, 155, 156 -> true;
+            default -> false;
+        };
         for (JsonElement e : root.getAsJsonArray("cells")) {
             JsonObject c = e.getAsJsonObject();
             int x = c.get("x").getAsInt(), y = c.get("y").getAsInt();
             if (x < 0 || y < 0 || x >= w || y >= h) continue;
             boolean pass = !c.has("pass") || c.get("pass").getAsBoolean();
             boolean pit = c.has("pit") && c.get("pit").getAsBoolean();
-            out[x + y * w] = !pass && !pit;
+            // The south edge of the Dean's desk is walkable in 2D but has four raised
+            // chairs in the volume. Keep the aisle at x=14 open for e9 and the way to e3.
+            boolean chair = mapId == 149 && y == 20 && x >= 10 && x <= 13
+                    && c.has("tiles") && c.getAsJsonArray("tiles").size() >= 3
+                    && c.getAsJsonArray("tiles").get(2).getAsInt() == 226 + (x - 10);
+            out[x + y * w] = (!pass || chair) && !pit;
+            // The changing plate, note or sparkle sits on a fixed counter. Removing the
+            // event must not turn a single tile of the counter into a stair.
+            if (hasCounters && out[x + y * w] && c.has("kind") && "low".equals(c.get("kind").getAsString()))
+                tables.set(x + y * w);
         }
         var exits = new java.util.BitSet();
         if (root.has("exits")) for (JsonElement e : root.getAsJsonArray("exits")) {
@@ -404,6 +419,12 @@ public final class MapBuilder {
         for (var e : events) {
             if (e.x() < 0 || e.y() < 0 || e.x() >= w || e.y() >= h) continue;
             int k = e.x() + e.y() * w;
+            if (tables.get(k)) {
+                // The book opens the memory room on action. 100/e8 returns to the aisle at (31,36).
+                if (mapId == 101 && e.id() == 18 && e.x() == 32 && e.y() == 36 && e.pages().size() == 1
+                        && e.pages().getFirst().trigger() == 0) out[k] = true;
+                continue;
+            }
             // Griffy sits on the bridge rail. Removing e2 must not open the rail to a two-block step.
             if (mapId == 130 && e.id() == 2 && e.x() == 8 && e.y() == 30 && out[k]) continue;
             // a thing that always stands in the way (one page, "same as characters", not walked through: a sword

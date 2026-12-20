@@ -134,6 +134,54 @@ final class PatrolCombatGameTest {
         });
     }
 
+    /** One sight target, one retaliation target. Both must see the guest and remember their own posts. */
+    static void partyCover(GameTestHelper helper) {
+        var room = new PatrolCombatGameTest(helper);
+        var leader = room.player(11.5, 7.5);
+        var guest = room.player(13.5, 7.5);
+        var pair = List.of(room.patrol(2.5, 5.5), room.patrol(2.5, 9.5));
+        var homes = pair.stream().map(Entity::position).toList();
+        room.run(270, () -> {
+            int tick = pair.getFirst().tickCount;
+            switch (tick) {
+                case 5 -> pair.getFirst().setLastHurtByMob(leader);
+                case 11 -> {
+                    helper.assertTrue(pair.stream().allMatch(e -> e.getTarget() == leader), "missed the leader");
+                    for (int z = 2; z <= 13; z++) for (int y = 8; y <= 10; y++)
+                        room.block(9, y, z, Blocks.STONE.defaultBlockState());
+                    guest.teleportTo(leader.getX() - 3, leader.getY(), leader.getZ());
+                }
+                case 16 -> {
+                    helper.assertTrue(pair.stream().allMatch(e -> e.getTarget() == guest && !e.hasLineOfSight(leader)),
+                            "ignored a visible guest in favour of a hidden player");
+                    guest.teleportTo(leader.getX() + 2, leader.getY(), leader.getZ());
+                }
+                case 95 -> helper.assertTrue(pair.stream().allMatch(e -> e.getTarget() == guest
+                        && e.getX() > homes.getFirst().x + 3), "stopped chasing too soon");
+                case 130 -> {
+                    for (int i = 0; i < pair.size(); i++) {
+                        var e = pair.get(i);
+                        helper.assertTrue(e.getTarget() == null && BlockPos.containing(homes.get(i)).equals(e.getNavigation().getTargetPos()),
+                                "did not walk back to its own post: " + e.getNavigation().getTargetPos());
+                    }
+                }
+                case 230 -> {
+                    for (int i = 0; i < pair.size(); i++) {
+                        var e = pair.get(i);
+                        helper.assertTrue(e.getNavigation().isDone() && e.position().distanceTo(homes.get(i)) < 2,
+                                "did not settle at post: " + e.position().subtract(homes.get(i)));
+                    }
+                    leader.teleportTo(leader.getX() - 4, leader.getY(), leader.getZ());
+                }
+                case 236 -> {
+                    helper.assertTrue(pair.stream().allMatch(e -> e.getTarget() == leader), "missed leader after returning");
+                    return true;
+                }
+            }
+            return false;
+        });
+    }
+
     /** T169. A guest drawing aggro during a wind-up must not free a third slot against the original player. */
     static void group(GameTestHelper helper) {
         var room = new PatrolCombatGameTest(helper);

@@ -130,12 +130,7 @@ public class MapEventEntity extends Entity {
     }
 
     public BodyFootprint footprint() {
-        return mode() == LYING && solid() && !rabbitBody() ? BodyFootprint.frame(sheet(), index(), dir(), pattern()) : null;
-    }
-
-    private boolean rabbitBody() {
-        // Preserve the existing raised obstacle on the feeding scene's 51/e44 drawing.
-        return sheet().equals("死体・血・サイン") && index() == 0 && dir() == 4 && pattern() == 1;
+        return mode() == LYING && solid() ? BodyFootprint.frame(sheet(), index(), dir(), pattern()) : null;
     }
 
     @Override
@@ -143,11 +138,11 @@ public class MapEventEntity extends Entity {
         var body = footprint();
         if (body != null) return body.bounds(position, scale(), getYRot());
         AABB box = super.makeBoundingBox(position);
-        // Stair assist adds 2.1 blocks even from the raised body at 51/e44 (+0.75) beside
-        // the rabbit 51/e52. Keep examine height and passable patrol hitboxes unchanged.
+        // Approaching from a two-block stair still gives another 2.1 blocks of step assist.
+        // Match blocked tiles without raising the examine or patrol hitboxes.
         if (mode() == BILLBOARD && solid() && !corpse() && !sheet().startsWith("!") && !isPickable()
                 && fountain() == FountainKind.NONE)
-            return box.setMaxY(Math.max(box.maxY, position.y + 3.0));
+            return box.setMaxY(Math.max(box.maxY, position.y + dev.bs2mc.map.MapBuilder.SHUT));
         return box;
     }
 
@@ -157,8 +152,6 @@ public class MapEventEntity extends Entity {
             return net.minecraft.world.entity.EntityDimensions.fixed(FountainKind.PARK_DIAMETER, FountainKind.PARK_HEIGHT);
         var body = footprint();
         if (body != null) return net.minecraft.world.entity.EntityDimensions.fixed(body.span(scale()), BodyFootprint.HEIGHT);
-        if (mode() == LYING && solid() && rabbitBody())
-            return net.minecraft.world.entity.EntityDimensions.fixed(1.0F, 0.75F);
         if (mode() == PLANE && SpriteScale.shortDoor(sheet()))
             return net.minecraft.world.entity.EntityDimensions.fixed(1.8F, SpriteScale.DOOR_HEIGHT);
         DoorFrame door = doorFrame();
@@ -200,7 +193,7 @@ public class MapEventEntity extends Entity {
     public boolean canBeCollidedWith(@Nullable Entity other) {
         if (!solid()) return false;
         // Never give an unrecognised floor drawing the default upright collision box.
-        return mode() != LYING || opacity() > 0 && (footprint() != null || rabbitBody());
+        return mode() != LYING || opacity() > 0 && footprint() != null;
     }
 
     @Override
@@ -231,6 +224,27 @@ public class MapEventEntity extends Entity {
         return damage > 0 && isPickable() && source.is(net.minecraft.world.damagesource.DamageTypes.PLAYER_ATTACK)
                 && source.getDirectEntity() instanceof net.minecraft.server.level.ServerPlayer player
                 && dev.bs2mc.story.MapEvents.strike(player, this);
+    }
+
+    /** The cell gates on 152 are exported as billboards. Their 205 route removes the solid flag. */
+    public boolean blocksDoorRay() {
+        return solid() && (mode() == PLANE
+                || mode() == BILLBOARD && mapId == 152 && index() == 6 && sheet().equals("!Other3"));
+    }
+
+    /** Include closed event doors in a block ray. */
+    public static double doorDistance(Level level, Vec3 from, Vec3 to) {
+        return doorDistance(level, from, to, null);
+    }
+
+    public static double doorDistance(Level level, Vec3 from, Vec3 to, @Nullable MapEventEntity source) {
+        double nearest = Double.POSITIVE_INFINITY;
+        for (var door : level.getEntitiesOfClass(MapEventEntity.class, new AABB(from, to).inflate(0.01),
+                e -> e != source && e.blocksDoorRay())) {
+            var hit = door.getBoundingBox().clip(from, to);
+            if (hit.isPresent()) nearest = Math.min(nearest, from.distanceTo(hit.get()));
+        }
+        return nearest;
     }
 
     @Override

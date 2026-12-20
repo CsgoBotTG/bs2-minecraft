@@ -96,7 +96,10 @@ public final class CellPathGameTest {
             h.setBlock(new BlockPos(3, 3, 4), Blocks.AIR);
             stairJump(h, p, start);
             bridgeRail(h, p, start);
+            clearedDesk(h, p, start);
+            forestJump(h, p);
             sewerDrop(h, p);
+            liftLogin(h, p, start);
         } finally {
             StoryRunner.reset();
             EventMotion.unlockAll();
@@ -108,6 +111,27 @@ public final class CellPathGameTest {
             old.forEach(h::setBlock);
         }
         h.succeed();
+    }
+
+    private static void liftLogin(GameTestHelper h, ServerPlayer p, Vec3 start) {
+        var m = layout(330, 33, 77, start, 55, 100);
+        for (int y = 9; y < 77; y++) m.tops()[33 + y * m.width()] += 2 * (77 - y) - 1;
+        var level = h.getLevel();
+        var saved = PartyPosition.TYPE.codecFactory().create(level)
+                .parse(net.minecraft.nbt.NbtOps.INSTANCE, new net.minecraft.nbt.CompoundTag()).getOrThrow();
+        saved.remember(m, 33, 92, 180);
+        h.setBlock(new BlockPos(3, 2, 6), Blocks.STONE);
+        h.setBlock(new BlockPos(3, 3, 4), Blocks.STONE);
+        begin(p, m, start.add(0, 1, -2));
+        var wall = new BlockPos(3, 4, 4);
+        h.assertTrue(MapWorld.hasStandingRoom(p, level, p.position()), "missing lift step");
+        h.setBlock(wall, Bs2Mc.SHUT.get());
+        h.assertFalse(MapWorld.hasStandingRoom(p, level, p.position()), "expected the lift shaft barrier");
+        h.assertTrue(saved.restore(p, level, java.util.List.of(m), 0) && p.position().equals(start),
+                "reloaded inside the shaft instead of the landing");
+        MapWorld.advance(p, m);
+        h.assertFalse(StoryRunner.busy(), "login restarted the lift without leaving the arrival cell");
+        dev.bs2mc.story.LiftRideGameTest.run(h, p, m);
     }
 
     private static void thresholds(GameTestHelper h, ServerPlayer p, StoryState state, Vec3 lane) {
@@ -216,27 +240,62 @@ public final class CellPathGameTest {
                 """).getAsJsonObject();
         var blocked = MapBuilder.buildData(json, 130, 23, 40, StoryData.events(130)).blocked();
         h.assertFalse(blocked[8 + 32 * 23], "blocked the approach to Griffy's e77");
+        lowBarrier(h, p, start, blocked[8 + 30 * 23], "130/e2");
+    }
+
+    // After picking up 154/e10 nothing remains of the sparkle's entity collision.
+    // The one-block desk itself still blocks walking and still lets the examine ray through.
+    private static void clearedDesk(GameTestHelper h, ServerPlayer p, Vec3 start) {
+        var json = JsonParser.parseString("""
+                {"cells":[{"x":32,"y":36,"kind":"low","pass":false},{"x":31,"y":36,"pass":true}]}
+                """).getAsJsonObject();
+        var desk = MapBuilder.buildData(json, 154, 44, 50, StoryData.events(154)).blocked();
+        h.assertFalse(desk[31 + 36 * 44], "blocked the aisle beside 154/e10");
+        lowBarrier(h, p, start, desk[32 + 36 * 44], "154/e10 after pickup");
+    }
+
+    private static void lowBarrier(GameTestHelper h, ServerPlayer p, Vec3 start, boolean blocked, String event) {
         var step = p.getAttribute(Attributes.STEP_HEIGHT);
         double previous = step.getBaseValue();
         try {
             step.setBaseValue(2.1);
             for (int x = 2; x <= 3; x++) h.setBlock(new BlockPos(x, 3, 4), Blocks.STONE);
-            for (boolean rail : new boolean[]{false, true}) {
-                if (rail && blocked[8 + 30 * 23]) {
+            for (boolean guarded : new boolean[]{false, true}) {
+                if (guarded && blocked) {
                     for (int x = 2; x <= 3; x++) for (int y = 4; y <= 5; y++)
                         h.setBlock(new BlockPos(x, y, 4), Bs2Mc.SHUT.get());
                 }
                 p.snapTo(start, 180, 0);
+                var eye = p.getEyePosition();
+                var hit = h.getLevel().clip(new net.minecraft.world.level.ClipContext(eye, eye.add(0, 0, -1.5),
+                        net.minecraft.world.level.ClipContext.Block.OUTLINE, net.minecraft.world.level.ClipContext.Fluid.NONE, p));
+                h.assertTrue(hit.getType() == net.minecraft.world.phys.HitResult.Type.MISS, "barrier blocked the examine ray at " + event);
                 p.setOnGround(true);
                 p.move(MoverType.SELF, new Vec3(0, 0, -1.5));
-                if (rail) h.assertTrue(p.getZ() > start.z - 1 && p.getY() == start.y, "walked through 130/e2");
-                else h.assertTrue(p.getY() == start.y + 1, "control step did not climb the unprotected rail");
+                if (guarded) h.assertTrue(p.getZ() > start.z - 1 && p.getY() == start.y, "climbed onto " + event);
+                else h.assertTrue(p.getY() == start.y + 1, "control step did not climb the unprotected block");
             }
         } finally {
             step.setBaseValue(previous);
             for (int x = 2; x <= 3; x++) for (int y = 3; y <= 5; y++)
                 h.setBlock(new BlockPos(x, y, 4), Blocks.AIR);
         }
+    }
+
+    private static void forestJump(GameTestHelper h, ServerPlayer p) {
+        Vec3 approach = h.absoluteVec(new Vec3(3, 3, 2));
+        var forest = layout(44, 9, 3, approach);
+        forest.tops()[9 + 5 * forest.width()] = MapLayout.NO_TOP;
+        for (double distance : new double[] {1.1, 4.2}) {
+            begin(p, forest, approach);
+            p.snapTo(approach.add(0, 0, distance), 0, 0);
+            MapWorld.advance(p, forest);
+            h.assertTrue(StoryRunner.busy() && p.position().equals(approach.add(0, 0, 2)),
+                    "CE195 must take off from the centre of 44/R8, including on a dash");
+        }
+        begin(p, forest, approach.add(0, 0, 2));
+        MapWorld.advance(p, forest);
+        h.assertFalse(StoryRunner.busy(), "transferring onto 44/R8 started a jump");
     }
 
     private static void sewerDrop(GameTestHelper h, ServerPlayer p) {

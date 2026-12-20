@@ -4,6 +4,7 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import dev.bs2mc.Bs2Mc;
 import dev.bs2mc.story.PartyDeath;
+import dev.bs2mc.story.PlayerRoute;
 import dev.bs2mc.story.StoryState;
 import java.io.IOException;
 import java.util.List;
@@ -119,6 +120,22 @@ public final class PartyPosition extends SavedData {
                     destination = map.mapId();
                     break;
                 }
+            }
+        }
+        // Vanilla saves feet inside the shaft's invisible barriers. A live ride owns its
+        // passengers, but after a server restart only the platform switches survive.
+        if (!reviving && !player.isSpectator() && player.level() == level) {
+            for (MapLayout m : maps) {
+                if ((destination != 0 && destination != m.mapId()) || !m.covers(player.getBlockX(), player.getBlockZ())) continue;
+                int x = m.cellX(player.getBlockX()), row = m.cellY(player.getBlockZ());
+                int landing = PlayerRoute.liftLanding(m.mapId(), x, row, StoryState.get(level.getServer()));
+                if (landing < 0) break;
+                if (landing == row) {
+                    MapWorld.arrived(player, m, x, row);
+                    return true;
+                }
+                if (MapWorld.moveOne(player, level, m, x, landing, player.getYRot(), true)) return true;
+                break;
             }
         }
         if (destination == 0) return false;

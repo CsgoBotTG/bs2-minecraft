@@ -5,6 +5,12 @@ final class BattleTone {
     private int[] map = new int[5];
     private boolean active;
 
+    /** VR screen.js startFlash, default brightness 0.5. Black transitions retain their full opacity. */
+    static int flashAlpha(int red, int green, int blue, int alpha) {
+        float glare = Math.clamp(Math.max(red, Math.max(green, blue)) / 255F, 0F, 1F);
+        return Math.round(alpha * (1F - 0.75F * glare));
+    }
+
     void map(int[] tone) {
         map = tone.clone();
         active = false;

@@ -81,14 +81,25 @@ public class StoryState extends SavedData {
     BattleCheckpoint afterBattle() { return afterBattle; }
     boolean pendingEncounter() { return battle != null || afterBattle != null || !additional.isEmpty(); }
 
+    // These pages change before CE12 returns. V11, the bookcase transfer and the
+    // dean's summon reward still follow. Jack also enables his rematch after CE11.
+    private static boolean bossContinuation(BattleCheckpoint fight) {
+        return switch (fight.troop()) {
+            case 174 -> fight.map() == 52 && fight.event() == 23;
+            case 181 -> fight.map() == 85 && fight.event() == 9;
+            case 183 -> fight.map() == 153 && fight.event() == 20 && (fight.source() == 0 || fight.source() == 1);
+            case 184 -> fight.map() == 154 && fight.event() == 5 && fight.source() == 0;
+            case 185 -> fight.map() == 149 && fight.event() == 9 && fight.source() == 0;
+            default -> false;
+        };
+    }
+
     /** Consume the active encounter once. A saved outcome may resume its text, never its loot. */
     List<Integer> finishBattle(int result) {
         var drops = result == 0 && battle != null ? battle.dropForms() : List.<Integer>of();
         // Only the loss branch of a direct encounter needs to survive CE11 during a patrol wipe.
-        // The first boss and Edith both wait on CE12 before V11 and clearing S7.
         if (battle != null && (result == 0 || result == 2)
-                && ((battle.map() == 52 && battle.event() == 23 && battle.troop() == 174)
-                || (battle.map() == 85 && battle.event() == 9 && battle.troop() == 181)
+                && (bossContinuation(battle)
                 || (result == 2 && (battle.map() == 51 || PatrolGroup.valid(this, battle)) && battle.endsInDeathEvent())))
             afterBattle = battle;
         battle = null;

@@ -16,10 +16,14 @@ final class EscapeDoor {
     private static final int[] NORTH_FADE = {111, 205, 505, 505, 505, 505, 505, 505, 505, 250, 221, 201, 222, 0, 411, 0, 412, 0};
 
     static boolean ordinary(StoryData.Page page) {
+        return ordinary(0, 0, page);
+    }
+
+    private static boolean ordinary(int map, int event, StoryData.Page page) {
         if (page == null || page.trigger() != 2 || page.priority() != 1 || page.through()) return false;
         var list = page.list();
         return list.size() == FIGHT.length && opener(list.getFirst()) && fight(list, 1, 0)
-                || rolled(list);
+                || rolled(map, event, list);
     }
 
     private static boolean opener(StoryData.Cmd c) {
@@ -39,23 +43,44 @@ final class EscapeDoor {
                 && list.get(at + 8).i(0) == PartyDeath.DEATH_EVENT;
     }
 
-    // CE49, V4 = random(1..3), three independent IFs, each with a complete ordinary battle.
+    // Keep joining and opening strikes limited to the original three-way template.
     static boolean rolled(List<StoryData.Cmd> list) {
-        if (list.size() != 45 || !opener(list.getFirst()) || list.get(1).code() != 122
-                || list.get(1).indent() != 0 || !list.get(1).params().equals(List.of(4, 4, 0, 2, 1, 3))
+        return rolled(0, 0, list);
+    }
+
+    private static final List<Integer> PARK_SOUTH = List.of(288, 287, 286);
+    private static final List<Integer> PARK_NORTH = List.of(289, 290);
+    private static final List<Integer> NURSES = List.of(161, 170);
+    private static final List<Integer> HOLLOWS = List.of(162, 165, 166, 167, 168, 169);
+
+    static List<Integer> soloTroops(int map, int event) {
+        if (map == 6 && event >= 54 && event <= 61) return PARK_SOUTH;
+        if (map == 6 && (event == 62 || event == 63)) return PARK_NORTH;
+        if (map == 153 && event == 12) return NURSES;
+        if (map == 153 && event == 27) return HOLLOWS;
+        return List.of();
+    }
+
+    // CE49, V4 = random(1..N), then N independent IFs, each with a complete ordinary battle.
+    static boolean rolled(int map, int event, List<StoryData.Cmd> list) {
+        var troops = soloTroops(map, event);
+        int count = troops.isEmpty() ? 3 : troops.size();
+        if (list.size() != 3 + 14 * count || !opener(list.getFirst()) || list.get(1).code() != 122
+                || list.get(1).indent() != 0 || !list.get(1).params().equals(List.of(4, 4, 0, 2, 1, count))
                 || list.getLast().code() != 0 || list.getLast().indent() != 0) return false;
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < count; i++) {
             int at = 3 + 14 * i;
             var test = list.get(at - 1);
             var end = list.get(at + 12);
             if (test.code() != 111 || test.indent() != 0 || !test.params().equals(List.of(1, 4, 0, i + 1, 0))
                     || !fight(list, at, 1) || end.code() != 412 || end.indent() != 0) return false;
+            if (!troops.isEmpty() && list.get(at).i(1) != troops.get(i)) return false;
         }
         return true;
     }
 
     static boolean matches(StoryData.Page page, BattleCheckpoint saved) {
-        if (saved.frames().size() != 1 || !ordinary(page)) return false;
+        if (saved.frames().size() != 1 || !ordinary(saved.map(), saved.event(), page)) return false;
         var cursor = saved.frames().getFirst();
         var list = page.list();
         int at = cursor.index();
@@ -87,10 +112,24 @@ final class EscapeDoor {
 
     static int exit(int map, int event, StoryData.Page page, boolean north) {
         int door = destination(page);
-        if (door != 0 || page == null || page.priority() != 0 || page.moveType() != 0) return door;
+        if (door != 0 || page == null || page.moveType() != 0) return door;
         var cond = page.cond();
         if (cond == null || cond.item() || cond.actor() || cond.switch2() || cond.variable()) return 0;
         var list = page.list();
+        if (page.trigger() == 1 && !page.through() && page.characterName().isEmpty() && page.tileId() == 0
+                && !cond.selfSwitch() && !list.isEmpty() && list.getFirst().code() == 250 && list.getFirst().indent() == 0) {
+            // These barriers have already been removed on the active page. Never set the unlock switch here.
+            if (map == 9 && event >= 2 && event <= 4 && page.priority() == 0 && cond.switch1() && cond.switch1Id() == 90)
+                return boundary(list, OXWARD_SOUTH);
+            if (map == 155 && event == 67 && page.priority() == 1 && cond.switch1() && cond.switch1Id() == 392)
+                return boundary(list, COLLEGE_NORTH);
+            if (page.priority() == 0 && !cond.switch1()) {
+                if (map == 153 && event == 9) return boundary(list, LUTWIDGE_NORTH);
+                if (map == 6 && event >= 9 && event <= 11) return boundary(list, PARK_RETURN);
+                if (map == 6 && event >= 12 && event <= 14) return boundary(list, PARK_EXIT);
+            }
+        }
+        if (page.priority() != 0) return 0;
         // Only the active door revealed by the ward lever. Neither consume nor set its switch.
         if (cond.switch1() && !(map == 66 && event == 25 && cond.switch1Id() == 84)) return 0;
         if (cond.selfSwitch() && !(map == 8 && event == 48 && "C".equals(cond.selfSwitchCh()))) return 0;
@@ -126,6 +165,34 @@ final class EscapeDoor {
             } else if (tail.code() != 121 || !tail.params().equals(List.of(58, 58, 0))) return 0;
         }
         return i == list.size() - 1 ? dest : 0;
+    }
+
+    // Exact commands after the opening sound. The interpreter still performs the transfer,
+    // the local reset, the fog change and the one-time park progress award.
+    private static final StoryData.Cmd END = new StoryData.Cmd(0, 0, List.of());
+    private static final StoryData.Cmd RESET = new StoryData.Cmd(117, 0, List.of(6));
+    private static final StoryData.Cmd FADE_OUT = new StoryData.Cmd(221, 0, List.of());
+    private static final StoryData.Cmd FADE_IN = new StoryData.Cmd(222, 0, List.of());
+    private static final StoryData.Cmd STOP_FOG = new StoryData.Cmd(355, 0, List.of("rich_fog_stop"));
+    private static final List<StoryData.Cmd> OXWARD_SOUTH = List.of(
+            new StoryData.Cmd(201, 0, List.of(0, 153, 14, 3, 2, 0)), RESET, END);
+    private static final List<StoryData.Cmd> COLLEGE_NORTH = List.of(
+            new StoryData.Cmd(201, 0, List.of(0, 149, 14, 31, 8, 0)), RESET, END);
+    private static final List<StoryData.Cmd> LUTWIDGE_NORTH = List.of(
+            FADE_OUT, new StoryData.Cmd(201, 0, List.of(0, 9, 19, 88, 8, 2)), RESET, STOP_FOG, FADE_IN, END);
+    private static final List<StoryData.Cmd> PARK_RETURN = List.of(
+            FADE_OUT, new StoryData.Cmd(201, 0, List.of(0, 4, 49, 1, 2, 2)), STOP_FOG, FADE_IN, END);
+    private static final List<StoryData.Cmd> PARK_EXIT = List.of(
+            new StoryData.Cmd(201, 0, List.of(0, 8, 36, 71, 8, 0)),
+            new StoryData.Cmd(111, 0, List.of(0, 182, 0)), new StoryData.Cmd(0, 1, List.of()),
+            new StoryData.Cmd(411, 0, List.of()), new StoryData.Cmd(121, 1, List.of(182, 182, 0)),
+            new StoryData.Cmd(122, 1, List.of(11, 11, 1, 0, 1)), new StoryData.Cmd(0, 1, List.of()),
+            new StoryData.Cmd(412, 0, List.of()), END);
+
+    private static int boundary(List<StoryData.Cmd> list, List<StoryData.Cmd> expected) {
+        if (!list.subList(1, list.size()).equals(expected)) return 0;
+        for (var c : expected) if (c.code() == 201) return target(c);
+        return 0;
     }
 
     // Keep the original CE6 and/or Stop SE between the transfer and fade-in.

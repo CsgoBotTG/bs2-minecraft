@@ -31,7 +31,7 @@ public class Bs2EnemyRenderState extends EntityRenderState {
     /** Damage numbers in the air: text, how far up they flew (0..1), colour. */
     public final java.util.List<Popup> popups = new java.util.ArrayList<>();
 
-    public record Popup(String text, float age, int color) {}
+    public record Popup(String text, float age, int color, boolean left) {}
 
     /** Seconds of world time, for pulsing. */
     public float time;

@@ -19,6 +19,8 @@ scenario = args.add_mutually_exclusive_group()
 scenario.add_argument('--loss', action='store_true', help='also rejoin a death prompt with personal souls')
 scenario.add_argument('--victory', action='store_true', help='also rejoin the first boss victory as a ghost')
 scenario.add_argument('--patrols', action='store_true', help='trigger two independent patrols and one shared defeat')
+scenario.add_argument('--poison', action='store_true', help='guest casts poison on two targets, verify both views')
+scenario.add_argument('--lift', action='store_true', help='guest boards the platform on map 23 with the host')
 scenario.add_argument('--park', action='store_true', help='walk the guest across map 6 with local mist disabled')
 scenario.add_argument('--heal', action='store_true', help='cast Soul Light from the guest hotbar')
 scenario.add_argument('--escape', action='store_true', help='guest takes both players through a door during combat')
@@ -31,14 +33,15 @@ mod = repo / 'mod'
 template = mod / 'run/gametestserver/gametestworld'
 artifacts = Path('build/moddev/artifacts')
 assets = Path('build/moddev/minecraft_assets.properties')
-first_map = 'Map006' if options.park else 'Map051'
+first_map = ('Map153' if options.poison else 'Map023' if options.lift else
+             'Map006' if options.park else 'Map051')
 for path in (template / 'level.dat', mod / assets, repo / f'out/maps/{first_map}.vox',
              repo / f'gamedata/Data/{first_map}.rvdata2'):
     if not path.is_file():
         raise SystemExit(f'Missing {path}')
 if options.escape and not (repo / 'out/maps/Map054.vox').is_file():
     raise SystemExit('The escape scenario needs map 54')
-if not (options.patrols or options.escape or options.heal or options.park) and not (repo / 'out/maps/Map052.vox').is_file():
+if not (options.poison or options.lift or options.patrols or options.escape or options.heal or options.park) and not (repo / 'out/maps/Map052.vox').is_file():
     raise SystemExit('The rejoin scenario needs map 52')
 if (options.loss or options.patrols) and not (repo / 'out/maps/Map101.vox').is_file():
     raise SystemExit('Defeat scenarios need the Library map (101)')
@@ -97,7 +100,7 @@ def stage(role):
         condition = 'if (mc.level == null || mc.player == null) {'
         edit(dev / 'DevShotClient.java', [
             ('private static void shot(', 'static void shot('),
-            ('if (DevShot.ON) NeoForge.', 'Pair.register();\n        if (DevShot.ON) NeoForge.'),
+            ('if (!DevShot.ON) return;', 'if (!DevShot.ON) return;\n        Pair.register();'),
             (condition, 'if (DevShot.ON) { Pair.tick(mc); return; }\n        ' + condition),
         ])
     (run / 'options.txt').write_text('onboardAccessibility:false\npauseOnLostFocus:false\nenableVsync:false\n'
@@ -106,6 +109,8 @@ def stage(role):
             programArguments.addAll '--username', 'Bs2{role}', '--width', '854', '--height', '480'
             systemProperty 'pair.dir', project.file('..').canonicalPath
             systemProperty 'pair.flyover', '{str(options.flyover).lower()}'
+            systemProperty 'pair.poison', '{str(options.poison).lower()}'
+            systemProperty 'pair.lift', '{str(options.lift).lower()}'
             systemProperty 'pair.park', '{str(options.park).lower()}'
             systemProperty 'pair.heal', '{str(options.heal).lower()}'
             systemProperty 'pair.host', '{str(host).lower()}'
@@ -177,6 +182,12 @@ try:
     if options.flyover:
         required = ['hostTrack', 'guestTrack', 'guestTurn', 'guestFree', 'hostContinues', 'hostFree', 'flightVerified']
         frames = {role: ['track', 'turn', 'free'] for role in ('Host', 'Guest')}
+    elif options.poison:
+        required = ['hostReady', 'guestReady', 'cast', 'hostPoison', 'guestPoison', 'poisonVerified']
+        frames = {role: ['poison'] for role in ('Host', 'Guest')}
+    elif options.lift:
+        required = ['hostBoard', 'guestBoard', 'guestWalk', 'sharedRide', 'hostLanding', 'guestLanding', 'liftVerified']
+        frames = {role: ['ride', 'landing'] for role in ('Host', 'Guest')}
     elif options.park:
         required = ['hostWest', 'guestWest', 'walking', 'eastBank', 'hostAfter', 'guestAfter', 'parkVerified']
         frames = {role: ['west', 'after'] for role in ('Host', 'Guest')}

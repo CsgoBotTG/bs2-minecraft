@@ -115,6 +115,52 @@ class ActorConditionTest implements Interpreter.Host {
     }
 
     @Test
+    void edithRingIsCheckedAgainAtTheGateButJackRemembersIt() {
+        requireGame();
+        hero.actor = 10;
+        state.add('a', 141, 1);
+        state.setVar(38, 31);
+        var gate = StoryData.common(196).list();
+        new Interpreter(this, 9, 11, gate).tick();
+        assertFalse(state.sw(390));
+        assertEquals(2, jackOpening());
+        assertFalse(state.sw(387));
+
+        assertTrue(new Menus.Act(hero, 7, 141).exchange(state, hero, id -> hero.equips[7] = id));
+        assertEquals(0, state.count('a', 141));
+        state.setVar(38, 30);
+        new Interpreter(this, 9, 11, gate).tick();
+        assertTrue(state.sw(390));
+        assertEquals(2, jackOpening());
+        assertFalse(state.sw(387));
+        state.setVar(38, 31);
+        assertEquals(5, jackOpening());
+        assertTrue(state.sw(387));
+        assertEquals(2, jackOpening());
+
+        assertTrue(new Menus.Act(hero, 7, 0).exchange(state, hero, id -> hero.equips[7] = id));
+        new Interpreter(this, 9, 11, gate).tick();
+        assertFalse(state.sw(390));
+        assertTrue(state.sw(387));
+        assertEquals(1, state.count('a', 141));
+    }
+
+    private int jackOpening() {
+        var intro = StoryData.troop(183).pages().getFirst().list();
+        var in = new Interpreter(this, 153, 20, intro).troop((code, cmd) -> {});
+        int lines = 0;
+        for (int i = 0; i < 10 && in.running(); i++) {
+            in.tick();
+            if (in.awaiting()) {
+                lines++;
+                in.answer(0);
+            }
+        }
+        assertFalse(in.running());
+        return lines;
+    }
+
+    @Test
     void ringAndSwordBranchesUseSelectedActorAndSen() {
         requireGame();
         hero.actor = 2;

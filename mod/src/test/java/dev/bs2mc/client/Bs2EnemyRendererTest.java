@@ -29,7 +29,7 @@ class Bs2EnemyRendererTest {
     @Test void woundedPatrolLosesItsBarButGroggyRemainsVisibleEvenForABoss() {
         var state = new Bs2EnemyRenderState();
         state.health = 0.6F;
-        state.popups.add(new Bs2EnemyRenderState.Popup("10", 0.5F, 0));
+        state.popups.add(new Bs2EnemyRenderState.Popup("10", 0.5F, 0, false));
         assertTrue(Bs2EnemyRenderer.showBar(state));
         state.popups.clear();
         assertFalse(Bs2EnemyRenderer.showBar(state));

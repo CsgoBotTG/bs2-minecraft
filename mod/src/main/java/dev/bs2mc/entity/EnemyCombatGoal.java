@@ -54,6 +54,7 @@ public class EnemyCombatGoal extends Goal {
     private final Random rnd = new Random();
     private int repath, chaseTicks, searchTicks;
     Vec3 lastSeen;
+    boolean returnPending;
     private boolean searching;
     private double initialAim;
     private double targetFloor;
@@ -80,6 +81,11 @@ public class EnemyCombatGoal extends Goal {
     }
 
     @Override
+    public void start() {
+        returnPending = enemy.patrol();
+    }
+
+    @Override
     public boolean requiresUpdateEveryTick() {
         return true;
     }
@@ -102,6 +108,12 @@ public class EnemyCombatGoal extends Goal {
             // Cancel instead of resuming a stale telegraph on the reader's first free tick.
             if (enemy.phase() == Bs2Enemy.Phase.WINDUP) traceSwing(level, "cancel");
             enemy.cancelWindup();
+            return;
+        }
+        if (enemy.restricted()) {
+            if (enemy.phase() == Bs2Enemy.Phase.WINDUP) enemy.cancelWindup();
+            enemy.getNavigation().stop();
+            enemy.timer = Math.max(.2, enemy.timer - DT);
             return;
         }
         switch (enemy.phase()) {

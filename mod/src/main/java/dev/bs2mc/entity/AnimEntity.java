@@ -19,12 +19,17 @@ import net.minecraft.world.level.storage.ValueOutput;
  */
 public class AnimEntity extends Entity {
     private static final net.minecraft.core.particles.DustParticleOptions HEAL = new net.minecraft.core.particles.DustParticleOptions(0x71FFBD, 0.48F);
+    private static final net.minecraft.core.particles.DustParticleOptions POISON = new net.minecraft.core.particles.DustParticleOptions(0xB971D7, 0.79F);
     private static final EntityDataAccessor<Integer> ANIM = SynchedEntityData.defineId(AnimEntity.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Float> SIZE = SynchedEntityData.defineId(AnimEntity.class, EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Integer> TARGET = SynchedEntityData.defineId(AnimEntity.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> POSITION = SynchedEntityData.defineId(AnimEntity.class, EntityDataSerializers.INT);
 
-    /** Ticks it lives (the server's: its frames x 4/3). */
+    // Sixtieths of a second per frame. One game tick is three sixtieths.
+    public static final int NORMAL_RATE = 4, BLADE_RATE = 2;
+    private static final EntityDataAccessor<Integer> RATE = SynchedEntityData.defineId(AnimEntity.class, EntityDataSerializers.INT);
+
+    /** Lifetime in server ticks. */
     public int life = 40;
 
     public AnimEntity(EntityType<? extends AnimEntity> type, Level level) {
@@ -34,9 +39,10 @@ public class AnimEntity extends Entity {
         this.setInvulnerable(true);
     }
 
-    public void set(int animationId, float size, int life) {
+    public void set(int animationId, float size, int life, int rate) {
         entityData.set(ANIM, animationId);
         entityData.set(SIZE, size);
+        entityData.set(RATE, rate);
         this.life = life;
     }
 
@@ -47,30 +53,34 @@ public class AnimEntity extends Entity {
     }
 
     private void anchor(Entity target) {
-        if (target instanceof net.minecraft.world.entity.player.Player player && player.isLocalPlayer()) {
-            setPos(player.getEyePosition().add(player.getViewVector(1.0F).scale(1.7)).add(0, -0.33, 0));
-            return;
-        }
+        if (level().isClientSide() && firstPerson.test(target))
+            setPos(target.getEyePosition().add(target.getViewVector(1.0F).scale(1.7)).add(0, -0.33, 0));
+        else setPos(target.getX(), target.getY() + offset(target), target.getZ());
+    }
+
+    public double offset(Entity target) {
         double height = target instanceof Bs2Enemy e && e.pictureHeight() > 0 ? e.pictureHeight() : target.getBbHeight();
-        double offset = switch (entityData.get(POSITION)) {
+        return switch (entityData.get(POSITION)) {
             case 0 -> height;
             case 2 -> 0;
             default -> height / 2;
         };
-        setPos(target.getX(), target.getY() + offset, target.getZ());
     }
 
+    public int rate() { return entityData.get(RATE); }
+    public int frame(float partialTick) { return (int) ((tickCount + partialTick) * 3 / rate()); }
     public int targetId() { return entityData.get(TARGET); }
     public int animation() { return entityData.get(ANIM); }
     public float size() { return entityData.get(SIZE); }
 
     @Override
     protected void defineSynchedData(SynchedEntityData.Builder b) {
-        b.define(ANIM, 0).define(SIZE, 1.0F).define(TARGET, -1).define(POSITION, 1);
+        b.define(ANIM, 0).define(SIZE, 1.0F).define(TARGET, -1).define(POSITION, 1).define(RATE, NORMAL_RATE);
     }
 
     /** Can this client draw the animation's pictures (set by the client: false when its sheets are not in the game or the RTP)? */
-    public static java.util.function.IntPredicate drawn = id -> true;
+    public static java.util.function.Predicate<AnimEntity> drawn = effect -> true;
+    public static java.util.function.Predicate<Entity> firstPerson = target -> false;
 
     @Override
     public void tick() {
@@ -79,14 +89,14 @@ public class AnimEntity extends Entity {
         if (targetId() != -1) {
             Entity target = level().getEntity(targetId());
             if (target != null && !target.isRemoved()) anchor(target);
-            else if (!level().isClientSide()) {
-                discard();
+            else {
+                if (!level().isClientSide()) discard();
                 return;
             }
         }
         if (!level().isClientSide()) {
             if (tickCount > life + 2) discard();
-        } else if (tickCount % 2 == 0 && !drawn.test(animation())) {
+        } else if (tickCount % 2 == 0 && !drawn.test(this)) {
             // Keep the centre of the first-person view clear if the RTP sheet is missing.
             if (targetId() != -1) {
                 if (animation() == 218) {
@@ -94,11 +104,12 @@ public class AnimEntity extends Entity {
                     return;
                 }
                 boolean heal = animation() == 37;
-                double radius = size() * (heal ? 1.15 : 0.62);
+                boolean poison = animation() == 299;
+                double radius = size() * (heal ? 1.15 : poison ? 0.85 : 0.62);
                 for (int i = 0; i < 2; i++) {
                     double angle = tickCount * 0.24 + i * Math.PI;
                     double dx = Math.cos(angle) * radius, dz = Math.sin(angle) * radius;
-                    level().addParticle(heal ? HEAL : ParticleTypes.ENCHANTED_HIT,
+                    level().addParticle(heal ? HEAL : poison ? POISON : ParticleTypes.ENCHANTED_HIT,
                             getX() + dx, getY() + size() * (tickCount % 16 / 12.0 - 0.5), getZ() + dz,
                             -dx * 0.08, 0.05, -dz * 0.08);
                 }

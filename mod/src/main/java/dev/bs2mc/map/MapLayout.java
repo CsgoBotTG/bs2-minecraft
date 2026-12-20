@@ -107,7 +107,13 @@ public record MapLayout(int mapId, int tilesetId, int ox, int oy, int oz, int wi
 
     /** The y of the top block of cell (cx, cy)'s column; {@link #NO_TOP} for none or off the map. */
     public int top(int cx, int cy) {
-        return inside(cx, cy) && tops.length == width * height ? tops[cx + cy * width] : NO_TOP;   // (older saves: none)
+        if (!inside(cx, cy) || tops.length != width * height) return NO_TOP;
+        int top = tops[cx + cy * width];
+        // Ripon 34/e85-88. The same wall cap spans rows 22-27, but only its north lip
+        // has a floor marker in .vox. Restore the landing and the next touch on old saves too.
+        if (top == NO_TOP && vox && mapId == 34 && (cx == 38 || cx == 39) && (cy == 26 || cy == 27))
+            return tops[cx + 22 * width];
+        return top;
     }
 
     /**

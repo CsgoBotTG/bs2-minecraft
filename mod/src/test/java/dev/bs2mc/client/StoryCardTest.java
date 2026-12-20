@@ -68,6 +68,55 @@ class StoryCardTest implements Interpreter.Host {
         assertFalse(StoryCard.advance(warning.forReader(false, 2), 31, timeout, false));
     }
 
+    @Test void snowHoldsTheBattleUntilTheOwnerReadsItButNeedsNoEnter() {
+        Assumptions.assumeTrue(Files.isDirectory(Path.of(System.getProperty("bs2mc.gameDir", ""), "Data")));
+        var snow = StoryData.troop(544).pages().get(1).list();
+        var effects = new ArrayList<Integer>();
+        var in = new Interpreter(this, 0, 0, snow).troop(544, 1, (code, cmd) -> effects.add(code));
+        in.tick();
+        assertTrue(in.awaiting());
+        assertTrue(effects.isEmpty());
+        var warning = messages.getFirst();
+        assertEquals(snow.get(1).s(0) + "\\|\\|\\^", warning.text());
+        int timeout = StoryCard.NONE.timeout(warning);
+        assertEquals(40 + (snow.get(1).s(0).length() + 2) / 3, timeout);
+        assertFalse(StoryCard.advance(warning, timeout - 1, timeout, false));
+        assertFalse(StoryCard.advance(warning.forReader(false, 2), timeout, timeout, false));
+        assertTrue(StoryCard.advance(warning, timeout, timeout, false));
+        in.answer(0);
+        for (int i = 0; i < 30 && in.running(); i++) in.tick();
+        assertEquals(List.of(339), effects);
+
+        // Identical text off the troop page never opts into a timer.
+        new Interpreter(this, 1, 1, snow).tick();
+        assertEquals(0, StoryCard.NONE.timeout(messages.getLast()));
+        new Interpreter(this, 0, 0, snow).troop(544, 2, (code, cmd) -> {}).tick();
+        assertEquals(0, StoryCard.NONE.timeout(messages.getLast()));
+    }
+
+    @Test void duchessIntroStillNeedsAnAnswerWhileTheCakeAnnouncementClosesItself() {
+        Assumptions.assumeTrue(Files.isDirectory(Path.of(System.getProperty("bs2mc.gameDir", ""), "Data")));
+        var pages = StoryData.troop(316).pages();
+        for (int page = 0; page <= 1; page++) {
+            var in = new Interpreter(this, 0, 0, pages.get(page).list()).troop(316, page, (code, cmd) -> {});
+            in.tick();
+            assertTrue(in.awaiting());
+        }
+        assertEquals(2, messages.size());
+        assertEquals(0, StoryCard.NONE.timeout(messages.getFirst()));
+        assertTrue(StoryCard.NONE.timeout(messages.getLast()) > 40);
+    }
+
+    @Test void troopDialogueAndExplicitPausesNeverBecomeTimedWarnings() {
+        var line = new StoryData.Cmd(101, 0, List.of("", 0, 1, 2));
+        var sound = new StoryData.Cmd(250, 0, List.of());
+        for (String text : List.of("\"Dialogue!\"", "Wait\\!")) {
+            var commands = List.of(line, new StoryData.Cmd(401, 0, List.of(text)), sound);
+            new Interpreter(this, 0, 0, commands).troop(544, 1, (code, cmd) -> {}).tick();
+            assertEquals(0, StoryCard.NONE.timeout(messages.getLast()));
+        }
+    }
+
     @Test void escapesWaitsAndChoicesAreDistinct() {
         message("", 0, 2, "\\\\^", List.of(), 0);
         message("", 0, 2, "\\!\\^", List.of(), 0);

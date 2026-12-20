@@ -8,6 +8,7 @@ import dev.bs2mc.combat.PlaytestMode;
 import dev.bs2mc.combat.PlayerStates;
 import dev.bs2mc.data.Bs2Game;
 import dev.bs2mc.entity.Bs2Enemy;
+import dev.bs2mc.entity.AnimEntity;
 import dev.bs2mc.map.MapLayout;
 import dev.bs2mc.map.MapWorld;
 import dev.bs2mc.net.MenuPickPayload;
@@ -49,6 +50,8 @@ final class Pair {
     private static final boolean loss = Boolean.getBoolean("pair.loss");
     private static final boolean victory = Boolean.getBoolean("pair.victory");
     private static final boolean patrols = Boolean.getBoolean("pair.patrols");
+    private static final boolean poison = Boolean.getBoolean("pair.poison");
+    private static final boolean lift = Boolean.getBoolean("pair.lift");
     private static final boolean park = Boolean.getBoolean("pair.park");
     private static Vec3 hostStart;
     private static int parkSteps, parkFogFrames;
@@ -99,6 +102,14 @@ final class Pair {
         }
         if (h == null) return;
         try {
+            if (poison && serverPhase >= 1) {
+                poisonServer(server, h, g);
+                return;
+            }
+            if (lift && serverPhase >= 1) {
+                liftServer(server, h, g);
+                return;
+            }
             if (park && serverPhase >= 1) {
                 parkServer(server, h, g);
                 return;
@@ -234,6 +245,149 @@ final class Pair {
             }
             serverPhase++;
         } catch (IOException ex) { throw new IllegalStateException(ex); }
+    }
+
+    // Two stationary targets. The roll on E13 is random; E42 must always resist.
+    private static final int POISON_BINDING = 35 * 4 + 3;
+    private static Bs2Enemy susceptible, immune;
+    private static void poisonServer(MinecraftServer server, ServerPlayer h, ServerPlayer g) throws IOException {
+        if (serverPhase == 1) {
+            if (g == null || !seen("guestWorld")) return;
+            h.setGameMode(GameType.ADVENTURE);
+            g.setGameMode(GameType.ADVENTURE);
+            StoryState.get(server).setSw(90, true);
+            MapWorld.transfer(server, 153, 14, 10, 8);
+            var map = MapWorld.ensure(h.level(), 153);
+            var base = new Vec3(map.ox()+29, map.top(14, 10)+1, map.oz()+21);
+            h.teleportTo(base.x-1, base.y, base.z);
+            g.teleportTo(base.x+1, base.y, base.z);
+            for (int id : new int[]{13, 42}) {
+                var e = dev.bs2mc.Bs2Mc.ENEMY.get().create(h.level(), net.minecraft.world.entity.EntitySpawnReason.EVENT);
+                check(e != null && e.setEnemy(id, true), "enemy definition " + id);
+                e.setNoAi(true);
+                e.snapTo(base.x + (id == 13 ? -2 : 2), base.y, base.z-6, 0, 0);
+                check(h.level().addFreshEntity(e), "spawn " + id);
+                if (id == 13) susceptible = e;
+                else immune = e;
+            }
+            Hero.learn(g, 35, true);
+            Hero.addMp(g, 100);
+            hostMp = Hero.mp(h);
+            guestMp = Hero.mp(g);
+            check(guestMp >= 4, "poison cost");
+            signal("targets");
+            serverPhase++;
+        } else if (serverPhase == 2 && seen("hostPoison") && seen("guestPoison")) {
+            check(!immune.statesNow().contains(2), "poison through immunity");
+            check(Hero.mp(h) == hostMp && Hero.mp(g) == guestMp - 4, "one group cost for guest");
+            LogUtils.getLogger().info("PAIR E13={} E42={} guest MP {} -> {}", susceptible.statesNow(),
+                    immune.statesNow(), guestMp, Hero.mp(g));
+            signal("poisonVerified");
+            serverPhase++;
+        }
+    }
+
+    private static void poisonClient(Minecraft mc) {
+        String role = host ? "host" : "guest";
+        if (seen(role + "Poison")) {
+            var result = dev.bs2mc.net.HeroPayload.shown;
+            if (result != null && result.mp() == initialMp - (host ? 0 : 4))
+                finishEncounter(mc, role, "poisonVerified");
+            return;
+        }
+        var hud = dev.bs2mc.net.HeroPayload.shown;
+        var bar = dev.bs2mc.net.MenuPayload.hotbar;
+        if (!seen("targets") || hud == null || bar.size() != 9) return;
+        int slot = mc.player.getInventory().getSelectedSlot();
+        int binding = bar.get(slot).binding();
+        var area = mc.player.getBoundingBox().inflate(12);
+        if (!seen(role + "Ready")) {
+            mc.player.setYRot(180);
+            mc.player.setXRot(6);
+            if (mc.level.getEntitiesOfClass(Bs2Enemy.class, area).size() != 2 || ++reading < 35) return;
+            initialMp = hud.mp();
+            if (!host) ClientPacketDistributor.sendToServer(new dev.bs2mc.net.UseItemPayload(slot, binding, POISON_BINDING));
+            signal(role + "Ready");
+        } else if (!host && binding == POISON_BINDING && seen("hostReady") && !seen("cast")) {
+            ClientPacketDistributor.sendToServer(new dev.bs2mc.net.UseItemPayload(slot, binding, -1));
+            signal("cast");
+        } else if (seen("cast")) {
+            var effects = mc.level.getEntitiesOfClass(AnimEntity.class, area, e -> e.animation() == 299);
+            if (effects.size() < 2 || effects.getFirst().tickCount < 5) return;
+            check(effects.size() == 2 && effects.get(0).targetId() != effects.get(1).targetId(), "two distinct effects");
+            for (var fx : effects) {
+                var target = mc.level.getEntity(fx.targetId());
+                check(target instanceof Bs2Enemy && fx.position().distanceTo(target.position().add(0, fx.offset(target), 0)) < .1,
+                        "animation anchor");
+            }
+            DevShotClient.shot(mc, "poison");
+            signal(role + "Poison");
+            age = 0;
+        }
+    }
+
+    private static int lastRow;
+    private static void liftServer(MinecraftServer server, ServerPlayer h, ServerPlayer g) throws IOException {
+        var state = StoryState.get(server);
+        if (serverPhase == 1) {
+            if (g == null || !seen("guestWorld")) return;
+            h.setGameMode(GameType.ADVENTURE);
+            g.setGameMode(GameType.ADVENTURE);
+            state.setSw(9, true);
+            state.setSw(10, false);
+            state.setSw(14, false);
+            MapWorld.transfer(server, 23, 31, 9, 6);
+            serverPhase++;
+            return;
+        }
+        if (serverPhase != 2 || !seen("guestWalk")) return;
+        check(g != null, "guest left the lift");
+        var map = MapWorld.ensure(h.level(), 23);
+        int row = map.cellY(h.getBlockZ());
+        if (row < 10 && lastRow == 0) return;
+        check(row >= lastRow && row <= 77, "lift reversed or overshot " + row);
+        check(map.cellX(h.getBlockX()) == 33 && map.cellX(g.getBlockX()) == 33
+                && row == map.cellY(g.getBlockZ()), "separate platforms " + row);
+        check(Math.abs(h.getY() - g.getY()) < .1 && h.distanceTo(g) > .6 && h.distanceTo(g) < 1.5,
+                "passenger distance " + h.distanceTo(g));
+        if (row != lastRow) {
+            check(row == (lastRow == 0 ? 10 : lastRow + 1), "missed row " + row);
+            lastRow = row;
+            if (row == 40) signal("sharedRide");
+        }
+        if (row != 77 || !seen("hostLanding") || !seen("guestLanding")) return;
+        check(!state.sw(9) && state.sw(10) && h.isAlive() && g.isAlive(), "bottom landing");
+        signal("liftVerified");
+        serverPhase++;
+    }
+
+    private static void liftClient(Minecraft mc, MapLayout map) {
+        if (map == null || map.mapId() != 23) return;
+        String role = host ? "host" : "guest";
+        int x = map.cellX(mc.player.getBlockX()), row = map.cellY(mc.player.getBlockZ());
+        if (!seen(role + "Board")) {
+            if (x != 31 || row != 9 || ++reading < 30) return;
+            signal(role + "Board");
+            reading = age = 0;
+        } else if (!host && !seen("guestWalk") && seen("hostBoard")) {
+            mc.player.setYRot(-90);
+            mc.options.keyUp.setDown(true);
+            signal("guestWalk");
+        } else if (row > 9) {
+            if (!host) mc.options.keyUp.setDown(false);
+            if (row >= 20 && row <= 65 && !seen(role + "Ride")) {
+                DevShotClient.shot(mc, "ride");
+                signal(role + "Ride");
+            }
+            if (row != 77 || x != 33 || ++reading < 30) return;
+            if (!seen(role + "Landing")) {
+                check(seen(role + "Ride"), "missed ride");
+                DevShotClient.shot(mc, "landing");
+                signal(role + "Landing");
+                age = 0;
+            }
+            finishEncounter(mc, role, "liftVerified");
+        }
     }
 
     private static void parkServer(MinecraftServer server, ServerPlayer h, ServerPlayer g) throws IOException {
@@ -812,6 +966,14 @@ final class Pair {
         int id = map == null ? 0 : map.mapId();
         var msg = StoryPayload.latest;
         boolean story = mc.screen instanceof StoryScreen && msg != null && !msg.close();
+        if (poison && phase >= (host ? 1 : 2)) {
+            if (id == 153) poisonClient(mc);
+            return;
+        }
+        if (lift && phase >= (host ? 1 : 2)) {
+            liftClient(mc, map);
+            return;
+        }
         if (park && phase >= (host ? 1 : 2)) {
             parkClient(mc, map);
             return;

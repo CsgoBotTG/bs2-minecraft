@@ -28,7 +28,7 @@ record BattleFooting(ServerLevel level, MapLayout map, int event, Vec3 origin) {
         var source = MapEvents.live(map.mapId(), event);
         boolean clear = footing.supports(below) && level.noBlockCollision(null, middle)
                 && level.getEntitiesOfClass(MapEventEntity.class, middle,
-                e -> e != source && e.solid() && e.mode() == MapEventEntity.PLANE).isEmpty();
+                e -> e != source && e.blocksDoorRay()).isEmpty();
         return clear ? footing : new BattleFooting(level, map, event, player);
     }
 
@@ -77,7 +77,8 @@ record BattleFooting(ServerLevel level, MapLayout map, int event, Vec3 origin) {
                 : top != MapLayout.NO_TOP && Math.abs(now.y - top - 1) < 0.01;
         if (enemy.onGround() && onMap
                 && supported(enemy.getBoundingBox(), enemy.getBlockY() - 1)) return now;
-        if (now.y >= safe.y - MapLayout.BLOCKS || top != MapLayout.NO_TOP && now.y >= top + 1 - MapLayout.BLOCKS)
+        // A ledge exactly one tile below the deck can catch a falling mob indefinitely.
+        if (now.y > safe.y - MapLayout.BLOCKS || top != MapLayout.NO_TOP && now.y > top + 1 - MapLayout.BLOCKS)
             return safe;
 
         // Knockback can put a live member under the bridge. Do not heal, restart its page or
@@ -164,8 +165,6 @@ record BattleFooting(ServerLevel level, MapLayout map, int event, Vec3 origin) {
         var ray = new ClipContext(from, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, enemy);
         if (level.clip(ray).getType() != HitResult.Type.MISS) return null;
         // Closed event doors are entities and do not participate in the block ray.
-        return level.getEntitiesOfClass(MapEventEntity.class, new AABB(from, to).inflate(0.01),
-                e -> e != source && e.solid() && e.mode() == MapEventEntity.PLANE && e.getBoundingBox().clip(from, to).isPresent()
-        ).isEmpty() ? feet : null;
+        return MapEventEntity.doorDistance(level, from, to, source) == Double.POSITIVE_INFINITY ? feet : null;
     }
 }

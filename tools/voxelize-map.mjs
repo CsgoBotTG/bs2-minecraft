@@ -28,6 +28,7 @@ import { clinic } from './lib/clinic.mjs';
 import { plush } from './lib/plush.mjs';
 import { lunarSurface } from './lib/lunar.mjs';
 import { clockNest } from './lib/clock-nest.mjs';
+import { oxward } from './lib/oxward.mjs';
 import { dorothyFence, dorothyCores } from './lib/dorothy.mjs';
 import { nursery, nurseryCores } from './lib/nursery.mjs';
 import { wallWalk, isolationWard, wardFittings } from './lib/ward-corridors.mjs';
@@ -190,6 +191,7 @@ export async function voxelizeMap(mapId, arrivals) {
     }
   }
   if (mapId === 43) clockNest(grid, quads, picture, prepare);
+  oxward(mapId, grid, quads, picture, prepare);
   if (mapId === 310) quads = clinic(grid, quads, picture, prepare);
   // The crossed arch reaches a quarter block below the road. Retain the original foundation.
   const foundation = mapId === 4 ? Math.min(...quads.map(q => Math.min(...q.p.map(v => v[1])))) : Infinity;

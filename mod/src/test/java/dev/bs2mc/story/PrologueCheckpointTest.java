@@ -90,6 +90,31 @@ class PrologueCheckpointTest implements Interpreter.Host {
         assertNull(state.prologue());
     }
 
+    @Test void bookcaseReturnsToTheLibraryOnceEvenWhenTheAutorunHasHiddenItself() {
+        state.setSw(7, true);
+        state.setSw(391, true);
+        start(155, 66, 0);
+        assertFalse(PrologueCheckpoint.supports(155, 66, 1));
+        assertFalse(PrologueCheckpoint.supports(155, 67, 0));
+        assertFalse(PrologueCheckpoint.supports(154, 66, 0));
+        until(9);
+        reload();
+        assertEquals(0, event.cursors().getFirst().index()); // replay e7's visual opening
+        until(11); // S392 has already selected the empty page, but 201 has not moved the party yet.
+        assertTrue(state.sw(392));
+        assertEquals(0, state.page(155, StoryData.event(155, 66)).trigger());
+        assertTrue(transfers.isEmpty());
+        reload();
+        until(12);
+        assertEquals(List.of(154), transfers);
+        assertTrue(state.sw(7));
+        reload();
+        finish();
+        assertFalse(state.sw(7));
+        assertEquals(List.of(154), transfers);
+        assertEquals(1, state.page(155, StoryData.event(155, 67)).trigger());
+    }
+
     @Test void nameInputReopensAndRevealsDoNotAccumulate() {
         start(7, 1, 0);
         until(8);

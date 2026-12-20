@@ -3,6 +3,7 @@ package dev.bs2mc.story;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
+import dev.bs2mc.entity.EnemyAfflictions;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -16,7 +17,32 @@ import java.util.Map;
  */
 public record BattleCheckpoint(int arena, int map, int event, int source, int troop, List<Cursor> frames,
                                int adultDepth, int adultIndent, List<Integer> defeated, List<Integer> revealed,
-                               List<Integer> dropForms) {
+                               List<Integer> dropForms, List<Magic> magic, List<Integer> revived) {
+    public BattleCheckpoint(int arena, int map, int event, int source, int troop, List<Cursor> frames,
+                            int adultDepth, int adultIndent, List<Integer> defeated, List<Integer> revealed,
+                            List<Integer> dropForms) {
+        this(arena, map, event, source, troop, frames, adultDepth, adultIndent, defeated, revealed, dropForms, List.of(), List.of());
+    }
+
+    /** Two copies of the same enemy can have different MP and poison timers. */
+    public record Magic(int member, int form, int mp, EnemyAfflictions.Saved states) {
+        static final Codec<Magic> CODEC = RecordCodecBuilder.create(i -> i.group(
+                Codec.INT.fieldOf("member").forGetter(Magic::member),
+                Codec.INT.fieldOf("form").forGetter(Magic::form),
+                Codec.INT.fieldOf("mp").forGetter(Magic::mp),
+                EnemyAfflictions.Saved.CODEC.optionalFieldOf("states", EnemyAfflictions.Saved.EMPTY).forGetter(Magic::states)
+        ).apply(i, Magic::new));
+    }
+
+    BattleCheckpoint withMagic(Magic updated) {
+        if (defeated.contains(updated.member())) return this;
+        var entries = new ArrayList<>(magic);
+        entries.removeIf(entry -> entry.member() == updated.member());
+        entries.add(updated);
+        return new BattleCheckpoint(arena, map, event, source, troop, frames, adultDepth, adultIndent, defeated, revealed,
+                dropForms, List.copyOf(entries), revived);
+    }
+
     public record Cursor(int index, int layout, Map<Integer, Integer> branches, Map<Integer, Integer> jumps) {
         private static final Codec<Map<Integer, Integer>> TABLE = Codec.unboundedMap(
                 Codec.STRING.comapFlatMap(key -> {
@@ -53,7 +79,9 @@ public record BattleCheckpoint(int arena, int map, int event, int source, int tr
             Codec.INT.fieldOf("adult_indent").forGetter(BattleCheckpoint::adultIndent),
             Codec.INT.listOf().fieldOf("defeated").forGetter(BattleCheckpoint::defeated),
             Codec.INT.listOf().fieldOf("revealed").forGetter(BattleCheckpoint::revealed),
-            Codec.INT.listOf().optionalFieldOf("drop_forms", List.of()).forGetter(BattleCheckpoint::dropForms)
+            Codec.INT.listOf().optionalFieldOf("drop_forms", List.of()).forGetter(BattleCheckpoint::dropForms),
+            Magic.CODEC.listOf().optionalFieldOf("magic", List.of()).forGetter(BattleCheckpoint::magic),
+            Codec.INT.listOf().optionalFieldOf("revived", List.of()).forGetter(BattleCheckpoint::revived)
     ).apply(i, BattleCheckpoint::new));
 
     // A member can change form (T174, 185 → 184). Two members can also die in the same form.
@@ -64,14 +92,38 @@ public record BattleCheckpoint(int arena, int map, int event, int source, int tr
         var dead = new ArrayList<>(defeated);
         dead.add(member);
         return new BattleCheckpoint(arena, map, event, source, troop, frames, adultDepth, adultIndent, List.copyOf(dead), revealed,
-                List.copyOf(forms));
+                List.copyOf(forms), magic.stream().filter(entry -> entry.member() != member).toList(), revived);
+    }
+
+    // Old checkpoints may have a prefix of defeated slots recorded before drop_forms existed.
+    private int dropIndex(int member) {
+        return defeated.indexOf(member) - (defeated.size() - dropForms.size());
+    }
+
+    int fallenForm(int member, int fallback) {
+        int index = dropIndex(member);
+        return index < 0 ? fallback : dropForms.get(index);
+    }
+
+    /** 334 removes the pending item roll. Souls and EXP were already awarded at the first death. */
+    BattleCheckpoint revive(int member) {
+        if (!defeated.contains(member)) return this;
+        var dead = new ArrayList<>(defeated);
+        dead.remove(Integer.valueOf(member));
+        var forms = new ArrayList<>(dropForms);
+        int index = dropIndex(member);
+        if (index >= 0) forms.remove(index);
+        var paid = new ArrayList<>(revived);
+        if (!paid.contains(member)) paid.add(member);
+        return new BattleCheckpoint(arena, map, event, source, troop, frames, adultDepth, adultIndent,
+                List.copyOf(dead), revealed, List.copyOf(forms), magic, List.copyOf(paid));
     }
 
     BattleCheckpoint revealed(int member) {
         var appeared = new ArrayList<>(revealed);
         appeared.add(member);
         return new BattleCheckpoint(arena, map, event, source, troop, frames, adultDepth, adultIndent, defeated,
-                List.copyOf(appeared), dropForms);
+                List.copyOf(appeared), dropForms, magic, revived);
     }
 
     /** A direct 301 with a simple 603 → CE11 branch. A nested interpreter or menu needs other state. */

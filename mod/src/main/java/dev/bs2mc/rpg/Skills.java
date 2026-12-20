@@ -8,6 +8,9 @@ import dev.bs2mc.data.RObject;
 import dev.bs2mc.data.SkillData;
 import dev.bs2mc.data.StateData;
 import dev.bs2mc.entity.Bs2Enemy;
+import dev.bs2mc.entity.MapEventEntity;
+import dev.bs2mc.map.MapLayout;
+import dev.bs2mc.map.MapPlacements;
 import dev.bs2mc.item.KnightSwordItem;
 import dev.bs2mc.net.MenuPayload;
 import dev.bs2mc.story.PartyDeath;
@@ -17,6 +20,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.network.PacketDistributor;
@@ -460,7 +464,7 @@ public final class Skills {
             var shown = new java.util.HashSet<Bs2Enemy>();
             Vec3 from = p.getEyePosition();
             for (Bs2Enemy e : targets) {
-                if (!e.isAlive()) continue;
+                if (!e.acceptsSpell()) continue;
                 if (shown.add(e)) {
                     animated |= dev.bs2mc.story.StoryRunner.animateSkill(e, s.i("animation_id"), !animated);
                     Vec3 to = e.position().add(0, e.getBbHeight() * 0.5, 0);
@@ -472,9 +476,10 @@ public final class Skills {
                     }
                 }
                 float before = e.getHealth();
+                int mp = e.mp();
                 e.skillHit(level, p, sd, s);
-                com.mojang.logging.LogUtils.getLogger().info("BS2 skill {} '{}' on {}: health {} -> {}", id, s.s("name"),
-                        e.getDisplayName().getString(), before, e.getHealth());
+                com.mojang.logging.LogUtils.getLogger().info("BS2 skill {} '{}' on {}: health {} -> {} MP {} -> {} states={}",
+                        id, s.s("name"), e.getDisplayName().getString(), before, e.getHealth(), mp, e.mp(), e.statesNow());
             }
             if (!animated) level.playSound(null, p.blockPosition(), SoundEvents.EVOKER_CAST_SPELL, SoundSource.PLAYERS, 0.8F, 1.2F);
             return true;
@@ -501,21 +506,26 @@ public final class Skills {
         return true;
     }
 
+    private static boolean visible(ServerPlayer p, LivingEntity target, List<MapLayout> maps) {
+        for (var map : maps)
+            if (map.covers(p.getBlockX(), p.getBlockZ()) != map.covers(target.getBlockX(), target.getBlockZ())) return false;
+        return p.hasLineOfSight(target)
+                && MapEventEntity.doorDistance(p.level(), p.getEyePosition(), target.getEyePosition()) == Double.POSITIVE_INFINITY;
+    }
+
     private static List<ServerPlayer> allies(ServerPlayer p, int scope) {
         // Dead-friend scopes require a separate PartyDeath revival rule.
         if (scope == 9 || scope == 10) return List.of();
         if (scope != 7 && scope != 8) return List.of(p);
         var level = (ServerLevel) p.level();
-        var maps = dev.bs2mc.map.MapPlacements.get(level).maps();
+        var maps = MapPlacements.get(level).maps();
         Vec3 eye = p.getEyePosition(), end = eye.add(p.getLookAngle().scale(RANGE));
         List<ServerPlayer> out = new ArrayList<>();
         out.add(p);
         double nearest = Double.POSITIVE_INFINITY;
         for (ServerPlayer ally : level.players()) {
             if (ally == p || !canAct(ally) || p.distanceToSqr(ally) > RANGE * RANGE) continue;
-            if (maps.stream().anyMatch(m -> m.covers(p.getBlockX(), p.getBlockZ())
-                    != m.covers(ally.getBlockX(), ally.getBlockZ()))) continue;
-            if (!p.hasLineOfSight(ally)) continue;
+            if (!visible(p, ally, maps)) continue;
             if (scope == 8) out.add(ally);
             else {
                 var hit = ally.getBoundingBox().clip(eye, end);
@@ -564,13 +574,14 @@ public final class Skills {
         ServerLevel level = (ServerLevel) p.level();
         Vec3 eye = p.getEyePosition(), look = p.getLookAngle();
         int scope = s.i("scope");
+        var maps = MapPlacements.get(level).maps();
         record Candidate(Bs2Enemy enemy, double score) {}
         List<Candidate> candidates = new ArrayList<>();
         for (Bs2Enemy enemy : level.getEntitiesOfClass(Bs2Enemy.class,
-                new AABB(p.blockPosition()).inflate(RANGE), Bs2Enemy::isAlive)) {
+                new AABB(p.blockPosition()).inflate(RANGE), Bs2Enemy::acceptsSpell)) {
             Vec3 to = enemy.position().add(0, enemy.getBbHeight() * 0.5, 0).subtract(eye);
             double distance = to.length();
-            if (distance > RANGE || !p.hasLineOfSight(enemy)) continue;
+            if (distance > RANGE || !visible(p, enemy, maps)) continue;
             double angle = distance < 1e-3 ? 0 : Math.acos(Math.clamp(to.dot(look) / distance, -1, 1));
             if (scope == 2 ? angle >= 1.7 && distance >= 3 : angle >= 0.6) continue;
             candidates.add(new Candidate(enemy, angle * 4 + distance * 0.08));

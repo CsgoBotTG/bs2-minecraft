@@ -12,6 +12,11 @@ import java.util.Map;
 final class PatrolGroup {
     private final Map<Integer, Interpreter> others = new LinkedHashMap<>();
 
+    /** Two alerts can expire together. Reach the first 301 before the second checks canJoin. */
+    static void openAlert(Interpreter first, StoryData.Page page) {
+        if (accepts(first.mapId, first.eventId, page)) first.tickOpening(-1);
+    }
+
     static boolean accepts(int map, int event, StoryData.Page page) {
         if (!EscapeDoor.ordinary(page)) return false;
         var first = page.list().get(1);
@@ -50,6 +55,20 @@ final class PatrolGroup {
                 && list.get(1).code() == 301 && list.get(1).params().equals(List.of(0, 18, false, true))
                 && troop != null && !troop.ownMusic() && troop.members().size() == 1
                 && troop.members().getFirst().enemyId() == 13 && !troop.members().getFirst().hidden();
+    }
+
+    // Park and Upper Lutwidge have additional roll sizes. Verify every possible troop,
+    // even the ones not selected by this encounter.
+    static boolean soloExit(int map, int event, StoryData.Page page) {
+        var troops = EscapeDoor.soloTroops(map, event);
+        if (troops.isEmpty()) return wardExit(map, event, page);
+        if (page == null || page.trigger() != 2 || page.priority() != 1 || page.through()
+                || !EscapeDoor.rolled(map, event, page.list())) return false;
+        var cond = page.cond();
+        if (cond == null || cond.switch2() || cond.selfSwitch() || cond.item() || cond.variable() || cond.actor()
+                || cond.switch1() != (map == 6) || map == 6 && cond.switch1Id() != 14) return false;
+        for (int id : troops) if (!compatible(id, false, false)) return false;
+        return true;
     }
 
     // These switch-gated patrols may flee through a door. They stay exclusive:

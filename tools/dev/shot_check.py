@@ -45,6 +45,8 @@ def check_command(command, maps):
         return
     if fields[1] in {"enemy", "enemies", "anim", "tune", "build", "reload", "eventcheck", "rubycheck", "effect"}:
         raise ValueError(f"moved command: use bs2 dev {fields[1]}")
+    if fields[1:3] == ["dev", "skill"]:
+        raise ValueError("use bs2 skill instead of bs2 dev skill")
     if fields[1] == "enter":
         if len(fields) not in {3, 5}:
             raise ValueError("expected bs2 enter MAP [X Y]")
