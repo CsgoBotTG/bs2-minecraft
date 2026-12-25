@@ -53,10 +53,11 @@ class EquipmentPreviewTest {
         var sword = Hero.dbItem('w', 255);
         var on = Menus.Act.putOn(hero, 'w', 255, sword);
         String preview = on.preview(hero, before, sword, MenuText.EN);
-        assertEquals("ATK 45 → 33  AGI 45 → 40", preview.lines().findFirst().orElseThrow());
+        // The hunter's A6 coat applies 0.98 AGI after the saw's flat +5.
+        assertEquals("ATK 45 → 33  AGI 44 → 39", preview.lines().findFirst().orElseThrow());
         assertEquals(sword.s("description").replace("\r", "").replace('\n', ' '), preview.split("\n", 2)[1]);
         var off = new Menus.Act(hero, 0, 0);
-        assertTrue(off.preview(hero, before, Hero.dbItem('w', 222), MenuText.EN).startsWith("ATK 45 → 26  AGI 45 → 40\n"));
+        assertTrue(off.preview(hero, before, Hero.dbItem('w', 222), MenuText.EN).startsWith("ATK 45 → 26  AGI 44 → 39\n"));
         assertArrayEquals(saved, hero.equips);
 
         StoryState bag = new StoryState();
@@ -91,9 +92,92 @@ class EquipmentPreviewTest {
         int[] before = Hero.params(hero, hero.equips);
         var off = new Menus.Act(hero, 7, 0);
         String preview = off.preview(hero, before, Hero.dbItem('a', 104), MenuText.EN);
-        assertEquals("HP 1699 → 599  MP 200 → 100  ATK 145 → 95  DEF 60 → 10  MAT 60 → 10  MDF 60 → 10  AGI 95 → 45  LUK 60 → 10",
+        assertEquals("HP 1699 → 599  MP 200 → 100  ATK 145 → 95  DEF 60 → 10  MAT 60 → 10  MDF 60 → 10  AGI 93 → 44  LUK 60 → 10",
                 preview.lines().findFirst().orElseThrow());
         assertEquals(104, hero.equip(7));
         assertEquals(91, hero.equip(4));
+    }
+
+    @Test void percentageEffectsApplyToEveryRingSlotAndMatchTheEquippedResult() {
+        hunter();
+        hero.plus[2] = 3;
+        for (int i = 4; i < Hero.SLOTS; i++) hero.equips[i] = 0;
+        var before = Hero.params(hero, hero.equips);
+        for (int finger = 4; finger < Hero.SLOTS; finger++) {
+            var on = new Menus.Act(hero, finger, 143);
+            String preview = on.preview(hero, before, Hero.dbItem('a', 143), MenuText.EN);
+            assertEquals(0, hero.equip(finger));
+            hero.equips[finger] = 143;
+            int[] after = Hero.params(hero, hero.equips);
+            assertEquals((int) (before[2] * 1.5), after[2]);
+            assertEquals(before[6] / 2, after[6]);
+            assertTrue(preview.contains("ATK " + before[2] + " → " + after[2]));
+            assertTrue(preview.contains("AGI " + before[6] + " → " + after[6]));
+            hero.equips[finger] = 0;
+        }
+        hero.equips[4] = 142;
+        hero.equips[5] = 143;
+        hero.equips[6] = 145;
+        int[] stacked = Hero.params(hero, hero.equips);
+        assertEquals(before[0] / 2, stacked[0]);
+        assertEquals((int) (before[6] * .6), stacked[6]);
+    }
+
+    @Test void startingKnightArmorMultipliesFlatStatsBeforeTruncation() {
+        hunter();
+        hero.actor = 2;
+        hero.level = 1;
+        var raw = Hero.params(hero, new int[]{101, 0, 0, 0, 0, 0, 0, 0});
+        int[] knight = {101, 51, 25, 17, 0, 0, 0, 0};
+        var geared = Hero.params(hero, knight);
+        assertEquals((int) (raw[3] * 1.08 * 1.15), geared[3]);
+        assertEquals((int) (raw[6] * .98 * .97 * .95), geared[6]);
+        assertEquals(32, geared[3]);
+        assertEquals(36, geared[6]);
+    }
+
+    @Test void onlyManaCanReachZeroUnderAZeroRate() {
+        hunter();
+        int[] knight = {101, 51, 25, 17, 0, 0, 0, 0};
+        System.arraycopy(knight, 0, hero.equips, 0, Hero.SLOTS);
+        int[] initial = Hero.params(hero, hero.equips);
+        var first = new Menus.Act(hero, 4, 113);
+        assertTrue(first.preview(hero, initial, Hero.dbItem('a', 113), MenuText.EN).contains("MP " + initial[1] + " → 0"));
+        hero.equips[4] = 113;
+        int[] alone = Hero.params(hero, hero.equips);
+        assertEquals(0, alone[1]);
+        var second = new Menus.Act(hero, 5, 150);
+        assertTrue(second.preview(hero, alone, Hero.dbItem('a', 150), MenuText.EN).contains("MAT " + alone[4] + " → 1"));
+        hero.equips[5] = 150;
+        int[] both = Hero.params(hero, hero.equips);
+        assertEquals(0, both[1]);
+        assertEquals(1, both[4]);
+        hero.equips[4] = 0;
+        assertEquals(initial[1], Hero.params(hero, hero.equips)[1]);
+        assertEquals(1, Hero.params(hero, hero.equips)[4]);
+    }
+
+    @Test void oathPreviewShowsTheNextParameterAndHealingRatesWithoutPledging() {
+        hunter();
+        hero.equips[4] = 142; // HP x0.5
+        var before = Hero.params(hero, hero.equips);
+        var pledge = Menus.oathPreview(hero, 1, MenuText.EN);
+        assertEquals(0, hero.partner);
+        assertTrue(pledge.contains("100% → 200%"));
+        hero.partner = 1;
+        var after = Hero.params(hero, hero.equips);
+        assertEquals(Menus.changes(before, after, MenuText.EN), pledge.lines().findFirst().orElseThrow());
+        var remove = Menus.oathPreview(hero, 1, MenuText.EN);
+        assertEquals(Menus.changes(after, before, MenuText.EN), remove.lines().findFirst().orElseThrow());
+        assertTrue(remove.contains("200% → 100%"));
+        assertTrue(Menus.oathPreview(hero, 65, MenuText.EN).contains("100% → 80%"));
+        assertTrue(Menus.oathPreview(hero, 60, MenuText.EN).contains("×1 → ×2"));
+        for (int spirit = 21; spirit <= 24; spirit++) {
+            double fire = Hero.partnerRate(spirit, 11, 3);
+            for (int id : new int[]{4, 5, 9, 10}) assertEquals(fire, Hero.partnerRate(spirit, 11, id));
+            assertTrue(Menus.oathPreview(hero, spirit, MenuText.EN).contains("100% → " + Math.round(fire * 100) + "%"));
+        }
+        assertEquals(1, hero.partner);
+        assertArrayEquals(after, Hero.params(hero, hero.equips));
     }
 }

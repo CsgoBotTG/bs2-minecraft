@@ -48,7 +48,10 @@ public final class ThreatHud {
     private static void render(GuiGraphicsExtractor g, net.minecraft.client.DeltaTracker delta) {
         Minecraft mc = Minecraft.getInstance();
         var me = mc.player;
-        if (me == null || mc.level == null || mc.options.hideGui || mc.screen != null || me.isSpectator()) return;
+        if (me == null || mc.level == null || mc.options.hideGui || me.isSpectator()) return;
+        boolean reading = mc.screen instanceof StoryScreen story && story.showThreats() && StatesHud.customBar(mc);
+        if (mc.screen != null && !reading) return;
+        Bs2Enemy nearest = null;
         float pt = delta.getGameTimeDeltaPartialTick(false);
         long now = mc.level.getGameTime();
         Warnings warnings = new Warnings();
@@ -73,7 +76,13 @@ public final class ThreatHud {
                 }
             }
             warnings.add(new Warning(next, blows, e.braced()));
-            arrow(g, mc, next, e, side, now, pt);
+            if (reading) {
+                if (warnings.first.area() == next) nearest = e;
+            } else arrow(g, mc, next, e, side, now, pt);
+        }
+        if (reading) {
+            if (nearest != null || me.hurtTime > 0) danger(g, mc, nearest, warnings.first, now, pt);
+            return;
         }
         if (warnings.first == null) return;
         HudLayout.push(g, HudLayout.Group.WARNING);
@@ -87,13 +96,41 @@ public final class ThreatHud {
                 && t.covers(me.getX(), me.getZ(), me.getBbWidth() / 2);
     }
 
+    /** Only the first incoming strike and HP during dialogue. Keep both out of the text and portrait. */
+    private static void danger(GuiGraphicsExtractor g, Minecraft mc, Bs2Enemy nearest, Warning warning, long now, float pt) {
+        var me = mc.player;
+        var hero = dev.bs2mc.net.HeroPayload.shown;
+        if (hero == null || !me.isAlive()) return;
+        float fraction = Math.clamp(me.getHealth() / Math.max(1, me.getMaxHealth()), 0F, 1F);
+        g.fill(4, 4, 108, 19, 0xD411171D);
+        g.fill(6, 6, 106, 17, 0xFF481E22);
+        g.fill(6, 6, 6 + Math.round(100*fraction), 17, 0xFFB32E2E);
+        g.centeredText(mc.font, Math.round(hero.mhp()*fraction) + " / " + hero.mhp(), 56, 7, MenuSkin.PAPER);
+        var hit = me.getLastDamageSource();
+        var source = nearest != null ? nearest : hit == null ? null : hit.getEntity();
+        if (source == null || source == me) return;
+        double angle = Math.atan2(me.getX() - source.getX(), source.getZ() - me.getZ()) - Math.toRadians(me.getYRot(pt));
+        int color = warning == null || warning.area.end() - now <= Telegraph.FLASH_TICKS
+                ? 0xFFFFF4DA : 0xFF000000 | warning.area.color();
+        chevron(g, 121, 11, angle, 2, color, 255, 1);
+    }
+
     /** A short, outlined meter below the crosshair. Dots are the remaining beats (three or more). */
     private static void countdown(GuiGraphicsExtractor g, Warning warning, double now, int offset) {
         var t = warning.area;
         int blows = offset == 0 ? Math.min(3, warning.blows) : 0;
-        int x = g.guiWidth() / 2, y = g.guiHeight() / 2 + TOP + 7 + offset;
         double progress = Math.clamp((now - t.start()) / Math.max(1, t.end() - t.start()), 0, 1);
         int color = t.end() - now <= Telegraph.FLASH_TICKS ? 0xFFFFF4DA : 0xFF000000 | t.color();
+        meter(g, offset, progress, color, blows, warning.braced);
+    }
+
+    static void preview(GuiGraphicsExtractor g) {
+        meter(g, 0, .74, 0xFFFFB271, 3, true);
+        meter(g, 7, .36, 0xFFE38078, 0, false);
+    }
+
+    private static void meter(GuiGraphicsExtractor g, int offset, double progress, int color, int blows, boolean braced) {
+        int x = g.guiWidth() / 2, y = g.guiHeight() / 2 + TOP + 7 + offset;
         g.fill(x - 19, y - 1, x + 19, y + 4, 0xEB120C11);
         g.fill(x - 18, y, x + 18, y + 3, 0xFF663941);
         g.fill(x - 18, y, x - 18 + (int) Math.round(36 * progress), y + 3, color);
@@ -102,7 +139,7 @@ public final class ThreatHud {
             g.fill(cx - 2, y - 7, cx + 3, y - 2, 0xEB120C11);
             g.fill(cx - 1, y - 6, cx + 2, y - 3, i == 0 ? color : 0xFFFFE5AB);
         }
-        if (warning.braced) {
+        if (braced) {
             g.fill(x - 21, y - 2, x - 19, y + 5, 0xFFFFD165);
             g.fill(x + 19, y - 2, x + 21, y + 5, 0xFFFFD165);
         }
@@ -133,6 +170,10 @@ public final class ThreatHud {
         float margin = 5 * s + 2;
         x = Math.clamp(x, margin, g.guiWidth() - margin);
         y = Math.clamp(y, margin, g.guiHeight() - margin);
+        chevron(g, x, y, r, s, color, alpha, progress);
+    }
+
+    private static void chevron(GuiGraphicsExtractor g, float x, float y, double r, int s, int color, int alpha, float progress) {
         var pose = g.pose();
         pose.pushMatrix();
         pose.translate(x, y);

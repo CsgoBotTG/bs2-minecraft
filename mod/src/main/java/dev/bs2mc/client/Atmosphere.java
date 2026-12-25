@@ -24,6 +24,7 @@ public final class Atmosphere {
             case CASTLETOWN, GARDEN, SNOW, RIDGES -> ParticleTypes.SNOWFLAKE;
             case SPORES -> n%3 == 0 ? ParticleTypes.CRIMSON_SPORE : ParticleTypes.SPORE_BLOSSOM_AIR;
             case NAMELESS -> n%8 == 0 ? ParticleTypes.FIREFLY : ParticleTypes.WARPED_SPORE;
+            case TEA -> n%6 == 0 ? ParticleTypes.FIREFLY : ParticleTypes.WHITE_ASH;
             case KILN, SMOKE -> n%4 == 0 ? ParticleTypes.WHITE_ASH : ParticleTypes.ASH;
             case ROSES -> n%4 == 0 ? ParticleTypes.CHERRY_LEAVES : ParticleTypes.WHITE_ASH;
             case TEARS -> ParticleTypes.CRIMSON_SPORE;

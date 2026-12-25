@@ -125,6 +125,7 @@ public class Bs2Mc {
         TABS.register(modEventBus);
         ENTITIES.register(modEventBus);
         DATA_SERIALIZERS.register(modEventBus);
+        dev.bs2mc.rpg.HeldGear.register(modEventBus);
         modEventBus.addListener((EntityAttributeCreationEvent event) -> event.put(ENEMY.get(), Bs2Enemy.createAttributes().build()));
         // game events (not loading steps) arrive on NeoForge.EVENT_BUS
         NeoForge.EVENT_BUS.addListener((RegisterCommandsEvent event) -> Bs2Commands.register(event.getDispatcher()));
@@ -143,18 +144,21 @@ public class Bs2Mc {
                 PlayerCombat.tick(sp);
                 dev.bs2mc.map.MapWorld.tick(sp);
                 dev.bs2mc.rpg.Hero.tick(sp);
+                dev.bs2mc.rpg.HeldGear.tick(sp);
                 if (sp.tickCount % 3 == 0) dev.bs2mc.story.StoryRunner.hint(sp);
                 dev.bs2mc.map.PlayerTorch.tick(sp);
             }
         });
         // the maps built in the level: to a player arriving in it
         NeoForge.EVENT_BUS.addListener(dev.bs2mc.combat.PlaytestMode::protect);
+        NeoForge.EVENT_BUS.addListener(dev.bs2mc.map.MapWorld::protectStairs);
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedInEvent event) -> {
             if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer sp) {
                 var before = sp.level();
                 boolean landed = dev.bs2mc.map.PartyPosition.join(sp);
                 // A cross-dimension teleport already sent the layout and effects via PlayerChangedDimensionEvent.
                 if (sp.level() == before) dev.bs2mc.map.MapBuilder.send(sp);
+                if (sp.connection.hasChannel(dev.bs2mc.net.WorldReadyPayload.TYPE)) PlayerCombat.joining(sp);
                 dev.bs2mc.story.PartyDeath.loggedIn(sp, landed);
                 dev.bs2mc.story.StoryRunner.recoverBattle(sp);
                 dev.bs2mc.story.StoryRunner.joined(sp);

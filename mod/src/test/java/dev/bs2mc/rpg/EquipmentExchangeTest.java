@@ -87,4 +87,41 @@ class EquipmentExchangeTest {
         assertEquals(1, bag.count('a', 101));
         assertEquals(99, bag.count('w', 101));
     }
+
+    private Menus.View<Menus.Act> worn() {
+        var acts = new java.util.ArrayList<Menus.Act>();
+        acts.add(null);
+        for (int k = 0; k < Hero.SLOTS; k++) acts.add(new Menus.Act("slot", k, k, hero.equip(k)));
+        return Menus.View.create("hero", acts);
+    }
+
+    @Test void exchangingTwoFingersDoesNotRequireSpaceInTheSharedBag() {
+        hero.equips[4] = 141;
+        hero.equips[6] = 142;
+        bag.add('a', 141, 99);
+        var view = worn();
+        assertTrue(Menus.moveRing(view, view.token(), 5, 7, hero));
+        assertEquals(142, hero.equip(4));
+        assertEquals(141, hero.equip(6));
+        assertEquals(99, bag.count('a', 141));
+        assertFalse(Menus.moveRing(view, view.token(), 5, 7, hero));
+        var refreshed = worn();
+        assertTrue(Menus.moveRing(refreshed, refreshed.token(), 7, 8, hero));
+        assertEquals(0, hero.equip(6));
+        assertEquals(141, hero.equip(7));
+    }
+
+    @Test void invalidFingerStaleTargetOrWrongTokenCannotMoveAnItem() {
+        hero.equips[4] = 141;
+        var view = worn();
+        assertFalse(Menus.moveRing(view, "hero", 5, 8, hero));
+        assertFalse(Menus.moveRing(view, view.token(), 5, 4, hero));
+        assertFalse(Menus.moveRing(view, view.token(), 5, 9, hero));
+        assertFalse(Menus.moveRing(view, view.token(), 5, 5, hero));
+        assertFalse(Menus.moveRing(view, view.token(), 7, 8, hero));
+        hero.equips[7] = 142;
+        assertFalse(Menus.moveRing(view, view.token(), 5, 8, hero));
+        assertEquals(141, hero.equip(4));
+        assertEquals(142, hero.equip(7));
+    }
 }

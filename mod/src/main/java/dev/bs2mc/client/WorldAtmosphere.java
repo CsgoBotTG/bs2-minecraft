@@ -35,10 +35,13 @@ final class WorldAtmosphere {
             .withDepthStencilState(DepthStencilState.DEFAULT).withCull(false).build();
     private static final RenderType ROOFS = RenderType.create("bs2mc_roofs", RenderSetup.builder(HORIZON).createRenderSetup());
     private static MapLayout previous;
+    private static boolean moonlit;
     private static List<CityBackdrop.Panel> panels = List.of(), landmarks = List.of();
 
     static void register(IEventBus bus) {
         MapPanorama.register(bus);
+        NightSky.register(bus);
+        bus.addListener((RegisterRenderPipelinesEvent event) -> event.registerPipeline(LanternGlow.PIPELINE));
         bus.addListener((RegisterRenderPipelinesEvent event) -> event.registerPipeline(HORIZON));
         NeoForge.EVENT_BUS.addListener(WorldAtmosphere::horizon);
         NeoForge.EVENT_BUS.addListener(WorldAtmosphere::fog);
@@ -59,7 +62,9 @@ final class WorldAtmosphere {
                         toggle("options.bs2mc.panoramas", Bs2ClientConfig.MAP_PANORAMAS),
                         toggle("options.bs2mc.region_light", Bs2ClientConfig.REGION_LIGHT),
                         toggle("options.bs2mc.air", Bs2ClientConfig.AIR),
-                        toggle("options.bs2mc.rooms", Bs2ClientConfig.ROOMS));
+                        toggle("options.bs2mc.rooms", Bs2ClientConfig.ROOMS),
+                        toggle("options.bs2mc.lanterns", Bs2ClientConfig.LANTERNS),
+                        toggle("options.bs2mc.night_sky", Bs2ClientConfig.NIGHT_SKY));
                 break;
             }
         }
@@ -69,7 +74,8 @@ final class WorldAtmosphere {
         return OptionInstance.createBoolean(label, config.get(), value -> {
             config.set(value);
             Bs2ClientConfig.SPEC.save();
-            if (config == Bs2ClientConfig.WARD_LIGHT || config == Bs2ClientConfig.REGION_LIGHT || config == Bs2ClientConfig.ROOMS) {
+            if (config == Bs2ClientConfig.NIGHT_SKY && !value) NightSky.clear();
+            if (config == Bs2ClientConfig.LANTERNS || config == Bs2ClientConfig.WARD_LIGHT || config == Bs2ClientConfig.REGION_LIGHT || config == Bs2ClientConfig.ROOMS) {
                 ClientVox.clear();
                 var mc = Minecraft.getInstance();
                 if (mc.level != null) mc.levelRenderer.allChanged();
@@ -84,6 +90,12 @@ final class WorldAtmosphere {
                 || scene.fogType != FogType.NONE && scene.fogType != FogType.ATMOSPHERIC) return;
         var m = ClientMaps.at(scene.blockPos.getX(), scene.blockPos.getZ());
         if (m == null) return;
+        LanternGlow.submit(event, m, level.getGameTime());
+        if (m.mapId() == 101 && m.width() == 44 && m.height() == 50 && m.vox()
+                && Bs2ClientConfig.ROOMS.get() && scene.pos.y < m.oy()+LibraryVault.HEIGHT) {
+            submit(event, m, LibraryVault.PANELS, false);
+            return;
+        }
         if (m.mapId() == 175 && m.width() == 23 && m.height() == 25 && m.vox() && Bs2ClientConfig.ROOMS.get()) {
             submit(event, m, LastCorridor.PANELS, false);
             return;
@@ -101,14 +113,16 @@ final class WorldAtmosphere {
             if (!Bs2ClientConfig.REGIONS.get()) return;
         } else if (woods ? !Bs2ClientConfig.COTTAGE_WOODS.get()
                 : !CityBackdrop.city(m.mapId()) || !Bs2ClientConfig.DISTANT_ROOFS.get()) return;
-        if (previous != m) {
+        boolean night = NightSky.submit(event, m.mapId(), level.getGameTime());
+        if (previous != m || moonlit != night) {
+            moonlit = night;
             previous = m;
             int w = m.width()*MapLayout.BLOCKS, h = m.height()*MapLayout.BLOCKS;
             landmarks = RegionLandmarks.build(m.mapId(),w,h);
             if (room != null) panels = room.build(m);
-            else if (region != null) panels = RegionSky.build(region);
+            else if (region != null) panels = RegionSky.build(region, night);
             else if (woods) panels = CottageBackdrop.build(m.mapId(),w,h);
-            else panels = CityBackdrop.build(m.mapId(),w,h);
+            else panels = CityBackdrop.build(m.mapId(),w,h,night);
         }
         submit(event, m, panels, region != null);
         if (!landmarks.isEmpty()) submit(event, m, landmarks, false);

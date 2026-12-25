@@ -17,9 +17,7 @@ final class HeldItemView {
     static int choose(boolean main, boolean sword, boolean empty, int weapon, int offhand, MenuPayload.Entry slot) {
         if (!main) return empty && offhand > 0 ? offhand : -1;
         if (sword) return weapon;
-        if (!empty || slot == null || !slot.enabled() || slot.binding() < 4 || slot.binding() % 4 != 0
-                || !slot.about().equals("consumable") || slot.icon() <= 0) return -1;
-        return slot.icon();
+        return empty ? dev.bs2mc.rpg.HeldGear.consumable(slot) : -1;
     }
 
     static void render(RenderHandEvent event) {

@@ -38,6 +38,15 @@ class MenuDirectionTest {
         assertEquals(RIGHT, press(GLFW_KEY_RIGHT));
     }
 
+    @Test void compactMouseHintsUsePhysicalButtonNumbersAfterRebinding() {
+        action.setKey(InputConstants.Type.MOUSE.getOrCreate(GLFW_MOUSE_BUTTON_5));
+        assertEquals("M5", Hotbar.keyLabel(action));
+        action.setKey(InputConstants.Type.MOUSE.getOrCreate(GLFW_MOUSE_BUTTON_7));
+        assertEquals("M7", Hotbar.keyLabel(action));
+        action.setKey(InputConstants.UNKNOWN);
+        assertEquals("—", Hotbar.keyLabel(action));
+    }
+
     @Test void confirmationAndCancelAreNotMovement() {
         action.setKey(InputConstants.Type.KEYSYM.getOrCreate(GLFW_KEY_J));
         for (int key : new int[]{GLFW_KEY_ENTER, GLFW_KEY_KP_ENTER, GLFW_KEY_SPACE, GLFW_KEY_ESCAPE, GLFW_KEY_J}) {
@@ -58,12 +67,20 @@ class MenuDirectionTest {
     }
 
     @Test void gearWrapsWithinEachColumnAndExitsToBagOnRight() {
-        assertEquals(7, UP.gearSlot(1, 9));
-        assertEquals(2, DOWN.gearSlot(8, 9));
-        assertEquals(3, LEFT.gearSlot(3, 9));
-        assertEquals(4, RIGHT.gearSlot(3, 9));
-        assertEquals(3, LEFT.gearSlot(4, 9));
-        assertEquals(9, RIGHT.gearSlot(4, 9));
+        assertEquals(7, UP.gearSlot(1, 9, 2));
+        assertEquals(2, DOWN.gearSlot(8, 9, 2));
+        assertEquals(3, LEFT.gearSlot(3, 9, 2));
+        assertEquals(4, RIGHT.gearSlot(3, 9, 2));
+        assertEquals(3, LEFT.gearSlot(4, 9, 2));
+        assertEquals(9, RIGHT.gearSlot(4, 9, 2));
+    }
+
+    @Test void allFourFingersStayOnTheSecondRow() {
+        assertEquals(5, DOWN.gearSlot(1, 9, 4));
+        assertEquals(6, RIGHT.gearSlot(5, 9, 4));
+        assertEquals(7, RIGHT.gearSlot(6, 9, 4));
+        assertEquals(8, RIGHT.gearSlot(7, 9, 4));
+        assertEquals(4, UP.gearSlot(8, 9, 4));
     }
 
     @Test void storyNumbersKeepHundredsAndShiftEndpoints() {

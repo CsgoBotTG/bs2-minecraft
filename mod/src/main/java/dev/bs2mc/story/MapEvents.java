@@ -48,6 +48,7 @@ public final class MapEvents {
     private MapEvents() {}
 
     private static Set<Integer> partyMaps = Set.of();
+    private static final Set<Integer> arenas = new HashSet<>();
 
     public static void reset() {
         PLACES.clear();
@@ -59,6 +60,7 @@ public final class MapEvents {
         blockedBy = null;
         blockedSymbols.clear();
         partyMaps = Set.of();
+        arenas.clear();
         EventMotion.reset();
     }
 
@@ -76,6 +78,7 @@ public final class MapEvents {
         // maps the party left: their events go back to their places (as the game sets a map up again)
         for (int old : partyMaps) if (!maps.contains(old)) {
             EventMotion.forget(old);
+            arenas.remove(old);
             NOTICED.keySet().removeIf(key -> (int) (key >> 32) == old);
         }
         partyMaps = maps;
@@ -87,6 +90,10 @@ public final class MapEvents {
             EventMotion.tick(mapId, state, cells);
             for (int[] t : EventMotion.TOUCHED) StoryRunner.touchedBy(level, m, t[1], t[2], t[3]);
             EventMotion.TOUCHED.clear();
+            // 175/e6 starts the boss fight on a different event from the field sprite (e5).
+            // Hide the cast before the first attack and restore it as soon as the fight ends.
+            boolean boss = StoryBattle.bossOn(mapId);
+            boolean changed = boss ? arenas.add(mapId) : arenas.remove(mapId);
             for (Place pl : places(mapId)) {
                 StoryData.Event e = StoryData.event(mapId, pl.id());
                 if (e == null) continue;
@@ -103,7 +110,7 @@ public final class MapEvents {
                 // 7/e1 reveals a figure every two ticks. A periodic refresh alone would group them together.
                 boolean falling = mapId == 1 && e.id() == 8 && st.cellY() > e.y() && !state.sw(27);
                 boolean flying = flyover(mapId, e.id()) && page != null && page.priority() == 2;
-                if (!refresh && !st.appearanceDirty && !falling && !flying) {
+                if (!refresh && !changed && !st.appearanceDirty && !falling && !flying) {
                     if (ent == null || ent.isRemoved()) continue;
                     ent.opacity(st.transparent ? 0 : st.opacity);
                     if (st.moving() || st.jumpPeak > 0 || st.cellX() != e.x() || st.cellY() != e.y()) moveTo(ent, m, pl, e, st);
@@ -135,7 +142,7 @@ public final class MapEvents {
                 if (StoryRunner.battling(mapId, pl.id())) ent.setCustomName(null);   // (in its fight: the enemies stand for it)
                 // (a boss fight: its arena hides the map's other figures, as the VR mod's - the boss's own picture
                 // was standing twice, as an event and as the enemy; doors stay)
-                boolean arena = StoryBattle.bossOn(mapId) && !sheet.isEmpty() && !DOOR.matcher(sheet).find();
+                boolean arena = boss && !sheet.isEmpty() && !DOOR.matcher(sheet).find();
                 boolean hidden = page == null || arena || StoryRunner.battling(mapId, pl.id()) || Symbols.beaten(e, page) || st.transparent || (st.graphic == null && page.tileId() > 0) || sheet.isEmpty();
                 boolean moving = away || page != null && page.moveType() > 0;
                 boolean body = !hidden && !moving && floorBody(mapId, e.id(), sheet, index, mode);

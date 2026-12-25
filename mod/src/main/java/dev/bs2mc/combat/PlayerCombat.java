@@ -1,5 +1,6 @@
 package dev.bs2mc.combat;
 
+import dev.bs2mc.entity.AnimEntity;
 import dev.bs2mc.item.KnightSwordItem;
 import java.util.Map;
 import java.util.WeakHashMap;
@@ -64,7 +65,7 @@ public final class PlayerCombat {
         float swingStrength = 1.0F;
         double stamina = 1.0;
         long staminaWait = Long.MIN_VALUE;
-        boolean winded, inFight;
+        boolean winded, inFight, loading;
         float sentStamina = -1;
     }
 
@@ -76,9 +77,17 @@ public final class PlayerCombat {
         return STATES.computeIfAbsent(p, k -> new State());
     }
 
+    // Vanilla allows damage again after 60 ticks even if the client is still loading terrain.
+    // Wait only on this connection, until its first playable frame, active input or a bounded timeout.
+    public static void joining(Player p) { state(p).loading = true; }
+    public static void arrived(Player p) { state(p).loading = false; }
+    public static boolean loading(Player p) { return state(p).loading; }
+
     /** The guard went up now (the knight sword's use began). */
     public static void startGuard(Player p, long now) {
-        state(p).guardStart = now;
+        State s = state(p);
+        s.loading = false;
+        s.guardStart = now;
     }
 
     /** Is the player holding a guard up? */
@@ -89,6 +98,7 @@ public final class PlayerCombat {
     /** Dodge now, if it is ready: i-frames begin. Returns false while it cools down or stamina is out. */
     public static boolean evade(Player p, long now) {
         State s = state(p);
+        s.loading = false;
         if (now < s.evadeReady || s.stamina <= EMPTY_STAMINA) return false;
         useStamina(s, now, DODGE_STAMINA, DODGE_WAIT);
         s.iframesUntil = now + IFRAME_TICKS;
@@ -109,6 +119,7 @@ public final class PlayerCombat {
     /** A swing began (before Minecraft resets the attack's charge): how charged it was, 0-1. It costs stamina. */
     public static void recordSwing(Player p, long now, float strength) {
         State s = state(p);
+        s.loading = false;
         boolean fresh = s.swingTick != now;              // one swing a tick, however many it reaches, pays
         s.swingTick = now;
         s.swingStrength = strength;
@@ -157,6 +168,8 @@ public final class PlayerCombat {
     public static void tick(net.minecraft.server.level.ServerPlayer p) {
         long now = p.level().getGameTime();
         State s = state(p);
+        if (s.loading && (p.tickCount >= 600 || p.isUsingItem()
+                || !p.getLastClientInput().equals(net.minecraft.world.entity.player.Input.EMPTY))) s.loading = false;
         if (now % 10 == 0) {
             s.inFight = !p.isCreative() && !p.isSpectator() && !p.level().getEntitiesOfClass(dev.bs2mc.entity.Bs2Enemy.class,
                     p.getBoundingBox().inflate(FIGHT_RANGE), e -> e.isAlive() && e.getTarget() == p).isEmpty();
@@ -215,7 +228,7 @@ public final class PlayerCombat {
     /** A charge crosses the player in one tick. Face the incoming blow even if the entity has run past. */
     public static Outcome takeBlow(ServerLevel level, Player p, LivingEntity attacker, float damage, boolean blockable,
                                    boolean certain, Vec3 from) {
-        if (PlaytestMode.active(p)) return Outcome.EVADED;
+        if (loading(p) || PlaytestMode.active(p)) return Outcome.EVADED;
         long now = level.getGameTime();
         State s = state(p);
         if (!certain && now < s.iframesUntil) {
@@ -223,12 +236,13 @@ public final class PlayerCombat {
             return Outcome.EVADED;
         }
         if (guarding(p) && facing(p, from)) {
-            if (now - s.guardStart <= PERFECT_TICKS) {
+            // Subtracting the unset Long.MIN_VALUE timestamp would overflow into a free parry.
+            if (s.guardStart <= now && s.guardStart >= now - PERFECT_TICKS) {
                 p.heal(p.getMaxHealth() * PERFECT_HEAL);
                 s.powerUntil = now + POWER_TICKS;
                 s.stamina = Math.min(1, s.stamina + PERFECT_STAMINA);
                 level.playSound(null, p.getX(), p.getY(), p.getZ(), SoundEvents.ANVIL_LAND, SoundSource.PLAYERS, 0.6F, 1.8F);
-                level.sendParticles(ParticleTypes.ENCHANTED_HIT, p.getX(), p.getY() + 1.2, p.getZ(), 16, 0.4, 0.4, 0.4, 0.2);
+                AnimEntity.clash(level, p, from, true);
                 return Outcome.PERFECT;
             }
             if (!blockable) {                          // pink: through a plain guard
@@ -242,6 +256,7 @@ public final class PlayerCombat {
             }
             useStamina(s, now, GUARD_STAMINA, GUARD_WAIT);
             level.playSound(null, p.getX(), p.getY(), p.getZ(), SoundEvents.SHIELD_BLOCK, SoundSource.PLAYERS, 1.0F, 0.9F);
+            AnimEntity.clash(level, p, from, false);
             hurt(level, p, attacker, damage * GUARD_MULT);
             return Outcome.GUARDED;
         }

@@ -20,6 +20,10 @@ public final class Bs2ClientConfig {
                     "Atlas size also depends on other textures and packing. Restart or reload resources with F3+T.")
             .define("tileDetail", "auto");
 
+    static final ModConfigSpec.BooleanValue NIGHT_SKY = BUILDER
+            .comment("Moonlight and drifting clouds above the streets and college.").define("nightSky", true);
+    static final ModConfigSpec.BooleanValue LANTERNS = BUILDER
+            .comment("Lantern pools, soft shadows and warm halos.").define("lanternLighting", true);
     static final ModConfigSpec.BooleanValue ROOMS = BUILDER
             .comment("Ceilings and lighting in selected interiors.").define("roomCeilings", true);
     static final ModConfigSpec.BooleanValue AIR = BUILDER

@@ -60,7 +60,9 @@ final class Shop {
         }
 
         String cost(int n) {
-            return candy > 0 ? Hero.dbItem('i', CANDY).s("name") + " ×" + (candy * n) : String.valueOf(price * n);
+            if (candy <= 0) return String.valueOf(price * n);
+            String material = Hero.dbItem('i', CANDY).s("name") + " ×" + (candy * n);
+            return price > 0 ? (price * n) + " + " + material : material;
         }
     }
 
@@ -158,6 +160,7 @@ final class Shop {
             else if (sell && key(offer.kind, o)) about = text("trade_key") + "\n" + about;
             else if (offer.candy > 0 && !personal) about = text("trade_shared");
             else if (!sell && owned >= 99) about = text("trade_stack_full");
+            else if (!sell && max == 0) about = text(offer.price > hero.gold() ? "trade_short" : "trade_material_short") + "\n" + about;
             panel.add(o.s("name"), about, offer.cost(1) + "  [×" + owned + "]",
                     max > 0 ? new Choice(mode, page, offer, 0) : null, o.i("icon_index"));
         }
@@ -180,7 +183,11 @@ final class Shop {
         for (int n = 1; n <= max; n++) {
             int balance = hero.gold() + (sell ? 1 : -1) * offer.price * n;
             String about = warning + text("trade_total", held, held + (sell ? -n : n), hero.gold(), balance);
-            panel.add(o.s("name") + " ×" + n, about, offer.cost(n), new Choice(choice.mode, choice.page, offer, n));
+            if (offer.candy > 0) {
+                int candy = bag.count('i', CANDY);
+                about += "\n" + text("trade_material", Hero.dbItem('i', CANDY).s("name"), candy, candy - offer.candy * n);
+            }
+            panel.add(o.s("name") + " ×" + n, about, offer.cost(n), new Choice(choice.mode, choice.page, offer, n), o.i("icon_index"));
         }
         return send(panel, sell ? "shop_sell_count" : "shop_buy_count", text(sell ? "trade_sell" : "trade_buy"),
                 hero.gold(), new Choice(choice.mode, choice.page));
@@ -197,7 +204,10 @@ final class Shop {
             return open(bag, hero, personal);
         if (choice.offer != null) {
             if (choice.number == 0) return quantity(bag, hero, personal, choice);
-            choice.offer.trade(bag, hero.gold(), personal, choice.mode == Mode.SELL, choice.number, changeGold);
+            if (!choice.offer.trade(bag, hero.gold(), personal, choice.mode == Mode.SELL, choice.number, changeGold)) {
+                var current = list(bag, hero, personal, choice.mode, choice.page);
+                return new MenuPayload(current.kind(), current.title(), text("trade_changed") + "  ·  " + current.footer(), current.entries());
+            }
         }
         return list(bag, hero, personal, choice.mode, choice.page);
     }

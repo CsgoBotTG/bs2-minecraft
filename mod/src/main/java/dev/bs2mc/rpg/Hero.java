@@ -7,6 +7,8 @@ import dev.bs2mc.data.Bs2Game;
 import dev.bs2mc.data.GameFiles;
 import dev.bs2mc.data.RObject;
 import dev.bs2mc.data.RTable;
+import dev.bs2mc.net.HeroProfilePayload;
+import dev.bs2mc.story.StoryState;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -105,6 +107,7 @@ public final class Hero extends SavedData {
     public static void addMp(ServerPlayer p, int n) {
         Data d = of(p);
         int max = params(p)[1];
+        if (max == 0) return; // A113: a zero gain must not turn a partly spent reserve into the "full" sentinel.
         int now = Math.clamp((long) mp(p) + n, 0, max);
         d.mp = now >= max ? -1 : now;
         get(p.level().getServer()).setDirty();
@@ -142,9 +145,11 @@ public final class Hero extends SavedData {
         return n > 0 && n < SPIRIT_ACTOR.length ? SPIRIT_ACTOR[n] : 0;
     }
 
+    public static RObject spirit(int n) { return Db.actor(spiritActor(n)); }
+
     /** The name of spirit {@code n} (its actor's), or "". */
     public static String spiritName(int n) {
-        RObject a = Db.actor(spiritActor(n));
+        RObject a = spirit(n);
         return a == null ? "" : a.s("name");
     }
 
@@ -176,8 +181,8 @@ public final class Hero extends SavedData {
     }
 
     /** The partner's features of a code (21: rate of parameter data, 23: special parameter data), multiplied. */
-    private static double partnerRate(Data d, int code, int data) {
-        RObject a = Db.actor(spiritActor(d.partner));
+    static double partnerRate(int partner, int code, int data) {
+        RObject a = spirit(partner);
         double r = 1;
         if (a != null) for (Object o : a.list("features"))
             if (o instanceof RObject f && f.i("code") == code && f.i("data_id") == data) r *= f.d("value");
@@ -186,7 +191,7 @@ public final class Hero extends SavedData {
 
     /** How much healing heals the hero (pharmacology: the covenant's special parameter 3). */
     public static double pharmacology(Player p) {
-        return p instanceof ServerPlayer sp && sp.level().getServer() != null ? partnerRate(of(sp), 23, 3) : 1;
+        return p instanceof ServerPlayer sp && sp.level().getServer() != null ? partnerRate(of(sp).partner, 23, 3) : 1;
     }
 
     private static final Codec<Hero> CODEC = RecordCodecBuilder.create(i -> i.group(
@@ -293,20 +298,39 @@ public final class Hero extends SavedData {
 
     /** The menu can supply a projected loadout without briefly mutating the saved hero. */
     static int[] params(Data d, int[] equips) {
+        return params(d, equips, d.partner);
+    }
+
+    static int[] params(Data d, int[] equips, int partner) {
         int[] out = Db.classParams(d.actor, d.level);
         if (out == null) {                               // (no game: the reference hero)
             out = Bs2Game.heroParams(Bs2Game.REFERENCE_LEVEL);
             out[2] += dev.bs2mc.combat.Groggy.REFERENCE_WEAPON_ATK;
             return out;
         }
+        // Game_BattlerBase#param applies the product of FEATURE_PARAM rates once, after all flat bonuses.
+        double[] rates = {1, 1, 1, 1, 1, 1, 1, 1};
         for (int k = 0; k < SLOTS; k++) {
-            int[] e = Db.equipParams(k == 0, equips[k]);
-            if (e != null) for (int q = 0; q < 8; q++) out[q] += e[q];
+            RObject gear = dbItem(k == 0 ? 'w' : 'a', equips[k]);
+            if (gear == null) continue;
+            var flat = gear.list("params");
+            for (int q = 0; q < out.length && q < flat.size(); q++)
+                if (flat.get(q) instanceof Number n) out[q] += n.intValue();
+            multiplyRates(gear, rates);
         }
-        for (int q = 0; q < 8; q++) out[q] += d.plus[q];
-        if (d.partner > 0) for (int q = 0; q < 8; q++) out[q] = (int) (out[q] * partnerRate(d, 21, q));
-        for (int q = 0; q < 8; q++) out[q] = Math.max(q < 2 ? 1 : 0, out[q]);
+        if (partner > 0) multiplyRates(spirit(partner), rates);
+        // Game_BattlerBase#param_min: only MMP may reach zero (A113); even MAT x0 leaves one (A150).
+        for (int q = 0; q < out.length; q++)
+            out[q] = Math.max(q == 1 ? 0 : 1, (int) ((out[q] + d.plus[q]) * rates[q]));
         return out;
+    }
+
+    private static void multiplyRates(RObject source, double[] rates) {
+        if (source == null) return;
+        for (Object feature : source.list("features")) if (feature instanceof RObject f && f.i("code") == 21) {
+            int param = f.i("data_id");
+            if (param >= 0 && param < rates.length) rates[param] *= f.d("value");
+        }
     }
 
     /** The hero's HP now, from the player's health as a share of MHP. */
@@ -475,6 +499,25 @@ public final class Hero extends SavedData {
         p.setHealth(p.getMaxHealth());
     }
 
+    /** A 322 event can replace (or deliberately remove) an actor's database portrait. */
+    static HeroProfilePayload profile(Data d, int[] ps, StoryState state) {
+        RObject actor = Db.actor(d.actor), role = Db.cls(d.actor);
+        String name = state.name(d.actor);
+        if (name == null) name = actor == null ? "" : actor.s("name");
+        String face = actor == null ? "" : actor.s("face_name");
+        int index = actor == null ? 0 : actor.i("face_index");
+        String changed = state.flag("face" + d.actor);
+        if (changed != null) {
+            int split = changed.lastIndexOf('|');
+            if (split == changed.length() - 2 && split >= 0 && changed.charAt(split + 1) >= '0' && changed.charAt(split + 1) <= '7') {
+                face = changed.substring(0, split);
+                index = changed.charAt(split + 1) - '0';
+            }
+        }
+        return new HeroProfilePayload(name, role == null ? "" : role.s("name"), spiritName(d.partner),
+                face, index, state.var(StoryState.SEN), ps[4], ps[5], ps[6], ps[7]);
+    }
+
     /** The hero's numbers to the player's HUD. */
     public static void sync(ServerPlayer p) {
         if (p.connection == null || !p.connection.hasChannel(dev.bs2mc.net.HeroPayload.TYPE)) return;   // (test players)
@@ -483,6 +526,8 @@ public final class Hero extends SavedData {
         int next = d.level >= Db.maxLevel(d.actor) ? -1 : expFor(d.actor, d.level + 1);
         Shortcuts.sync(p);
         PacketDistributor.sendToPlayer(p, new dev.bs2mc.net.HeroPayload(d.level, ps[0], ps[1], d.gold, d.exp, next, ps[2], ps[3], flasks(p), mp(p)));
+        if (p.level().dimension() == dev.bs2mc.map.MapWorld.WONDERLAND && p.connection.hasChannel(HeroProfilePayload.TYPE))
+            PacketDistributor.sendToPlayer(p, profile(d, ps, StoryState.get(p.level().getServer())));
     }
 
     /** Every 40 ticks per player: the HUD kept right (equipment and the like change it without a call). */
@@ -555,16 +600,6 @@ public final class Hero extends SavedData {
         static int maxLevel(int actor) {
             RObject a = actor(actor);
             return a == null ? 99 : Math.max(1, Math.min(99, a.i("max_level")));
-        }
-
-        static int[] equipParams(boolean weapon, int id) {
-            load();
-            List<?> l = weapon ? weapons : armors;
-            if (l == null || id <= 0 || id >= l.size() || !(l.get(id) instanceof RObject o)) return null;
-            List<Object> ps = o.list("params");
-            int[] out = new int[8];
-            for (int q = 0; q < 8 && q < ps.size(); q++) if (ps.get(q) instanceof Number n) out[q] = n.intValue();
-            return out;
         }
 
         static String itemName(boolean weapon, int id) {

@@ -33,6 +33,35 @@ public final class EvadeKey {
     private static final double DASH_SPEED = 0.95;
 
     private static final Dash dash = new Dash();
+    private static Landing landing;
+
+    // A transfer can beat the chunk containing the floor to the client.
+    // Only the server can arm this, after checking support at the destination.
+    record Landing(Vec3 feet, int start) {
+        boolean waiting(Vec3 position, int tick) {
+            return tick >= start && tick - start < 180 && position.distanceToSqr(feet) < 0.25;
+        }
+    }
+
+    static void arrived(java.util.List<Integer> args) {
+        arrived();
+        var player = Minecraft.getInstance().player;
+        if (player != null && args.size() == 3) {
+            landing = new Landing(new Vec3(args.get(0), args.get(1), args.get(2)), player.tickCount);
+            waitForFloor(player);
+        }
+    }
+
+    private static void waitForFloor(LocalPlayer p) {
+        if (landing == null) return;
+        if (p == null || p.isSpectator() || !landing.waiting(p.position(), p.tickCount)
+                || p.getDeltaMovement().y > 0
+                || p.level().getBlockCollisions(p, p.getBoundingBox().move(0, -0.05, 0)).iterator().hasNext()) {
+            landing = null;
+            return;
+        }
+        p.setDeltaMovement(p.getDeltaMovement().multiply(1, 0, 1));
+    }
 
     static final class Dash {
         private int ticks;
@@ -130,6 +159,7 @@ public final class EvadeKey {
     private static void tick(ClientTickEvent.Post event) {
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer p = mc.player;
+        waitForFloor(p);
         if (mirrorPlayer != null) {
             if (p != mirrorPlayer || p.tickCount >= mirrorUntil || p.isSpectator() || p.input != STILL) releaseMirror();
             else {

@@ -69,6 +69,27 @@ class EndingCreditsTest implements Interpreter.Host {
         assertNull(EndingCredits.from(message));
     }
 
+    @Test void everyEndingWaitsForItsOwnerAndOnlyOnTheEndingMap() {
+        startCredits();
+        var list = StoryData.event(121, 1).pages().getFirst().list();
+        int endings = 0;
+        for (int i = 80; i < list.size(); i++) {
+            var cmd = list.get(i);
+            if (cmd.code() != 101) continue;
+            message(cmd.s(0), cmd.i(1), cmd.i(3), list.get(i + 1).s(0), List.of(), 0);
+            assertEquals(StoryCard.ENDING, StoryCard.of(message, 121));
+            assertEquals(StoryCard.NONE, StoryCard.of(message, 101));
+            assertFalse(StoryCard.advance(message, 600, StoryCard.ENDING.timeout(message), false));
+            var reader = message.forReader(false, 2);
+            assertEquals(StoryCard.ENDING, StoryCard.of(reader, 121));
+            assertFalse(StoryCard.advance(reader, 600, 0, true));
+            endings++;
+        }
+        assertEquals(14, endings);
+        message("", 0, 2, "Unrelated", List.of(), 0);
+        assertEquals(StoryCard.NONE, StoryCard.of(message, 121));
+    }
+
     @Test void viewportAndWideRowsKeepTheirAspectRatio() {
         assertEquals(1F, EndingCredits.scale(640, 480));
         assertEquals(2.25F, EndingCredits.scale(1920, 1080));

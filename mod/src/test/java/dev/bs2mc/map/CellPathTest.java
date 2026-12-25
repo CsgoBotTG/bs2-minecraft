@@ -132,6 +132,61 @@ class CellPathTest {
         assertFalse(CellPath.stairs(stairs, from, to));
     }
 
+    @Test void dashCanLandOnEitherHalfOfAFlightButNotInAShaft() {
+        var stairs = new MapLayout(157, 5, -64, 64, 150, 1, 5, new int[0],
+                new int[]{63, 61, 59, 57, 55}, new int[0], true);
+        var from = at(1, 1);
+        var to = at(1, 6.5).add(0, -6, 0);
+        assertTrue(CellPath.stairLanding(stairs, from, to));
+        assertTrue(CellPath.stairLanding(stairs, from, to.add(0, -1, 1)));
+        var low = from.add(0, -1, 0.95);
+        assertTrue(CellPath.lowTread(stairs, low));
+        assertFalse(CellPath.lowTread(stairs, low.add(0, 0, -1)));
+        assertTrue(CellPath.stairLanding(stairs, low, to.add(0, -1, 1)));
+        assertFalse(CellPath.stairLanding(stairs, from, to.add(0, -3, 0)));
+        assertFalse(CellPath.stairLanding(stairs, from.add(0, 3, 0), to));
+        assertFalse(CellPath.stairLanding(stairs, null, to));
+        stairs.tops()[2] = MapLayout.NO_TOP;
+        assertFalse(CellPath.stairLanding(stairs, from, to));
+        stairs.tops()[2] = 58;
+        assertFalse(CellPath.stairLanding(stairs, from, to));
+    }
+
+    @Test void theBackOfTheFootCanRestOnThePreviousTreadAtEitherEndOfADash() {
+        var stairs = new MapLayout(157, 5, -64, 64, 150, 1, 7, new int[0],
+                new int[]{63,61,59,57,55,53,51}, new int[0], true);
+        Vec3 seam = new Vec3(-63,59,156.126);
+        assertTrue(CellPath.stairLanding(stairs, new Vec3(-63,64,150.5), seam));
+        assertTrue(CellPath.stairLanding(stairs, seam, new Vec3(-63,52,162.4)));
+        assertFalse(CellPath.stairLanding(stairs, new Vec3(-63,64,150.5), seam.add(0,0,1)));
+        stairs.tops()[2] = MapLayout.NO_TOP;
+        assertFalse(CellPath.stairLanding(stairs, new Vec3(-63,64,150.5), seam));
+    }
+
+    @Test void descentAtTheActualTowerDamagePacket() {
+        var stairs = new MapLayout(160, 5, 72, 64, 5126, 1, 7, new int[0],
+                new int[]{85,83,81,79,77,75,73}, new int[0], true);
+        Vec3 start = new Vec3(73,83,5130.124), end = new Vec3(73,79,5134.436);
+        assertTrue(CellPath.stairLanding(stairs, start, end));
+        assertFalse(CellPath.stairLanding(stairs, start, end.add(0,1,0)));
+        stairs.tops()[3] = MapLayout.NO_TOP;
+        assertFalse(CellPath.stairLanding(stairs, start, end));
+    }
+
+    @Test void clockTowerFallStartsOnTheRoofWithoutMakingItANormalLanding() {
+        var tops = new int[65 * 65];
+        java.util.Arrays.fill(tops, MapLayout.NO_TOP);
+        var garden = new MapLayout(156, 5, -64, 64, 150, 65, 65, new int[0], tops, new int[0], true);
+        var roof = at(63, 1).add(0, 12, 0);
+        assertEquals(roof, MapWorld.transferPoint(garden, 31, 0, false, roof::equals));
+        assertNull(MapWorld.transferPoint(garden, 31, 0, true, roof::equals));
+        assertEquals(at(63, 1), MapWorld.transferPoint(garden, 31, 0, false, p -> false));
+        assertEquals(at(61, 1), MapWorld.transferPoint(garden, 30, 0, false, p -> true));
+        tops[31] = 67;
+        assertEquals(at(63, 1).add(0, 4, 0), MapWorld.transferPoint(garden, 31, 0, false, p -> false));
+        assertNull(MapWorld.transferPoint(garden, 31, 0, true, p -> false));
+    }
+
     @Test void twoBlockDropStillTouchesTheFloorButHighFlightDoesNot() {
         assertTrue(CellPath.nearFloor(64, 63));
         assertTrue(CellPath.nearFloor(66, 63));

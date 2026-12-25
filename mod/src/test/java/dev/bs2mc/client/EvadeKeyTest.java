@@ -7,6 +7,17 @@ import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 
 class EvadeKeyTest {
+    @Test void delayedFloorOnlyHoldsTheTransferPoint() {
+        var feet = new Vec3(25, 64, 27);
+        var landing = new EvadeKey.Landing(feet, 10);
+        assertTrue(landing.waiting(feet, 10));
+        assertTrue(landing.waiting(feet.add(0, -0.08, 0), 89));
+        assertFalse(landing.waiting(feet, 190));
+        assertFalse(landing.waiting(feet, 0));
+        assertFalse(landing.waiting(feet.add(0.5, 0, 0), 11));
+        assertFalse(landing.waiting(feet.add(0, -1, 0), 11));
+    }
+
     @Test void transferCancelsOnlyRemainingImpulsesAndKeepsCooldown() {
         var walk = new Vec3(0.1, -0.07, 0.2);
         for (int elapsed = 0; elapsed <= 4; elapsed++) {

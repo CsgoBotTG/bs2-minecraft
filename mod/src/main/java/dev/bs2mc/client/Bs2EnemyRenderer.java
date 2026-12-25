@@ -10,6 +10,7 @@ import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.util.ARGB;
 
 /**
  * Draws an enemy as its battle picture on one upright quad turned to the camera around the vertical axis
@@ -41,6 +42,12 @@ public class Bs2EnemyRenderer extends EntityRenderer<Bs2Enemy, Bs2EnemyRenderSta
         float hitAge = Math.clamp(10F - enemy.hurtTime + partialTicks, 0F, 10F);
         state.recoil = state.hurt ? (float) Math.sin(Math.PI * hitAge / 10) * (1F - hitAge / 10) : 0F;
         state.phase = enemy.phase();
+        int color = tint(state);
+        state.headTint = ARGB.multiply(color, SpriteLighting.tint(state.x, state.y + state.height, state.z, true));
+        state.footTint = ARGB.multiply(color, SpriteLighting.tint(state.x, state.y, state.z, false));
+        state.step = state.phase == Bs2Enemy.Phase.CHASE && enemy.isAlive() && !enemy.isBoss() && !state.hurt
+                ? (float) Math.sin(enemy.walkAnimation.position(partialTicks) * 0.67F) * enemy.walkAnimation.speed(partialTicks)
+                : 0F;
         state.health = enemy.getMaxHealth() > 0 ? Math.max(0F, enemy.getHealth() / enemy.getMaxHealth()) : 0F;
         state.arenaR = enemy.arenaRadius();
         if (state.arenaR > 0) {
@@ -69,6 +76,13 @@ public class Bs2EnemyRenderer extends EntityRenderer<Bs2Enemy, Bs2EnemyRenderSta
     }
 
     @Override
+    protected boolean shouldShowName(Bs2Enemy enemy, double distanceToCameraSq) {
+        // The boss bar already carries this name in the arena. Keep distant labels and ordinary targets.
+        return (!enemy.isBoss() || distanceToCameraSq >= Bs2Enemy.BOSS_BAR_RANGE * Bs2Enemy.BOSS_BAR_RANGE)
+                && super.shouldShowName(enemy, distanceToCameraSq);
+    }
+
+    @Override
     protected float getShadowRadius(Bs2EnemyRenderState state) {
         return state.art.shadow();
     }
@@ -92,13 +106,26 @@ public class Bs2EnemyRenderer extends EntityRenderer<Bs2Enemy, Bs2EnemyRenderSta
         for (Telegraph.State part : state.parts) Telegraph.submit(part, state.x, state.y, state.z, poseStack, collector);
         if (state.arenaR > 0) FogWall.submit((float) (state.arenaX - state.x), (float) (state.arenaY - state.y),
                 (float) (state.arenaZ - state.z), state.arenaR, state.time, poseStack, collector);
-        float tilt = lean(state);
+        Telegraph.State warning = nextWarning(state);
+        float tilt = lean(state) + 2.8F * state.step;
         if (state.phase == Bs2Enemy.Phase.STAGGER) tilt += 8F * (float) Math.sin(state.time * 6F);
         int dir = state.art.views() == null ? 2 : view(state, camera.pos.x - state.x, camera.pos.z - state.z);
         if (dir == 4) tilt = -tilt;
+        float size = scale(state, warning);
+        poseStack.pushPose();
+        poseStack.scale(size, size + 0.035F * Math.abs(state.step), size);
         state.art.draw(poseStack, collector, EnemyArt.angle(camera, state.x, state.z), dir, tilt, state.dying,
-                tint(state), OverlayTexture.pack(0F, state.hurt), state.lightCoords);
-        Telegraph.State warning = nextWarning(state);
+                state.footTint, state.headTint, OverlayTexture.pack(0F, state.hurt), state.lightCoords, rim(state, warning));
+        poseStack.popPose();
+        if (state.dying > 0 && state.dying < 1) {
+            poseStack.pushPose();
+            poseStack.mulPose(Axis.YP.rotation(EnemyArt.angle(camera, state.x, state.z)));
+            poseStack.translate(0, 0, 0.04F);
+            float spread = Math.clamp(state.width * 0.65F, 0.65F, 1.65F);
+            poseStack.scale(spread, spread, spread);
+            SpellLight.submit(poseStack, collector, SpellLight.Shape.ASH, state.dying, false);
+            poseStack.popPose();
+        }
         if (state.showBar || warning != null) submitIndicators(state, warning, poseStack, collector, camera);
         if (!state.popups.isEmpty()) submitPopups(state, poseStack, collector, camera);
         // Vanilla names extend down from half a block above the head. Leave room for the warning.
@@ -106,6 +133,27 @@ public class Bs2EnemyRenderer extends EntityRenderer<Bs2Enemy, Bs2EnemyRenderSta
         if (warning != null) poseStack.translate(0F, 0.35F, 0F);
         super.submit(state, poseStack, collector, camera);
         poseStack.popPose();
+    }
+
+    /** A little anticipation before release, capped in world units on very tall bosses. */
+    static float scale(Bs2EnemyRenderState state, Telegraph.State warning) {
+        if (warning == null) return 1F;
+        float windup = Math.clamp(warning.progress / 0.8F, 0F, 1F);
+        return 1F + Math.min(0.055F, 0.10F / state.height) * windup * windup;
+    }
+
+    static int rim(Bs2EnemyRenderState state, Telegraph.State warning) {
+        if (state.dying > 0) return 0;
+        if (warning != null) {
+            if (warning.flash) return 0xF0FFF4E0;
+            return Math.round(92F + 137F * warning.progress) << 24 | warning.color;
+        }
+        if (state.hurt) return Math.round(230F * state.recoil) << 24 | 0xFFAF80;
+        return switch (state.phase) {
+            case GUARD -> 0xD687CFFF;
+            case STAGGER -> 0xD6FFB830;
+            default -> 0;
+        };
     }
 
     // A committed strike points along the actual warning, even if the victim has circled behind.
@@ -149,7 +197,7 @@ public class Bs2EnemyRenderer extends EntityRenderer<Bs2Enemy, Bs2EnemyRenderSta
     private static void submitIndicators(Bs2EnemyRenderState state, Telegraph.State warning, PoseStack stack,
                                          SubmitNodeCollector collector, CameraRenderState camera) {
         stack.pushPose();
-        stack.translate(0F, state.height, 0F);
+        stack.translate(0F, state.height * scale(state, warning), 0F);
         stack.mulPose(Axis.YP.rotationDegrees(180F - camera.yRot));
         // Opaque, depth-tested layers keep a farther enemy's warning from bleeding through a nearer one.
         collector.submitCustomGeometry(stack, RenderTypes.entityCutout(Telegraph.white()), (pose, buffer) -> {
@@ -197,6 +245,13 @@ public class Bs2EnemyRenderer extends EntityRenderer<Bs2Enemy, Bs2EnemyRenderSta
                 .setLight(0xF000F0).setNormal(pose, 0.0F, 1.0F, 0.0F);
     }
 
+    // A five-digit hit on a low, wide boss used to cover its head and run into the wall.
+    static float popupScale(int pixels, float age, float height) {
+        float bounce = 1 + Math.max(0, .15F - age) * 2;
+        float width = height < 1.5F ? .74F : 1.15F;
+        return Math.min(.031F * bounce, width / Math.max(1, pixels));
+    }
+
     /** Damage numbers: they rise beside the shoulders and fade (VR: popup), in the game's units. */
     private static void submitPopups(Bs2EnemyRenderState state, PoseStack poseStack, SubmitNodeCollector collector, CameraRenderState camera) {
         var font = net.minecraft.client.Minecraft.getInstance().font;
@@ -205,14 +260,18 @@ public class Bs2EnemyRenderer extends EntityRenderer<Bs2Enemy, Bs2EnemyRenderSta
         for (Bs2EnemyRenderState.Popup p : state.popups) {
             poseStack.pushPose();
             float rise = 1.0F - (1.0F - p.age()) * (1.0F - p.age());          // fast, then slowing
-            poseStack.translate(0, state.height * 0.65F + rise * Math.min(0.72F, state.height * 0.28F), 0);
+            boolean low = state.height < 1.5F;
+            float base = low ? state.height + .43F : state.height * .65F;
+            poseStack.translate(0, base + rise * Math.clamp(state.height * .28F, .4F, .72F), 0);
             poseStack.mulPose(camera.orientation);
-            poseStack.translate((p.left() ? -1 : 1) * Math.clamp(state.width * 0.4F, 0.48F, 1F), 0, 0.12F);
-            float scale = 0.035F * (p.age() < 0.15F ? 1.0F + (0.15F - p.age()) * 3F : 1.0F);
-            poseStack.scale(scale, -scale, scale);
+            float side = low ? .47F : Math.clamp(state.width * .4F, .48F, 1F);
+            poseStack.translate(p.left() ? -side : side, 0, .12F);
             var text = net.minecraft.network.chat.Component.literal(p.text()).getVisualOrderText();
+            int pixels = font.width(text);
+            float scale = popupScale(pixels, p.age(), state.height);
+            poseStack.scale(scale, -scale, scale);
             int alpha = Math.round(255 * Math.min(1.0F, (1.0F - p.age()) * 3F));
-            if (alpha > 8) textLayer.submitText(poseStack, -font.width(text) / 2.0F, 0.0F, text, true,
+            if (alpha > 8) textLayer.submitText(poseStack, -pixels / 2.0F, 0.0F, text, true,
                     net.minecraft.client.gui.Font.DisplayMode.NORMAL, 0xF000F0, alpha << 24 | p.color(), 0, 0);
             poseStack.popPose();
         }

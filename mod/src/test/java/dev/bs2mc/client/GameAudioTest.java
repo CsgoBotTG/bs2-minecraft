@@ -29,6 +29,22 @@ import org.junit.jupiter.api.io.TempDir;
 class GameAudioTest {
     @TempDir Path game;
 
+    @Test void reenteringTheSameAmbientLoopCancelsItsOldFade() {
+        var track = new GameAudio.Track("bgs", "ward", net.minecraft.sounds.SoundSource.AMBIENT, 1, 1, true);
+        assertTrue(track.canStartSilent());
+        track.fadeOut(40);
+        for (int i = 0; i < 10; i++) track.tick();
+        assertFalse(track.isStopped());
+        track.resume(0.8F, 0.9F);
+        for (int i = 0; i < 40; i++) track.tick();
+        assertFalse(track.isStopped());
+        assertTrue(track.isLooping());
+        track.fadeOut(1);
+        track.tick();
+        assertTrue(track.isStopped());
+        assertFalse(track.isLooping());
+    }
+
     private Path file(String name, int sample) throws IOException {
         Path path = game.resolve(name);
         Files.createDirectories(path.getParent());

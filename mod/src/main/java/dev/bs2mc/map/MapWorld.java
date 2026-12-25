@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
@@ -21,10 +22,12 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 
 /**
  * Wonderland: an empty dimension (data/bs2mc/dimension/wonderland.json, void, no terrain) where the game's maps stand,
@@ -34,7 +37,7 @@ import net.minecraft.world.phys.Vec3;
 public final class MapWorld {
     public static final ResourceKey<Level> WONDERLAND = ResourceKey.create(Registries.DIMENSION, Identifier.fromNamespaceAndPath(Bs2Mc.MODID, "wonderland"));
     /** Blocks between maps' corners (the biggest map of the game is well under 500 tiles = 1000 blocks). */
-    static final int SPACING = 1024;
+    public static final int SPACING = 1024, COLUMNS = 32;
     static final int FLOOR_Y = 64;
 
     /** Where each player last arrived (map, cell): an exit there does not fire until they step off it. */
@@ -56,7 +59,7 @@ public final class MapWorld {
     private MapWorld() {}
 
     public static BlockPos corner(int mapId) {
-        return new BlockPos((mapId % 32) * SPACING, FLOOR_Y, (mapId / 32) * SPACING);
+        return new BlockPos((mapId % COLUMNS) * SPACING, FLOOR_Y, (mapId / COLUMNS) * SPACING);
     }
 
     /** The map in Wonderland, built now if it is not there yet. */
@@ -160,22 +163,33 @@ public final class MapWorld {
 
     private static boolean moveOne(ServerPlayer p, ServerLevel level, MapLayout m, int cx, int cy, float yaw,
                                    float pitch, boolean requireLanding) {
-        int top = m.top(cx, cy);
-        if (top == MapLayout.NO_TOP) {
-            if (requireLanding) return false;
-            top = m.oy() - 1;
-        }
-        double px = m.ox() + cx * MapLayout.BLOCKS + 1.0, pz = m.oz() + cy * MapLayout.BLOCKS + 1.0;
-        Vec3 at = new Vec3(px, top + 1.0, pz);
-        if (requireLanding && !hasStandingRoom(p, level, at)) return false;
+        Vec3 at = transferPoint(m, cx, cy, requireLanding, pos -> hasStandingRoom(p, level, pos));
+        if (at == null) return false;
         if (!p.teleportTo(level, at.x, at.y, at.z, Set.of(), yaw, pitch, true)) return false;
         p.resetFallDistance();
         p.setDeltaMovement(Vec3.ZERO);
         // Stop the client's remaining dash impulses too,
         // including for command transfers without a fade and for a move within the same map.
-        cancelDash(p);
+        cancelDash(p, !p.isSpectator() && (requireLanding || hasStandingRoom(p, level, at)) ? at : null);
         arrived(p, m, cx, cy);
         return true;
+    }
+
+    static Vec3 transferPoint(MapLayout m, int x, int y, boolean requireLanding, Predicate<Vec3> room) {
+        int top = m.top(x, y);
+        double px = m.ox() + x * MapLayout.BLOCKS + 1.0, pz = m.oz() + y * MapLayout.BLOCKS + 1.0;
+        if (top != MapLayout.NO_TOP) {
+            Vec3 at = new Vec3(px, top + 1.0, pz);
+            return !requireLanding || room.test(at) ? at : null;
+        }
+        if (requireLanding) return null;
+        // CE197 starts both fall routes on the roof above the tea party.
+        // The wall has no walkable cell marker. At garden level it is hollow.
+        if (m.vox() && m.mapId() == 156 && m.width() == 65 && m.height() == 65 && x == 31 && y == 0) {
+            var roof = new Vec3(px, m.oy() + 12, pz);
+            if (room.test(roof)) return roof;
+        }
+        return new Vec3(px, m.oy(), pz);
     }
 
     /** Test the feet and the standing body before a flying spectator returns to Adventure. */
@@ -194,8 +208,13 @@ public final class MapWorld {
     }
 
     public static void cancelDash(ServerPlayer p) {
+        cancelDash(p, null);
+    }
+
+    private static void cancelDash(ServerPlayer p, Vec3 landing) {
         if (p.connection.hasChannel(ScreenPayload.TYPE))
-            net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(p, new ScreenPayload("arrived", java.util.List.of(), "", false));
+            net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(p, new ScreenPayload("arrived",
+                    landing == null ? List.of() : List.of((int) landing.x, (int) landing.y, (int) landing.z), "", false));
     }
 
     public static void arrived(ServerPlayer p, MapLayout m, int cx, int cy) {
@@ -268,6 +287,17 @@ public final class MapWorld {
             food.setSaturation(data.getFloatOr(saturation, 0));
             data.remove(key);
             data.remove(saturation);
+        }
+    }
+
+    public static void protectStairs(LivingIncomingDamageEvent event) {
+        if (!(event.getEntity() instanceof ServerPlayer player) || player.level().dimension() != WONDERLAND
+                || !event.getSource().is(DamageTypes.FALL)) return;
+        var safe = SAFE.get(player.getUUID());
+        for (var map : MapPlacements.get((ServerLevel) player.level()).maps()) {
+            if (!map.covers(player.getBlockX(), player.getBlockZ())) continue;
+            if (CellPath.stairLanding(map, safe, player.position())) event.setCanceled(true);
+            return;
         }
     }
 
@@ -346,7 +376,14 @@ public final class MapWorld {
             rescue(player);
             return;
         }
-        if (player.onGround() && CellPath.nearFloor(to.y, m.top(cx, cy))) SAFE.put(id, to);
+        if (player.onGround() && (CellPath.nearFloor(to.y, m.top(cx, cy)) || CellPath.lowTread(m, to))) {
+            // A movement packet may already set onGround one tick before
+            // vanilla charges the fall. Check the original takeoff before
+            // replacing it with a point on the very same landing.
+            if (safe != null && safe.y - to.y >= 3 && CellPath.stairLanding(m, safe, to))
+                player.resetFallDistance();
+            SAFE.put(id, to);
+        }
         if (rescue(player) || visit(player, m, cx, cy, to, false, falling)) return;
         if (player.tickCount % 4 == 0 && player.onGround() && StoryRunner.bump(player, m)) cancelDash(player);
     }

@@ -149,4 +149,19 @@ class SkillOrderTest {
         d.equips[0] = 255;
         assertFalse(art.valid(d, HUNTER, 101));
     }
+
+    @Test void savingTheEditorChecksTheTokenAndBothHandsAgain() {
+        var view = Menus.View.create("skills", java.util.Arrays.asList(-2, -3, 20, 117, 118, null, 341));
+        var token = view.token();
+        var rows = List.of(6, 3, 2);
+        SkillOrder.select(player, 117);
+        assertFalse(SkillOrder.saveRows(player, view, "skills#stale", rows, HUNTER));
+        assertFalse(SkillOrder.saveRows(player, view, token, rows, List.of(20, 117)));
+        for (var bad : List.of(List.of(2, 2), List.of(0), List.of(1), List.of(5), List.of(7), List.of(-1)))
+            assertFalse(SkillOrder.saveRows(player, view, token, bad, HUNTER));
+        assertFalse(SkillOrder.custom(player));
+        assertTrue(SkillOrder.saveRows(player, view, token, rows, HUNTER));
+        assertEquals(List.of(341, 117, 20), SkillOrder.choices(player, HUNTER));
+        assertEquals(117, SkillOrder.at(player, SkillOrder.choices(player, HUNTER), 0));
+    }
 }

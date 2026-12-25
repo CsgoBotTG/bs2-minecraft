@@ -45,23 +45,32 @@ record EnemyArt(Identifier texture, float width, float height, float top, float 
     }
 
     void draw(PoseStack stack, SubmitNodeCollector collector, float angle, int dir,
-              float tilt, float dying, int color, int overlay, int light) {
+              float tilt, float dying, int footTint, int headTint, int overlay, int light, int rim) {
         stack.pushPose();
         stack.mulPose(Axis.YP.rotation(angle));
-        if (tilt != 0) stack.mulPose(Axis.ZP.rotationDegrees(tilt));
         boolean mirror = dir == 6 || dir == 8;
-        collector.submitCustomGeometry(stack, RenderTypes.entityTranslucent(picture(dir)), (pose, buffer) -> {
-            float left = -(mirror ? 1 - pivot : pivot) * width;
-            float right = left + width;
-            float u0 = mirror ? 1 : 0, u1 = 1 - u0;
-            float v = top + (bottom - top) * dying;
-            float high = height * (1 - dying);
-            vertex(buffer, pose, left, 0, u0, bottom, color, overlay, light);
-            vertex(buffer, pose, right, 0, u1, bottom, color, overlay, light);
-            vertex(buffer, pose, right, high, u1, v, color, overlay, light);
-            vertex(buffer, pose, left, high, u0, v, color, overlay, light);
-        });
+        var sprite = picture(dir);
+        float high = height * (1 - dying);
+        // The feet disappear first as the painting sinks, leaving the face visible until the end.
+        float floor = bottom - (bottom - top) * dying;
+        // Keep both feet planted. Rotating a wide painting buries one side in the floor.
+        float shift = -(float) Math.tan(Math.toRadians(tilt)) * high;
+        collector.submitCustomGeometry(stack, RenderTypes.entityTranslucent(sprite), (pose, buffer) ->
+                quad(buffer, pose, mirror, high, floor, shift, footTint, headTint, overlay, light));
+        if (rim != 0) collector.order(1).submitCustomGeometry(stack, CombatLight.rim.apply(sprite), (pose, buffer) ->
+                quad(buffer, pose, mirror, high, floor, shift, rim, rim, overlay, light));
         stack.popPose();
+    }
+
+    private void quad(VertexConsumer buffer, PoseStack.Pose pose, boolean mirror, float high, float floor, float shift,
+                      int footTint, int headTint, int overlay, int light) {
+        float left = -(mirror ? 1 - pivot : pivot) * width;
+        float right = left + width;
+        float u0 = mirror ? 1 : 0, u1 = 1 - u0;
+        vertex(buffer, pose, left, 0, u0, floor, footTint, overlay, light);
+        vertex(buffer, pose, right, 0, u1, floor, footTint, overlay, light);
+        vertex(buffer, pose, right + shift, high, u1, top, headTint, overlay, light);
+        vertex(buffer, pose, left + shift, high, u0, top, headTint, overlay, light);
     }
 
     private static void vertex(VertexConsumer b, PoseStack.Pose pose, float x, float y, float u, float v,

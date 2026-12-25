@@ -13,6 +13,7 @@ import dev.bs2mc.block.BonfireBlock;
 import java.util.List;
 import dev.bs2mc.data.Bs2Game;
 import dev.bs2mc.entity.Bs2Enemy;
+import dev.bs2mc.entity.EnemyAfflictions;
 import dev.bs2mc.entity.EnemyRoster;
 import dev.bs2mc.entity.MapEventEntity;
 import dev.bs2mc.map.MapLayout;
@@ -689,6 +690,21 @@ public final class Bs2McGameTests {
         enemy.selfBuff(helper.getLevel(), charge);
         helper.assertTrue(enemy.unbreakableNow(), "unbreakable after the charge");
         helper.assertTrue(!enemy.breakOpen(), "no Break opens it");
+        // Field enemies have a vanilla entity tag instead of a troop slot.
+        var level = helper.getLevel();
+        var out = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, level.registryAccess());
+        enemy.saveWithoutId(out);
+        var tag = out.buildResult();
+        var copy = Bs2Mc.ENEMY.get().create(level, EntitySpawnReason.LOAD);
+        copy.load(TagValueInput.create(ProblemReporter.DISCARDING, level.registryAccess(), tag));
+        helper.assertTrue(copy.unbreakableNow() && enemy.battleStatus(1).buffs().equals(copy.battleStatus(1).buffs()),
+                "loading a field enemy reset its charge or rerolled the expiry");
+        copy.backHome(enemy.position(), 0);
+        helper.assertTrue(copy.statesNow().isEmpty(), "rest left a field enemy charged");
+        var buffs = tag.getListOrEmpty("EnemyBuffs");
+        for (int i = 0; i < buffs.size(); i++) buffs.getCompoundOrEmpty(i).putLong("until", level.getGameTime() - 600);
+        copy.load(TagValueInput.create(ProblemReporter.DISCARDING, level.registryAccess(), tag));
+        helper.assertTrue(copy.statesNow().isEmpty(), "expired field buffs returned after a long absence");
         enemy.recoverAll();
         helper.assertTrue(!enemy.unbreakableNow(), "recover all clears it");
         if (helper.getLevel().getServer() instanceof net.minecraft.gametest.framework.GameTestServer server) {
@@ -747,13 +763,24 @@ public final class Bs2McGameTests {
         helper.assertTrue(boss.maxHp() > 29999 && boss.maxHp() < 30001, "a boss: 5000 × 6 HP, got " + boss.maxHp());
         boss.setHealth(boss.getMaxHealth() * 0.502F);   // one blow (148 ± 20% of 30000) takes it under half
         Player p = helper.makeMockPlayer(GameType.SURVIVAL);
-        PlayerCombat.recordSwing(p, level.getGameTime(), 1.0F);
+        long now = level.getGameTime();
+        var poison = new EnemyAfflictions.Saved(now + 40, List.of(new EnemyAfflictions.Effect(2, 2, now + 1200)));
+        boss.restoreMagic(0, poison);
+        boss.forceAction(p, Moves.PLAIN_ATTACK);
+        helper.assertTrue(boss.phase() == Bs2Enemy.Phase.WINDUP, "expected an attack to interrupt");
+        PlayerCombat.recordSwing(p, now, 0.8F); // do not Break the wind-up before the roar
         boss.hurtServer(level, level.damageSources().playerAttack(p), 1.0F);
+        helper.assertTrue(boss.spellStates().equals(poison), "an interrupted swing consumed a turn of poison");
         helper.assertTrue(boss.bossPhase() == 1, "half HP crossed: phase 2, got " + boss.bossPhase());
         helper.assertFalse(boss.acceptsSpell(), "a roar must block targeting before MP payment");
         float hp = boss.getHealth();
         boss.forgetHits();
         helper.assertFalse(boss.hurtServer(level, level.damageSources().playerAttack(p), 1.0F) && boss.getHealth() < hp, "unhurt while it roars");
+        boss.forceAction(p, Bs2Game.skill(2));
+        helper.assertTrue(boss.phase() == Bs2Enemy.Phase.GUARD && boss.spellStates().effects().getFirst().actions() == 1,
+                "guard did not count as an action");
+        boss.forceAction(p, Bs2Game.skill(7));
+        helper.assertTrue(boss.spellStates().effects().isEmpty(), "wait did not use the last turn of poison");
         boss.setBoss(false);
         helper.succeed();
     }
@@ -1029,6 +1056,8 @@ public final class Bs2McGameTests {
             helper.assertTrue(enemy.hurtServer(level, source, 1) && !enemy.hurtServer(level, source, 1), "one hit");
             enemy.forgetHits();
             helper.assertTrue(enemy.hurtServer(level, source, 1), "plain follow-up");
+            var contacts = effectsOn(enemy, dev.bs2mc.entity.AnimEntity.STRIKE);
+            helper.assertTrue(contacts.size() == 1, "only the accepted plain blade hit should add a contact");
             var arts = effectsOn(enemy, 233);
             helper.assertTrue(arts.size() == 1 && arts.getFirst().life == 8 && arts.getFirst().rate() == 2
                     && Hero.mp(player) == mp - 10, "one blade animation and cost");
@@ -1040,7 +1069,7 @@ public final class Bs2McGameTests {
             enemy.discard();
             // The test chunk may start ticking entities after the GameTest clock.
             helper.succeedWhen(() -> {
-                helper.assertTrue(arts.getFirst().isRemoved() && stabs.getFirst().isRemoved(),
+                helper.assertTrue(arts.getFirst().isRemoved() && stabs.getFirst().isRemoved() && contacts.getFirst().isRemoved(),
                         "effect outlived target, ages " + arts.getFirst().tickCount + "/" + stabs.getFirst().tickCount);
                 helper.assertTrue(arts.getFirst().tickCount == 1 && stabs.getFirst().tickCount == 1,
                         "must discard on first effect tick, not wait for animation timeout");
@@ -1354,6 +1383,15 @@ public final class Bs2McGameTests {
         helper.assertTrue(PlayerCombat.damageMult(perfect, now) == PlayerCombat.POWER_MULT, "perfect guard gives power");
         helper.assertTrue(PlayerCombat.damageMult(guard, now) == 1.0F, "a plain guard does not");
 
+        Player untimed = swordsman(helper, 3.5, 90);
+        untimed.startUsingItem(InteractionHand.MAIN_HAND);
+        expect(helper, PlayerCombat.takeBlow(level, untimed, enemy, 6.0F, true, false), PlayerCombat.Outcome.GUARDED,
+                "using a sword without a guard-start event must not grant a perfect guard");
+        var clashes = level.getEntitiesOfClass(dev.bs2mc.entity.AnimEntity.class, guard.getBoundingBox().inflate(2),
+                dev.bs2mc.entity.AnimEntity::clash);
+        helper.assertTrue(clashes.size() == 3 && clashes.stream().filter(e -> e.animation() == dev.bs2mc.entity.AnimEntity.PARRY).count() == 1,
+                "expected two shield impacts and one perfect guard at the point of contact");
+
         Player heavy = swordsman(helper, 3.5, 90);
         heavy.startUsingItem(InteractionHand.MAIN_HAND);
         PlayerCombat.startGuard(heavy, now - 20);
@@ -1371,6 +1409,15 @@ public final class Bs2McGameTests {
         long now = level.getGameTime();
         Bs2Enemy enemy = helper.spawnWithNoFreeWill(Bs2Mc.ENEMY.get(), new Vec3(0.5, 1, 0.5));
         Player p = swordsman(helper, 3.5, 90);
+        PlayerCombat.joining(p);
+        Player ally = swordsman(helper, 2.5, 90);
+        expect(helper, PlayerCombat.takeBlow(level, p, enemy, 6, false, true), PlayerCombat.Outcome.EVADED, "still loading");
+        expect(helper, PlayerCombat.takeBlow(level, ally, enemy, 6, false, true), PlayerCombat.Outcome.HIT, "ally already playing");
+        PlayerCombat.recordSwing(p, now, .5F);
+        helper.assertFalse(PlayerCombat.loading(p), "attacking while loading kept protection");
+        PlayerCombat.joining(p);
+        PlayerCombat.arrived(p);
+        helper.assertFalse(PlayerCombat.loading(p), "terrain loaded but grace did not end");
         helper.assertTrue(PlayerCombat.evade(p, now), "first dodge");
         helper.assertTrue(!PlayerCombat.evade(p, now + 1), "no second dodge during the cool-down");
         expect(helper, PlayerCombat.takeBlow(level, p, enemy, 6.0F, true, false), PlayerCombat.Outcome.EVADED, "dodged blow");
@@ -1685,13 +1732,16 @@ public final class Bs2McGameTests {
             front.recoverAll();
             helper.assertTrue(front.mp() == 50 && front.statesNow().isEmpty(), "334 must restore MP and remove poison");
             copy.setUUID(UUID.randomUUID());
+            // The six-block cast can cross the template's chunk boundary. Its neighbouring
+            // chunk may stop ticking when the mock caster leaves, before the first pulse.
+            copy.snapTo(helper.absoluteVec(origin), 0, 0);
             copy.setNoGravity(true);
             copy.setNoAi(true);
             helper.assertTrue(level.addFreshEntity(copy), "could not spawn the loaded target");
             helper.runAfterDelay(42, () -> {
                 try {
                     helper.assertTrue(Math.round(copy.hp()) == 343 && copy.mp() == 0,
-                            "first poison pulse after load: " + copy.hp() + " HP, " + copy.mp() + " MP");
+                            "first poison pulse after load: " + copy.hp() + " HP, " + copy.mp() + " MP at age " + copy.tickCount);
                     copy.eventState(2, false);
                     helper.assertFalse(copy.statesNow().contains(2), "333 must remove spell poison");
                     helper.succeed();

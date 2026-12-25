@@ -74,6 +74,38 @@ final class CellPath {
         return !trace(m, safe, at, path) && end <= path.previous && end >= path.previous - MapLayout.BLOCKS;
     }
 
+    // Both clock tower flights descend south. The lower half has solid
+    // footing one block below the cell marker, which records the high tread.
+    static boolean lowTread(MapLayout m, Vec3 at) {
+        if (!m.vox() || m.mapId() != 157 && m.mapId() != 160) return false;
+        int x = m.cellX((int) Math.floor(at.x)), y = m.cellY((int) Math.floor(at.z));
+        int top = m.top(x, y);
+        return top != MapLayout.NO_TOP && Math.abs(at.y - top) <= 0.1
+                && at.z >= m.oz() + y * MapLayout.BLOCKS + 1 && m.top(x, y + 1) == top - MapLayout.BLOCKS;
+    }
+
+    // Horizontal movement can finish after the vertical collision. The
+    // damage event may report the preceding tread's height above the first
+    // block of the next cell. Require the exact adjacent two-step descent.
+    private static Vec3 supportedTread(MapLayout m, Vec3 pos) {
+        int x = m.cellX((int) Math.floor(pos.x)), y = m.cellY((int) Math.floor(pos.z));
+        int top = m.top(x, y);
+        if (top == MapLayout.NO_TOP) return null;
+        if (Math.abs(pos.y - top - 1) <= .1) return pos;
+        if (lowTread(m, pos)) return pos.add(0, 1, 0);
+        if ((m.mapId() == 157 || m.mapId() == 160) && Math.abs(pos.y - top - 2) <= .1
+                && pos.z < m.oz() + y * MapLayout.BLOCKS + 1 && m.top(x, y-1) == top + MapLayout.BLOCKS)
+            return pos.add(0, -1, 0);
+        return null;
+    }
+
+    // At dash speed a player can leave one tread and land several steps lower.
+    static boolean stairLanding(MapLayout m, Vec3 safe, Vec3 at) {
+        if (!m.vox() || !local(m, safe, at) || safe.y - at.y < 3) return false;
+        Vec3 start = supportedTread(m, safe), end = supportedTread(m, at);
+        return start != null && end != null && stairs(m, start, end);
+    }
+
     /** A step down briefly has no onGround packet. Use the same two-block rise as the stair assist. */
     static boolean nearFloor(double feet, int top) {
         return top != MapLayout.NO_TOP && feet >= top + 0.5 && feet <= top + 1 + MapLayout.BLOCKS + 1e-4;

@@ -19,6 +19,7 @@ scenario = args.add_mutually_exclusive_group()
 scenario.add_argument('--loss', action='store_true', help='also rejoin a death prompt with personal souls')
 scenario.add_argument('--victory', action='store_true', help='also rejoin the first boss victory as a ghost')
 scenario.add_argument('--patrols', action='store_true', help='trigger two independent patrols and one shared defeat')
+scenario.add_argument('--hands', action='store_true', help='check a sword, a saw and a flask from both sides')
 scenario.add_argument('--poison', action='store_true', help='guest casts poison on two targets, verify both views')
 scenario.add_argument('--lift', action='store_true', help='guest boards the platform on map 23 with the host')
 scenario.add_argument('--park', action='store_true', help='walk the guest across map 6 with local mist disabled')
@@ -33,7 +34,7 @@ mod = repo / 'mod'
 template = mod / 'run/gametestserver/gametestworld'
 artifacts = Path('build/moddev/artifacts')
 assets = Path('build/moddev/minecraft_assets.properties')
-first_map = ('Map153' if options.poison else 'Map023' if options.lift else
+first_map = ('Map153' if options.poison or options.hands else 'Map023' if options.lift else
              'Map006' if options.park else 'Map051')
 for path in (template / 'level.dat', mod / assets, repo / f'out/maps/{first_map}.vox',
              repo / f'gamedata/Data/{first_map}.rvdata2'):
@@ -41,7 +42,7 @@ for path in (template / 'level.dat', mod / assets, repo / f'out/maps/{first_map}
         raise SystemExit(f'Missing {path}')
 if options.escape and not (repo / 'out/maps/Map054.vox').is_file():
     raise SystemExit('The escape scenario needs map 54')
-if not (options.poison or options.lift or options.patrols or options.escape or options.heal or options.park) and not (repo / 'out/maps/Map052.vox').is_file():
+if not (options.hands or options.poison or options.lift or options.patrols or options.escape or options.heal or options.park) and not (repo / 'out/maps/Map052.vox').is_file():
     raise SystemExit('The rejoin scenario needs map 52')
 if (options.loss or options.patrols) and not (repo / 'out/maps/Map101.vox').is_file():
     raise SystemExit('Defeat scenarios need the Library map (101)')
@@ -109,6 +110,7 @@ def stage(role):
             programArguments.addAll '--username', 'Bs2{role}', '--width', '854', '--height', '480'
             systemProperty 'pair.dir', project.file('..').canonicalPath
             systemProperty 'pair.flyover', '{str(options.flyover).lower()}'
+            systemProperty 'pair.hands', '{str(options.hands).lower()}'
             systemProperty 'pair.poison', '{str(options.poison).lower()}'
             systemProperty 'pair.lift', '{str(options.lift).lower()}'
             systemProperty 'pair.park', '{str(options.park).lower()}'
@@ -182,6 +184,9 @@ try:
     if options.flyover:
         required = ['hostTrack', 'guestTrack', 'guestTurn', 'guestFree', 'hostContinues', 'hostFree', 'flightVerified']
         frames = {role: ['track', 'turn', 'free'] for role in ('Host', 'Guest')}
+    elif options.hands:
+        required = ['hostEquipped', 'guestEquipped', 'hostFlask', 'guestFlask', 'handsVerified']
+        frames = {role: ['equipped', 'flask'] for role in ('Host', 'Guest')}
     elif options.poison:
         required = ['hostReady', 'guestReady', 'cast', 'hostPoison', 'guestPoison', 'poisonVerified']
         frames = {role: ['poison'] for role in ('Host', 'Guest')}

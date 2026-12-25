@@ -34,12 +34,12 @@ enum MenuDirection {
         return NONE;
     }
 
-    /** Slots are one-based in two columns. Moving past the right column opens the bag. */
-    int gearSlot(int slot, int bagHeader) {
+    /** Slots are one-based. Moving past the right column opens the bag. */
+    int gearSlot(int slot, int bagHeader, int columns) {
         return switch (this) {
-            case UP, DOWN -> 1 + Math.floorMod(slot - 1 + step * 2, bagHeader - 1);
-            case LEFT -> slot % 2 == 0 ? slot - 1 : slot;
-            case RIGHT -> slot % 2 == 1 ? slot + 1 : bagHeader;
+            case UP, DOWN -> 1 + Math.floorMod(slot - 1 + step * columns, bagHeader - 1);
+            case LEFT -> (slot - 1) % columns == 0 ? slot : slot - 1;
+            case RIGHT -> slot % columns == 0 ? bagHeader : slot + 1;
             case NONE -> slot;
         };
     }

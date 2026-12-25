@@ -17,12 +17,13 @@ public class Bs2McClient {
         ClientDiagnostics.register(modEventBus);
         modContainer.registerConfig(net.neoforged.fml.config.ModConfig.Type.CLIENT, Bs2ClientConfig.SPEC);
         ScreenFx.register(modEventBus);
-        AnimRenderer.register(modEventBus);
+        CombatLight.register(modEventBus);
         WorldAtmosphere.register(modEventBus);
         modEventBus.addListener(Bs2McClient::registerRenderers);
         EvadeKey.register(modEventBus);
         TalkKey.register(modEventBus);
         FlaskKey.register(modEventBus);
+        AvatarHands.register(modEventBus);
         MenuScreen.register(modEventBus);
         StatesHud.register(modEventBus);
         LocationTitle.register(modEventBus);
@@ -43,7 +44,7 @@ public class Bs2McClient {
         net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(
                 (net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent.LoggingOut e) -> ClientVox.clear());
         net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(PartyView::render);
-        GameAudio.register();
+        GameAudio.register(modEventBus);
         Atmosphere.register();
         TravelScreen.register();
         DevShotClient.register();                        // development only (-Dbs2mc.devShot=true)

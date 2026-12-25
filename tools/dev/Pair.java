@@ -50,6 +50,7 @@ final class Pair {
     private static final boolean loss = Boolean.getBoolean("pair.loss");
     private static final boolean victory = Boolean.getBoolean("pair.victory");
     private static final boolean patrols = Boolean.getBoolean("pair.patrols");
+    private static final boolean hands = Boolean.getBoolean("pair.hands");
     private static final boolean poison = Boolean.getBoolean("pair.poison");
     private static final boolean lift = Boolean.getBoolean("pair.lift");
     private static final boolean park = Boolean.getBoolean("pair.park");
@@ -102,6 +103,10 @@ final class Pair {
         }
         if (h == null) return;
         try {
+            if (hands && serverPhase >= 1) {
+                handsServer(server, h, g);
+                return;
+            }
             if (poison && serverPhase >= 1) {
                 poisonServer(server, h, g);
                 return;
@@ -250,6 +255,70 @@ final class Pair {
     // Two stationary targets. The roll on E13 is random; E42 must always resist.
     private static final int POISON_BINDING = 35 * 4 + 3;
     private static Bs2Enemy susceptible, immune;
+    private static void handsServer(MinecraftServer server, ServerPlayer h, ServerPlayer g) throws IOException {
+        if (g == null || !seen("guestWorld")) return;
+        if (serverPhase == 1) {
+            h.setGameMode(GameType.ADVENTURE);
+            g.setGameMode(GameType.ADVENTURE);
+            StoryState.get(server).setSw(90, true);
+            MapWorld.transfer(server,153,14,10,8);
+            var map = MapWorld.ensure(h.level(),153);
+            h.teleportTo(map.ox()+29, map.top(14,10)+1, map.oz()+21);
+            g.teleportTo(map.ox()+29, map.top(14,8)+1, map.oz()+17);
+            Hero.equip(h,0,222);
+            Hero.equip(h,1,42);
+            Hero.equip(g,0,101);
+            Hero.equip(g,1,39);
+            dev.bs2mc.rpg.Shortcuts.handle(g,2,0,4);
+            signal("dressed");
+            serverPhase++;
+        } else if (serverPhase == 2 && seen("hostEquipped") && seen("guestEquipped")) {
+            Hero.equip(h,0,101);
+            Hero.equip(h,1,0);
+            signal("switchSlot");
+            serverPhase++;
+        } else if (serverPhase == 3 && seen("hostFlask") && seen("guestFlask")) {
+            check(g.getInventory().getSelectedSlot()==2 && g.getMainHandItem().isEmpty(),"flask is visual only");
+            check(h.getOffhandItem().isEmpty() && g.getOffhandItem().isEmpty(),"no real shield stacks");
+            signal("handsVerified");
+            serverPhase++;
+        }
+    }
+
+    private static void handsClient(Minecraft mc) {
+        String role = host ? "host" : "guest";
+        if (!seen("dressed")) return;
+        if (seen(role+"Flask")) {
+            finishEncounter(mc,role,"handsVerified");
+            return;
+        }
+        boolean flask = seen("switchSlot");
+        if (!flask && seen(role+"Equipped")) return;
+        mc.player.setYRot(host ? 180 : 0);
+        mc.player.setXRot(10);
+        mc.player.getInventory().setSelectedSlot(!host && flask ? 2 : 0);
+        var other = mc.level.players().stream().filter(p -> p!=mc.player).findFirst().orElse(null);
+        if (other==null) return;
+        var local = dev.bs2mc.rpg.HeldGear.visible(mc.player);
+        var remote = dev.bs2mc.rpg.HeldGear.visible(other);
+        var bar = dev.bs2mc.net.MenuPayload.hotbar;
+        if (local==null || remote==null || bar.size()!=9) return;
+        var owner = host ? local : remote;
+        var guest = host ? remote : local;
+        if (owner.weapon()!=(flask ? 398 : 285) || owner.offhand()!=(flask ? 0 : 505)
+                || guest.weapon()!=398 || guest.offhand()!=556) return;
+        if (dev.bs2mc.net.MenuPayload.weaponIcon!=local.weapon()
+                || dev.bs2mc.net.MenuPayload.offhandIcon!=local.offhand()) return;
+        if (flask && (guest.consumable()<=0 || !host && guest.consumable()!=bar.get(2).icon())) return;
+        if (mc.player.getMainHandItem().isEmpty()!=(!host && flask)
+                || other.getMainHandItem().isEmpty()!=(host && flask)) return;
+        if (++reading<60) return;
+        reading = 0;
+        LogUtils.getLogger().info("PAIR {} local {} remote {}",role,local,remote);
+        DevShotClient.shot(mc,flask ? "flask" : "equipped");
+        signal(role+(flask ? "Flask" : "Equipped"));
+    }
+
     private static void poisonServer(MinecraftServer server, ServerPlayer h, ServerPlayer g) throws IOException {
         if (serverPhase == 1) {
             if (g == null || !seen("guestWorld")) return;
@@ -966,6 +1035,10 @@ final class Pair {
         int id = map == null ? 0 : map.mapId();
         var msg = StoryPayload.latest;
         boolean story = mc.screen instanceof StoryScreen && msg != null && !msg.close();
+        if (hands && phase >= (host ? 1 : 2)) {
+            if (id == 153) handsClient(mc);
+            return;
+        }
         if (poison && phase >= (host ? 1 : 2)) {
             if (id == 153) poisonClient(mc);
             return;

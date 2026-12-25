@@ -8,9 +8,8 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.network.PacketDistributor;
 
-import java.util.HashSet;
-import java.util.Set;
-import java.util.UUID;
+import java.util.Map;
+import java.util.WeakHashMap;
 
 /**
  * The game's sound on the server, as RPG Maker keeps it: the music and the background sound playing now (each player
@@ -21,7 +20,28 @@ public final class StoryAudio {
     private static AudioPayload bgm, bgs, saved, beforeBattle;
     private static RObject battleBgm;                       // (Change Battle BGM; null: the system's)
     private static int lastMap;
-    private static final Set<UUID> heard = new HashSet<>();
+    // A reconnect can have the same UUID as the old listener but an empty sound engine.
+    private static final Map<ServerPlayer, Listener> heard = new WeakHashMap<>();
+
+    /** Parallel pages in the ward request both loops on every tick. A new play after
+     * a stop, a different fade or even just a pitch change must still reach that viewer. */
+    static final class Listener {
+        private AudioPayload music, ambient;
+
+        boolean accepts(AudioPayload next) {
+            switch (next.kind()) {
+                case "bgm" -> {
+                    if (next.equals(music)) return false;
+                    music = next;
+                }
+                case "bgs" -> {
+                    if (next.equals(ambient)) return false;
+                    ambient = next;
+                }
+            }
+            return true;
+        }
+    }
 
     private StoryAudio() {}
 
@@ -94,26 +114,35 @@ public final class StoryAudio {
     /** Every tick: the party came to another map (its music, if it has its own); players who came since hear what plays. */
     static void tick(MinecraftServer server, int partyMap) {
         if (partyMap != lastMap && partyMap > 0) {
+            boolean leavingWard = ward(lastMap) && !ward(partyMap);
+            // 66–69 also play separate hallucinations (250) over the loop. 251 would cut
+            // the door and the destination's effects too, so end just the ward sounds.
+            if (leavingWard) send(server, new AudioPayload("ward_exit", "", 0, 0, 0));
             RObject[] a = StoryData.mapAudio(partyMap);
             if (a[0] != null && !a[0].s("name").isEmpty()) play(server, "bgm", a[0], 0);
             // An empty autoplay track means silence. A missing track inherits the previous map.
             if (a[1] != null) play(server, "bgs", a[1].s("name").isEmpty() ? null : a[1], 0);
-            else if (ward(lastMap) && !ward(partyMap) && bgs != null) play(server, "bgs", null, 0);
+            // The server already cleared bgs when 246 began, but a client may still be fading out.
+            else if (leavingWard) play(server, "bgs", null, 0);
         }
         if (partyMap > 0) lastMap = partyMap;
         ServerLevel w = server.getLevel(MapWorld.WONDERLAND);
         if (w == null) return;
         for (ServerPlayer p : w.players()) {
-            if (!heard.add(p.getUUID())) continue;
-            if (bgm != null) PacketDistributor.sendToPlayer(p, bgm);
-            if (bgs != null) PacketDistributor.sendToPlayer(p, bgs);
+            if (bgm != null) sendTo(p, bgm);
+            if (bgs != null) sendTo(p, bgs);
         }
-        heard.removeIf(id -> w.getPlayerByUUID(id) == null);
+        heard.keySet().removeIf(p -> w.getPlayerByUUID(p.getUUID()) != p);
+    }
+
+    private static void sendTo(ServerPlayer player, AudioPayload packet) {
+        if (heard.computeIfAbsent(player, ignored -> new Listener()).accepts(packet))
+            PacketDistributor.sendToPlayer(player, packet);
     }
 
     private static void send(MinecraftServer server, AudioPayload p) {
         ServerLevel w = server.getLevel(MapWorld.WONDERLAND);
         if (w == null) return;
-        for (ServerPlayer pl : w.players()) PacketDistributor.sendToPlayer(pl, p);
+        for (ServerPlayer pl : w.players()) sendTo(pl, p);
     }
 }

@@ -3,6 +3,7 @@ package dev.bs2mc.story;
 import java.util.List;
 import java.util.Map;
 import dev.bs2mc.entity.EnemyAfflictions;
+import dev.bs2mc.entity.EnemyStatus;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
 import org.junit.jupiter.api.Test;
@@ -91,6 +92,45 @@ class PatrolCheckpointTest {
         assertSame(killed, killed.withMagic(other));
         assertTrue(state.updateBattle(killed));
         assertEquals(List.of(first), load(save(state)).battleFor(51, 13).magic());
+    }
+
+    @Test void oldSpellEntriesCanOnlyResumeInTheSameForm() {
+        var state = new StoryState();
+        var legacy = new BattleCheckpoint.Magic(0, 1, 7, EnemyAfflictions.Saved.EMPTY);
+        state.setBattle(patrol(14, 1).withMagic(legacy));
+        var tag = save(state);
+        var battle = tag.getCompoundOrEmpty("battle");
+        assertFalse(battle.contains("round"));
+        assertFalse(battle.getListOrEmpty("magic").getCompoundOrEmpty(0).contains("status"));
+        var entry = load(tag).battle().magic().getFirst();
+        assertTrue(entry.matches(1));
+        assertFalse(entry.matches(185));
+    }
+
+    @Test void formRoundAndBuffsStayWithTheirEncounterAndAreNotLootOnLoss() {
+        var state = new StoryState();
+        var form = new EnemyStatus(185, 0.25F, 2, 1, 1, List.of(25),
+                List.of(new EnemyStatus.Buff(32, 427)));
+        var member = new BattleCheckpoint.Magic(0, 184, 0, EnemyAfflictions.Saved.EMPTY, form);
+        var cursor = new BattleCheckpoint.Cursor(5, 789, Map.of(0, 1), Map.of());
+        var round = new BattleCheckpoint.Round(345, 3, false, List.of(0, 0), 1, List.of(cursor), 7);
+        var encounter = new BattleCheckpoint(52, 52, 23, 0, 174, List.of(cursor), -1, -1,
+                List.of(), List.of(), List.of()).withMagic(member).withRound(round);
+        state.setBattle(encounter);
+        var old = patrol(16, 4);
+        assertTrue(state.putAdditional(old));
+        state = load(save(state));
+        assertEquals(encounter, state.battle());
+        assertTrue(member.matches(185));
+        assertFalse(member.matches(184));
+        var restarted = encounter.restartPages().withRound(round);
+        assertFalse(restarted.magic().getFirst().matches(185), "stale transformed form returned after a second save");
+        assertEquals(EnemyStatus.NONE, restarted.magic().getFirst().status());
+        assertEquals(round, state.battle().defeated(0, 184).revive(0).round());
+        assertTrue(state.updateBattle(encounter.defeated(0, 184)));
+        assertTrue(state.finishBattle(2).isEmpty());
+        assertFalse(state.updateBattle(encounter));
+        assertEquals(old, state.battleFor(51, 16));
     }
 
     @Test void oldSingleBattleAndOutcomeNeedNoExtraFields() {

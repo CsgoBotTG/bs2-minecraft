@@ -25,7 +25,7 @@ final class SkillOrder {
                 .boxed().filter(valid::remove).toList();
     }
 
-    /** The editor starts empty in automatic mode. A second click removes an entry; adding it again moves it last. */
+    /** Original list editor. A second click removes an entry, adding it again moves it last. */
     static List<Integer> toggle(List<Integer> draft, int id) {
         var next = new ArrayList<>(draft);
         if (!next.remove(Integer.valueOf(id))) next.add(id);
@@ -38,6 +38,17 @@ final class SkillOrder {
         var next = new ArrayList<>(draft);
         java.util.Collections.swap(next, i, Math.floorMod(i + Integer.signum(direction), draft.size()));
         return List.copyOf(next);
+    }
+
+    static boolean saveRows(CompoundTag data, Menus.View<Integer> view, String token,
+                            List<Integer> rows, List<Integer> available) {
+        var order = new ArrayList<Integer>();
+        for (int row : rows) {
+            var id = view.pick(token, row);
+            if (id == null || id <= 0) return false;
+            order.add(id);
+        }
+        return save(data, order, available);
     }
 
     /** Only an explicit reset returns to automatic mode. A stale draft cannot replace the last valid order. */

@@ -310,6 +310,7 @@ public final class Interpreter {
     private boolean waitingForScroll;
     private record Transfer(int map, int x, int y, int direction) {}
     private Transfer pendingTransfer;
+    private int fadedMap;
     // Scene_Map: fade out 30 frames, hold 15, fade in 30. Server ticks are three frames.
     private static final int TRANSFER_FADE = 10, TRANSFER_HOLD = 5;
     private boolean awaiting;          // a message or choice on the players' screens
@@ -405,6 +406,16 @@ public final class Interpreter {
         in.adultDepth = saved.adultDepth();
         in.adultIndent = saved.adultIndent();
         return in;
+    }
+
+    int troopDelay() {
+        return waitTicks;
+    }
+
+    boolean resumePage(BattleCheckpoint.Round round) {
+        if (round.delay() < 0 || !restoreStack(round.frames())) return false;
+        waitTicks = round.delay();
+        return true;
     }
 
     /** Restore a fresh interpreter only. Callers discard it if its command lists have changed. */
@@ -741,7 +752,8 @@ public final class Interpreter {
                 if (!direct && c.i(1) == 31 && c.i(2) == 29 && c.i(3) == 30 && host.returnToBonfire()) return;
                 int fade = c.i(5);
                 if (fade == 0 || fade == 1) {
-                    host.screen("transfer", new int[] {fade, TRANSFER_FADE, TRANSFER_HOLD}, "");
+                    host.screen("transfer", new int[] {fade, TRANSFER_FADE, TRANSFER_HOLD,
+                            map != host.currentMap() ? map : 0}, "");
                     pendingTransfer = new Transfer(map, x, y, c.i(4));
                     waitTicks = TRANSFER_FADE * 2 + TRANSFER_HOLD;
                 } else {
@@ -794,7 +806,19 @@ public final class Interpreter {
             case 132 -> host.audio("battle", audioFile(c), 0);
             case 251 -> host.audio("se", null, 0);
             case 221, 222 -> {                              // fade out / in: half a second, waited for
-                host.screen("fade", new int[] {c.code() == 221 ? 0 : 255, 10}, "");
+                if (c.code() == 221) {
+                    fadedMap = host.currentMap();
+                    host.screen("fade", new int[] {0, 10}, "");
+                } else {
+                    // A scripted transfer may sit between 221 and 222 (e.g. 158/e3).
+                    // CE11 can also resume at a saved checkpoint after the transfer.
+                    int map = host.currentMap();
+                    var death = StoryData.common(PartyDeath.DEATH_EVENT);
+                    if (fadedMap > 0 && fadedMap != map || death != null && f.list == death.list())
+                        host.screen("fade", new int[] {255, 10, map}, "");
+                    else host.screen("fade", new int[] {255, 10}, "");
+                    fadedMap = 0;
+                }
                 waitTicks = 10;
             }
             case 223 -> {                                   // tint the screen

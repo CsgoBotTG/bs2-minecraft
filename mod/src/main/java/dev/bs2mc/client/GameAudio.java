@@ -23,7 +23,9 @@ import net.minecraft.server.packs.repository.PackSource;
 import net.minecraft.server.packs.resources.IoSupplier;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
+import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.event.sound.PlaySoundSourceEvent;
+import net.neoforged.neoforge.client.event.sound.SoundEngineLoadEvent;
 import net.neoforged.neoforge.client.event.sound.PlayStreamingSourceEvent;
 import net.neoforged.neoforge.client.event.sound.SoundEvent.SoundSourceEvent;
 import net.neoforged.neoforge.common.NeoForge;
@@ -55,6 +57,8 @@ public final class GameAudio {
     private static final int FORMAT = 84;
 
     private static Track bgm, bgs;
+    private static AudioPayload requestedMusic, requestedAmbient;
+    private static volatile boolean engineReloaded;
     private static final Set<Track> effects = new HashSet<>();
     private static final Set<String> missing = new HashSet<>();
     private static final Set<String> played = java.util.concurrent.ConcurrentHashMap.newKeySet();
@@ -62,7 +66,8 @@ public final class GameAudio {
     private GameAudio() {}
 
     /** Hooked up from Bs2McClient: the pack, the payloads, the tick that keeps Minecraft's music quiet. */
-    public static void register() {
+    public static void register(IEventBus modEventBus) {
+        modEventBus.addListener((SoundEngineLoadEvent e) -> engineReloaded = true);
         AudioPayload.receiver = p -> Minecraft.getInstance().execute(() -> play(p));
         NeoForge.EVENT_BUS.addListener((PlaySoundSourceEvent e) -> started(e));
         NeoForge.EVENT_BUS.addListener((PlayStreamingSourceEvent e) -> started(e));
@@ -110,14 +115,22 @@ public final class GameAudio {
         String kind = p.kind();
         float volume = Math.clamp(p.volume() / 100.0F, 0.0F, 1.0F), pitch = Math.clamp(p.pitch() / 100.0F, 0.5F, 2.0F);
         switch (kind) {
+            case "ward_exit" -> effects.removeIf(track -> {
+                if (!track.name.startsWith("幻聴")) return false;
+                track.fadeOut(0);
+                return true;
+            });
             case "bgm", "bgs" -> {
+                AudioPayload request = p.name().isEmpty() ? null : p;
+                if (kind.equals("bgm")) requestedMusic = request;
+                else requestedAmbient = request;
                 Track now = kind.equals("bgm") ? bgm : bgs;
                 if (p.name().isEmpty()) {                               // stop, or fade out over p.fade() seconds
                     if (now != null) now.fadeOut(p.fade() * 20);
                     return;
                 }
                 if (now != null && !now.isStopped() && now.name.equals(p.name()) && sm.isActive(now)) {
-                    now.setVolume(volume);                               // the same music: it goes on
+                    now.resume(volume, pitch);
                     return;
                 }
                 if (now != null) now.fadeOut(0);
@@ -143,6 +156,16 @@ public final class GameAudio {
 
     private static void tick() {
         Minecraft mc = Minecraft.getInstance();
+        // F3+T and device changes discard even map tracks requested only once. Never replay
+        // a stopped/fading loop, an ME or a one-shot effect.
+        if (engineReloaded) {
+            engineReloaded = false;
+            musicGainReset = false;
+            if (mc.level != null && mc.level.dimension() == dev.bs2mc.map.MapWorld.WONDERLAND) {
+                if (requestedMusic != null) play(requestedMusic);
+                if (requestedAmbient != null) play(requestedAmbient);
+            }
+        }
         effects.removeIf(track -> !mc.getSoundManager().isActive(track));
         if (bgm != null && !bgm.isStopped()) {
             mc.getMusicManager().stopPlaying();                      // (the game's music, not Minecraft's)
@@ -163,6 +186,7 @@ public final class GameAudio {
         if (bgm != null) bgm.fadeOut(0);
         if (bgs != null) bgs.fadeOut(0);
         bgm = bgs = null;
+        requestedMusic = requestedAmbient = null;
     }
 
     private static boolean exists(String kind, String name) {
@@ -292,8 +316,10 @@ public final class GameAudio {
             return events;
         }
 
-        void setVolume(float v) {
-            if (fadeLeft == 0) this.volume = this.full = v;
+        void resume(float volume, float pitch) {
+            fadeLeft = 0;
+            this.volume = this.full = volume;
+            this.pitch = pitch;
         }
 
         void fadeOut(int ticks) {
@@ -305,6 +331,10 @@ public final class GameAudio {
             }
             fadeTicks = fadeLeft = ticks;
         }
+
+        // The category can start muted and be unmuted later without another play command.
+        @Override
+        public boolean canStartSilent() { return looping; }
 
         @Override
         public boolean isStopped() {

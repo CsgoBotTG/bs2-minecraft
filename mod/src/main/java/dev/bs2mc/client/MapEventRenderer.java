@@ -38,6 +38,7 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
         FountainKind fountain = FountainKind.NONE;
         boolean shown, gear, body, libraryTorch, lantern, flame;
         int balloon, balloonFrame;
+        int headTint, footTint;
     }
 
     public MapEventRenderer(EntityRendererProvider.Context context) {
@@ -140,6 +141,12 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
         if (s.mode == MapEventEntity.BILLBOARD && s.rowsFixed && info != null) {
             int row = Math.clamp((s.dir - 2) / 2, 0, 3);
             s.drop = info.frame(ci, row, s.pattern) / 16.0F * e.scale() + (CORPSE.matcher(bare).find() || e.posed() || e.priority() == 0 ? 0.15F : 0.0F);
+        }
+        // Preserve the colours of signals, pickups, motionless props and the cat in the tree.
+        s.headTint = s.footTint = -1;
+        if (s.mode == MapEventEntity.BILLBOARD && !s.rowsFixed && !s.perched && !s.note && !s.flame) {
+            s.headTint = SpriteLighting.tint(s.x, s.y+s.h-s.drop, s.z, true);
+            s.footTint = SpriteLighting.tint(s.x, s.y, s.z, false);
         }
         s.yaw = e.getYRot();
         s.balloon = e.balloonId();
@@ -244,6 +251,7 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
         // Under the tea tree canopy the pale sprite otherwise receives full skylight.
         int color = (s.opacity << 24) | (s.perched ? 0xD4D4D4 : 0xFFFFFF);
         var layer = s.opacity == 255 && !s.flame ? RenderTypes.entityCutout(s.texture) : RenderTypes.entityTranslucent(s.texture);
+        int foot = color & s.footTint, head = color & s.headTint;
         boolean gear = s.gear, body = s.body;
         collector.submitCustomGeometry(poseStack, layer, (pose, buffer) -> {
             // Keep the frame boundary on the paving. Only lift the centre of a low obstacle.
@@ -260,11 +268,12 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
             int layers = gear ? 16 : 1;
             for (int i = 0; i < layers; i++) {
                 float z = i / 80F;
-                int tint = i + 1 == layers ? color : (color & 0xFF000000) | 0x696969;
+                int tint = i + 1 == layers ? foot : (color & 0xFF000000) | 0x696969;
+                int upper = gear ? tint : head;
                 vertex(buffer, pose, -0.5F, 0, u0, bottom, light, tint, z, gear);
                 vertex(buffer, pose, 0.5F, 0, u1, bottom, light, tint, z, gear);
-                vertex(buffer, pose, 0.5F, 1, u1, top, light, tint, z, gear);
-                vertex(buffer, pose, -0.5F, 1, u0, top, light, tint, z, gear);
+                vertex(buffer, pose, 0.5F, 1, u1, top, light, upper, z, gear);
+                vertex(buffer, pose, -0.5F, 1, u0, top, light, upper, z, gear);
             }
         });
         poseStack.popPose();

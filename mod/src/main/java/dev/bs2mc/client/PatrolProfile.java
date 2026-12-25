@@ -14,6 +14,9 @@ final class PatrolProfile {
     static int[] paint(String name, int width, int[] front) {
         // The guides are specific to these silhouettes. A same-size replacement must stay intact.
         int expected = switch (name) {
+            case "1" -> 0x94298697;
+            case "8" -> 0xED387379;
+            case "9" -> 0xD1574603;
             case "10" -> 0x73BF087C;
             case "11" -> 0xB6F833DF;
             case "15" -> 0x7A54624B;
@@ -24,9 +27,51 @@ final class PatrolProfile {
         for (int pixel : front) signature = signature * 31 + (pixel >>> 24);
         if (signature != expected) return null;
         var profile = new PatrolProfile(width, front);
-        if (name.equals("15")) profile.rat();
-        else profile.coat(name.equals("11"));
+        switch (name) {
+            case "1" -> profile.hollow();
+            case "8" -> profile.giant();
+            case "9" -> profile.hound();
+            case "15" -> profile.rat();
+            default -> profile.coat(name.equals("11"));
+        }
         return profile.view;
+    }
+
+    private void hollow() {
+        // Far thigh and dangling arm. Keep the weight on the planted foot.
+        strip(38,7,22,6,21, 64,12,30,6,24, 96,16,30,10,24, 154,16,30,18,32);
+        strip(8,27,42,18,33, 21,18,40,8,37, 32,19,46,5,39, 43,22,46,10,38, 59,22,54,14,50,
+                84,30,51,26,48, 97,31,50,31,50, 178,26,44,26,44);
+        // Hunched shoulder, forearm and heavy lock of hair.
+        strip(12,40,49,26,35, 29,39,55,26,42, 42,50,66,33,49, 56,53,64,39,50,
+                81,49,66,43,60, 106,49,72,49,72, 160,44,72,44,72);
+        strip(0,10,32,1,23, 12,10,31,1,22, 21,12,26,3,17);
+    }
+
+    private void giant() {
+        // Raised club and far gauntlet.
+        strip(0,0,114,0,114, 46,0,114,0,114);
+        strip(46,8,40,8,40, 65,22,67,22,67, 87,35,64,35,64);
+        // Belly, diagonal straps and boots.
+        strip(74,70,111,46,91, 87,58,120,41,108, 104,46,124,37,114,
+                129,38,138,33,127, 163,31,140,32,139, 174,32,134,32,134, 255,32,134,32,134);
+        // Head under the club, then layer the spiked pauldron over the harness.
+        strip(46,88,102,56,70, 56,86,107,50,76, 68,78,111,43,82, 82,79,101,51,76, 90,83,98,63,78);
+        strip(52,113,154,85,126, 67,111,158,83,130, 77,101,158,73,130,
+                96,95,165,68,138, 106,101,172,78,149, 115,131,187,110,166,
+                128,154,192,137,175, 149,155,185,142,172);
+    }
+
+    private void hound() {
+        // Leaping hind legs, far paw and the white ruff.
+        strip(19,81,124,64,107, 48,56,117,49,98, 68,52,102,46,96, 82,37,100,36,99,
+                99,37,99,37,99, 146,37,99,37,99);
+        // Leading shoulder, paw, upright ear, exposed eye and projecting jaw.
+        strip(48,102,111,76,85, 67,102,125,75,98, 81,100,133,77,110,
+                100,114,148,96,130, 118,134,161,119,146);
+        strip(6,76,90,54,66, 21,76,90,56,66);
+        strip(6,90,118,64,92, 24,89,109,65,87, 33,89,105,63,84, 48,89,98,65,76);
+        strip(14,86,91,64,69, 25,80,90,55,65, 36,80,90,48,64, 42,80,90,49,66, 49,83,89,59,68);
     }
 
     private void coat(boolean umbrella) {

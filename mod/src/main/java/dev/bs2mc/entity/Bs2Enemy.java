@@ -129,8 +129,8 @@ public class Bs2Enemy extends Monster {
     boolean dinah() { return enemyId() == 268 || enemyId() == 269; }
 
     void clearDinahCharge() {
-        buffs.remove(34);
-        eventStates.remove(34);
+        boolean changed = buffs.remove(34) != null;
+        if (eventStates.remove(34) || changed) battleChanged.run();
         if (pending != null && pending.id() == 520) pending = null;
     }
     dev.bs2mc.data.SkillData skill;
@@ -145,6 +145,7 @@ public class Bs2Enemy extends Monster {
     long nextMove;
     /** A boss's next skill, chosen while it closes in (a move of its own starts from as far as it reaches). */
     dev.bs2mc.data.SkillData pending;
+    public static final double BOSS_BAR_RANGE = 32;
     private ServerBossEvent bossEvent;
     /** The groggy gauge on the server ({@link Groggy}): what is left, its size (for enemy {@code grogOf}), emptied, last blow. */
     private double grog, grogMax;
@@ -273,7 +274,8 @@ public class Bs2Enemy extends Monster {
     @Override
     public boolean canAttack(LivingEntity target) {
         // HurtByTargetGoal remembers the attacker even after PartyDeath clears the mob's target.
-        return super.canAttack(target) && !(target instanceof Player p && dev.bs2mc.story.PartyDeath.downed(p));
+        return super.canAttack(target) && !(target instanceof Player p
+                && (dev.bs2mc.story.PartyDeath.downed(p) || PlayerCombat.loading(p)));
     }
 
     @Override
@@ -323,7 +325,8 @@ public class Bs2Enemy extends Monster {
         EnemyData e = Bs2Game.enemy(id);
         if (e == null) return false;
         this.entityData.set(ENEMY_ID, id);
-        if (!e.name().isEmpty()) this.setCustomName(Component.literal(e.name()));
+        this.setCustomName(e.name().isEmpty() ? null : Component.literal(e.name()));
+        if (bossEvent != null) bossEvent.setName(getDisplayName());
         this.entityData.set(BATTLER, e.battlerName());
         this.entityData.set(HUE, e.battlerHue());
         float[] size = billboardSize(e.battlerName());
@@ -367,6 +370,15 @@ public class Bs2Enemy extends Monster {
             }
         }
         return new float[] {w * BLOCKS_PER_METER, h * BLOCKS_PER_METER};
+    }
+
+    /** Both 480×300 paintings span six blocks at normal scale. Keep the face and claws
+     * inside the two-block lane and the aim point on the visible body in both forms. */
+    public void fitDinahInPassage() {
+        if (!dinah() || pictureWidth() <= 1.8F) return;
+        float height = pictureHeight() * 1.8F / pictureWidth();
+        entityData.set(PICTURE_W, 1.8F);
+        entityData.set(PICTURE_H, height);
     }
 
     /** A roaming encounter replaces its field sprite in place. Keep the relative size of the original actor. */
@@ -416,7 +428,9 @@ public class Bs2Enemy extends Monster {
     public void growParty(int n) {
         if (n <= party) return;
         party = n;
+        float before = getHealth();
         applyHp(false);
+        if (before == getHealth()) battleChanged.run(); // at the MC cap setHealth did not fire
         grogOf = -1;                                      // the gauge is worked out again, its share kept
     }
 
@@ -438,13 +452,42 @@ public class Bs2Enemy extends Monster {
     public void addGameMp(int delta) {
         int before = mp;
         mp = Math.clamp((long) mp + delta, 0, params()[1]);
-        if (mp != before) magicChanged.run();
+        if (mp != before) battleChanged.run();
     }
 
     // Story enemies are rebuilt from their troop slot instead of an entity tag.
-    private Runnable magicChanged = () -> {};
+    private Runnable battleChanged = () -> {};
 
-    public void onMagicChanged(Runnable listener) { magicChanged = listener; }
+    public void onBattleChanged(Runnable listener) { battleChanged = listener; }
+
+    public EnemyStatus battleStatus(int original) {
+        return new EnemyStatus(original, getHealth() / getMaxHealth(), party, bossPhase, dinahTurn,
+                eventStates.stream().sorted().toList(), savedBuffs());
+    }
+
+    /** The caller already matched the saved slot and spawned the correct form. */
+    public void restoreStatus(EnemyStatus saved) {
+        growParty(saved.party());
+        setHealth(getMaxHealth() * saved.health());
+        bossPhase = saved.phase();
+        dinahTurn = saved.turn();
+        for (int id : saved.states()) if (id > 1 && Bs2Game.state(id) != null) eventStates.add(id);
+        restoreBuffs(saved.buffs());
+    }
+
+    private List<EnemyStatus.Buff> savedBuffs() {
+        long now = level().getGameTime();
+        return buffs.keySet().stream().filter(id -> buffs.get(id) > now).sorted()
+                .map(id -> new EnemyStatus.Buff(id, buffs.get(id))).toList();
+    }
+
+    private void restoreBuffs(List<EnemyStatus.Buff> saved) {
+        buffs.clear();
+        for (var buff : saved) {
+            if (buff.until() > level().getGameTime() && Bs2Game.state(buff.id()) != null)
+                buffs.put(buff.id(), buff.until());
+        }
+    }
 
     public EnemyAfflictions.Saved spellStates() { return afflictions.save(); }
 
@@ -471,11 +514,14 @@ public class Bs2Enemy extends Monster {
     public boolean braced() { return entityData.get(BRACED); }
     void releasedBlow() { entityData.set(BRACED, false); }
 
+    /** VR actionDone: guard and wait count too. A forced cancellation or a phase roar does not. */
+    void finishAction(Phase next) {
+        setPhase(next);
+        if (dinah()) dinahTurn++;
+        if (afflictions.endAction() || dinah()) battleChanged.run();
+    }
+
     void setPhase(Phase p) {
-        if (phase() == Phase.WINDUP && p == Phase.RECOVER) {
-            if (afflictions.endAction()) magicChanged.run();
-            if (dinah()) dinahTurn++;
-        }
         if (phase() == Phase.STAGGER && p != Phase.STAGGER) {
             staggerState = 0;
             groggyRefill();
@@ -556,7 +602,7 @@ public class Bs2Enemy extends Monster {
 
     private final EnemyAfflictions afflictions = new EnemyAfflictions();
 
-    /** States its own skills gave it (a charge, "unbreakable"): state id -> the game tick it wears off. Not saved. */
+    /** States its own skills gave it (a charge, "unbreakable"): state id -> the game tick it wears off. */
     private final java.util.Map<Integer, Long> buffs = new java.util.HashMap<>();
     /** BS2's states that keep a foe from being broken (VR bs2ids.js UNBREAKABLE_STATES: Forbidden Break, Unbreakable(Lie)). */
     static final java.util.Set<Integer> UNBREAKABLE_STATES = java.util.Set.of(33, 135);
@@ -589,6 +635,7 @@ public class Bs2Enemy extends Monster {
             buffs.put(st.id(), dinah() && st.id() == 34 ? Long.MAX_VALUE : level.getGameTime() + (long) Math.max(1, turns) * dev.bs2mc.data.StateData.TURN_SECONDS * 20);
             locked |= UNBREAKABLE_STATES.contains(st.id());
         }
+        battleChanged.run();
         level.sendParticles(locked ? ParticleTypes.SQUID_INK : ParticleTypes.ENCHANT, getX(), getY() + getBbHeight() * 0.5, getZ(),
                 locked ? 30 : 20, getBbWidth() * 0.4, getBbHeight() * 0.4, getBbWidth() * 0.4, 0.05);
         level.playSound(null, getX(), getY(), getZ(), locked ? SoundEvents.WITHER_AMBIENT : SoundEvents.EVOKER_PREPARE_ATTACK,
@@ -601,7 +648,7 @@ public class Bs2Enemy extends Monster {
         return false;
     }
 
-    /** The game's states a battle event gave it (333): only for this fight, not saved. */
+    /** The game's states a battle event gave it (333): for the duration of this fight. */
     private final java.util.Set<Integer> eventStates = new java.util.HashSet<>();
 
     /**
@@ -611,15 +658,15 @@ public class Bs2Enemy extends Monster {
     public void eventState(int id, boolean add) {
         if (!add) {
             if (id == staggerState && id != 0) clearStagger();
-            eventStates.remove(id);
-            buffs.remove(id);
-            if (afflictions.remove(id)) magicChanged.run();
+            boolean changed = eventStates.remove(id);
+            changed |= buffs.remove(id) != null;
+            if (afflictions.remove(id) || changed) battleChanged.run();
             return;
         }
         if (id == 1) { if (!immortal() && this.level() instanceof ServerLevel l) this.kill(l); return; }   // death itself
         var st = Bs2Game.state(id);
         if (st != null && st.restriction() >= 4 && this.isAlive()) restrict(st);
-        else eventStates.add(id);
+        else if (eventStates.add(id)) battleChanged.run();
     }
 
     /** Does a state it was given keep it from dying (the game's feature "state resist" of death)? */
@@ -650,15 +697,15 @@ public class Bs2Enemy extends Monster {
         buffs.clear();
         afflictions.clear();
         mp = params()[1];
-        magicChanged.run();
         this.setHealth(this.getMaxHealth());
+        battleChanged.run();
     }
 
     /** Enemy Transform (336): another of the game's enemies, the same share of its HP left. */
     public void transform(int enemyId) {
         int oldId = enemyId();
         if (setEnemy(enemyId, false)) {
-            magicChanged.run();
+            battleChanged.run();
             PerformanceLog.record("enemy_transform", "from=%d to=%d tick=%d", oldId, enemyId, level().getGameTime());
             releasedBlow();
             pending = null; // a queued skill belongs to the old form
@@ -675,7 +722,10 @@ public class Bs2Enemy extends Monster {
     /** Health as the fight sets it - never down to nothing while it cannot die (a boss's phase waits on it at 0%). */
     @Override
     public void setHealth(float health) {
+        // Also called by LivingEntity before the subclass fields have been initialized.
+        float before = battleChanged == null ? 0 : getHealth();
         super.setHealth(health <= 0 && eventStates != null && immortal() ? minHealth() : health);
+        if (battleChanged != null && getHealth() > 0 && before != getHealth()) battleChanged.run();
     }
 
     /** A bonfire's rest (EnemyRoster): healed, the fight forgotten, back where it was placed. */
@@ -692,6 +742,10 @@ public class Bs2Enemy extends Monster {
         party = 1;
         bossPhase = 0;
         roarUntil = 0;
+        pending = null;
+        nextMove = 0;
+        buffs.clear();
+        eventStates.clear();
         afflictions.clear();
         mp = params()[1];
         applyHp(true);
@@ -749,6 +803,10 @@ public class Bs2Enemy extends Monster {
     }
 
     /** A placed field enemy falls: its roster remembers, so a bonfire's rest can bring it back. */
+    /** The painting has already sunk below the floor. A vanilla smoke cloud at full height hides the next foe. */
+    @Override
+    public void makePoofParticles() {}
+
     @Override
     public void die(DamageSource source) {
         // A corpse remains tracked during its death animation. Cancel all scheduled strikes now.
@@ -760,7 +818,8 @@ public class Bs2Enemy extends Monster {
         super.die(source);
         if (this.level() instanceof ServerLevel level && arenaRadius() > 0) {
             for (java.util.UUID id : inArena) {
-                if (level.getPlayerByUUID(id) instanceof ServerPlayer p) p.sendSystemMessage(Component.translatable("message.bs2mc.arena_won"), true);
+                if (level.getPlayerByUUID(id) instanceof ServerPlayer p && !p.isSpectator())
+                    p.sendSystemMessage(Component.translatable("message.bs2mc.arena_won"), true);
             }
             Vec3 c = arenaCenter();
             level.playSound(null, c.x, c.y, c.z, SoundEvents.BEACON_DEACTIVATE, SoundSource.HOSTILE, 1.0F, 0.7F);
@@ -792,7 +851,7 @@ public class Bs2Enemy extends Monster {
             p.sendSystemMessage(e.exp() == 0 ? Component.translatable("message.bs2mc.souls_only", e.gold())
                     : Component.translatable("message.bs2mc.reward", e.gold(), e.exp()), true);
         }
-        level.sendParticles(ParticleTypes.SOUL, getX(), getY() + getBbHeight() * 0.5, getZ(), 20, 0.4, 0.6, 0.4, 0.02);
+        level.sendParticles(ParticleTypes.SOUL, getX(), getY() + getBbHeight() * 0.5, getZ(), 4, 0.3, 0.4, 0.3, 0.02);
     }
 
     /** Can a Break stagger it at all? (Its rate of state 8 is above 0.) */
@@ -824,7 +883,7 @@ public class Bs2Enemy extends Monster {
     private void applyTimedState(dev.bs2mc.data.StateData state) {
         int turns = state.minTurns() + getRandom().nextInt(Math.max(1, state.maxTurns() - state.minTurns() + 1));
         afflictions.apply(state, Math.max(1, turns), level().getGameTime());
-        magicChanged.run();
+        battleChanged.run();
     }
 
     private void clearStagger() {
@@ -856,6 +915,7 @@ public class Bs2Enemy extends Monster {
                 if (pending != null && EnemyCombatGoal.requiresCharge(enemyId(), pending)) pending = null;
                 buffs.remove(32); // Preparation's AGI boost has remove_by_restriction in States.
                 eventStates.remove(32);
+                battleChanged.run();
                 dev.bs2mc.story.StoryState.get(level.getServer()).setSw(24, false);
             }
             level.playSound(null, getX(), getY(), getZ(), SoundEvents.ANVIL_LAND, SoundSource.HOSTILE, 0.8F, 0.5F);
@@ -886,6 +946,7 @@ public class Bs2Enemy extends Monster {
     private boolean resolveHit(ServerLevel level, DamageSource source, float damage, boolean fromPatrolSprite) {
         Player attacker = null;
         double grogMult = 0;
+        float contact = 0;
         if (level.getGameTime() < roarUntil && !source.is(net.minecraft.tags.DamageTypeTags.BYPASSES_INVULNERABILITY)) return false;
         // the world's own harm is not the game's: a big picture against a wall, a crowd, a fall
         if (source.is(net.minecraft.world.damagesource.DamageTypes.IN_WALL) || source.is(net.minecraft.world.damagesource.DamageTypes.CRAMMING)
@@ -900,6 +961,7 @@ public class Bs2Enemy extends Monster {
             if (last != null && now - last < HIT_AGAIN && now >= last) return false;
             // A closed event plane is invisible to vanilla melee picking, including sweep hits.
             if (!fromPatrolSprite && Double.isFinite(doorDistance(p.getEyePosition(), getEyePosition()))) return false;
+            PlayerCombat.arrived(p);
             attacker = p;
             float strength = PlayerCombat.swingStrength(p, now);
             float power = PlayerCombat.damageMult(p, now);
@@ -945,6 +1007,8 @@ public class Bs2Enemy extends Monster {
                 if (isBoss()) entityData.set(BRACED, true);
                 breakEnemy();
             }
+            if (art == null && !fromPatrolSprite && p.getMainHandItem().getItem() instanceof dev.bs2mc.item.KnightSwordItem)
+                contact = big ? 0.82F : strong ? 0.61F : 0.39F;
             if (isBoss()) game = Math.min(game, maxHp() * (big ? BOSS_BIG_HIT_CAP : BOSS_HIT_CAP));
             damage = (float) (Math.max(1, game * dev.bs2mc.combat.Tune.get("playerDamage")) * hpScale());
             hitBy.put(p.getUUID(), now);
@@ -954,7 +1018,8 @@ public class Bs2Enemy extends Monster {
         if (damage > 0 && source.getEntity() instanceof Player p && dev.bs2mc.combat.PlaytestMode.active(p))
             damage = Math.max(damage, 10 * (getMaxHealth() + getAbsorptionAmount()));
         boolean hurt = super.hurtServer(level, source, damage);
-        if (hurt && damage > 0 && isAlive() && afflictions.onDamage(() -> getRandom().nextInt(100))) magicChanged.run();
+        if (hurt && contact > 0) AnimEntity.strike(level, this, contact, phase() == Phase.GUARD);
+        if (hurt && damage > 0 && isAlive() && afflictions.onDamage(() -> getRandom().nextInt(100))) battleChanged.run();
         if (hurt && attacker != null && this.isAlive()) groggyHit(level, playerAttack(attacker instanceof Player ap ? ap : null), 0, grogMult);
         if (hurt && this.isAlive()) checkBossPhase(level);
         return hurt;
@@ -1007,6 +1072,7 @@ public class Bs2Enemy extends Monster {
     /** A spell rolls its formula and state chances separately for every hit on a living target. */
     public void skillHit(ServerLevel level, Player p, dev.bs2mc.data.SkillData sd, dev.bs2mc.data.RObject raw) {
         if (sd == null) return;
+        PlayerCombat.arrived(p);
         for (int i = 0; i < sd.repeats() && acceptsSpell(); i++) {
             double game = skillDamage(p, sd);
             if (game >= 0) game *= elementRate(p, sd.id());
@@ -1055,6 +1121,7 @@ public class Bs2Enemy extends Monster {
         double frac = this.getHealth() / this.getMaxHealth();
         if (bossPhase >= lines.length || frac > lines[bossPhase]) return;
         while (bossPhase < lines.length && frac <= lines[bossPhase]) bossPhase++;
+        battleChanged.run();
         roarUntil = level.getGameTime() + ROAR_TICKS;
         setPhase(Phase.RECOVER);
         timer = ROAR_TICKS / 20.0;
@@ -1224,7 +1291,7 @@ public class Bs2Enemy extends Monster {
         if (level() instanceof ServerLevel level && isAlive() && !afflictions.ids().isEmpty()) {
             int count = afflictions.ids().size();
             int slip = afflictions.tick(level.getGameTime(), Math.round(maxHp()));
-            if (slip > 0 || count != afflictions.ids().size()) magicChanged.run();
+            if (slip > 0 || count != afflictions.ids().size()) battleChanged.run();
             if (slip > 0) {
                 addGameHp(-slip, true);
                 if (isAlive()) checkBossPhase(level);
@@ -1349,7 +1416,7 @@ public class Bs2Enemy extends Monster {
         if (this.tickCount % 10 == 0) {
             // the bar shows to the party close by (the VR mod's boss fight: everyone in it)
             for (ServerPlayer p : level.players()) {
-                boolean near = p.isAlive() && p.distanceToSqr(this) < 32 * 32;
+                boolean near = p.isAlive() && p.distanceToSqr(this) < BOSS_BAR_RANGE * BOSS_BAR_RANGE;
                 if (near) bossEvent.addPlayer(p); else bossEvent.removePlayer(p);
             }
         }
@@ -1370,7 +1437,8 @@ public class Bs2Enemy extends Monster {
         float h = pictureHeight();
         // (at most 1.8: the game's corridors are one tile = 2 blocks wide, and a beast as wide as its picture stuck in
         // their walls; the picture is drawn at its full size all the same)
-        float w = SpriteScale.bodyWidth(pictureWidth());
+        // Preserve the original footprint (and therefore reach) in the final passage.
+        float w = dinah() && pictureWidth() == 1.8F ? 1.8F : SpriteScale.bodyWidth(pictureWidth());
         return EntityDimensions.scalable(w, h).withEyeHeight(h * 0.85F);
     }
 
@@ -1391,6 +1459,9 @@ public class Bs2Enemy extends Monster {
         super.addAdditionalSaveData(output);
         output.putInt("EnemyId", enemyId());
         output.putInt("EnemyMp", mp);
+        if (!buffs.isEmpty()) output.store("EnemyBuffs", EnemyStatus.Buff.CODEC.listOf(), savedBuffs());
+        if (bossPhase > 0) output.putInt("BossPhase", bossPhase);
+        if (dinahTurn > 1) output.putInt("DinahTurn", dinahTurn);
         if (!afflictions.ids().isEmpty()) output.store("EnemyEffects", EnemyAfflictions.Saved.CODEC, spellStates());
         output.putString("Battler", battler());
         output.putInt("BattlerHue", hue());
@@ -1413,6 +1484,9 @@ public class Bs2Enemy extends Monster {
         var enemy = Bs2Game.enemy(id);
         mp = Math.max(0, input.getIntOr("EnemyMp", enemy == null ? 0 : enemy.mmp()));
         setEnemy(id, false);
+        bossPhase = Math.max(0, input.getIntOr("BossPhase", 0));
+        dinahTurn = Math.max(1, input.getIntOr("DinahTurn", 1));
+        restoreBuffs(input.read("EnemyBuffs", EnemyStatus.Buff.CODEC.listOf()).orElse(List.of()));
         afflictions.restore(input.read("EnemyEffects", EnemyAfflictions.Saved.CODEC).orElse(EnemyAfflictions.Saved.EMPTY),
                 level().getGameTime(), Bs2Game::state);
     }

@@ -85,20 +85,24 @@ public final class Shortcuts {
         if (p.connection == null || !p.connection.hasChannel(MenuPayload.TYPE)
                 || p.level().dimension() != dev.bs2mc.map.MapWorld.WONDERLAND) return;
         List<MenuPayload.Entry> bar = new ArrayList<>(9);
-        var bag = StoryState.get(p.level().getServer());
         var hero = Hero.of(p);
-        for (int binding : hero.shortcuts) {
-            if (binding < 4) { bar.add(EMPTY); continue; }
-            int id = binding / 4;
-            char kind = KINDS.charAt(binding % 4);
-            var obj = kind == 'm' ? Skills.raw(id) : Hero.dbItem(kind, id);
-            if (obj == null) { bar.add(new MenuPayload.Entry("?", "", "", false, false, 0, binding)); continue; }
-            int amount = binding == FLASK ? Hero.flasks(p) : kind == 'm' ? obj.i("mp_cost") : bag.count(kind, id);
-            boolean ready = kind == 'm' ? owned(p, binding) && Hero.mp(p) >= amount && Skills.cooling(p, id) <= 0 : amount > 0;
-            String usage = kind == 'i' && obj.b("consumable") && obj.i("itype_id") != 2 ? "consumable" : "";
-            bar.add(new MenuPayload.Entry(obj.s("name"), usage, Integer.toString(amount), ready, false, obj.i("icon_index"), binding));
-        }
-        PacketDistributor.sendToPlayer(p, MenuPayload.hotbar(equipmentIcon('w', hero.weapon()), equipmentIcon('a', hero.equip(1)), bar));
+        for (int binding : hero.shortcuts) bar.add(entry(p,binding));
+        int weapon = equipmentIcon('w', hero.weapon()), offhand = equipmentIcon('a', hero.equip(1));
+        HeldGear.update(p,weapon,offhand,bar.get(p.getInventory().getSelectedSlot()));
+        PacketDistributor.sendToPlayer(p, MenuPayload.hotbar(weapon,offhand,bar));
+    }
+
+    static MenuPayload.Entry entry(ServerPlayer p, int binding) {
+        if (binding < 4) return EMPTY;
+        var bag = StoryState.get(p.level().getServer());
+        int id = binding / 4;
+        char kind = KINDS.charAt(binding % 4);
+        var obj = kind == 'm' ? Skills.raw(id) : Hero.dbItem(kind, id);
+        if (obj == null) return new MenuPayload.Entry("?", "", "", false, false, 0, binding);
+        int amount = binding == FLASK ? Hero.flasks(p) : kind == 'm' ? obj.i("mp_cost") : bag.count(kind, id);
+        boolean ready = kind == 'm' ? owned(p, binding) && Hero.mp(p) >= amount && Skills.cooling(p, id) <= 0 : amount > 0;
+        String usage = kind == 'i' && obj.b("consumable") && obj.i("itype_id") != 2 ? "consumable" : "";
+        return new MenuPayload.Entry(obj.s("name"), usage, Integer.toString(amount), ready, false, obj.i("icon_index"), binding);
     }
 
     static int equipmentIcon(char kind, int id) {

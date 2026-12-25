@@ -59,6 +59,7 @@ public final class ScreenFx {
     private static final Ramp transferOpacity = new Ramp(0);
     private static int transferColor, transferHold, transferFade;
     private static final Ramp brightness = new Ramp(255);
+    private static final Arrival fadeArrival = new Arrival(), transferArrival = new Arrival();
     private static final Ramp[] tone = {new Ramp(0), new Ramp(0), new Ramp(0), new Ramp(0)};
     private static final Ramp flash = new Ramp(0);
     private static int flashColor;
@@ -95,6 +96,12 @@ public final class ScreenFx {
         });
         // The reticle would cover the speaker at the far end of the corridor.
         net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.RenderGuiLayerEvent.Pre e) -> {
+            // The death message is a screen. Keep the newly revived hero's HUD under the blackout.
+            if ((brightness.now == 0 || transferOpacity.now == 255) && e.getName().getNamespace().equals(Bs2Mc.MODID)) {
+                switch (e.getName().getPath()) {
+                    case "states", "quick_skill", "threats" -> e.setCanceled(true);
+                }
+            }
             if ((viewingTelescope() || pan != null || abyssFall != null || flyover.active())
                     && e.getName().equals(net.neoforged.neoforge.client.gui.VanillaGuiLayers.CROSSHAIR)) e.setCanceled(true);
         });
@@ -117,6 +124,8 @@ public final class ScreenFx {
         endAbyssFall();
         flyover.clear();
         shakeLeft = 0;
+        fadeArrival.arm(0);
+        transferArrival.arm(0);
         brightness.go(255, 0);
         transferOpacity.go(0, 0);
         transferHold = 0;
@@ -132,7 +141,11 @@ public final class ScreenFx {
     static void apply(ScreenPayload p) {
         switch (p.op()) {
             case "flyover_ready" -> flyover.prepare(p.arg(0));
-            case "fade" -> brightness.go(p.arg(0), p.arg(1));
+            case "fade" -> {
+                fadeArrival.arm(p.arg(0) == 255 ? p.arg(2) : 0);
+                if (fadeArrival.left > 0) brightness.go(0, 0);
+                brightness.go(p.arg(0), p.arg(1));
+            }
             case "abyss_fall" -> {
                 endAbyssFall();
                 abyssFall = PrologueFallView.begin(p.arg(0), p.arg(1));
@@ -148,13 +161,14 @@ public final class ScreenFx {
                     if (p.arg(2) == 8 && pan != null) pan.back(p.arg(4), p.arg(5));
                 }
             }
-            case "arrived" -> EvadeKey.arrived();
+            case "arrived" -> EvadeKey.arrived(p.args());
             case "transfer" -> {
                 EvadeKey.releaseMirror();
                 pan = null;
                 endAbyssFall();
                 transferColor = p.arg(0) == 1 ? 0xFFFFFF : 0;
                 transferFade = p.arg(1);
+                transferArrival.arm(p.arg(3));
                 transferHold = transferFade + p.arg(2);
                 transferOpacity.go(255, transferFade);
             }
@@ -285,14 +299,44 @@ public final class ScreenFx {
         }
     }
 
+    /** A slow chunk rebuild can show hands and enemies against empty sky. Hold only the
+     * client's reveal. The player can interrupt it, and other readers keep their own timing. */
+    private static final class Arrival {
+        private int map, left;
+
+        void arm(int destination) {
+            map = destination;
+            left = map > 0 ? 180 : 0; // safety limit for a failed transfer or a missing section
+        }
+
+        boolean waiting() {
+            if (left == 0) return false;
+            var mc = Minecraft.getInstance();
+            var player = mc.player;
+            if (--left > 0 && player != null && mc.level != null && !player.isSpectator() && player.hurtTime == 0
+                    && player.input.getMoveVector().lengthSquared() == 0 && !mc.options.keyJump.isDown()
+                    && !mc.options.keyAttack.isDown() && !mc.options.keyUse.isDown()) {
+                var layout = ClientMaps.at(player.getBlockX(), player.getBlockZ());
+                if (layout == null || layout.mapId() != map || mc.levelRenderer.countRenderedSections() == 0
+                        || !mc.levelRenderer.isSectionCompiledAndVisible(player.blockPosition().below())) return true;
+            }
+            left = 0;
+            return false;
+        }
+    }
+
     private static void tick() {
         if (pan != null && pan.finished()) pan = null;
         flyover.tick(pan != null || abyssFall != null);
         if (shakeLeft > 0) { shakeLeft--; shakeTime++; }
-        brightness.tick();
+        if (!fadeArrival.waiting()) brightness.tick();
         if (abyssFall != null && (brightness.now == 0 || !abyssFall.tick())) endAbyssFall();
         transferOpacity.tick();
-        if (transferHold > 0 && --transferHold == 0) transferOpacity.go(0, transferFade);
+        if (transferHold > 1) transferHold--;
+        else if (transferHold == 1 && !transferArrival.waiting()) {
+            transferHold = 0;
+            transferOpacity.go(0, transferFade);
+        }
         for (Ramp r : tone) r.tick();
         flash.tick();
         if (fogOn) tickFog();

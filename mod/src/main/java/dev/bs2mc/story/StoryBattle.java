@@ -67,7 +67,8 @@ final class StoryBattle implements Interpreter.Battle, Interpreter.Troop {
     private float fieldHeight;
     /** Its battle events (Game_Troop's pages): the one running, what has run, ticks of fighting, the turn seen. */
     private Interpreter troopEvent;
-    private final java.util.Set<String> pageDone = new java.util.HashSet<>();
+    private final List<Integer> pageDone = new ArrayList<>();
+    private int pageIndex, layout;
     private int ticks, turnSeen;
     private boolean turnEndPending;
     private long lastTick = -1;
@@ -83,7 +84,9 @@ final class StoryBattle implements Interpreter.Battle, Interpreter.Troop {
     static boolean takeLostOnPurpose() {
         boolean was = lostOnPurpose;
         lostOnPurpose = false;
-        ACTIVE.removeIf(b -> b.result >= 0 || b.enemies.stream().allMatch(e -> e.isRemoved() || !e.isAlive()));
+        // A lethal status pulse can kill the final member on the same tick as the party.
+        // Leave the encounter attached until its 301 has selected the loss branch.
+        ACTIVE.removeIf(b -> b.result >= 0);
         // (decided at the wipe itself, not when the event next asks: it asks only once the party is up again)
         for (StoryBattle b : ACTIVE) if (b.result < 0 && b.canLose && b.wipesAtStart != wipes) was = true;
         return was;
@@ -203,6 +206,7 @@ final class StoryBattle implements Interpreter.Battle, Interpreter.Troop {
             b.encounterMap = saved.map();
             b.encounterEvent = saved.event();
         }
+        b.prepareEvents(saved);
         List<Integer> members = new ArrayList<>();
         for (int index = 0; index < troop.members().size(); index++) {
             b.byMember.add(null);
@@ -239,14 +243,31 @@ final class StoryBattle implements Interpreter.Battle, Interpreter.Troop {
         return enemy != null && enemy.openingStrike(level, player, surprise);
     }
 
+    private BattleCheckpoint.Magic memberState(int index, Bs2Enemy e) {
+        return new BattleCheckpoint.Magic(index, e.enemyId(), e.mp(), e.spellStates(),
+                e.battleStatus(troop.members().get(index).enemyId()));
+    }
+
     /** Member {@code index} comes out {@code lateral} blocks to the side of the anchor (to the player's left: minus). */
     private Bs2Enemy spawn(int index, double lateral, int form, boolean revive) {
         var checkpoint = savedEncounter();
         StoryData.Member m = troop.members().get(index);
         Bs2Enemy e = Bs2Mc.ENEMY.get().create(level, EntitySpawnReason.EVENT);
         if (e == null) return null;
+        BattleCheckpoint.Magic member = null;
+        if (checkpoint != null && !revive) {
+            for (var entry : checkpoint.magic()) {
+                if (entry.member() == index && entry.matches(m.enemyId())
+                        && dev.bs2mc.data.Bs2Game.enemy(entry.form()) != null) {
+                    member = entry;
+                    form = member.form();
+                    break;
+                }
+            }
+        }
         Vec3 side = new Vec3(-ahead.z, 0, ahead.x);       // to the player's right... as seen by them: left to right
         e.setEnemy(form, true);
+        if (footing.map().mapId() == 175) e.fitDinahInPassage();
         e.setBoss(boss);
         e.matchFieldHeight(dev.bs2mc.entity.SpriteScale.battleHeight(form, fieldHeight));
         // In a narrow lane fill ranks back from the patrol before using space behind the hero.
@@ -263,17 +284,14 @@ final class StoryBattle implements Interpreter.Battle, Interpreter.Troop {
         e.setYHeadRot(yaw);
         e.setPersistenceRequired();
         if (checkpoint != null) {
-            for (var entry : checkpoint.magic()) {
-                if (entry.member() == index && entry.form() == e.enemyId()) {
-                    e.restoreMagic(entry.mp(), entry.states());
-                    break;
-                }
+            if (member != null) {
+                if (member.status().matches(m.enemyId())) e.restoreStatus(member.status());
+                e.restoreMagic(member.mp(), member.states());
             }
-            e.onMagicChanged(() -> {
+            e.onBattleChanged(() -> {
                 if (result >= 0 || !ACTIVE.contains(this)) return;
                 var saved = savedEncounter();
-                if (saved != null) host.state().updateBattle(saved.withMagic(
-                        new BattleCheckpoint.Magic(index, e.enemyId(), e.mp(), e.spellStates())));
+                if (saved != null) host.state().updateBattle(saved.withMagic(memberState(index, e)));
             });
         }
         e.onStoryDeath(() -> {
@@ -283,7 +301,8 @@ final class StoryBattle implements Interpreter.Battle, Interpreter.Troop {
             if (saved != null) state.updateBattle(saved.defeated(index, e.enemyId()));
         }, revive || checkpoint != null && checkpoint.revived().contains(index));
         if (!level.addFreshEntity(e)) return null;
-        if (revive && checkpoint != null) host.state().updateBattle(checkpoint.revive(index));
+        // 334 clears the pending drop, which was also the only copy of a fallen member's transformed form.
+        if (revive && checkpoint != null) host.state().updateBattle(checkpoint.revive(index).withMagic(memberState(index, e)));
         PerformanceLog.record("story_enemy_spawn", "enemy=%d member=%d boss=%s tick=%d map=%d event=%d troop=%d cell=%d,%d",
                 form, index, boss, level.getGameTime(), encounterMap, encounterEvent, troop.id(),
                 footing.map().cellX(e.getBlockX()), footing.map().cellY(e.getBlockZ()));
@@ -299,6 +318,54 @@ final class StoryBattle implements Interpreter.Battle, Interpreter.Troop {
     // -- its battle events (Game_Troop): VR combat.js updateTroopEvents, a "turn" of 6 s --
 
     private static final int TURN_TICKS = dev.bs2mc.data.StateData.TURN_SECONDS * 20;
+
+    /** A transformed member and the pages which changed it must resume together. T174's first page
+     * grants immortality, the second removes it, changes form and heals. Replaying only one traps the fight. */
+    private void prepareEvents(BattleCheckpoint saved) {
+        layout = troop.members().hashCode();
+        for (var page : troop.pages()) {
+            pageDone.add(-1);
+            layout = 31 * layout + page.span();
+            layout = 31 * layout + BattleCheckpoint.Cursor.layout(page.list());
+        }
+        if (saved == null || saved.round().equals(BattleCheckpoint.Round.EMPTY)) return;
+        if (!restoreRound(saved)) host.state().updateBattle(saved.restartPages());
+    }
+
+    private boolean restoreRound(BattleCheckpoint saved) {
+        var round = saved.round();
+        if (saved.troop() != troop.id() || round.layout() != layout || round.ticks() < 0
+                || round.stamps().size() != pageDone.size() || round.page() < -1 || round.page() >= pageDone.size()) return false;
+        if (round.page() >= 0) {
+            var page = troop.pages().get(round.page());
+            var in = new Interpreter(host, 0, 0, page.list()).troop(troop.id(), round.page(), this);
+            if (!in.resumePage(round)) return false;
+            troopEvent = in;
+            pageIndex = round.page();
+        }
+        ticks = round.ticks();
+        turnSeen = ticks / TURN_TICKS;
+        turnEndPending = round.turnEnd();
+        java.util.Collections.copy(pageDone, round.stamps());
+        return true;
+    }
+
+    private void saveRound() {
+        if (result >= 0) return;
+        var saved = savedEncounter();
+        if (saved == null) return;
+        boolean running = troopEvent != null && troopEvent.running();
+        var round = new BattleCheckpoint.Round(layout, ticks, turnEndPending, List.copyOf(pageDone),
+                running ? pageIndex : -1, running ? troopEvent.cursors() : List.of(), running ? troopEvent.troopDelay() : 0);
+        host.state().updateBattle(saved.withRound(round));
+    }
+
+    private void tickPage() {
+        if (troopEvent.awaiting()) return;
+        troopEvent.tick();
+        hold(troopEvent.running() && troopEvent.awaiting());
+        saveRound();
+    }
 
     /** Once a tick: the running battle event goes on, else the first page whose conditions hold starts. */
     private void updateEvents() {
@@ -319,8 +386,7 @@ final class StoryBattle implements Interpreter.Battle, Interpreter.Troop {
         }
         if (host == null || troop == null || troop.pages().isEmpty()) return;
         if (troopEvent != null && troopEvent.running()) {
-            troopEvent.tick();
-            hold(troopEvent.running() && troopEvent.awaiting());
+            tickPage();
             if (troopEvent.running()) return;
         }
         hold(false);
@@ -335,8 +401,8 @@ final class StoryBattle implements Interpreter.Battle, Interpreter.Troop {
             StoryData.TroopPage p = pages.get(i);
             if (p.list().size() <= 1) continue;
             if (!p.turnEnding() && !p.turnValid() && !p.enemyValid() && !p.actorValid() && !p.switchValid()) continue;
-            String key = p.span() == 1 ? i + ":" + turn : p.span() == 2 ? i + ":m" + ticks / 20 : String.valueOf(i);
-            if (pageDone.contains(key)) continue;
+            int stamp = p.span() == 1 ? turn : p.span() == 2 ? ticks / 20 : 0;
+            if (pageDone.get(i) == stamp) continue;
             if (p.turnEnding() && !turnEndPending) continue;
             if (p.turnValid() && !(p.turnB() == 0 ? turn == p.turnA() : turn >= p.turnA() && (turn - p.turnA()) % p.turnB() == 0)) continue;
             if (p.enemyValid()) {
@@ -346,14 +412,16 @@ final class StoryBattle implements Interpreter.Battle, Interpreter.Troop {
             if (p.actorValid() && level.players().stream().filter(x -> !x.isSpectator() && x.isAlive())
                     .allMatch(x -> 100.0 * x.getHealth() / x.getMaxHealth() > p.actorHp())) continue;
             if (p.switchValid() && !s.sw(p.switchId())) continue;
-            pageDone.add(key);
+            pageDone.set(i, stamp);
+            pageIndex = i;
             com.mojang.logging.LogUtils.getLogger().info("BS2 story: troop {} battle event page {} (turn {})", troop.id(), i + 1, turn);
             troopEvent = new Interpreter(host, 0, 0, p.list()).troop(troop.id(), i, this);
-            troopEvent.tick();                        // at once, as the game runs it
-            hold(troopEvent.running() && troopEvent.awaiting());
+            tickPage();                               // at once, as the game runs it
             return;
         }
+        boolean ended = turnEndPending;
         turnEndPending = false;
+        if (ended || ticks % 20 == 0) saveRound(); // spans count seconds between events
     }
 
     /** While its battle event shows a message, the fight waits (as the game's battle does). */
@@ -421,13 +489,17 @@ final class StoryBattle implements Interpreter.Battle, Interpreter.Troop {
                 }
                 case 333 -> e.eventState(c.i(2), c.i(1) == 0);
                 case 334 -> e.recoverAll();
-                case 336 -> e.transform(c.i(1));
+                case 336 -> {
+                    e.transform(c.i(1));
+                    if (footing.map().mapId() == 175) e.fitDinahInPassage();
+                }
                 case 337 -> {
                     if (e.isAlive() && StoryRunner.animateSkill(e, c.i(1), sound)) sound = false;
                 }
                 case 339 -> {
                     var skill = dev.bs2mc.data.Bs2Game.skill(c.i(2));
-                    ServerPlayer target = level.players().stream().filter(x -> !x.isSpectator() && x.isAlive())
+                    ServerPlayer target = level.players().stream().filter(x -> !x.isSpectator() && x.isAlive()
+                            && !dev.bs2mc.combat.PlayerCombat.loading(x))
                             .min(Comparator.comparingDouble(x -> x.distanceToSqr(e))).orElse(null);
                     if (skill != null && target != null && e.isAlive()) e.forceAction(target, skill);
                 }
@@ -440,6 +512,7 @@ final class StoryBattle implements Interpreter.Battle, Interpreter.Troop {
     public boolean answer(int choice) {
         if (troopEvent == null || !troopEvent.awaiting()) return false;
         troopEvent.answer(choice);
+        saveRound();
         return true;
     }
 
@@ -465,23 +538,24 @@ final class StoryBattle implements Interpreter.Battle, Interpreter.Troop {
     @Override
     public int result() {
         if (result >= 0) return result;
-        updateEvents();
+        // VX checks the party before the troop. A simultaneous knockout must not award
+        // victory, even if the last enemy has already despawned during the death fade.
+        if (wipes == wipesAtStart) updateEvents();
         if (result >= 0) return result;
+        List<ServerPlayer> party = level.players().stream().filter(p -> !p.isSpectator()).toList();
+        if (wipes != wipesAtStart || (!party.isEmpty() && party.stream().allMatch(p -> p.isDeadOrDying()))) {
+            // The loss branch needs a living reader for its messages and the death event.
+            if (canLose && PartyDeath.wipePending()) return -1;
+            end();
+            if (canLose) lostOnPurpose = true;
+            return result = canLose ? 2 : 3;
+        }
         if (troopEvent != null && troopEvent.running()) return -1;     // (its event first: a boss's phase as it falls)
         if (unloaded()) return -1;
         if (enemies.stream().allMatch(e -> e.isRemoved() || !e.isAlive())) {
             ACTIVE.remove(this);
             if (bossFight == this) bossFight = null;
             return result = 0;
-        }
-        List<ServerPlayer> party = level.players().stream().filter(p -> !p.isSpectator()).toList();
-        if (wipes != wipesAtStart || (!party.isEmpty() && party.stream().allMatch(p -> p.isDeadOrDying()))) {
-            // (lost where losing is allowed: its lose branch waits until the party is up again - its messages and the
-            // game's death event want someone alive to read them)
-            if (canLose && PartyDeath.wipePending()) return -1;
-            end();
-            if (canLose) lostOnPurpose = true;
-            return result = canLose ? 2 : 3;
         }
         if (canEscape && escape.tick(level.getGameTime(), !party.isEmpty() && party.stream().allMatch(p -> {
             double nearest = Double.POSITIVE_INFINITY;

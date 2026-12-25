@@ -1,5 +1,6 @@
 package dev.bs2mc.story;
 
+import dev.bs2mc.entity.Bs2Enemy;
 import dev.bs2mc.map.MapLayout;
 import dev.bs2mc.rpg.Hero;
 import net.minecraft.core.BlockPos;
@@ -8,6 +9,7 @@ import net.minecraft.nbt.NbtOps;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.Arrays;
@@ -38,11 +40,106 @@ public final class TroopReviveGameTest implements Interpreter.Host {
             var map = new MapLayout(9024, 0, o.getX(), o.getY(), o.getZ(), 5, 5, new int[75], tops, new int[0], false);
             player.snapTo(h.absoluteVec(new Vec3(5, 3, 1)), 0, 0);
             new TroopReviveGameTest().summon(h, player, map);
+            new TroopReviveGameTest().splitRecovery(h, player, map);
+            new TroopReviveGameTest().transform(h, player, map);
         } finally {
             h.getLevel().getServer().getPlayerList().remove(player);
             previous.forEach(h::setBlock);
         }
         h.succeed();
+    }
+
+    /** Real T174 executes 336 and 334 in the same tick. Insert one tick to expose the intermediate save. */
+    private void splitRecovery(GameTestHelper h, ServerPlayer player, MapLayout map) {
+        var page = new StoryData.TroopPage(false, true, 0, 0, false, 0, 0, false, 0, false, 0, 0,
+                List.of(new StoryData.Cmd(336, 0, List.of(0, 184)), new StoryData.Cmd(230, 0, List.of(3)),
+                        new StoryData.Cmd(334, 0, List.of(-1)), new StoryData.Cmd(0, 0, List.of())));
+        var troop = new StoryData.Troop(174, "split", StoryData.troop(174).members(), false, null, List.of(page));
+        var area = new AABB(h.absoluteVec(new Vec3(0, 3, 0)), h.absoluteVec(new Vec3(10, 8, 10)));
+        state.setBattle(new BattleCheckpoint(9024, 9024, 1, 0, 174, List.of(), -1, -1,
+                List.of(), List.of(), List.of()));
+        for (int step = 0; step < 2; step++) {
+            var battle = StoryBattle.start(player, map, troop, null, false, true, true, this);
+            h.assertTrue(battle != null, "split transformation did not start");
+            try {
+                var enemy = h.getLevel().getEntitiesOfClass(Bs2Enemy.class, area).getFirst();
+                if (step == 0) {
+                    enemy.setHealth(enemy.getMaxHealth() / 2);
+                    enemy.eventState(10, true);
+                    battle.result();
+                }
+                h.assertTrue(enemy.enemyId() == 184 && enemy.hpPercent() == 50 && enemy.immortal(),
+                        "the 336/334 boundary was lost on step " + step);
+                if (step == 1) {
+                    battle.result();
+                    h.assertTrue(enemy.hpPercent() == 100 && !enemy.immortal(), "the pending 334 did not execute");
+                }
+            } finally {
+                battle.abandon();
+            }
+            var saved = BattleCheckpoint.CODEC.encodeStart(NbtOps.INSTANCE, state.battle()).getOrThrow();
+            state.setBattle(BattleCheckpoint.CODEC.parse(NbtOps.INSTANCE, saved).getOrThrow());
+        }
+    }
+
+    /** Rebuild T174 from NBT before, during and after its form change. */
+    private void transform(GameTestHelper h, ServerPlayer player, MapLayout map) {
+        var troop = StoryData.troop(174);
+        var area = new AABB(h.absoluteVec(new Vec3(0, 3, 0)), h.absoluteVec(new Vec3(10, 8, 10)));
+        state.setBattle(new BattleCheckpoint(9024, 9024, 1, 0, 174, List.of(), -1, -1,
+                List.of(), List.of(), List.of()));
+        for (int step = 0; step < 6; step++) {
+            var battle = StoryBattle.start(player, map, troop, null, false, true, true, this);
+            h.assertTrue(battle != null, "T174 failed to spawn");
+            try {
+                var enemies = h.getLevel().getEntitiesOfClass(Bs2Enemy.class, area);
+                h.assertTrue(enemies.size() == 1, "T174 formation");
+                var enemy = enemies.getFirst();
+                h.assertTrue(battle.result() < 0, "T174 ended early");
+                if (step == 0) {
+                    h.assertTrue(enemy.enemyId() == 185 && enemy.immortal(), "T174 initial state");
+                    enemy.addGameHp(-999999, true);
+                } else if (step == 1) {
+                    var r = state.battle().round();
+                    h.assertTrue(enemy.immortal() && enemy.hpPercent() <= 1 && r.page() == 1 && r.delay() == 40,
+                            "T174 lost immortality or skipped the wait");
+                    // Skip to the last tick of the 120-frame wait, keeping the actual script cursor.
+                    state.setBattle(state.battle().withRound(new BattleCheckpoint.Round(r.layout(), r.ticks(),
+                            r.turnEnd(), r.stamps(), r.page(), r.frames(), 1)));
+                } else if (step == 2) {
+                    h.assertTrue(enemy.enemyId() == 184 && !enemy.immortal() && enemy.hpPercent() == 100,
+                            "T174 did not resume 333/336/334");
+                    enemy.growParty(2);
+                    enemy.setHealth(enemy.getMaxHealth() / 2);
+                } else {
+                    if (step < 5) h.assertTrue(enemy.enemyId() == 184 && !enemy.immortal() && enemy.hpPercent() == 50
+                            && enemy.party() == 2, "T174 replayed its opening page or healed");
+                    else h.assertTrue(enemy.enemyId() == 184 && enemy.hpPercent() == 100 && !enemy.immortal(),
+                            "reloading a revived 336 slot lost the second form");
+                    var finalPhase = state.battle();
+                    enemy.addGameHp(-999999, true);
+                    if (step == 3) {
+                        h.assertTrue(battle.result() == 0 && state.battle().dropForms().equals(List.of(184)),
+                                "T174 final form could not die or dropped the initial form");
+                        state.setBattle(finalPhase);
+                    } else if (step == 4) {
+                        // Synthetic 334 on a dead, transformed member, followed immediately by a restart.
+                        battle.command(334, new StoryData.Cmd(334, 0, List.of(0)));
+                    } else {
+                        StoryBattle.wiped();
+                        h.assertTrue(StoryBattle.takeLostOnPurpose(), "simultaneous wipe lost the scripted 603");
+                        h.assertTrue(battle.result() == 2 && state.finishBattle(2).isEmpty(),
+                                "simultaneous wipe granted victory or drops");
+                        StoryBattle.takeLostOnPurpose();
+                        return;
+                    }
+                }
+            } finally {
+                battle.abandon();
+            }
+            var saved = BattleCheckpoint.CODEC.encodeStart(NbtOps.INSTANCE, state.battle()).getOrThrow();
+            state.setBattle(BattleCheckpoint.CODEC.parse(NbtOps.INSTANCE, saved).getOrThrow());
+        }
     }
 
     private void summon(GameTestHelper h, ServerPlayer player, MapLayout map) {

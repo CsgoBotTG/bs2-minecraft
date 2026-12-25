@@ -142,6 +142,7 @@ public final class PartyWipeGameTest {
             PartyDeath.loggedIn(leader, false);
             for (int i = 0; i < PartyDeath.WIPE_TICKS; i++) PartyDeath.tick(server);
             helper.assertTrue(PartyDeath.wipePending() && guest.isSpectator() && leader.isSpectator(), "early revival");
+            helper.assertTrue(PartyDeath.Rest.get(server).awaitingFadeIn(null), "showed the arena during the countdown");
             PartyDeath.tick(server);
             helper.assertTrue(!PartyDeath.wipePending() && StoryRunner.busy() && !guest.isSpectator() && !leader.isSpectator(),
                     "wipe did not revive both players and queue CE11");
@@ -151,6 +152,10 @@ public final class PartyWipeGameTest {
             // GameTestServer has no Wonderland party for StoryRunner.tick. Drive the real CE11 through its host hook.
             var host = new Interpreter.Host() {
                 int returns, heals, prompts;
+                boolean revealed;
+                public void screen(String op, int[] args, String name) {
+                    if (op.equals("fade") && args[0] == 255) revealed = true;
+                }
                 public StoryState state() { return state; }
                 public void message(String face, int index, int pos, String text, List<String> choices, int cancel) { prompts++; }
                 public void recover(int id) { heals++; }
@@ -173,6 +178,7 @@ public final class PartyWipeGameTest {
                 event.tick();
                 var checkpoint = PartyDeath.Rest.get(server);
                 checkpoint.checkpoint(event);
+                if (host.revealed) helper.assertTrue(!checkpoint.awaitingFadeIn(null), "repeated a completed fade-in");
                 // Restart with the death message open, after the death counter and after the transfer.
                 if ((reloads == 0 && event.awaiting()) || (reloads == 1 && state.var(39) == 1)
                         || (reloads == 2 && host.returns == 1)) {
@@ -186,6 +192,8 @@ public final class PartyWipeGameTest {
                     helper.assertTrue(!PartyDeath.wipePending() && StoryRunner.busy(), "CE11 lost on restart");
                     event = new Interpreter(host, 51, 0, commands);
                     helper.assertTrue(PartyDeath.Rest.get(server).restore(event), "CE11 cursor rejected");
+                    if (reloads == 1) helper.assertTrue(PartyDeath.Rest.get(server).awaitingFadeIn(null),
+                            "returned to the old map behind the death message");
                 } else if (event.awaiting()) event.answer(0);
             }
             StoryRunner.reset();
@@ -193,6 +201,7 @@ public final class PartyWipeGameTest {
             helper.assertTrue(!event.running() && !StoryRunner.busy() && reloads == 3 && host.prompts == 2 && host.heals == 1
                     && host.returns == 1 && state.var(39) == 1 && state.var(31) == 1 && state.count('i', 17) == 1
                     && state.count('g', 0) == 37, "wrong CE11 effects or duplicate return");
+            helper.assertTrue(!PartyDeath.Rest.get(server).awaitingFadeIn(null), "arrival stayed black");
             firstVisitAndScriptedLoss(helper, commands);
             for (var p : List.of(leader, guest))
                 helper.assertTrue(p.blockPosition().equals(rest) && p.getYRot() == 90 && !PartyDeath.ghost(p),
@@ -242,6 +251,8 @@ public final class PartyWipeGameTest {
             var loss = new Interpreter(host, 51, 13, List.of(new StoryData.Cmd(117, 0, List.of(11))));
             for (int i = 0; i < 500 && loss.running(); i++) {
                 loss.tick();
+                if (loss.awaiting()) helper.assertTrue(new PartyDeath.Rest().awaitingFadeIn(loss.checkpoint(51, 0, 0)),
+                        "ignored a nested death message");
                 if (loss.awaiting()) loss.answer(0);
             }
             helper.assertTrue(!loss.running() && host.destination == 1 && host.transfers == 2

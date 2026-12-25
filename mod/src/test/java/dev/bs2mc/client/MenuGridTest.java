@@ -26,4 +26,28 @@ class MenuGridTest {
         assertEquals(-1, grid.lineOf(7));
         assertEquals(-1, new MenuGrid(List.of(header), 0, 1).vertical(-1, 1));
     }
+
+    @Test void tabsKeepEmptyMagicBetweenBagAndEquipment() {
+        var rows = List.of(item, header, item, header, header, locked);
+        var tabs = MenuGrid.pages(rows, 1);
+        assertEquals(List.of(new MenuGrid.Page(2, 3), new MenuGrid.Page(4, 4), new MenuGrid.Page(5, 6)), tabs);
+    }
+
+    @Test void openingFromBagDoesNotEquipAnIdenticallyNamedOrStaleAlternative() {
+        var first = new Entry("Ring", "", "×1", true, false, 4, 10);
+        var second = new Entry("Ring", "", "×1", true, false, 4, 14);
+        var back = new Entry("Back", "", "", true, false);
+        var offers = List.of(header, first, second, back);
+        assertEquals(2, MenuGrid.replacement(offers, 1, 14));
+        assertEquals(3, MenuGrid.replacement(offers, 1, 18));
+        assertEquals(2, MenuGrid.replacement(List.of(header, first, back), 1, 14));
+    }
+
+    @Test void selectionFollowsTheItemWhenAnotherStackDisappears() {
+        var remembered = new MenuGrid.Bookmark(item, 1, 0);
+        var restocked = new Entry("Item", "", "×2", false, false);
+        assertEquals(0, remembered.find(List.of(restocked, locked), 0, 2));
+        assertEquals(1, remembered.find(List.of(header, locked), 1, 2));
+        assertEquals(-1, remembered.find(List.of(header), 1, 1));
+    }
 }

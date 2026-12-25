@@ -3,6 +3,7 @@ package dev.bs2mc.client;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.bs2mc.net.StoryInputPayload;
 import dev.bs2mc.net.StoryPayload;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.InputWithModifiers;
@@ -25,14 +26,16 @@ import java.util.List;
  * reads along (Esc closes it for them). The world goes on behind it (no pause, no blur).
  */
 public class StoryScreen extends Screen {
-    private static final int FACE = 32, PAD = 4, LINES = 1;
+    private static final int PAD = 4;
     private StoryPayload msg;
     private StoryCard card;
     private EndingCredits credits;
     private int elapsed, timeout;
     private int selected;
     private boolean sent;
-    private int choiceTop = -1, choiceLeft, choiceRight;
+    private StoryLayout layout;
+    private int dialogTop, choiceLeft, choiceRight, scroll;
+    private boolean revealChoice;
     private long number;                  // a number input (103): the number being entered
     private net.minecraft.client.gui.components.EditBox nameBox;   // a name input (303): where the name is typed
 
@@ -45,14 +48,22 @@ public class StoryScreen extends Screen {
     public void show(StoryPayload msg) {
         this.msg = msg;
         this.credits = EndingCredits.from(msg);
-        this.card = credits == null ? StoryCard.of(msg) : StoryCard.NONE;
+        var player = Minecraft.getInstance().player;
+        var map = player == null || msg.position() != 2 ? null : ClientMaps.at(player.getBlockX(), player.getBlockZ());
+        this.card = credits == null ? StoryCard.of(msg, map == null ? 0 : map.mapId()) : StoryCard.NONE;
         this.elapsed = 0;
         this.timeout = card.timeout(msg);
         this.selected = 0;
-        this.choiceTop = -1;
+        this.layout = null;
+        this.scroll = 0;
+        this.revealChoice = false;
         this.sent = false;
         this.number = numberInput() ? range()[0] : 0;
         if (font != null) nameBox();
+    }
+
+    boolean showThreats() {
+        return card == StoryCard.NONE && credits == null && !nameInput();
     }
 
     /** The message is a name input (the game's 303): its "choices" are the most characters and the name offered. */
@@ -141,16 +152,21 @@ public class StoryScreen extends Screen {
         int w = Math.min(width - 18, Math.max(274, width * 7 / 10));   // a strip at the bottom, not over the whole screen
         // (an adult scene's line, for a player who chose not to see those: "…", no face)
         boolean veiled = msg.adult() && Bs2ClientConfig.HIDE_ADULT.get() && !msg.text().isEmpty();
-        boolean face = !msg.face().isEmpty() && !veiled;
-        int textX0 = PAD + (face ? FACE + PAD : 0);
+        Identifier portrait = !msg.face().isEmpty() && !veiled ? BattlerTextures.face(msg.face()) : null;
+        int[] size = portrait == null ? null : BattlerTextures.size(portrait);
+        boolean face = size != null && size[0] >= 4 && size[1] >= 2 && msg.faceIndex() >= 0 && msg.faceIndex() < 8;
+        int faceSize = face ? (height <= 240 ? 28 : 32) : 0;
+        int textX0 = PAD + (face ? faceSize + PAD : 0);
+        int textWidth = w - textX0 - PAD - 3;
+        int caret = msg.canAnswer() && timeout == 0 && msg.choices().isEmpty() ? 8 : 0;
         List<FormattedCharSequence> lines = new ArrayList<>();
         for (String line : (veiled ? "……" : msg.text()).split("\n", -1)) {
             line = line.replaceAll("^[\\s\u3000]+|[\\s\u3000]+$", "");   // (the game centres lines with wide spaces)
-            if (!line.isEmpty() || !lines.isEmpty()) lines.addAll(font.split(styled(line), w - textX0 - PAD));
+            if (!line.isEmpty() || !lines.isEmpty()) lines.addAll(font.split(styled(line), textWidth - caret));
         }
         while (!lines.isEmpty() && lines.get(lines.size() - 1).equals(FormattedCharSequence.EMPTY)) lines.remove(lines.size() - 1);
         if (msg.text().isEmpty()) lines.clear();
-        int textH = Math.max(lines.size(), msg.text().isEmpty() ? 0 : LINES) * (font.lineHeight + 1);
+        int textH = Math.max(lines.size(), msg.text().isEmpty() ? 0 : 1) * (font.lineHeight + 1);
         if (nameInput()) {                           // a name input: its box (a widget) and how to confirm it
             int bx = (width - 200) / 2, by = height - 116;
             g.fill(bx, by, bx + 200, by + 56, 0xDA14191F);
@@ -162,53 +178,65 @@ public class StoryScreen extends Screen {
         }
         boolean num = numberInput();
         List<FormattedCharSequence> hints = num && msg.canAnswer()
-                ? font.split(Component.translatable("hud.bs2mc.number_keys"), w - textX0 - PAD - 6)
-                : List.of();
-        int choicesH = num ? (font.lineHeight + 4) + hints.size() * (font.lineHeight + 1)
-                : msg.choices().size() * (font.lineHeight + 4);
-        // The other party members see a status line below the choices, never on top of the last answer.
-        if (!msg.canAnswer()) choicesH += font.lineHeight + 4;
-        int h = PAD * 2 + Math.max(face ? FACE : 0, textH) + (choicesH > 0 ? choicesH + (textH > 0 ? PAD : 0) : 0);
+                ? font.split(Component.translatable("hud.bs2mc.number_keys"), textWidth - 6) : List.of();
+        var answers = new ArrayList<List<FormattedCharSequence>>();
+        if (!num) for (String choice : msg.choices()) answers.add(font.split(styled(choice), textWidth - 6));
+        int[] counts = new int[answers.size()];
+        for (int i = 0; i < counts.length; i++) counts[i] = answers.get(i).size();
+        int numberHeight = num ? font.lineHeight + 4 + hints.size() * (font.lineHeight + 1) : 0;
+        int reader = msg.canAnswer() ? 0 : font.lineHeight + 4;
+        layout = new StoryLayout(textH, faceSize, PAD, font.lineHeight, counts, numberHeight,
+                height - 31 - 2 * PAD - reader);
+        scroll = revealChoice ? layout.reveal(selected, scroll) : layout.clamp(scroll);
+        revealChoice = false;
+        int h = PAD * 2 + layout.visible + reader;
         int x = (width - w) / 2;
         int y = Math.max(3, height - h - 7);
-        g.fill(x, y, x + w, y + h, 0xDA14191F);
+        dialogTop = y + PAD;
+        choiceLeft = x + textX0 - (face ? 2 : 4);
+        choiceRight = x + w - PAD;
+        g.fillGradient(x, y, x + w, y + h, 0xD91F282F, 0xE213181D);
         g.fill(x, y, x + w, y + 1, 0xFF9E907A);
         g.fill(x, y + h - 1, x + w, y + h, 0xFF9E907A);
         if (face) {
-            Identifier tex = BattlerTextures.face(msg.face());
-            int[] size = BattlerTextures.size(tex);
             int fw = size[0] / 4, fh = size[1] / 2, i = msg.faceIndex();
-            g.blit(RenderPipelines.GUI_TEXTURED, tex, x + PAD, y + PAD, (i % 4) * fw, (i / 4 % 2) * fh, FACE, FACE, fw, fh, size[0], size[1]);
+            g.blit(RenderPipelines.GUI_TEXTURED, portrait, x + PAD, dialogTop, (i % 4) * fw, (i / 4) * fh,
+                    faceSize, faceSize, fw, fh, size[0], size[1]);
         }
-        int ty = y + PAD;
+        int content = dialogTop - scroll;
+        int bottom = dialogTop + layout.visible;
+        g.enableScissor(choiceLeft, dialogTop - 2, choiceRight, bottom);
+        int ty = content;
         for (FormattedCharSequence line : lines) {
-            g.text(font, line, x + textX0, ty, 0xFFF0E8D8, true);
+            if (ty >= bottom) break;
+            if (ty + font.lineHeight > dialogTop - 2) g.text(font, line, x + textX0, ty, 0xFFF0E8D8, true);
             ty += font.lineHeight + 1;
         }
-        choiceTop = -1;
-        if (num) {                                   // a number input: the number, and how to change it
-            int cy = y + PAD + Math.max(face && textH > 0 ? FACE : 0, textH) + (textH > 0 ? PAD : 0);
+        if (num) {
+            int cy = content + layout.rows[0];
             String shown = "◀ " + number + " ▶   / " + range()[1];
-            g.fill(x + textX0 - 4, cy - 2, x + w - PAD, cy + font.lineHeight + 2, 0x60C8B070);
+            g.fill(choiceLeft, cy - 2, choiceRight, cy + font.lineHeight + 2, 0x60C8B070);
             g.text(font, shown, x + textX0 + 6, cy, msg.canAnswer() ? 0xFFFFF4C0 : 0xFF909090, true);
             cy += font.lineHeight + 4;
             for (var line : hints) {
                 g.text(font, line, x + textX0 + 6, cy, 0xFFB9B09E, true);
                 cy += font.lineHeight + 1;
             }
-        } else if (!msg.choices().isEmpty()) {
-            int cy = y + PAD + Math.max(face && textH > 0 ? FACE : 0, textH) + (textH > 0 ? PAD : 0);
-            choiceTop = cy;
-            choiceLeft = x + textX0 - 4;
-            choiceRight = x + w - PAD;
-            for (int k = 0; k < msg.choices().size(); k++) {
+        } else {
+            for (int k = 0; k < answers.size(); k++) {
+                int cy = content + layout.rows[k];
+                if (cy - 2 >= bottom) break;
+                if (content + layout.rows[k + 1] <= dialogTop) continue;
                 boolean on = k == selected && msg.canAnswer();
-                if (on) g.fill(x + textX0 - 4, cy - 2, x + w - PAD, cy + font.lineHeight + 2, 0x60C8B070);
-                g.text(font, styled(msg.choices().get(k)), x + textX0 + 6, cy,
-                        msg.canAnswer() ? (on ? 0xFFFFF4C0 : 0xFFD8D0C0) : 0xFF909090, true);
-                cy += font.lineHeight + 4;
+                if (on) g.fill(choiceLeft, cy - 2, choiceRight, content + layout.rows[k + 1] - 2, 0x60C8B070);
+                for (var line : answers.get(k)) {
+                    g.text(font, line, x + textX0 + 6, cy, msg.canAnswer() ? (on ? 0xFFFFF4C0 : 0xFFD8D0C0) : 0xFF909090, true);
+                    cy += font.lineHeight + 1;
+                }
             }
         }
+        g.disableScissor();
+        MenuSkin.scrollbar(g, choiceRight + 1, dialogTop, layout.visible, scroll, layout.visible, layout.height);
         if (timeout == 0 && msg.canAnswer() && StoryCard.plain(msg) && y > font.lineHeight + 6) {
             var hint = Component.translatable("hud.bs2mc.story_skip");
             g.text(font, hint, x + w - font.width(hint), y - font.lineHeight - 3, 0xFFE0D6C4, true);
@@ -220,6 +248,10 @@ public class StoryScreen extends Screen {
     }
 
     private void drawCard(GuiGraphicsExtractor g, float partialTick) {
+        if (card == StoryCard.ENDING) {
+            EndingCredits.drawTitle(g, font, width, height, msg, elapsed + partialTick);
+            return;
+        }
         boolean battle = card == StoryCard.VICTORY;
         boolean poem = card == StoryCard.VERSE || card == StoryCard.COUPLET;
         float age = elapsed + partialTick;
@@ -250,6 +282,12 @@ public class StoryScreen extends Screen {
 
     @Override
     public boolean keyPressed(KeyEvent e) {
+        if (layout != null && layout.height > layout.visible
+                && (e.key() == GLFW.GLFW_KEY_PAGE_UP || e.key() == GLFW.GLFW_KEY_PAGE_DOWN)) {
+            int step = Math.max(10, layout.visible - 12);
+            scroll = layout.clamp(scroll + (e.key() == GLFW.GLFW_KEY_PAGE_UP ? -step : step));
+            return true;
+        }
         if (!msg.canAnswer()) return super.keyPressed(e);
         if (credits != null) return true;
         if (nameInput()) {
@@ -271,6 +309,7 @@ public class StoryScreen extends Screen {
         int n = msg.choices().size();
         if (n > 0 && direction != MenuDirection.NONE) {
             selected = Math.floorMod(selected + direction.step, n);
+            revealChoice = true;
             return true;
         }
         if (e.isSelection() || TalkKey.KEY.matches(e)) { send(n > 0 ? selected : 0); return true; }
@@ -280,6 +319,13 @@ public class StoryScreen extends Screen {
             return true;                                   // (a choice that cannot be cancelled stays)
         }
         return super.keyPressed(e);
+    }
+
+    @Override
+    public boolean mouseScrolled(double x, double y, double dx, double dy) {
+        if (layout == null || layout.height == layout.visible || dy == 0) return false;
+        scroll = layout.clamp(scroll + (dy > 0 ? -1 : 1) * (font.lineHeight + 1));
+        return true;
     }
 
     @Override
@@ -296,8 +342,8 @@ public class StoryScreen extends Screen {
         if (nameInput()) return super.mouseClicked(e, doubleClick);
         if (numberInput()) { send((int) number); return true; }
         if (n == 0) { send(0); return true; }
-        if (choiceTop >= 0 && e.x() >= choiceLeft && e.x() < choiceRight) {
-            int k = (int) Math.floor((e.y() - choiceTop + 2) / (font.lineHeight + 4));
+        if (layout != null && e.x() >= choiceLeft && e.x() < choiceRight) {
+            int k = layout.choiceAt(e.y() - dialogTop, scroll);
             if (k >= 0 && k < n) { send(k); return true; }
         }
         return false;

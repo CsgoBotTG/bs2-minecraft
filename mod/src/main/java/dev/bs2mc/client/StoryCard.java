@@ -5,9 +5,9 @@ import dev.bs2mc.story.StoryData;
 
 import java.util.List;
 
-/** Only the six unvoiced messages from CE12/51/52 and 99/e2p0 get full-screen playback. */
+/** Unvoiced full-screen messages. The ending waits for input like the original 121/e1. */
 enum StoryCard {
-    NONE(0), VICTORY(52), VERSE(120), COUPLET(80), TITLE(60);
+    NONE(0), VICTORY(52), VERSE(120), COUPLET(80), TITLE(60), ENDING(0);
 
     final int ticks;
 
@@ -55,6 +55,23 @@ enum StoryCard {
             }
         }
         return automatic ? Math.max(1, (frames + 2) / 3) : 0;
+    }
+
+    static StoryCard of(StoryPayload msg, int mapId) {
+        if (mapId == 121 && msg.position() == 2 && plain(msg) && !msg.adult()
+                && msg.face().isEmpty() && !msg.text().isBlank()) {
+            var event = StoryData.event(121, 1);
+            if (event != null && !event.pages().isEmpty()) {
+                var list = event.pages().getFirst().list();
+                boolean afterRoll = false;
+                for (int i = 0; i < list.size(); i++) {
+                    var cmd = list.get(i);
+                    if (cmd.code() == 117 && cmd.i(0) == 212) afterRoll = true;
+                    if (afterRoll && matches(msg.text(), list, i, 101)) return ENDING;
+                }
+            }
+        }
+        return of(msg);
     }
 
     static StoryCard of(StoryPayload msg) {

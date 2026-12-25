@@ -12,6 +12,14 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
 class EnemyArtTest {
+    @Test void largeDamageValuesStayInsideThePassageAtMaximumSize() {
+        for (int pixels : new int[]{6, 12, 30, 42}) {
+            float scale = Bs2EnemyRenderer.popupScale(pixels, 0, 1.125F);
+            assertTrue(.47F + .5F * scale * pixels <= .9F);
+        }
+        assertTrue(Bs2EnemyRenderer.popupScale(12, 0, 2) > Bs2EnemyRenderer.popupScale(12, .5F, 2));
+    }
+
     @Test void eachObserverSeesTheSameSideOfThePatrolBeforeAndAfterContact() {
         var state = new Bs2EnemyRenderState();
         for (int dir : new int[]{2, 4, 6, 8}) {
@@ -86,10 +94,11 @@ class EnemyArtTest {
     @Test void profilesKeepTheBrimUmbrellaEarsAndBoots() throws IOException {
         var dir = Path.of(System.getProperty("bs2mc.gameDir", ""), "Graphics/Battlers");
         Assumptions.assumeTrue(Files.isDirectory(dir));
-        for (String name : new String[]{"10", "11", "15"}) {
+        for (String name : new String[]{"1", "8", "9", "10", "11", "15"}) {
             var image = ImageIO.read(dir.resolve(name + ".png").toFile());
             int w = image.getWidth(), h = image.getHeight();
             int[] front = image.getRGB(0, 0, w, h, null, 0, w);
+            BattlerTextures.prepare(name, w, front, (x, y, rgb) -> {});
             int[] original = front.clone();
             int[] profile = PatrolProfile.paint(name, w, front);
             assertNotNull(profile, name);

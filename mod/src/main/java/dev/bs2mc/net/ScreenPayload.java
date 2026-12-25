@@ -13,8 +13,8 @@ import java.util.function.Consumer;
 
 /**
  * Server to client: what the story does to the screen, as RPG Maker's commands - {@code op} "fade" [brightness 0-255,
- * ticks], "scroll" [map, event, direction, cells, ticks, following animation with wait or 0],
- * "transfer" [0 black or 1 white, ticks per fade, hold ticks], "tone" [red, green, blue, gray (-255..255), ticks], "flash" [red, green, blue, alpha, ticks], "pic" [number,
+ * ticks, optional destination map], "scroll" [map, event, direction, cells, ticks, following animation with wait or 0],
+ * "transfer" [0 black or 1 white, ticks per fade, hold ticks, optional destination map], "tone" [red, green, blue, gray (-255..255), ticks], "flash" [red, green, blue, alpha, ticks], "pic" [number,
  * origin 0 top-left / 1 centre, x, y, zoom x %, zoom y %, opacity 0-255, blend, ticks] with the picture's name
  * (empty: moves the one shown), "erase" [number], "clear" (all back to normal), "fog" [on],
  * "noise" [on], "brain" [frames] (the game's mist, film noise and flash of noise). {@code adult}: part of an adult scene

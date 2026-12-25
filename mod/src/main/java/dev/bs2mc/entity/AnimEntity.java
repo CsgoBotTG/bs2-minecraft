@@ -9,6 +9,7 @@ import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 
@@ -39,6 +40,29 @@ public class AnimEntity extends Entity {
         this.setInvulnerable(true);
     }
 
+    /** Negative identifiers are local effects, outside the game's animation table. */
+    public static final int BLOCK = -1, PARRY = -2, STRIKE = -3, CLASH_TICKS = 7;
+
+    public static void clash(ServerLevel level, Entity defender, Vec3 from, boolean perfect) {
+        Vec3 toward = from.subtract(defender.position()).multiply(1, 0, 1);
+        if (toward.lengthSqr() < 1E-6) toward = defender.getLookAngle();
+        var effect = new AnimEntity(dev.bs2mc.Bs2Mc.ANIM.get(), level);
+        effect.set(perfect ? PARRY : BLOCK, perfect ? 0.43F : 0.30F, CLASH_TICKS, NORMAL_RATE);
+        // Keep sparks at the point of contact even if the hero or the attacker moves away.
+        effect.setPos(defender.getEyePosition().add(toward.normalize().scale(1.05)).add(0, -0.32, 0));
+        level.addFreshEntity(effect);
+    }
+
+    /** Basic blade contact, separate from a weapon art or the troop's own 337. */
+    static void strike(ServerLevel level, Bs2Enemy target, float size, boolean guarded) {
+        var effect = new AnimEntity(dev.bs2mc.Bs2Mc.ANIM.get(), level);
+        effect.set(guarded ? BLOCK : STRIKE, size, CLASH_TICKS, NORMAL_RATE);
+        effect.follow(target, 1);
+        level.addFreshEntity(effect);
+    }
+
+    public boolean clash() { return animation() == BLOCK || animation() == PARRY || animation() == STRIKE; }
+
     public void set(int animationId, float size, int life, int rate) {
         entityData.set(ANIM, animationId);
         entityData.set(SIZE, size);
@@ -68,7 +92,8 @@ public class AnimEntity extends Entity {
     }
 
     public int rate() { return entityData.get(RATE); }
-    public int frame(float partialTick) { return (int) ((tickCount + partialTick) * 3 / rate()); }
+    public float frameTime(float partialTick) { return (tickCount + partialTick) * 3 / rate(); }
+    public int frame(float partialTick) { return (int) frameTime(partialTick); }
     public int targetId() { return entityData.get(TARGET); }
     public int animation() { return entityData.get(ANIM); }
     public float size() { return entityData.get(SIZE); }
@@ -96,7 +121,7 @@ public class AnimEntity extends Entity {
         }
         if (!level().isClientSide()) {
             if (tickCount > life + 2) discard();
-        } else if (tickCount % 2 == 0 && !drawn.test(this)) {
+        } else if (!clash() && tickCount % 2 == 0 && !drawn.test(this)) {
             // Keep the centre of the first-person view clear if the RTP sheet is missing.
             if (targetId() != -1) {
                 if (animation() == 218) {

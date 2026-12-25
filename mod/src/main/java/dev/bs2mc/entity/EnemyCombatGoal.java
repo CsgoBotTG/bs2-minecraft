@@ -67,7 +67,8 @@ public class EnemyCombatGoal extends Goal {
 
     private boolean targetOk() {
         LivingEntity t = enemy.getTarget();
-        return t != null && t.isAlive() && !(t instanceof Player p && (p.isSpectator() || p.isCreative() || dev.bs2mc.story.PartyDeath.downed(p)));
+        return t != null && t.isAlive() && !(t instanceof Player p && (p.isSpectator() || p.isCreative()
+                || dev.bs2mc.story.PartyDeath.downed(p) || PlayerCombat.loading(p)));
     }
 
     @Override
@@ -294,14 +295,14 @@ public class EnemyCombatGoal extends Goal {
         stop();
         switch (enemy.style) {
             case WAIT -> {                                   // VX Ace's "wait and see" (Cackle): a long opening, and it shows
-                enemy.setPhase(Bs2Enemy.Phase.RECOVER);
+                enemy.finishAction(Bs2Enemy.Phase.RECOVER);
                 enemy.timer = Moves.WAIT_OPENING;
                 level.playSound(null, enemy.getX(), enemy.getY(), enemy.getZ(), SoundEvents.WITCH_CELEBRATE, SoundSource.HOSTILE, 1.0F, 0.8F);
                 level.sendParticles(ParticleTypes.WAX_OFF, enemy.getX(), enemy.getY() + enemy.getBbHeight() * 0.7, enemy.getZ(), 14, 0.4, 0.5, 0.4, 0.5);
                 return;
             }
             case GUARD -> {
-                enemy.setPhase(Bs2Enemy.Phase.GUARD);
+                enemy.finishAction(Bs2Enemy.Phase.GUARD);
                 enemy.timer = 1.6;
                 level.playSound(null, enemy.getX(), enemy.getY(), enemy.getZ(), SoundEvents.ARMOR_EQUIP_IRON.value(), SoundSource.HOSTILE, 1.0F, 0.8F);
                 return;
@@ -441,7 +442,7 @@ public class EnemyCombatGoal extends Goal {
         traceSwing(level, "after");
         if (enemy.phase() != Bs2Enemy.Phase.WINDUP) return;     // (something ended it)
         if (!chainNext(level, target)) {
-            enemy.setPhase(Bs2Enemy.Phase.RECOVER);
+            enemy.finishAction(Bs2Enemy.Phase.RECOVER);
             enemy.timer = Moves.recoverTime(p) + rnd.nextDouble() * 0.2;
             enemy.plan = null;
             enemy.zone = null;
@@ -746,7 +747,7 @@ public class EnemyCombatGoal extends Goal {
         if (left) return;
         enemy.move = null;
         enemy.moveParts.clear();
-        enemy.setPhase(Bs2Enemy.Phase.RECOVER);
+        enemy.finishAction(Bs2Enemy.Phase.RECOVER);
         enemy.timer = (plan.heavy() || !plan.blockable() ? Moves.RECOVER_HEAVY : Moves.RECOVER_PLAIN) + rnd.nextDouble() * 0.3;
         enemy.nextMove = now + Math.round((2.5 + rnd.nextDouble() * 2.5) * 20);
     }

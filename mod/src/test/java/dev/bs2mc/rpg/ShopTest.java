@@ -71,6 +71,10 @@ class ShopTest implements Interpreter.Host {
         assertEquals(4, menu.entries().size()); // V11=0: I3 / I30 / I51 / Back
         pick(0, "shop_buy_count");
         assertEquals(3, menu.entries().size()); // 1 / 2 / Back
+        assertTrue(menu.entries().getFirst().icon() > 0);
+        assertEquals("200", menu.entries().getFirst().right());
+        assertEquals("400", menu.entries().get(1).right());
+        assertTrue(menu.entries().get(1).about().contains("500 → 100"));
         pick(-1, "shop_buy");
         assertEquals(500, hero.gold);
         pick(0, "shop_buy_count");
@@ -137,6 +141,7 @@ class ShopTest implements Interpreter.Host {
         pick(1, "shop_sell");
         assertEquals(1, bag.count('w', 255));
         assertEquals(0, hero.gold);
+        assertTrue(menu.footer().contains(MenuText.EN.get("screen.bs2mc.trade_changed")));
         pick(0, "shop_sell_count");
         personal = false;
         pick(0, "shop");
@@ -145,6 +150,16 @@ class ShopTest implements Interpreter.Host {
         assertNull(shop.pick(menu.kind(), 1, bag, hero, false, amount -> fail()));
         assertEquals(1, bag.count('w', 255));
         assertEquals(0, hero.gold);
+    }
+
+    @Test
+    void combinedOfferShowsBothCostsAtTheSelectedQuantity() {
+        data();
+        var mixed = new Shop.Offer('i', 71, 15, 5);
+        assertEquals("30 + " + Hero.dbItem('i', 49).s("name") + " ×10", mixed.cost(2));
+        bag.add('i', 49, 10);
+        assertEquals(1, mixed.limit(bag, 29, true, false));
+        assertEquals(2, mixed.limit(bag, 30, true, false));
     }
 
     @Test
@@ -159,6 +174,8 @@ class ShopTest implements Interpreter.Host {
         assertEquals(22, menu.entries().size()); // All 21 material requirements were recognised.
         pick(0, "shop_buy_count");
         assertEquals(3, menu.entries().size()); // I71 costs five I49 each.
+        assertTrue(menu.entries().getFirst().about().contains("10 → 5"));
+        assertTrue(menu.entries().get(1).about().contains("10 → 0"));
         pick(1, "shop_buy");
         assertEquals(0, bag.count('i', 49));
         assertEquals(2, bag.count('i', 71));

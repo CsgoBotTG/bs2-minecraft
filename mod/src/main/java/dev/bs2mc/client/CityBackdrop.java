@@ -53,6 +53,10 @@ final class CityBackdrop {
     static boolean city(int id) { return id == 2 || id == 4 || id == 5 || id == 8 || id == 58 || id == 130 || id == 153; }
 
     static List<Panel> build(int id, int width, int length) {
+        return build(id, width, length, false);
+    }
+
+    static List<Panel> build(int id, int width, int length, boolean skyDome) {
         if (!city(id)) return List.of();
         var out = new ArrayList<Panel>();
         var random = new Random(id);
@@ -60,10 +64,12 @@ final class CityBackdrop {
             float span = alongX ? width : length;
             for (int sign : new int[]{-1, 1}) {
                 float edge = sign < 0 ? 0 : alongX ? length : width;
-                var sky = new Row(out, alongX, edge + sign*74, 0);
-                sky.strip(-74, span+148, -40, 4, 4, 0xFF1E1920, 0xFF56434C);
-                sky.strip(-74, span+148, 4, 60, 60, 0xFF56434C, 0xFF211B29);
-                sky.strip(-74, span+148, 60, 130, 130, 0xFF211B29, 0xFF1E1822);
+                if (!skyDome) {
+                    var sky = new Row(out, alongX, edge + sign*74, 0);
+                    sky.strip(-74, span+148, -40, 4, 4, 0xFF1E1920, 0xFF56434C);
+                    sky.strip(-74, span+148, 4, 60, 60, 0xFF56434C, 0xFF211B29);
+                    sky.strip(-74, span+148, 60, 130, 130, 0xFF211B29, 0xFF1E1822);
+                }
                 new Row(out, alongX, edge + sign*52, 0xFF28232D).roofs(-52, span+52, random, true);
                 new Row(out, alongX, edge + sign*28, 0xFF15131B).roofs(-28, span+28, random, false);
             }

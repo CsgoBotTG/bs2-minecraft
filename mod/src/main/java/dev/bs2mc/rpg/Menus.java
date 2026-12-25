@@ -218,7 +218,7 @@ public final class Menus {
             RObject o = Hero.dbItem(k == 0 ? 'w' : 'a', d.equip(k));
             e.add(new MenuPayload.Entry(slotName(ui, k) + ": " + (o == null ? "—" : o.s("name")),
                     o == null ? "" : description(o), k == filter ? "▶" : "", true, false, o == null ? 0 : o.i("icon_index")));
-            acts.add(new Act("slot", k == filter ? -1 : k));
+            acts.add(new Act("slot", k == filter ? -1 : k, k, d.equip(k)));
         }
         if (filter >= 0) {
             char kind = filter == 0 ? 'w' : 'a';
@@ -230,7 +230,7 @@ public final class Menus {
                 Act on = new Act(d, filter, id);
                 boolean enabled = on.canEquip(s, d);
                 e.add(new MenuPayload.Entry(o.s("name"), on.preview(d, ps, o, ui), "×" + s.count(kind, id),
-                        enabled, false, o.i("icon_index")));
+                        enabled, false, o.i("icon_index"), Shortcuts.code(kind, id)));
                 acts.add(enabled ? on : null);
             }
             RObject old = Hero.dbItem(kind, d.equip(filter));
@@ -285,7 +285,7 @@ public final class Menus {
                     true, false, magic.i("icon_index"), Shortcuts.code('m', id)));
             acts.add(new Act("magic", id));
         }
-        e.add(header(ui, "screen.bs2mc.equipment")); acts.add(null);
+        e.add(header(ui, "screen.bs2mc.gear_bag")); acts.add(null);
         for (char kind : new char[]{'w', 'a'}) for (int id : s.owned(kind)) {
             RObject gear = Hero.dbItem(kind, id);
             if (gear == null) continue;
@@ -295,21 +295,73 @@ public final class Menus {
             acts.add(new Act("slot", equip.slot));
         }
         List<Integer> spirits = s.owned('s');
-        if (!spirits.isEmpty()) {                            // the covenant: whom this hero is pledged to (each their own)
+        if (!spirits.isEmpty()) {
             e.add(header(ui, "screen.bs2mc.covenant")); acts.add(null);
             for (int n : spirits) {
-                String name = Hero.spiritName(n);
-                if (name.isEmpty()) continue;
+                RObject spirit = Hero.spirit(n);
+                if (spirit == null || spirit.s("name").isEmpty()) continue;
                 boolean mine = d.partner() == n;
-                e.add(new MenuPayload.Entry((mine ? "▶ " : "") + name, ui.get(mine ? "screen.bs2mc.covenant_off" : "screen.bs2mc.covenant_on"),
-                        "", true, false));
+                String level = spirit.s("description").lines().findFirst().orElse("").strip();
+                // In the covenant tab a negative icon selects a portrait instead of IconSet.
+                e.add(new MenuPayload.Entry((mine ? "▶ " : "") + spirit.s("name"), oathPreview(d, n, ui),
+                        level, true, false, -n));
                 acts.add(new Act("pledge", n));
             }
         }
     }
 
+    /** Compare only the rates consumed by the runtime. Never pledge temporarily to get a preview. */
+    static String oathPreview(Hero.Data d, int spirit, MenuText ui) {
+        int current = d.partner(), next = current == spirit ? 0 : spirit;
+        var lines = new StringJoiner("\n");
+        lines.add(changes(Hero.params(d, d.equips()), Hero.params(d, d.equips(), next), ui));
+        oathRate(lines, ui, "oath_heal", current, next, 23, 3);
+        oathRate(lines, ui, "oath_recovery", current, next, 23, 2);
+        // All four ranks of the elemental covenant apply the same rate to 3, 4, 5, 9 and 10.
+        oathRate(lines, ui, "oath_elements", current, next, 11, 3);
+        int oldDrop = oathDropRate(current), newDrop = oathDropRate(next);
+        if (oldDrop != newDrop) lines.add(ui.get("screen.bs2mc.oath_bonus", oldDrop, newDrop));
+        return lines.add(ui.get(next == 0 ? "screen.bs2mc.covenant_off" : "screen.bs2mc.covenant_on")).toString();
+    }
+
+    private static int oathDropRate(int spirit) {
+        var actor = Hero.spirit(spirit);
+        if (actor != null) for (Object feature : actor.list("features"))
+            if (feature instanceof RObject f && f.i("code") == 64 && f.i("data_id") == 5) return 2;
+        return 1;
+    }
+
+    private static void oathRate(StringJoiner lines, MenuText ui, String key, int current, int next, int code, int data) {
+        long before = Math.round(Hero.partnerRate(current, code, data)*100);
+        long after = Math.round(Hero.partnerRate(next, code, data)*100);
+        if (before != after) lines.add(ui.get("screen.bs2mc." + key, before, after));
+    }
+
     private static MenuPayload.Entry header(MenuText ui, String key) {
         return new MenuPayload.Entry(ui.get(key), "", "", false, true);
+    }
+
+    /** Both one-based rows must still show the same equipped rings. No detour through the shared bag. */
+    static boolean moveRing(View<Act> view, String token, int from, int to, Hero.Data hero) {
+        if (from < 5 || from > Hero.SLOTS || to < 5 || to > Hero.SLOTS || from == to) return false;
+        Act source = view.pick(token, from), target = view.pick(token, to);
+        if (source == null || target == null || !source.what.equals("slot") || !target.what.equals("slot")
+                || source.slot != from - 1 || target.slot != to - 1 || source.worn <= 0 || source.worn == target.worn
+                || hero.equip(source.slot) != source.worn || hero.equip(target.slot) != target.worn) return false;
+        hero.equips()[source.slot] = target.worn;
+        hero.equips()[target.slot] = source.worn;
+        return true;
+    }
+
+    private static void moveRing(ServerPlayer p, String token, int from, int to) {
+        var view = HERO.get(p.getUUID());
+        if (view == null || !view.token().equals(token) || !heroAllowed(p)) return;
+        if (moveRing(view, token, from, to, Hero.of(p))) {
+            Hero.get(p.level().getServer()).setDirty();
+            Hero.sync(p);
+            p.level().playSound(null, p.blockPosition(), SoundEvents.ARMOR_EQUIP_IRON.value(), SoundSource.PLAYERS, 0.8F, 1.0F);
+        }
+        openHero(p);
     }
 
     private static void heroPick(ServerPlayer p, String kind, int index) {
@@ -327,7 +379,12 @@ public final class Menus {
         switch (a.what) {
             case "slot" -> { openHero(p, a.id); return; }
             case "equip" -> {
-                if (a.exchange(s, d, id -> Hero.equip(p, a.slot, id)) && a.id != 0)
+                if (!a.exchange(s, d, id -> Hero.equip(p, a.slot, id))) {
+                    // Someone took the last copy, filled the old stack or changed this slot.
+                    openHero(p, a.slot);
+                    return;
+                }
+                if (a.id != 0)
                     p.level().playSound(null, p.blockPosition(), SoundEvents.ARMOR_EQUIP_IRON.value(), SoundSource.PLAYERS, 0.8F, 1.0F);
             }
             case "magic" -> {
@@ -511,6 +568,11 @@ public final class Menus {
 
     // ---- picks from the client -------------------------------------------------------------------------------------
 
+    public static void saveOrder(ServerPlayer p, String token, List<Integer> rows) {
+        var session = SHOPS.get(p.getUUID());
+        if (session == null || !session.active.getAsBoolean()) Skills.saveOrder(p, token, rows);
+    }
+
     public static void pick(ServerPlayer p, String kind, int index) {
         Session session = SHOPS.get(p.getUUID());
         if (session != null) {
@@ -530,6 +592,8 @@ public final class Menus {
             }
             default -> {
                 if (kind.startsWith("hero#")) heroPick(p, kind, index);
+                else if (kind.startsWith("ring") && kind.startsWith(":hero#", 5))
+                    moveRing(p, kind.substring(6), kind.charAt(4) - '0', index);
                 else if (kind.startsWith("combat_items#")) combatItemPick(p, kind, index);
                 else if (kind.startsWith("skills#")) Skills.pick(p, kind, index);
                 else if (kind.startsWith("artcast#") || kind.startsWith("artpick#")) Skills.ringAction(p, kind, index);

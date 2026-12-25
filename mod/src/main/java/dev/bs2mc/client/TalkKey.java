@@ -5,6 +5,7 @@ import dev.bs2mc.Bs2Mc;
 import dev.bs2mc.net.StoryHintPayload;
 import dev.bs2mc.net.StoryInputPayload;
 import dev.bs2mc.net.StoryPayload;
+import dev.bs2mc.net.WorldReadyPayload;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -27,7 +28,7 @@ import org.lwjgl.glfw.GLFW;
 public final class TalkKey {
     public static final KeyMapping KEY = new KeyMapping("key.bs2mc.talk", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_R, EvadeKey.CATEGORY);
     private static int seen;
-    private static boolean held;
+    private static boolean held, ready;
 
     private TalkKey() {}
 
@@ -37,7 +38,7 @@ public final class TalkKey {
                 event.registerAboveAll(Identifier.fromNamespaceAndPath(Bs2Mc.MODID, "examine"), TalkKey::hud));
         NeoForge.EVENT_BUS.addListener(TalkKey::tick);
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent.LoggingOut e) -> {
-            held = false;
+            held = ready = false;
             StoryPayload.latest = null;
             seen = StoryPayload.received = 0;
             StoryHintPayload.shown = false;
@@ -47,6 +48,12 @@ public final class TalkKey {
     private static void tick(ClientTickEvent.Post event) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null) return;
+        if (!ready && mc.player.connection.hasClientLoaded()
+                && !(mc.screen instanceof net.minecraft.client.gui.screens.LevelLoadingScreen)) {
+            ready = true;
+            if (mc.player.connection.hasChannel(WorldReadyPayload.TYPE))
+                ClientPacketDistributor.sendToServer(new WorldReadyPayload());
+        }
         // a message (or the end of the event) from the server
         if (StoryPayload.received != seen) {
             StoryPayload p = StoryPayload.latest;

@@ -14,7 +14,7 @@ import java.util.function.Consumer;
  * Server to client: the game's sound, as its events play it - {@code kind} "bgm" (music, looping), "bgs" (a looping
  * background sound), "me" (a short tune), "se" (a sound effect); {@code name} the file in Audio/&lt;kind&gt; of the
  * game ("" stops it), volume 0-100 and pitch 50-150 as RPG Maker's; {@code fade}: seconds to fade the music out
- * (Fadeout BGM/BGS, with no name).
+ * (Fadeout BGM/BGS, with no name). "ward_exit" ends only the ward's one-shot hallucinations.
  */
 public record AudioPayload(String kind, String name, int volume, int pitch, int fade) implements CustomPacketPayload {
     public static final Type<AudioPayload> TYPE = new Type<>(Identifier.fromNamespaceAndPath(Bs2Mc.MODID, "audio"));

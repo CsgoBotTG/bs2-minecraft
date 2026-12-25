@@ -476,6 +476,23 @@ public final class PartyDeath {
             setDirty();
         }
 
+        /** A reconnect can land in CE11 before 221, while the message is still waiting for
+         * its reader. The countdown had already faded out. A 603 loss nests the same event. */
+        boolean awaitingFadeIn(BattleCheckpoint outcome) {
+            if (pendingWipe) return true;
+            var frames = outcome == null ? wipeFrames : outcome.frames();
+            if (frames.isEmpty()) return false;
+            var death = StoryData.common(DEATH_EVENT);
+            if (death == null) return false;
+            int layout = BattleCheckpoint.Cursor.layout(death.list());
+            for (var frame : frames) {
+                if (frame.layout() != layout || frame.index() < 0) continue;
+                for (int i = frame.index(); i < death.list().size(); i++)
+                    if (death.list().get(i).code() == 222) return true;
+            }
+            return false;
+        }
+
         void checkpoint(Interpreter event) {
             var next = event.cursors();
             if (next.equals(wipeFrames)) return;

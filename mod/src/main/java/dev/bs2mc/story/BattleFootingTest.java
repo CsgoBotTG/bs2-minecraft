@@ -101,6 +101,9 @@ public final class BattleFootingTest {
             try {
                 h.assertTrue(h.getTick() < 300, "Dinah failed to hit: " + boss.enemyId() + " " + boss.phase()
                         + " moved=" + (boss.getZ() - start) + " gap=" + boss.distanceTo(player));
+                h.assertTrue(boss.pictureWidth() <= 1.81F && Math.abs(boss.getBbWidth() - 1.8F) < .001F
+                        && boss.getBbHeight() <= 1.2F && Math.abs(boss.pictureHeight() - boss.getBbHeight()) < .001F,
+                        "Dinah's body must match her picture without losing melee reach");
                 h.assertTrue(boss.getBoundingBox().minX >= anchor.getX() - 1 && boss.getBoundingBox().maxX <= anchor.getX() + 1,
                         "Dinah crossed the side wall");
                 if (transform && !charged[0] && boss.statesNow().contains(34)) {
@@ -578,8 +581,9 @@ public final class BattleFootingTest {
             h.assertTrue(resumed.result() < 0 && safe.equals(survivor.position()) && survivor.fallDistance == 0
                     && survivor.getDeltaMovement().equals(Vec3.ZERO) && survivor.getHealth() == hp
                     && survivor.telegraph().none(), "survivor fell through the deck or struck after recovery: " + survivor);
-            h.assertTrue(resumed.result() < 0 && host.state().sw(57) && level.getEntitiesOfClass(Bs2Enemy.class, area).size() == 1,
-                    "335 respawned a defeated member or interrupted the page");
+            h.assertTrue(resumed.result() < 0 && !host.state().sw(57), "one-shot reinforcement page repeated");
+            resumed.command(335, new StoryData.Cmd(335, 0, List.of(1)));
+            h.assertTrue(level.getEntitiesOfClass(Bs2Enemy.class, area).size() == 1, "335 respawned a defeated member");
         } finally {
             resumed.abandon();
         }

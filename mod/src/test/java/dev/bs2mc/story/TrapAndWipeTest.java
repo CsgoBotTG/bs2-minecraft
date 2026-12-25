@@ -77,6 +77,33 @@ class TrapAndWipeTest implements Interpreter.Host {
         assertEquals(-1000, hpChange);
     }
 
+    @Test void secondGearHitLeavesExactlyOneRpgHpSoTheOriginalDeathEventCanRun() {
+        state.setVar(14, 2);
+        var host = new Interpreter.Host() {
+            float health = 20;
+            boolean recovered;
+            public StoryState state() { return state; }
+            public void hero(String what, int amount, int mayKill) {
+                if (what.equals("hp")) health = StoryRunner.scriptHealth(health, 20, 638, amount, mayKill != 0);
+            }
+            public int gameData(int type, int a, int b, int map, int event) {
+                return type == 3 && a == 2 && b == 2 ? Math.round(health / 20 * 638) : 0;
+            }
+            public void recover(int actor) { recovered = true; }
+            public void message(String face, int index, int pos, String text, List<String> choices, int cancel) {}
+            public void transfer(int map, int x, int y, int dir) {}
+        };
+        var blade = state.page(157, StoryData.event(157, 11)).list();
+        new Interpreter(host, 157, 11, blade).tick();
+        assertEquals(138, state.var(12));
+        assertFalse(host.recovered);
+        new Interpreter(host, 157, 11, blade).tick();
+        assertEquals(1, state.var(12));
+        assertTrue(host.recovered); // CE56 calls CE11, including command 314.
+        assertEquals(0, StoryRunner.scriptHealth(20, 20, 638, -638, true));
+        assertEquals(20, StoryRunner.scriptHealth(18, 20, 638, 500, false));
+    }
+
     private BattleCheckpoint atFight(int map, int id, int page) {
         var list = StoryData.event(map, id).pages().get(page).list();
         int at = 0;

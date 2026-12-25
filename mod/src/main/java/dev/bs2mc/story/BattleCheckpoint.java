@@ -4,6 +4,7 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import dev.bs2mc.entity.EnemyAfflictions;
+import dev.bs2mc.entity.EnemyStatus;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -17,20 +18,30 @@ import java.util.Map;
  */
 public record BattleCheckpoint(int arena, int map, int event, int source, int troop, List<Cursor> frames,
                                int adultDepth, int adultIndent, List<Integer> defeated, List<Integer> revealed,
-                               List<Integer> dropForms, List<Magic> magic, List<Integer> revived) {
+                               List<Integer> dropForms, List<Magic> magic, List<Integer> revived, Round round) {
     public BattleCheckpoint(int arena, int map, int event, int source, int troop, List<Cursor> frames,
                             int adultDepth, int adultIndent, List<Integer> defeated, List<Integer> revealed,
                             List<Integer> dropForms) {
-        this(arena, map, event, source, troop, frames, adultDepth, adultIndent, defeated, revealed, dropForms, List.of(), List.of());
+        this(arena, map, event, source, troop, frames, adultDepth, adultIndent, defeated, revealed, dropForms, List.of(), List.of(), Round.EMPTY);
     }
 
     /** Two copies of the same enemy can have different MP and poison timers. */
-    public record Magic(int member, int form, int mp, EnemyAfflictions.Saved states) {
+    public record Magic(int member, int form, int mp, EnemyAfflictions.Saved states, EnemyStatus status) {
+        public Magic(int member, int form, int mp, EnemyAfflictions.Saved states) {
+            this(member, form, mp, states, EnemyStatus.NONE);
+        }
+
+        // Old saves only identify the current form. Never apply their spells to another creature.
+        boolean matches(int original) {
+            return status.equals(EnemyStatus.NONE) ? original == form : status.matches(original);
+        }
+
         static final Codec<Magic> CODEC = RecordCodecBuilder.create(i -> i.group(
                 Codec.INT.fieldOf("member").forGetter(Magic::member),
                 Codec.INT.fieldOf("form").forGetter(Magic::form),
                 Codec.INT.fieldOf("mp").forGetter(Magic::mp),
-                EnemyAfflictions.Saved.CODEC.optionalFieldOf("states", EnemyAfflictions.Saved.EMPTY).forGetter(Magic::states)
+                EnemyAfflictions.Saved.CODEC.optionalFieldOf("states", EnemyAfflictions.Saved.EMPTY).forGetter(Magic::states),
+                EnemyStatus.CODEC.optionalFieldOf("status", EnemyStatus.NONE).forGetter(Magic::status)
         ).apply(i, Magic::new));
     }
 
@@ -40,7 +51,7 @@ public record BattleCheckpoint(int arena, int map, int event, int source, int tr
         entries.removeIf(entry -> entry.member() == updated.member());
         entries.add(updated);
         return new BattleCheckpoint(arena, map, event, source, troop, frames, adultDepth, adultIndent, defeated, revealed,
-                dropForms, List.copyOf(entries), revived);
+                dropForms, List.copyOf(entries), revived, round);
     }
 
     public record Cursor(int index, int layout, Map<Integer, Integer> branches, Map<Integer, Integer> jumps) {
@@ -68,6 +79,34 @@ public record BattleCheckpoint(int arena, int map, int event, int source, int tr
         }
     }
 
+    /** One stamp per page: once per fight, once per turn or once per second, according to span. */
+    public record Round(int layout, int ticks, boolean turnEnd, List<Integer> stamps,
+                        int page, List<Cursor> frames, int delay) {
+        static final Round EMPTY = new Round(0, 0, false, List.of(), -1, List.of(), 0);
+        static final Codec<Round> CODEC = RecordCodecBuilder.create(i -> i.group(
+                Codec.INT.fieldOf("layout").forGetter(Round::layout),
+                Codec.INT.fieldOf("ticks").forGetter(Round::ticks),
+                Codec.BOOL.fieldOf("turn_end").forGetter(Round::turnEnd),
+                Codec.INT.listOf().fieldOf("stamps").forGetter(Round::stamps),
+                Codec.INT.fieldOf("page").forGetter(Round::page),
+                Cursor.CODEC.listOf().fieldOf("frames").forGetter(Round::frames),
+                Codec.INT.fieldOf("delay").forGetter(Round::delay)
+        ).apply(i, Round::new));
+    }
+
+    /** If the troop script has changed, restart it with only legacy, same-form spell entries.
+     * Otherwise writing a fresh cursor could make an obsolete transformation valid on the next load. */
+    BattleCheckpoint restartPages() {
+        var spells = magic.stream().map(m -> new Magic(m.member(), m.form(), m.mp(), m.states())).toList();
+        return new BattleCheckpoint(arena, map, event, source, troop, frames, adultDepth, adultIndent, defeated, revealed,
+                dropForms, spells, revived, Round.EMPTY);
+    }
+
+    BattleCheckpoint withRound(Round next) {
+        return new BattleCheckpoint(arena, map, event, source, troop, frames, adultDepth, adultIndent, defeated, revealed,
+                dropForms, magic, revived, next);
+    }
+
     static final Codec<BattleCheckpoint> CODEC = RecordCodecBuilder.create(i -> i.group(
             Codec.INT.fieldOf("arena").forGetter(BattleCheckpoint::arena),
             Codec.INT.fieldOf("map").forGetter(BattleCheckpoint::map),
@@ -81,7 +120,8 @@ public record BattleCheckpoint(int arena, int map, int event, int source, int tr
             Codec.INT.listOf().fieldOf("revealed").forGetter(BattleCheckpoint::revealed),
             Codec.INT.listOf().optionalFieldOf("drop_forms", List.of()).forGetter(BattleCheckpoint::dropForms),
             Magic.CODEC.listOf().optionalFieldOf("magic", List.of()).forGetter(BattleCheckpoint::magic),
-            Codec.INT.listOf().optionalFieldOf("revived", List.of()).forGetter(BattleCheckpoint::revived)
+            Codec.INT.listOf().optionalFieldOf("revived", List.of()).forGetter(BattleCheckpoint::revived),
+            Round.CODEC.optionalFieldOf("round", Round.EMPTY).forGetter(BattleCheckpoint::round)
     ).apply(i, BattleCheckpoint::new));
 
     // A member can change form (T174, 185 → 184). Two members can also die in the same form.
@@ -92,7 +132,7 @@ public record BattleCheckpoint(int arena, int map, int event, int source, int tr
         var dead = new ArrayList<>(defeated);
         dead.add(member);
         return new BattleCheckpoint(arena, map, event, source, troop, frames, adultDepth, adultIndent, List.copyOf(dead), revealed,
-                List.copyOf(forms), magic.stream().filter(entry -> entry.member() != member).toList(), revived);
+                List.copyOf(forms), magic.stream().filter(entry -> entry.member() != member).toList(), revived, round);
     }
 
     // Old checkpoints may have a prefix of defeated slots recorded before drop_forms existed.
@@ -116,14 +156,14 @@ public record BattleCheckpoint(int arena, int map, int event, int source, int tr
         var paid = new ArrayList<>(revived);
         if (!paid.contains(member)) paid.add(member);
         return new BattleCheckpoint(arena, map, event, source, troop, frames, adultDepth, adultIndent,
-                List.copyOf(dead), revealed, List.copyOf(forms), magic, List.copyOf(paid));
+                List.copyOf(dead), revealed, List.copyOf(forms), magic, List.copyOf(paid), round);
     }
 
     BattleCheckpoint revealed(int member) {
         var appeared = new ArrayList<>(revealed);
         appeared.add(member);
         return new BattleCheckpoint(arena, map, event, source, troop, frames, adultDepth, adultIndent, defeated,
-                List.copyOf(appeared), dropForms, magic, revived);
+                List.copyOf(appeared), dropForms, magic, revived, round);
     }
 
     /** A direct 301 with a simple 603 → CE11 branch. A nested interpreter or menu needs other state. */

@@ -20,8 +20,12 @@ final class RegionSky {
     }
 
     static List<Panel> build(Region region) {
+        return build(region, false);
+    }
+
+    static List<Panel> build(Region region, boolean skyDome) {
         var sky = new RegionSky(region);
-        sky.paint();
+        sky.paint(skyDome);
         return List.copyOf(sky.panels);
     }
 
@@ -44,22 +48,24 @@ final class RegionSky {
         return (float)(Math.sin(a*4+layer)*3 + Math.sin(a*7+layer)*2 + Math.cos(a*17)*1.6);
     }
 
-    private void paint() {
+    private void paint(boolean skyDome) {
         var p = palette;
         boolean depths = p == Region.OYSTERS || p == Region.ABYSS;
         boolean mountains = p == Region.SNOW || p == Region.RIDGES;
         boolean sea = p == Region.SHORE || p == Region.HARBOUR || p == Region.RIVER || p == Region.TEARS;
         for (int i=0; i<SEGMENTS; i++) {
             float x = ROUND*i/SEGMENTS, end = ROUND*(i+1)/SEGMENTS;
-            band(100,x,end,-120,-120,0,0,p.zenith,p.near);
-            band(100,x,end,0,0,8,8,p.rim,p.rim);
-            band(100,x,end,8,8,45,45,p.rim,p.sky);
-            band(100,x,end,45,45,112,112,p.sky,p.zenith);
-            for (int sign : new int[]{-1,1}) {
-                int colour = p.zenith;
-                float y = sign<0 ? -120 : 112;
-                Point pole = new Point(0,y,0,colour);
-                panels.add(new Panel(at(x,y,100,colour),at(end,y,100,colour),pole,pole));
+            if (!skyDome) {
+                band(100,x,end,-120,-120,0,0,p.zenith,p.near);
+                band(100,x,end,0,0,8,8,p.rim,p.rim);
+                band(100,x,end,8,8,45,45,p.rim,p.sky);
+                band(100,x,end,45,45,112,112,p.sky,p.zenith);
+                for (int sign : new int[]{-1,1}) {
+                    int colour = p.zenith;
+                    float y = sign<0 ? -120 : 112;
+                    Point pole = new Point(0,y,0,colour);
+                    panels.add(new Panel(at(x,y,100,colour),at(end,y,100,colour),pole,pole));
+                }
             }
             float h = sea ? 2 : p == Region.RIDGES ? 27 : p == Region.CLIFF || mountains ? 22 : 12;
             float size = p == Region.CLIFF || mountains ? 3 : sea ? .65F : 1;
@@ -74,11 +80,13 @@ final class RegionSky {
         if (!mountains && p != Region.KILN && p != Region.SMOKE && p != Region.HARBOUR && p != Region.SHORE) {
             for (int i=0; i<125; i++) {
                 float extent = .12F + random.nextFloat()*.32F;
-                box(98,random.nextFloat()*ROUND,extent,24+random.nextFloat()*75,extent*1.12F,
+                // Keep the seed for the towers stable when toggling the sky.
+                float x = random.nextFloat()*ROUND, y = 24+random.nextFloat()*75;
+                if (!skyDome) box(98,x,extent,y,extent*1.12F,
                         i%9 == 0 ? 0xFFD8CCBF : 0xFF807C99);
             }
         }
-        if (p == Region.COLLEGE || p == Region.TOWERS || p == Region.CLIFF || p == Region.CHURCHYARD)
+        if (!skyDome && (p == Region.COLLEGE || p == Region.TOWERS || p == Region.CLIFF || p == Region.CHURCHYARD))
             disc(p == Region.CHURCHYARD ? 290 : 42, p == Region.CLIFF ? 40 : 29, p == Region.COLLEGE ? 10 : 6);
         if (p == Region.CLOCK) {
             for (int i=0; i<10; i++) {
@@ -93,6 +101,13 @@ final class RegionSky {
             float h = 9+random.nextFloat()*15;
             switch (p) {
                 case SPORES -> mushroom(x,h);
+                case TEA -> {
+                    // Tree line behind the orchard. The high tower and tea tree belong to the map.
+                    tree(x,h*1.35F);
+                    crown(x,h*1.35F,5+random.nextFloat()*4,p.near);
+                    box(89,x+5.6F,.8F,1,h*.82F,p.near);
+                    crown(x+6,h*.82F,4+random.nextFloat()*6,p.near);
+                }
                 case NAMELESS, RIVER, ROSES, CHURCHYARD, TEARS -> {
                     if (sea && random.nextBoolean()) continue;
                     pine(x,h, p == Region.ROSES || p == Region.CHURCHYARD ? 3 : 1);
@@ -191,6 +206,15 @@ final class RegionSky {
                 band(88,x-width,x-inset,y,edge-.75F,y+.1F,edge,light,light);
                 band(88,x+inset,x+width,edge-.75F,y,edge,y+.1F,light,light);
             }
+        }
+    }
+
+    private void crown(float x, float h, float radius, int colour) {
+        for (int j=0; j<5; j++) {
+            float left = (j-2.5F)*.4F, right = left+.4F;
+            float a = radius*(float)Math.sqrt(Math.max(0,1-left*left));
+            float b = radius*(float)Math.sqrt(Math.max(0,1-right*right));
+            band(89,x+left*radius,x+right*radius,h-a,h-b,h+.73F*a,h+.73F*b,colour,colour);
         }
     }
 

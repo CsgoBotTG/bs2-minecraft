@@ -66,17 +66,34 @@ class TransferTest implements Interpreter.Host {
         in.tick();
         state.setVar(1, 99);
         for (tick = 1; tick < 30; tick++) in.tick();
-        assertEquals(List.of("0 transfer [0, 10, 5]", "10 to 51 3 4 0"), effects);
+        assertEquals(List.of("0 transfer [0, 10, 5, 51]", "10 to 51 3 4 0"), effects);
         assertFalse(in.running());
+    }
+
+    @Test
+    void onlyCrossMapFadesWaitForTheNewFloor() {
+        activeMap = 158;
+        var in = new Interpreter(this, 158, 3, List.of(
+                new Cmd(221, 0, List.of()),
+                new Cmd(201, 0, List.of(0, 157, 37, 7, 0, 2)),
+                new Cmd(222, 0, List.of()),
+                new Cmd(221, 0, List.of()),
+                new Cmd(222, 0, List.of())));
+        for (tick = 0; tick < 50 && in.running(); tick++) in.tick();
+        assertFalse(in.running());
+        assertEquals(List.of("0 fade [0, 10]", "10 to 157 37 7 0", "10 fade [255, 10, 157]",
+                "20 fade [0, 10]", "30 fade [255, 10]"), effects);
+        play(new Cmd(201, 0, List.of(0, 157, 12, 14, 0, 0)));
+        assertEquals(List.of("0 transfer [0, 10, 5, 0]", "10 to 157 12 14 0"), effects);
     }
 
     @Test
     void blackWhiteAndExplicitTransitionsFromTheOpening() {
         Assumptions.assumeTrue(Files.isDirectory(Path.of(System.getProperty("bs2mc.gameDir", ""), "Data")));
         play(StoryData.event(1, 85).pages().getFirst().list().get(11));
-        assertEquals(List.of("0 transfer [0, 10, 5]", "10 to 51 54 63 0"), effects);
+        assertEquals(List.of("0 transfer [0, 10, 5, 51]", "10 to 51 54 63 0"), effects);
         play(StoryData.event(101, 18).pages().getFirst().list().get(5));
-        assertEquals(List.of("0 transfer [1, 10, 5]", "10 to 100 20 9 2"), effects);
+        assertEquals(List.of("0 transfer [1, 10, 5, 100]", "10 to 100 20 9 2"), effects);
         play(StoryData.event(110, 9).pages().getFirst().list().get(10));
         assertEquals(List.of("0 to 97 15 13 0"), effects);
         play(StoryData.event(1, 6).pages().get(4).list().get(15));

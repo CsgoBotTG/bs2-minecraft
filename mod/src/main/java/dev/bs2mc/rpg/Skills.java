@@ -248,6 +248,7 @@ public final class Skills {
     private static void send(ServerPlayer p, List<Integer> available, List<Integer> draft) {
         var ui = MenuText.forPlayer(p);
         boolean edit = draft != null;
+        boolean localDraft = edit && p.connection.hasChannel(dev.bs2mc.net.SkillOrderPayload.TYPE);
         var data = p.getPersistentData();
         List<Integer> arts = arts(Hero.of(p), available);
         List<Integer> order = edit ? draft : SkillOrder.choices(data, arts);
@@ -256,7 +257,9 @@ public final class Skills {
         if (edit) {
             rows.add(new MenuPayload.Entry(ui.get("screen.bs2mc.skills_save"), ui.get("screen.bs2mc.skills_edit_help"), Integer.toString(order.size()), !order.isEmpty(), false));
             actions.add(order.isEmpty() ? null : SAVE);
-            rows.add(new MenuPayload.Entry(ui.get("screen.bs2mc.skills_auto"), ui.get("screen.bs2mc.skills_auto_help"), "", true, false));
+            String automatic = localDraft && !SkillOrder.custom(data) ? ui.get("screen.bs2mc.skills_all") : "";
+            rows.add(new MenuPayload.Entry(ui.get("screen.bs2mc.skills_auto"), ui.get("screen.bs2mc.skills_auto_help"),
+                    automatic, true, false));
             actions.add(AUTO);
         } else {
             rows.add(new MenuPayload.Entry(ui.get("screen.bs2mc.skills_edit"), ui.get("screen.bs2mc.skills_edit_help"),
@@ -270,7 +273,7 @@ public final class Skills {
             double cd = cooling(p, id);
             int cost = s.i("mp_cost");
             int slot = edit || SkillOrder.custom(data) ? order.indexOf(id) + 1 : 0;
-            String name = (slot > 0 ? slot + ". " : "") + s.s("name");
+            String name = (slot > 0 && !localDraft ? slot + ". " : "") + s.s("name");
             String right = (cost > 0 ? cost + " MP" : "") + (cd > 0 ? String.format("  %.1fs", cd) : "")
                     + (armed != null && armed.skill == id ? "  ⚔" : "");
             RObject source = grant(Hero.of(p), id);
@@ -278,8 +281,9 @@ public final class Skills {
                     + (weaponArt(s, Hero.of(p)) ? ui.get("screen.bs2mc.skills_blade") + " • " : "")
                     + s.s("description").replace("\r", "").replace('\n', ' ');
             boolean ok = edit || (mp >= cost && cd <= 0);
-            rows.add(new MenuPayload.Entry(name, about, right.trim(), ok, false, s.i("icon_index"),
-                    !edit && source == null ? Shortcuts.code('m', id) : 0));
+            // Negative editor positions cannot be mistaken for a usable hotbar shortcut.
+            int binding = localDraft ? -slot : !edit && source == null ? Shortcuts.code('m', id) : 0;
+            rows.add(new MenuPayload.Entry(name, about, right.trim(), ok, false, s.i("icon_index"), binding));
             actions.add(ok ? id : null);
         }
         if (edit ? arts.isEmpty() : available.isEmpty()) {
@@ -334,6 +338,16 @@ public final class Skills {
             open(p);
         }
         sendQuick(p);
+    }
+
+    static void saveOrder(ServerPlayer p, String token, List<Integer> rows) {
+        Open menu = OPEN.get(p.getUUID());
+        if (menu == null || menu.draft == null || !canAct(p) || !menu.view.token().equals(token)) return;
+        var available = available(p);
+        var arts = arts(Hero.of(p), available);
+        if (menu.available.equals(available)
+                && SkillOrder.saveRows(p.getPersistentData(), menu.view, token, rows, arts)) sendQuick(p);
+        send(p, available, null);
     }
 
     static void moveArt(ServerPlayer p, String token, int index, int direction) {
@@ -470,7 +484,9 @@ public final class Skills {
                     Vec3 to = e.position().add(0, e.getBbHeight() * 0.5, 0);
                     Vec3 step = to.subtract(from);
                     int n = Math.max(1, (int) Math.ceil(step.length() * 2));
-                    for (int k = 0; k <= n; k++) {
+                    // A particle at the caster's eye fills the reticle. Keep the impact
+                    // even at point blank, but start the trail three half-steps out.
+                    for (int k = Math.min(3, n); k <= n; k++) {
                         Vec3 at = from.add(step.scale(k / (double) n));
                         level.sendParticles(s.i("hit_type") == 2 ? ParticleTypes.ENCHANTED_HIT : ParticleTypes.CRIT, at.x, at.y, at.z, 1, 0, 0, 0, 0);
                     }

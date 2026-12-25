@@ -1,0 +1,34 @@
+package dev.bs2mc.client;
+
+/** Movable figures sample the same field as the masonry, with some fill light for legible faces. */
+final class SpriteLighting {
+    private SpriteLighting() {}
+
+    static int tint(double worldX, double worldY, double worldZ, boolean face) {
+        if (!Bs2ClientConfig.LANTERNS.get()) return -1;
+        var map = ClientMaps.at((int)Math.floor(worldX), (int)Math.floor(worldZ));
+        if (map == null || !map.vox() || !LanternLight.supports(map.mapId())) return -1;
+        var loaded = ClientVox.loaded(map.mapId());
+        if (loaded == null || loaded.lanterns == null) return -1;
+        return tint(loaded.lanterns,(float)(worldX-map.ox()),(float)(worldY-map.oy()),(float)(worldZ-map.oz()),face);
+    }
+
+    static int tint(LanternLight field, float x, float y, float z, boolean face) {
+        int i = (int)Math.floor(x), j = (int)Math.floor(y), k = (int)Math.floor(z);
+        float r=0, g=0, b=0;
+        for (int dx=0; dx<=1; dx++) for (int dy=0; dy<=1; dy++) for (int dz=0; dz<=1; dz++) {
+            float weight = (1-Math.abs(x-(i+dx)))*(1-Math.abs(y-(j+dy)))*(1-Math.abs(z-(k+dz)));
+            if (weight==0) continue;
+            int rgb = field.colour(i+dx,j+dy,k+dz,-1);
+            r += (rgb>>16&255)*weight;
+            g += (rgb>>8&255)*weight;
+            b += (rgb&255)*weight;
+        }
+        float fill = face ? .54F : .23F;
+        return 0xFF000000 | channel(r,fill)<<16 | channel(g,fill)<<8 | channel(b,fill);
+    }
+
+    private static int channel(float c, float fill) {
+        return Math.round(c+(255-c)*fill);
+    }
+}

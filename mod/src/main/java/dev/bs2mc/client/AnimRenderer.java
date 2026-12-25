@@ -2,14 +2,7 @@ package dev.bs2mc.client;
 
 import static dev.bs2mc.client.AnimationCells.CELL;
 
-import com.mojang.blaze3d.pipeline.BlendFunction;
-import com.mojang.blaze3d.pipeline.ColorTargetState;
-import com.mojang.blaze3d.pipeline.DepthStencilState;
-import com.mojang.blaze3d.pipeline.RenderPipeline;
-import com.mojang.blaze3d.platform.CompareOp;
-import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
 import dev.bs2mc.data.Bs2Game;
@@ -17,23 +10,17 @@ import dev.bs2mc.data.RObject;
 import dev.bs2mc.data.RTable;
 import dev.bs2mc.entity.AnimEntity;
 import java.util.List;
-import java.util.function.Function;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
-import net.minecraft.client.renderer.rendertype.RenderSetup;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
-import net.minecraft.util.Util;
-import net.neoforged.bus.api.IEventBus;
-import net.neoforged.neoforge.client.event.RegisterRenderPipelinesEvent;
 
 /**
  * Draws one of the game's animations (VX Ace Data/Animations) as the VR mod's screen.js AnimVisual does: each frame
@@ -44,29 +31,14 @@ import net.neoforged.neoforge.client.event.RegisterRenderPipelinesEvent;
 public class AnimRenderer extends EntityRenderer<AnimEntity, AnimRenderer.State> {
     /** VR mod: 1/105 m a pixel; a block is 0.75 m. */
     private static final float PX = 1.0F / 105.0F / 0.75F;
-    // energySwirl adds RGB even for faint texels and writes depth, occluding later cells.
-    private static final RenderPipeline LIGHT = RenderPipeline.builder(RenderPipelines.MATRICES_FOG_SNIPPET)
-            .withLocation(Identifier.fromNamespaceAndPath("bs2mc", "pipeline/animation_light"))
-            .withVertexShader("core/entity").withFragmentShader("core/entity")
-            .withShaderDefine("EMISSIVE").withShaderDefine("NO_OVERLAY").withShaderDefine("NO_CARDINAL_LIGHTING")
-            .withSampler("Sampler0").withVertexFormat(DefaultVertexFormat.ENTITY, VertexFormat.Mode.QUADS)
-            .withColorTargetState(new ColorTargetState(BlendFunction.LIGHTNING))
-            .withDepthStencilState(new DepthStencilState(CompareOp.LESS_THAN_OR_EQUAL, false)).withCull(false).build();
-    private static final Function<Identifier, RenderType> ADDITIVE = Util.memoize(texture ->
-            RenderType.create("bs2mc_animation_light", RenderSetup.builder(LIGHT).withTexture("Sampler0", texture)
-                    .sortOnUpload().createRenderSetup()));
-
-    static void register(IEventBus bus) {
-        bus.addListener((RegisterRenderPipelinesEvent event) -> event.registerPipeline(LIGHT));
-    }
-
     private static List<?> animations;
 
     public static class State extends EntityRenderState {
         RObject anim;
         int frame;
-        float size;
-        boolean attached, self;
+        float size, age;
+        SpellLight.Shape substitute;
+        boolean attached, self, billboard;
         Identifier[] sheets = new Identifier[2];
     }
 
@@ -86,6 +58,7 @@ public class AnimRenderer extends EntityRenderer<AnimEntity, AnimRenderer.State>
     private static boolean drawn(AnimEntity effect) {
         RObject a = animation(effect.animation());
         if (a == null) return false;
+        if (effect.targetId() != -1 && SpellLight.shape(effect.animation()) != null) return true;
         return !AnimationCells.needsParticles(a, effect.frame(0),
                 BattlerTextures.size(BattlerTextures.animation(a.s("animation1_name"), a.i("animation1_hue"))),
                 BattlerTextures.size(BattlerTextures.animation(a.s("animation2_name"), a.i("animation2_hue"))));
@@ -105,14 +78,19 @@ public class AnimRenderer extends EntityRenderer<AnimEntity, AnimRenderer.State>
     }
 
     @Override
+    protected net.minecraft.world.phys.AABB getBoundingBoxForCulling(AnimEntity effect) {
+        // The small tracking entity may be outside the frustum while a cell or its target is in view.
+        return super.getBoundingBoxForCulling(effect).inflate(2 * effect.size());
+    }
+
+    @Override
     public void extractRenderState(AnimEntity e, State s, float partialTicks) {
         super.extractRenderState(e, s, partialTicks);
-        s.anim = animation(e.animation());
-        if (s.anim == null) return;
-        s.frame = e.frame(partialTicks);
         s.size = e.size();
         s.attached = e.targetId() != -1;
         s.self = false;
+        s.billboard = false;
+        s.substitute = null;
         if (s.attached) {
             var target = e.level().getEntity(e.targetId());
             if (target == null || target.isRemoved()) {
@@ -120,35 +98,62 @@ public class AnimRenderer extends EntityRenderer<AnimEntity, AnimRenderer.State>
                 return;
             }
             s.self = AnimEntity.firstPerson.test(target);
+            s.billboard = target instanceof dev.bs2mc.entity.Bs2Enemy;
             // Match the target renderer even if the effect ticked before the target.
             s.x = Mth.lerp((double) partialTicks, target.xOld, target.getX());
             s.y = Mth.lerp((double) partialTicks, target.yOld, target.getY()) + e.offset(target);
             s.z = Mth.lerp((double) partialTicks, target.zOld, target.getZ());
         }
+        if (e.clash()) {
+            s.anim = null;
+            s.age = (e.tickCount + partialTicks) / AnimEntity.CLASH_TICKS;
+            if (s.age < 1F) s.substitute = switch (e.animation()) {
+                case AnimEntity.PARRY -> SpellLight.Shape.PARRY;
+                case AnimEntity.STRIKE -> SpellLight.Shape.CUT;
+                default -> SpellLight.Shape.BLOCK;
+            };
+            return;
+        }
+        s.anim = animation(e.animation());
+        if (s.anim == null) return;
+        float frame = e.frameTime(partialTicks);
+        s.frame = (int) frame;
+        s.age = frame / Math.max(1, s.anim.list("frames").size());
         s.sheets[0] = BattlerTextures.animation(s.anim.s("animation1_name"), s.anim.i("animation1_hue"));
         s.sheets[1] = BattlerTextures.animation(s.anim.s("animation2_name"), s.anim.i("animation2_hue"));
+        s.substitute = s.attached && AnimationCells.needsParticles(s.anim, s.frame,
+                BattlerTextures.size(s.sheets[0]), BattlerTextures.size(s.sheets[1]))
+                ? SpellLight.shape(e.animation()) : null;
     }
 
     @Override
     public void submit(State s, PoseStack poseStack, SubmitNodeCollector collector, CameraRenderState camera) {
-        if (s.anim == null) return;
+        if (s.anim == null && s.substitute == null) return;
+        poseStack.pushPose();
+        if (s.self) poseStack.translate(camera.pos.x - s.x, camera.pos.y - s.y, camera.pos.z - s.z);
+        // At the edge of the screen the camera plane cuts through the inclined painting.
+        // Match its actual facing for this viewer, including when a group spell spans the view.
+        if (s.billboard) poseStack.mulPose(Axis.YP.rotation(EnemyArt.angle(camera, s.x, s.z)));
+        else poseStack.mulPose(camera.orientation);
+        float scale = s.size;
+        if (s.self) poseStack.translate(0F, -0.33F, -1.7F);
+        else if (s.attached) {
+            poseStack.translate(0.0F, 0.0F, s.billboard ? 0.04F : 0.34F);
+            double distance = camera.pos.distanceTo(new net.minecraft.world.phys.Vec3(s.x, s.y, s.z));
+            scale *= Math.clamp(distance * 0.75 / 1.6, 0.45, 1);
+        }
+        poseStack.scale(scale, scale, scale);
+        if (s.substitute != null) SpellLight.submit(poseStack, collector, s.substitute, s.age, s.self);
+        else submitCells(s, poseStack, collector);
+        poseStack.popPose();
+    }
+
+    private static void submitCells(State s, PoseStack poseStack, SubmitNodeCollector collector) {
         List<Object> frames = s.anim.list("frames");
         if (s.frame >= frames.size() || !(frames.get(s.frame) instanceof RObject fr)) return;
         RTable cd = fr.table("cell_data");
         if (cd == null) return;
         int n = Math.min(fr.i("cell_max"), cd.xsize());
-        poseStack.pushPose();
-        if (s.self) poseStack.translate(camera.pos.x - s.x, camera.pos.y - s.y, camera.pos.z - s.z);
-        poseStack.mulPose(camera.orientation);                 // (facing the camera)
-        // Keep the cells just in front of the enemy billboard for each viewer.
-        float scale = s.size;
-        if (s.self) poseStack.translate(0F, -0.33F, -1.7F);
-        else if (s.attached) {
-            poseStack.translate(0.0F, 0.0F, 0.12F);
-            double distance = camera.pos.distanceTo(new net.minecraft.world.phys.Vec3(s.x, s.y, s.z));
-            scale *= Math.clamp(distance * 0.75 / 1.6, 0.45, 1);
-        }
-        poseStack.scale(scale, scale, scale);
         for (int i = 0; i < n; i++) {
             int pattern = cd.get(i, 0, 0);
             if (pattern < 0) continue;
@@ -156,8 +161,9 @@ public class AnimRenderer extends EntityRenderer<AnimEntity, AnimRenderer.State>
             int[] size = BattlerTextures.size(tex);
             if (!AnimationCells.fits(pattern, size) || cd.get(i, 6, 0) <= 0) continue;
             int p = pattern % 100;
-            float u0 = (p % 5) * CELL / (float) size[0], u1 = u0 + CELL / (float) size[0];
-            float v0 = (p / 5) * CELL / (float) size[1], v1 = v0 + CELL / (float) size[1];
+            // The sheets are linear-filtered. Stop at texel centres to avoid flashes from the next cell.
+            float u0 = ((p % 5) * CELL + 0.5F) / size[0], u1 = u0 + (CELL - 1F) / size[0];
+            float v0 = ((p / 5) * CELL + 0.5F) / size[1], v1 = v0 + (CELL - 1F) / size[1];
             if (cd.get(i, 5, 0) == 1) { float t = u0; u0 = u1; u1 = t; }
             float zoom = Math.max(0.01F, cd.get(i, 3, 0) / 100.0F);
             int blend = cd.get(i, 7, 0);
@@ -167,7 +173,7 @@ public class AnimRenderer extends EntityRenderer<AnimEntity, AnimRenderer.State>
             poseStack.mulPose(Axis.ZP.rotationDegrees(cd.get(i, 4, 0)));
             float half = CELL * PX * zoom / 2.0F;
             poseStack.scale(half, half, 1.0F);
-            RenderType type = blend == 1 ? ADDITIVE.apply(tex) : RenderTypes.eyes(tex);
+            RenderType type = blend == 1 ? CombatLight.animation.apply(tex) : RenderTypes.eyes(tex);
             final float a0 = u0, a1 = u1;
             int col = AnimationCells.color(cd.get(i, 6, 0), blend, s.attached, s.self);
             collector.order(i + 1).submitCustomGeometry(poseStack, type, (pose, buffer) -> {
@@ -178,7 +184,6 @@ public class AnimRenderer extends EntityRenderer<AnimEntity, AnimRenderer.State>
             });
             poseStack.popPose();
         }
-        poseStack.popPose();
     }
 
     private static void vertex(VertexConsumer buffer, PoseStack.Pose pose, float x, float y, float u, float v, int color) {

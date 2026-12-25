@@ -2,6 +2,7 @@ package dev.bs2mc.client;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import dev.bs2mc.combat.TelegraphData;
 import dev.bs2mc.entity.Bs2Enemy;
 import org.junit.jupiter.api.Test;
 
@@ -74,5 +75,23 @@ class Bs2EnemyRendererTest {
         assertSame(later, Bs2EnemyRenderer.nextWarning(state));
         state.parts.clear();
         assertNull(Bs2EnemyRenderer.nextWarning(state));
+    }
+
+    @Test void perfectGuardFlashAndPoseStayInSyncAfterMonthsOfWorldTime() {
+        var state = new Bs2EnemyRenderState();
+        state.phase = Bs2Enemy.Phase.WINDUP;
+        long start = 1L << 28;
+        var t = new TelegraphData(1, 0, 0, 0, 0, 3, 0.6, 0, 0xFF5FD0, start, start + 20);
+        Telegraph.read(t, start + 15, 0.75F, state.telegraph);
+        assertEquals(15.75F / 20F, state.telegraph.progress);
+        assertFalse(state.telegraph.flash);
+        assertEquals(t.color(), Bs2EnemyRenderer.rim(state, state.telegraph) & 0xFFFFFF);
+        assertTrue(Bs2EnemyRenderer.scale(state, state.telegraph) > 1);
+        Telegraph.read(t, start + 16, 0, state.telegraph);
+        assertTrue(state.telegraph.flash);
+        assertEquals(0xFFF4E0, Bs2EnemyRenderer.rim(state, state.telegraph) & 0xFFFFFF);
+        state.dying = 0.3F;
+        assertEquals(0, Bs2EnemyRenderer.rim(state, Bs2EnemyRenderer.nextWarning(state)));
+        assertEquals(1F, Bs2EnemyRenderer.scale(state, Bs2EnemyRenderer.nextWarning(state)));
     }
 }

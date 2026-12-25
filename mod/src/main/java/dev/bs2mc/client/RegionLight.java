@@ -9,12 +9,14 @@ final class RegionLight {
     private final int width, length;
     private final int[] shadow;
     private final int tint;
+    private final boolean library;
     private final byte[] glow;
 
     private RegionLight(RoomCeiling room, VoxMap map) {
         width = map.sx;
         length = map.sz;
         shadow = null;
+        library = false;
         tint = room.material().shade;
         glow = new byte[(width+1)*(length+1)];
         for (var lamp : RoomCeiling.lamps(map.width,map.height,(x,z) -> map.top(x,z)==-1)) {
@@ -29,7 +31,26 @@ final class RegionLight {
         }
     }
 
+    // Light falls into the open aisles. Sample the same floor corners from both adjoining tiles.
+    private RegionLight(VoxMap map) {
+        width = map.sx;
+        length = map.sz;
+        shadow = null;
+        library = true;
+        tint = 0xFF706392;
+        glow = new byte[(width+1)*(length+1)];
+        for (int z=0; z<=length; z++) for (int x=0; x<=width; x++) {
+            int floor = z < 30 ? 4 : 0;
+            int open = 0;
+            for (int dz=-3; dz<3; dz++) for (int dx=-3; dx<3; dx++)
+                if (!map.isSolid(x+dx, floor, z+dz)) open++;
+            glow[z*(width+1)+x] = (byte)(open * 4);
+        }
+    }
+
     static RegionLight create(VoxMap map) {
+        if (map.mapId == 101 && map.width == 44 && map.height == 50)
+            return Bs2ClientConfig.ROOMS.get() ? new RegionLight(map) : null;
         RoomCeiling room = RoomCeiling.at(map.mapId);
         if (room != null) return Bs2ClientConfig.ROOMS.get() ? new RegionLight(room,map) : null;
         Region region = Region.at(map.mapId);
@@ -46,12 +67,14 @@ final class RegionLight {
         this.length = length;
         glow = null;
         shadow = new int[(width+1)*(length+1)];
+        library = false;
         tint = switch (region) {
             case SPORES -> 0xFFE2D9FD;
             case TEARS, ROSES -> 0xFFFFDADD;
             case NAMELESS -> 0xFFC0DCD5;
             case KILN, SMOKE -> 0xFFFFD3AF;
             case CHURCHYARD, COLLEGE -> 0xFFCED3EC;
+            case TEA -> 0xFFFFF3FB;
             case RIVER, HARBOUR -> 0xFFB4CCDA;
             case SHORE -> 0xFFDBE8FA;
             case CASTLETOWN, GARDEN, SNOW, RIDGES -> 0xFFDCE6FF;
@@ -90,6 +113,10 @@ final class RegionLight {
         if (x<0 || z<0 || x>width || z>length) return tint;
         if (glow != null) {
             int light = glow[z*(width+1)+x]&255;
+            if (library && y == 0) {
+                if (LibraryVault.onRunner(x, z)) return 0xFFD04D91;
+                light = light*2/3;
+            }
             int r=tint>>16&255, g=tint>>8&255, b=tint&255;
             return 0xFF000000 | (r+(255-r)*light/255)<<16 | (g+(255-g)*light/255)<<8 | (b+(255-b)*light/255);
         }

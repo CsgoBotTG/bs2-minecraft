@@ -6,13 +6,18 @@ import dev.bs2mc.net.MenuPayload;
 import dev.bs2mc.net.StatesPayload;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.toasts.TutorialToast;
+import net.minecraft.client.gui.components.toasts.Toast;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.minecraft.resources.Identifier;
+import net.minecraft.network.chat.Component;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.event.CustomizeGuiOverlayEvent;
 import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.client.event.RenderGuiLayerEvent;
 import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
+import net.neoforged.neoforge.client.event.ToastAddEvent;
 
 /**
  * The game's states on the player (poison 54 s, bleeding...), listed in the top left corner of the screen. A GUI layer
@@ -27,6 +32,19 @@ public final class StatesHud {
     public static void register(IEventBus modEventBus) {
         NeoForge.EVENT_BUS.addListener(StatesHud::chat);
         NeoForge.EVENT_BUS.addListener(StatesHud::replaceVanilla);
+        // Keep Minecraft's movement lesson out of the story. Never change the tutorial setting.
+        NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.Clone event) -> {
+            // The first movement hint can already be visible in the overworld before transfer.
+            if (event.getNewPlayer().level().dimension() != dev.bs2mc.map.MapWorld.WONDERLAND) return;
+            var hint = Minecraft.getInstance().getToastManager().getToast(TutorialToast.class, Toast.NO_TOKEN);
+            if (hint != null) hint.hide();
+        });
+        NeoForge.EVENT_BUS.addListener((ToastAddEvent event) -> {
+            if (!(event.getToast() instanceof TutorialToast)) return;
+            var mc = Minecraft.getInstance();
+            if (mc.level != null && mc.level.dimension() == dev.bs2mc.map.MapWorld.WONDERLAND)
+                event.setCanceled(true);
+        });
         modEventBus.addListener((RegisterGuiLayersEvent event) ->
                 event.registerAboveAll(Identifier.fromNamespaceAndPath(Bs2Mc.MODID, "states"), StatesHud::render));
     }
@@ -46,6 +64,7 @@ public final class StatesHud {
         var mc = Minecraft.getInstance();
         if (!customBar(mc)) return;
         Identifier name = event.getName();
+        if (mc.screen instanceof StoryScreen && name.equals(VanillaGuiLayers.CROSSHAIR)) event.setCanceled(true);
         // The guard item always calls itself a knight's sword, even for an unarmed hero.
         if (name.equals(VanillaGuiLayers.SELECTED_ITEM_NAME) && MenuPayload.weaponIcon >= 0
                 && mc.player.getMainHandItem().getItem() instanceof KnightSwordItem) event.setCanceled(true);
@@ -60,7 +79,7 @@ public final class StatesHud {
     static int lift(int width) { return width < 448 ? 26 : 0; }
 
     /** Keep the actual nine inventory positions. Offhand equipment gets a separate, smaller frame. */
-    private static void hotbar(GuiGraphicsExtractor g, Minecraft mc) {
+    static void hotbar(GuiGraphicsExtractor g, Minecraft mc) {
         var inv = mc.player.getInventory();
         int left = g.guiWidth() / 2 - 90, y = g.guiHeight() - 23;
         g.fill(left - 2, y - 2, left + 182, y + 22, 0xDE0B090E);
@@ -82,7 +101,7 @@ public final class StatesHud {
                     g.fill(x + 1, y + 18, x + 1 + ready, y + 19, 0xFFF1B765);
                 }
             }
-            if (Hotbar.draw(g, i, x, y, selected, true)) {
+            if (Hotbar.draw(g, i, x, y, selected, mc.screen == null)) {
                 if (!empty && MenuScreen.icon(g, weapon, x, y, 8) == 0) {
                     g.pose().pushMatrix();
                     g.pose().translate(x, y);
@@ -130,48 +149,71 @@ public final class StatesHud {
 
     private static void render(GuiGraphicsExtractor g, net.minecraft.client.DeltaTracker delta) {
         if (ScreenFx.viewingTelescope()) return;
-        var list = StatesPayload.shown;
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || mc.options.hideGui || mc.screen instanceof StoryScreen || mc.screen instanceof HeroScreen || mc.screen instanceof HudLayout) return;
-        var font = mc.font;
+        if (mc.player == null || mc.options.hideGui || mc.screen instanceof StoryScreen || mc.screen instanceof ScaledMenu || mc.screen instanceof HudLayout) return;
         HudLayout.push(g, HudLayout.Group.STATUS);
-        int y = 6;
-        // the stamina bar (VR: green, red while winded), hidden when full out of a fight
-        var st = dev.bs2mc.net.StaminaPayload.shown;
-        if (st.show() && !mc.player.isCreative() && !mc.player.isSpectator()) {
-            int w = 100, fillW = Math.round(w * Math.clamp(st.stamina(), 0F, 1F));
-            g.fill(4, 4, 6 + w, 11, 0x90000000);
-            g.fill(5, 5, 5 + fillW, 10, st.winded() ? 0xFFC04030 : 0xFF50C050);
-            y = 16;
-        }
-
-        for (StatesPayload.Entry e : list) {
-            var line = e.seconds() >= 0
-                    ? net.minecraft.network.chat.Component.translatable("hud.bs2mc.state_seconds", e.name(), e.seconds())
-                    : net.minecraft.network.chat.Component.literal(e.name());
-            int w = font.width(line);
-            g.fill(4, y - 2, 10 + w, y + font.lineHeight, 0x90000000);
-            g.text(font, line, 7, y, 0xFF000000 | e.color(), true);
-            y += font.lineHeight + 4;
-        }
+        status(g, mc, false);
         g.pose().popMatrix();
         if (mc.screen == null && customBar(mc)) {
             HudLayout.push(g, HudLayout.Group.BAR);
             hotbar(g, mc);
             g.pose().popMatrix();
         }
-        HudLayout.push(g, HudLayout.Group.HEALTH);
-        hero(g, mc);
-        g.pose().popMatrix();
+        if (showHero(mc)) {
+            HudLayout.push(g, HudLayout.Group.HEALTH);
+            hero(g, mc);
+            g.pose().popMatrix();
+        }
+    }
+
+    private static Component statusText(StatesPayload.Entry e) {
+        return e.seconds() >= 0 ? Component.translatable("hud.bs2mc.state_seconds", e.name(), e.seconds())
+                : Component.literal(e.name());
+    }
+
+    /** At the lower or right edge, make room for the whole stack, including newly applied states. */
+    static HudLayout.Box statusBox() {
+        var list = StatesPayload.shown;
+        if (list.isEmpty()) return new HudLayout.Box(4, 4, 102, 24);
+        var font = Minecraft.getInstance().font;
+        int width = 102;
+        for (var entry : list) width = Math.max(width, font.width(statusText(entry)) + 6);
+        return new HudLayout.Box(4, 4, width, 11 + list.size()*(font.lineHeight+4));
+    }
+
+    static void status(GuiGraphicsExtractor g, Minecraft mc, boolean preview) {
+        var list = StatesPayload.shown;
+        var font = mc.font;
+        int y = 6;
+        // the stamina bar (VR: green, red while winded), hidden when full out of a fight
+        var st = dev.bs2mc.net.StaminaPayload.shown;
+        if (preview || st.show() && !mc.player.isCreative() && !mc.player.isSpectator()) {
+            int w = 100, fillW = Math.round(w * Math.clamp(st.stamina(), 0F, 1F));
+            g.fill(4, 4, 6 + w, 11, 0x90000000);
+            g.fill(5, 5, 5 + fillW, 10, st.winded() ? 0xFFC04030 : 0xFF50C050);
+            y = 16;
+        }
+
+        if (preview && list.isEmpty()) {
+            g.text(font, net.minecraft.network.chat.Component.translatable("hud.bs2mc.layout.2"), 6, y, MenuSkin.PAPER, true);
+            return;
+        }
+        for (StatesPayload.Entry e : list) {
+            var line = statusText(e);
+            int w = font.width(line);
+            g.fill(4, y - 2, 10 + w, y + font.lineHeight, 0x90000000);
+            g.text(font, line, 7, y, 0xFF000000 | e.color(), true);
+            y += font.lineHeight + 4;
+        }
     }
 
     /**
      * The hero (CLAUDE.md 9.7) in the bottom left corner, in Wonderland: level, HP as the game counts it (from the
      * player's health as a share of MHP), souls, EXP to the next level.
      */
-    private static void hero(GuiGraphicsExtractor g, Minecraft mc) {
+    static void hero(GuiGraphicsExtractor g, Minecraft mc) {
         var h = dev.bs2mc.net.HeroPayload.shown;
-        if (h == null || !showHero(mc)) return;
+        if (h == null || mc.player == null) return;
         var font = mc.font;
         int hp = Math.round(mc.player.getHealth() / Math.max(1, mc.player.getMaxHealth()) * h.mhp());
         int w = 120, x = 6, y = g.guiHeight() - PANEL_TOP_FROM_BOTTOM - lift(g.guiWidth());

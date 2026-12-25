@@ -35,6 +35,7 @@ public final class ClientVox {
     final ParkGround ground;
     final WardLight ward;
     final RegionLight regionLight;
+    final LanternLight lanterns;
     final Region[] sprites;
     final Map<Long, Optional<BlockStateModelPart>> parts = new ConcurrentHashMap<>();
 
@@ -48,6 +49,7 @@ public final class ClientVox {
         ground = ParkGround.create(map);
         ward = WardLight.create(map);
         regionLight = RegionLight.create(map);
+        lanterns = LanternLight.create(map);
         map.looks();
         var slots = layout;
         sprites = new Region[map.sprites.length];
@@ -57,6 +59,14 @@ public final class ClientVox {
             TextureAtlasSprite s = atlas.getSprite(Identifier.fromNamespaceAndPath(Bs2Mc.MODID, "block/vox/" + name));
             sprites[k] = s == atlas.missingSprite() ? null : new Region(s, slot);
         }
+    }
+
+    /** Optional frame effects must never wait for disk IO or compete with the chunk builder. */
+    static ClientVox loaded(int id) {
+        Store current = store;
+        if (current == null) return null;
+        var ready = current.maps.getIfPresent(id);
+        return ready == null ? null : ready.orElse(null);
     }
 
     static ClientVox get(int id, TextureAtlas atlas) {

@@ -1,9 +1,11 @@
 package dev.bs2mc.story;
 
+import dev.bs2mc.map.MapLayout;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
@@ -35,6 +37,22 @@ class PortraitTest implements Interpreter.Host {
         var in = new Interpreter(this, map, event, page.list());
         in.tick();
         assertFalse(in.running(), in::where);
+    }
+
+    @Test void aimingAtTheWallPortraitReachesItsCentreAndUpperRimButNotTheDoorOrNumberPanel() {
+        var map = new MapLayout(160, 0, -512, 64, 1024, 60, 30, new int[0], new int[0], new int[0], true);
+        var centre = new Vec3(map.ox() + 29, map.oy() + 2.95, map.oz() + 42);
+        var eye = centre.add(0, -1.33, 2.918); // (14,22), looking 23 degrees up
+        var aim = Vec3.directionFromRotation(-23, 180);
+        assertTrue(StoryRunner.portraitHit(eye, aim, map) > 0);
+        var upper = centre.add(0, 0.81, 0);
+        assertTrue(StoryRunner.portraitHit(eye, upper.subtract(eye).normalize(), map) > 3.6);
+        for (var point : List.of(centre.add(0, -1.33, 0), centre.add(-2, -2, 0), centre.add(0.7, 0.7, 0)))
+            assertEquals(-1, StoryRunner.portraitHit(eye, point.subtract(eye).normalize(), map));
+        var far = eye.add(0, 0, 1);
+        assertEquals(-1, StoryRunner.portraitHit(far, centre.subtract(far).normalize(), map));
+        assertEquals(-1, StoryRunner.portraitHit(eye, aim.scale(-1), map));
+        assertEquals(-1, StoryRunner.portraitHit(eye.add(0, 0, -4), aim.scale(-1), map));
     }
 
     @Test void onlyActionOpensAndTheOriginalCancelBranchesEraseTheThreeSlots() {

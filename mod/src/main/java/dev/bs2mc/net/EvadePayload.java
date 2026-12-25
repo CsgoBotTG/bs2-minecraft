@@ -27,6 +27,9 @@ public record EvadePayload() implements CustomPacketPayload {
 
     /** Registers the mod's network messages (version "4": client and server must have the same). */
     public static void register(RegisterPayloadHandlersEvent event) {
+        event.registrar("4").optional().playToClient(HeroProfilePayload.TYPE, HeroProfilePayload.CODEC, HeroProfilePayload::handle);
+        event.registrar("4").optional().playToServer(SkillOrderPayload.TYPE, SkillOrderPayload.CODEC, SkillOrderPayload::handle);
+        event.registrar("4").optional().playToServer(WorldReadyPayload.TYPE, WorldReadyPayload.CODEC, WorldReadyPayload::handle);
         event.registrar("4")
                 .playToServer(FlyoverReadyPayload.TYPE, FlyoverReadyPayload.CODEC, FlyoverReadyPayload::handle)
                 .playToServer(TYPE, CODEC, EvadePayload::handle)

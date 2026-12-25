@@ -1,6 +1,9 @@
 package dev.bs2mc.client;
 
+import static dev.bs2mc.client.MenuSkin.*;
+
 import dev.bs2mc.net.HeroPayload;
+import dev.bs2mc.net.HeroProfilePayload;
 import dev.bs2mc.net.MenuPickPayload;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -9,7 +12,6 @@ import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
 import net.neoforged.neoforge.client.event.ScreenEvent;
 import net.neoforged.neoforge.client.network.ClientPacketDistributor;
@@ -17,11 +19,11 @@ import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 /** Local pause landing. Inventory mutations always go through a fresh server view. */
 public final class HeroScreen extends ScaledMenu {
     private static final String[] LABELS = {"equipment", "inventory", "magic", "skills", "system", "quit"};
-    private static final int TEXT = 0xFFE9E6DC, BLUE = 0xFFABC8DD, GOLD = 0xFFE3C38E;
     static final int INVENTORY = 1, MAGIC = 2, SKILLS = 3;
     private int selected, previousX = -1, previousY = -1;
     private long requested;
     int section;
+    final java.util.Map<String, MenuGrid.Bookmark> positions = new java.util.HashMap<>();
     private boolean denied;
 
     HeroScreen() { super(Component.translatable("screen.bs2mc.hero")); }
@@ -72,6 +74,7 @@ public final class HeroScreen extends ScaledMenu {
 
     private void activate(int index) {
         if (index < 0) return;
+        selected = index;
         if (index == 4) {
             requested = 0;
             minecraft.setScreen(new PauseScreen(true) {
@@ -93,15 +96,15 @@ public final class HeroScreen extends ScaledMenu {
     }
 
     private static Component label(int index) { return Component.translatable("screen.bs2mc." + LABELS[index]); }
-    private int panelW() { return Math.min(menuWidth() - 18, 376); }
-    private int panelH() { return Math.min(menuHeight() - 16, 202); }
+    private int panelW() { return Math.min(menuWidth() - 18, 422); }
+    private int panelH() { return Math.min(menuHeight() - 16, 226); }
     private int rowY(int i) {
         return (menuHeight() - panelH()) / 2 + 29 + i * rowH() + (i >= 4 ? 10 : 0);
     }
     private int rowH() { return (panelH() - 48) / LABELS.length; }
     private int hit(double mx, double my) {
         int left = (menuWidth() - panelW()) / 2;
-        if (mx < left + 6 || mx >= left + panelW() * 2 / 5 - 4) return -1;
+        if (mx < left + 8 || mx >= left + panelW() * 9 / 25 - 5) return -1;
         for (int i = 0; i < LABELS.length; i++) if (my >= rowY(i) && my < rowY(i) + rowH()) return i;
         return -1;
     }
@@ -121,6 +124,9 @@ public final class HeroScreen extends ScaledMenu {
         event = local(event);
         if (event.button() == 0) activate(hit(event.x(), event.y()));
         else if (event.button() == 1) onClose();
+        else if (TalkKey.KEY.matchesMouse(event)) activate(selected);
+        else if (MenuScreen.KEY.matchesMouse(event)) activate(INVENTORY);
+        else if (MenuScreen.SKILLS.matchesMouse(event)) activate(SKILLS);
         else return false;
         return true;
     }
@@ -131,51 +137,87 @@ public final class HeroScreen extends ScaledMenu {
 
     @Override void drawMenu(GuiGraphicsExtractor g, int mx, int my, float tick) {
         int w = panelW(), h = panelH(), x = (menuWidth() - w) / 2, y = (menuHeight() - h) / 2;
-        int split = x + w * 2 / 5;
+        int split = x + w * 9 / 25;
         if (mx != previousX || my != previousY) {
             previousX = mx;
             previousY = my;
             int hovered = hit(mx, my);
             if (hovered >= 0) selected = hovered;
         }
-        g.fill(x, y, x + w, y + h, 0xE212151A);
-        g.fill(x, y, x + w, y + 1, GOLD);
-        g.fill(x, y + h - 1, x + w, y + h, 0xFF766B55);
-        g.fill(split, y + 10, split + 1, y + h - 10, 0x706B828C);
-        g.text(font, title, x + 12, y + 10, GOLD, true);
+        panel(g, x, y, w, h);
+        g.fill(split, y + 10, split + 1, y + h - 10, RULE);
+        g.text(font, title, x + 14, y + 12, GOLD, true);
+        g.fill(x + 13, rowY(4) - 6, split - 10, rowY(4) - 5, RULE);
         for (int i = 0; i < LABELS.length; i++) {
-            int ry = rowY(i);
-            if (i == selected) {
-                g.fill(x + 6, ry, split - 5, ry + rowH() - 1, 0xCC364752);
-                g.fill(x + 6, ry, x + 8, ry + rowH() - 1, GOLD);
+            int ry = rowY(i), ty = ry + (rowH() - font.lineHeight) / 2;
+            if (i == selected) row(g, x + 8, ry, split - x - 13, rowH() - 1, true);
+            String name = fit(font, label(i).getString(), split - x - 22);
+            g.text(font, name, x + 15, ty, i == selected ? GOLD : i < 4 ? PAPER : BLUE, true);
+            var key = i == INVENTORY ? MenuScreen.KEY : i == SKILLS ? MenuScreen.SKILLS : null;
+            if (key != null && !key.isUnbound()) {
+                String hint = Hotbar.keyLabel(key);
+                int keyX = split - 12 - font.width(hint);
+                if (keyX > x + 20 + font.width(name)) g.text(font, hint, keyX, ty, BLUE, false);
             }
-            g.text(font, font.plainSubstrByWidth(label(i).getString(), split - x - 19), x + 12,
-                    ry + (rowH() - font.lineHeight) / 2, i == selected ? GOLD : i < 4 ? TEXT : BLUE, false);
         }
-        int cx = (split + x + w) / 2;
-        int size = Math.min(60, h - 126);
-        if (size >= 24) {
-            var tex = BattlerTextures.character("$主人公");
-            int[] dim = BattlerTextures.size(tex);
-            int fw = dim[0] / 3, fh = dim[1] / 4;
-            if (fw > 0 && fh > 0) g.blit(RenderPipelines.GUI_TEXTURED, tex, cx - size / 2, y + 9,
-                    fw, 0, size, size, fw, fh, dim[0], dim[1]);
-        }
+        status(g, split + 12, y, x + w - 12, h);
+    }
+
+    private void status(GuiGraphicsExtractor g, int x, int y, int end, int h) {
         var stats = HeroPayload.shown;
+        var profile = HeroProfilePayload.shown;
+        int range = end - x, size = Math.min(range / 3, h / 3);
+        int faceY = y + 30;
+        portrait(g, x, faceY, size);
         if (stats == null || minecraft.player == null) return;
-        int sy = y + h - 113;
-        g.centeredText(font, Component.translatable("hud.bs2mc.hero_level", stats.level()), cx, sy, GOLD);
+        var level = Component.translatable("hud.bs2mc.hero_level", stats.level());
+        String name = profile == null ? "" : profile.name();
+        if (profile != null && !profile.role().isBlank())
+            name = name.isBlank() ? profile.role() : name + "  ·  " + profile.role();
+        g.text(font, fit(font, name, range - font.width(level) - 8), x, y + 12, PAPER, true);
+        g.text(font, level, end - font.width(level), y + 12, GOLD, true);
+
         int hp = Math.round(minecraft.player.getHealth() / Math.max(1F, minecraft.player.getMaxHealth()) * stats.mhp());
-        String[] names = {"HP", "MP", "ATK", "DEF", "EXP"};
-        String[] values = {hp + " / " + stats.mhp(), stats.mp() + " / " + stats.mmp(), "" + stats.atk(),
-                "" + stats.def(), stats.exp() + (stats.next() > 0 ? " / " + stats.next() : "")};
-        for (int i = 0; i < names.length; i++) {
-            int ty = sy + 16 + 13 * i;
-            g.text(font, names[i], split + 14, ty, BLUE, false);
-            g.text(font, values[i], x + w - 14 - font.width(values[i]), ty, TEXT, false);
+        int bars = x + size + 8;
+        int step = Math.max(18, (size - 12) / 2);
+        gauge(g, bars, faceY, end, "HP", hp, stats.mhp(), 0xFFCF625C);
+        gauge(g, bars, faceY + step, end, "MP", stats.mp(), stats.mmp(), 0xFF67A8DD);
+        gauge(g, bars, faceY + step * 2, end, "EXP", stats.exp(), stats.next(), 0xFFCBAB6E);
+
+        int line = faceY + size + 8;
+        g.fill(x, line, end, line + 1, RULE);
+        String[] names = {"ATK", "DEF", "MAT", "MDF", "AGI", "LUK"};
+        int[] values = profile == null ? new int[]{stats.atk(), stats.def()} :
+                new int[]{stats.atk(), stats.def(), profile.mat(), profile.mdf(), profile.agi(), profile.luk()};
+        int stride = (y + h - 42 - line) / 3;
+        for (int i = 0; i < values.length; i++) {
+            int left = (i % 2 == 0) ? x : x + range / 2 + 11;
+            int right = (i % 2 == 0) ? x + range / 2 - 11 : end;
+            int ty = line + 8 + stride * (i / 2);
+            String number = Integer.toString(values[i]);
+            g.text(font, names[i], left, ty, BLUE, false);
+            g.text(font, number, right - font.width(number), ty, PAPER, true);
         }
-        g.centeredText(font, Component.translatable("hud.bs2mc.hero_souls", stats.souls()), cx, sy + 84, GOLD);
-        if (denied || requested != 0) g.centeredText(font, denied ? Component.translatable("screen.bs2mc.busy")
-                : Component.literal("…"), cx, sy + 98, BLUE);
+        int base = y + h - 39;
+        g.fill(x, base - 5, end, base - 4, RULE);
+        String oath = profile == null || profile.oath().isBlank() ? "—" : profile.oath();
+        String pledge = Component.translatable("screen.bs2mc.covenant").getString() + "  " + oath;
+        if (requested != 0 || denied) pledge = denied ? Component.translatable("screen.bs2mc.busy").getString() : "…";
+        g.text(font, fit(font, pledge, range), x, base + 2, BLUE, false);
+        if (profile != null) g.text(font, "SEN  " + profile.sen(), x, base + 19, PAPER, true);
+        var souls = Component.translatable("hud.bs2mc.hero_souls", stats.souls());
+        g.text(font, souls, end - font.width(souls), base + 19, GOLD, true);
+    }
+
+    private void gauge(GuiGraphicsExtractor g, int x, int y, int end, String label, int now, int max, int color) {
+        String value = max >= 0 ? now + " / " + max : Integer.toString(now);
+        if (font.width(label) + font.width(value) + 4 > end - x) value = value.replace(" ", "");
+        if (font.width(label) + font.width(value) + 4 > end - x) value = Integer.toString(now);
+        g.text(font, label, x, y, BLUE, false);
+        g.text(font, value, end - font.width(value), y, PAPER, true);
+        g.fill(x, y + 11, end, y + 14, 0xFF0D1319);
+        int width = max > 0 ? Math.clamp(Math.round((end - x) * ((float) now / max)), 0, end - x)
+                : max == 0 ? 0 : end - x;
+        if (width > 0) g.fillGradient(x, y + 11, x + width, y + 14, color, 0xFF000000 | ((color & 0xFEFEFE) >> 1));
     }
 }

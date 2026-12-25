@@ -20,8 +20,13 @@ public final class FlaskKey {
         NeoForge.EVENT_BUS.addListener(Hotbar::interact);
         OffhandSwap.register();
         NeoForge.EVENT_BUS.addListener(HeldItemView::render);
-        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent.LoggingOut e) ->
-                dev.bs2mc.net.MenuPayload.clearHotbar());
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent.LoggingOut e) -> {
+            dev.bs2mc.net.MenuPayload.clearHotbar();
+            dev.bs2mc.net.HeroPayload.shown = null;
+            dev.bs2mc.net.HeroProfilePayload.shown = null;
+            dev.bs2mc.net.StatesPayload.shown = java.util.List.of();
+            dev.bs2mc.net.StaminaPayload.shown = new dev.bs2mc.net.StaminaPayload(1, false, false);
+        });
         NeoForge.EVENT_BUS.addListener((ClientTickEvent.Post e) -> {
             Minecraft mc = Minecraft.getInstance();
             Hotbar.release(mc);

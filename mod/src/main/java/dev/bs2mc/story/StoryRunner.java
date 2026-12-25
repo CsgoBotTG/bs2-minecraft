@@ -620,6 +620,18 @@ public final class StoryRunner {
         return Math.abs(x) <= 22 * pixel && y >= 6 * pixel && y <= 35 * pixel ? t : -1;
     }
 
+    // 160/e9 has no sprite. The oval is painted on the wall above the secret
+    // door, higher than the default target for an empty action cell.
+    static double portraitHit(Vec3 eye, Vec3 look, MapLayout map) {
+        double depth = eye.z - (map.oz() + 42);
+        if (depth <= 0 || look.z >= 0) return -1;
+        double t = depth / -look.z;
+        if (t * look.horizontalDistance() > EXAMINE_REACH) return -1;
+        double x = eye.x + t * look.x - (map.ox() + 29);
+        double y = eye.y + t * look.y - (map.oy() + 2.95);
+        return Math.hypot(x / 0.75, y / 0.93) <= 1 ? t : -1;
+    }
+
     private record Found(int map, StoryData.Event event, StoryData.Page page) {}
 
     /** Integrated server only. Reuse the captured ray without invoking the event or changing the hint. */
@@ -679,6 +691,8 @@ public final class StoryRunner {
                         || !locked && player.getDirection() != net.minecraft.core.Direction.NORTH) continue;
                 var frame = ent.doorFrame();
                 if (frame != null) artHit = frame.hit(eye, look, ent.position(), ent.scale(), ent.dir(), EXAMINE_REACH);
+            } else if (m.vox() && m.mapId() == 160 && e.id() == 9 && ex == 14 && ey == 20) {
+                artHit = portraitHit(eye, look, m);
             } else if (FloorDrawing.lying(ent)) artHit = FloorDrawing.hit(ent, eye, look, EXAMINE_REACH);
             else if (PickupGlow.matches(ent)) artHit = PickupGlow.hit(ent, eye, look, EXAMINE_REACH);
             if (!Double.isNaN(artHit)) {
@@ -948,7 +962,8 @@ public final class StoryRunner {
 
     /** Install the waiting event before touch/autorun can replay its introduction. Spawn on the next tick. */
     public static void recoverBattle(ServerPlayer player) {
-        if (current == null && !player.isSpectator() && !PartyDeath.wipePending()) installBattle(player, false);
+        if (current == null && !player.isSpectator() && !PartyDeath.wipePending()
+                && !dev.bs2mc.combat.PlayerCombat.loading(player)) installBattle(player, false);
     }
 
     /** No live encounter survives a server restart during the wipe countdown. */
@@ -1455,7 +1470,9 @@ public final class StoryRunner {
             PacketDistributor.sendToPlayer(p, new dev.bs2mc.net.ScreenPayload(k, List.of(s.flag(k) != null ? 1 : 0), "", false));
         if (!readsStory(p)) return;
         var prologue = s.prologue();
-        if (prologue != null && prologue.inAbyssBlackout()) {
+        boolean death = PartyDeath.Rest.get(p.level().getServer()).awaitingFadeIn(s.afterBattle());
+        if (death || prologue != null && prologue.inAbyssBlackout()) {
+            if (death && !PartyDeath.wipePending()) dark = true; // undark if the saved event is incompatible
             PacketDistributor.sendToPlayer(p, new dev.bs2mc.net.ScreenPayload("fade", List.of(0, 0), "", false));
         } else if (abyssFallStarted >= 0) {
             int elapsed = Math.min(ABYSS_FALL_TICKS, p.level().getServer().getTickCount() - abyssFallStarted);
@@ -1470,6 +1487,14 @@ public final class StoryRunner {
         else server.setWeatherParameters(0, forever, true, type == 2);
     }
 
+    // Command 311 can leave the actor at one RPG HP for a scripted death
+    // check (CE56). One Minecraft health point would read back as 32/638.
+    static float scriptHealth(float current, float maxHealth, int maxHp, int delta, boolean canKill) {
+        float capacity = Math.max(1, maxHp);
+        float health = Math.min(maxHealth, current + delta / capacity * maxHealth);
+        return canKill ? health : Math.max(maxHealth / capacity, health);
+    }
+
     static void heroChange(ServerPlayer p, String what, int p0, int p1) {
         switch (what) {
             case "party" -> { if (p1 == 0 && p0 > 1) dev.bs2mc.rpg.Hero.becomeActor(p, p0); }   // (removing: nothing)
@@ -1480,11 +1505,9 @@ public final class StoryRunner {
             case "mp" -> dev.bs2mc.rpg.Hero.addMp(p, p0);
             case "learn", "forget" -> dev.bs2mc.rpg.Hero.learn(p, p0, what.equals("learn"));
             case "hp" -> {                                   // the hero's HP: a share of the player's health
-                float d = p0 / (float) Math.max(1, dev.bs2mc.rpg.Hero.params(p)[0]) * p.getMaxHealth();
-                float hp = p.getHealth() + d;
-                if (p1 == 0) hp = Math.max(1, hp);
+                float hp = scriptHealth(p.getHealth(), p.getMaxHealth(), dev.bs2mc.rpg.Hero.params(p)[0], p0, p1 != 0);
                 if (hp <= 0) p.hurtServer((ServerLevel) p.level(), p.damageSources().generic(), Float.MAX_VALUE);
-                else p.setHealth(Math.min(p.getMaxHealth(), hp));
+                else p.setHealth(hp);
             }
             case "state" -> {
                 var st = dev.bs2mc.data.Bs2Game.state(p1);
