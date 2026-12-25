@@ -107,6 +107,16 @@ class MapBuilderTest {
     }
 
     @Test
+    void gateAndTowerRebuildTheHostsForTheNewFreeQuads() {
+        for (int id : new int[]{9,24,156,157,158,159,160}) {
+            int old = id == 24 || id == 158 ? 3 : 4;
+            assertFalse(MapBuilder.current(new MapLayout(id,old,0,64,0,1,1,new int[3],new int[1],new int[0],true)));
+            assertTrue(MapBuilder.current(new MapLayout(id,old+1,0,64,0,1,1,new int[3],new int[1],new int[0],true)));
+        }
+        assertTrue(MapBuilder.current(new MapLayout(155,4,0,64,0,1,1,new int[3],new int[1],new int[0],true)));
+    }
+
+    @Test
     void dungeonRebuildClearsOldWallsOnlyAtTheGates() {
         assertFalse(MapBuilder.current(new MapLayout(152, 3, 0, 64, 0, 1, 1, new int[3], new int[1], new int[0], true)));
         assertTrue(MapBuilder.current(new MapLayout(152, 4, 0, 64, 0, 1, 1, new int[3], new int[1], new int[0], true)));

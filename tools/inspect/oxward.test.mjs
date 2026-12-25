@@ -16,7 +16,7 @@ function build(id,w,h,tiles,samples,extra=[],open=true) {
   for (const q of added) {
     assert.ok(q.detail && !q.solid && q.decal);
     assert.ok(q.p.flat().every(Number.isFinite));
-    assert.ok(q.uv.every(Number.isFinite));
+    assert.ok(q.uv.flat().every(Number.isFinite));
   }
   return added;
 }
@@ -32,6 +32,17 @@ test('9 only raises a complete inner grille and clears the way out of e11', () =
   const added=gate(bars);
   assert.ok(bars.every(b=>b.p[0][1]===3.4));
   assert.ok(added.some(q=>q.lit));
+  const points = added.flatMap(q=>q.p);
+  for (const side of [-1,1]) {
+    assert.ok(points.some(([x,y,z])=>y>19 && z>164 && side*(x-39)>4));
+    assert.ok(added.some(q=>q.lit && q.p.every(([x,y,z])=>side*(x-39)>6 && z>168 && y>6)));
+  }
+  // The ten panels remain behind the grille, with a clear approach from e11.
+  const doors = added.filter(q=>q.p.every(([, ,z])=>Math.abs(z-164.036)<.0001));
+  assert.equal(doors.length,10);
+  assert.ok(points.some(([x,y,z])=>Math.abs(x-39)<.18 && Math.abs(y-1.79)<.18 && z>164.1));
+  assert.ok(!points.some(([x,y,z])=>Math.abs(x-39)<1 && y<2 && z>164.2));
+  assert.ok(added.length<1900);
   for (const q of added) for (const [x,y,z] of q.p)
     assert.ok(Math.abs(x-39)>=5 || y>3 || Math.abs(z-151)>1.1);
 });

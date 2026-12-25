@@ -1,5 +1,5 @@
 // Lower to upper: left edge, first row and last row of each flight.
-const flights = [[33,58,60], [50,49,54], [44,41,45], [29,33,37], [23,23,29], [41,11,19]];
+export const flights = [[33,58,60], [50,49,54], [44,41,45], [29,33,37], [23,23,29], [41,11,19]];
 
 // The gold and dark flights are VX A5 floor art, not flagged ladders.
 // Use the VR terrace solver's one tile per row, including its level landings.
@@ -22,14 +22,21 @@ export function clockStairs(mapId, grid) {
 
 // Wheels out over the void have no floor of their own. Keep their original horizontal
 // positions, sampling the centre lane of the adjacent stairs or the nearest landing.
+// The hangers meet the upper teeth, slightly inside the edge of each animated frame.
+const rimHeight = new Map([['!$水車9',7.68],['!$水車14',4.77],['!歯車1',3.74],['!歯車2',1.81]]);
+
 export function clockGears(grid, living, view) {
   if (!clockStairs(157, grid)) return;
+  const rims = new Map();
   for (const place of living) {
     const ev = grid.map.events.get(place.id);
-    if (!ev || place.y !== 0 || !/^!(?:\$水車(?:9|14)|歯車[12])$/.test(ev.pages[0]?.graphic?.character_name)) continue;
+    const height = rimHeight.get(ev?.pages[0]?.graphic?.character_name);
+    if (!height || place.y !== 0) continue;
     const [x, first, last] = flights.find(([, y]) => y <= ev.y) ?? flights.at(-1);
     place.y = 2 * view.floorAt(x + 1, Math.max(first - 1, Math.min(last + 1, ev.y)));
+    rims.set(place.id, [place.x, place.z, place.y + height]);
   }
+  return rims;
 }
 
 // VR mapgen/solids.js leaves clear cells invisible. The original still supports the player

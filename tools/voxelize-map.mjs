@@ -29,6 +29,12 @@ import { plush } from './lib/plush.mjs';
 import { lunarSurface } from './lib/lunar.mjs';
 import { clockNest } from './lib/clock-nest.mjs';
 import { oxward } from './lib/oxward.mjs';
+import { teaParty } from './lib/tea-party.mjs';
+import { clockHall } from './lib/clock-hall.mjs';
+import { clockwork } from './lib/clockwork.mjs';
+import { towerGallery } from './lib/tower-gallery.mjs';
+import { clockExterior } from './lib/clock-exterior.mjs';
+import { portraitHall } from './lib/portrait-hall.mjs';
 import { dorothyFence, dorothyCores } from './lib/dorothy.mjs';
 import { nursery, nurseryCores } from './lib/nursery.mjs';
 import { wallWalk, isolationWard, wardFittings } from './lib/ward-corridors.mjs';
@@ -192,6 +198,11 @@ export async function voxelizeMap(mapId, arrivals) {
   }
   if (mapId === 43) clockNest(grid, quads, picture, prepare);
   oxward(mapId, grid, quads, picture, prepare);
+  if (mapId === 156) quads = teaParty(grid, quads, picture, prepare);
+  if (mapId === 24) quads = clockHall(grid, quads, picture, prepare);
+  if (mapId === 158) towerGallery(grid, quads, picture, prepare);
+  if (mapId === 159) clockExterior(grid, quads, picture, prepare);
+  if (mapId === 160) portraitHall(grid, quads, picture, prepare);
   if (mapId === 310) quads = clinic(grid, quads, picture, prepare);
   // The crossed arch reaches a quarter block below the road. Retain the original foundation.
   const foundation = mapId === 4 ? Math.min(...quads.map(q => Math.min(...q.p.map(v => v[1])))) : Infinity;
@@ -232,8 +243,8 @@ export async function voxelizeMap(mapId, arrivals) {
   const nScene = quads.length;
   const living = [];
   const evAtlas = await eventPictures(map, view, quads, living);
-  if (mapId === 157) clockGears(grid, living, view);
   for (let k = nScene; k < quads.length; k++) prepare(quads[k]).decal = true;
+  if (mapId === 157) clockwork(grid, quads, picture, prepare, clockGears(grid, living, view));
   if (mapId === 56) quads = sewer(grid, quads, prepare);
   if (mapId === 131) underBridge(grid, quads, prepare);
   const nEv = quads.length;

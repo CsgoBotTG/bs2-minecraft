@@ -31,10 +31,13 @@ test('157 anchors wheels over the void to the flight without moving saws or grou
     [50,event(2,'!$水車9')], [18,event(50,'!歯車1')], [9,event(61,'!歯車1')],
     [5,event(55,'!歯刃')], [47,event(16,'!$水車14')],
   ]);
-  const living = [50,18,9,5,47].map(id => ({id, y:id === 47 ? 12 : 0}));
+  const living = [[50,87,5],[18,95,101],[9,83,123],[5,117,111],[47,95,33]]
+    .map(([id,x,z]) => ({id,x,z,y:id === 47 ? 12 : 0}));
   const floors = new Map([['42,10',35], ['51,50',7.5], ['34,61',0]]);
-  clockGears(stairs, living, {floorAt:(x,y) => floors.get([x,y].join())});
+  const rims = clockGears(stairs, living, {floorAt:(x,y) => floors.get([x,y].join())});
   assert.deepEqual(living.map(p => p.y), [70,15,0,0,12]);
+  assert.deepEqual([...rims.keys()], [50,18,9]);
+  assert.deepEqual(rims.get(50), [87,5,77.68]);
 });
 
 test('160 has a single stair to e6 and no raised floor under the two signs', () => {

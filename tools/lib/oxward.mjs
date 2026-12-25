@@ -1,38 +1,4 @@
-import { beamBuilder } from './city.mjs';
-
-// Fixed scenery only. Sample the actual map's static atlas, never a slot number:
-// changing the set of requested tiles can move every slot.
-function workshop(quads, picture, prepare) {
-  const beam = beamBuilder(quads, picture, prepare);
-  function paint(x,y,z, l=0,t=0,r=32,b=32) {
-    const source = quads.find(q => q.solid && q.atlas === 0 &&
-      q.c[0] === x && q.c[1] === y && q.c[2] === z);
-    if (!source) return null;
-    const u = Math.round(Math.min(...source.uv.map(p => p[0])));
-    const v = Math.round(Math.min(...source.uv.map(p => p[1])));
-    return [u+l,v+t,u+r,v+b];
-  }
-  function face(base, right, up, normal, width, height, colour, lit=false) {
-    quads.push(prepare({
-      ...picture(base,right,up,normal,width,height,colour,0),
-      detail:true, decal:true, both:false, lit, lampGain:1,
-    }));
-  }
-  function post(x,z,lo,hi,w,d,mat) {
-    beam([x,lo,z],[x,hi,z],w,d,mat);
-  }
-  function lamp(x,y,z,metal,glass) {
-    for (const sign of [-1,1]) {
-      face([x,y,z+sign*.2],[sign,0,0],[0,1,0],[0,0,sign],.40,.64,glass,true);
-      face([x+sign*.2,y,z],[0,0,-sign],[0,1,0],[sign,0,0],.4,.64,glass,true);
-      for (const side of [-1,1]) post(x+side*.19,z+sign*.19,y,y+.64,.045,.045,metal);
-      beam([x+sign*.28,y+.69,z],[x,y+.94,z],.085,.5,metal);
-    }
-    post(x,z,y-.08,y,.5,.5,metal);
-    post(x,z,y+.64,y+.7,.56,.56,metal);
-  }
-  return { beam, paint, face, post, lamp };
-}
+import { workshop } from './workshop.mjs';
 
 // Behind the transfer at e11, a second, purely decorative grille used to
 // cover the entire path out. Raise the original ironwork on both sides.
@@ -83,6 +49,102 @@ function gate(grid, quads, picture, prepare) {
     for (let i=0;i<5;i++) post(39+s*(.25+i*.49),164.06,.08,3.9,.075,.09,dark);
   }
   for (const y of [.35,2.38,3.92]) beam([36.4,y,164.1],[41.6,y,164.1],.13,.14,dark);
+  // An unequipped player can walk right up to e11. At that distance the
+  // blank tiles behind the grille filled the entire view. Inset the doors
+  // behind the bars and put a brass ring at eye height, opposite the path.
+  for (const sign of [-1,1]) {
+    for (let i=0;i<5;i++)
+      face([39+sign*(.25+i*.49),0,164.036],[1,0,0],[0,1,0],[0,0,1],.48,3.98,dark);
+    for (const y of [.35,2.38])
+      beam([39+sign*2.35,y,164.05],[39+sign*1.72,y+.42,164.05],.09,.075,dark);
+  }
+  post(39,164.065,1.35,2.22,.4,.044,brick);
+  const point = i => [39+.108*Math.sin(i*Math.PI/6),1.79+.108*Math.cos(i*Math.PI/6),164.121];
+  for (let i=0;i<12;i++) beam(point(i),point(i+1),.025,.025,gold);
+  post(39,164.112,1.88,1.945,.061,.071,chalk);
+  gatehouse(workshop(quads,picture,prepare),chalk,brick,dark,gold);
+}
+
+// Two bays on the 12-block curtain wall of the old college. Follow the
+// stepped footprint (z=164,166,168). All masonry below the cornice is
+// flush with the façade. Leave the bars and the e11 approach in place.
+function gatehouse({paint,post,beam,face,turned},stone,brick,iron,glass) {
+  const slate = paint(35,12,159,12,20,20,29);
+  const ledge = (x,y,z,w,h,d,m) => post(x,z,y,y+h,w,d,m);
+  const trim = (x,y,z,w) => {
+    ledge(x,y,z,w,.27,.54,iron);
+    ledge(x,y+.27,z,w+.14,.12,.66,stone);
+  };
+  function pinnacle(x,z,y,h) {
+    turned(x,z,y,.48,[
+      [y+.23,.52,iron], [y+.49,.36,stone], [y+h*.72,.25,stone],
+      [y+h*.73,.32,iron], [y+h,.025,slate],
+    ],iron);
+  }
+  function lancet(x,y,z) {
+    // The light sits behind a central mullion, two side jambs and a pointed hood.
+    face([x,y,z],[1,0,0],[0,1,0],[0,0,1],1.22,2.4,glass,true);
+    for (const sign of [-1,1]) {
+      const jamb = x+sign*.66;
+      post(jamb,z+.09,y-.12,y+2.42,.15,.22,stone);
+      beam([jamb,y+2.36,z+.09],[x,y+3.32,z+.09],.16,.22,stone);
+      beam([x+sign*.32,y+2.4,z+.08],[x,y+2.93,z+.08],.08,.12,slate);
+    }
+    post(x,z+.075,y,y+2.99,.09,.13,slate);
+    for (const offset of [.72,1.56,2.34])
+      ledge(x,y+offset,z+.07,1.23,.085,.12,slate);
+    ledge(x,y-.22,z,1.7,.22,.52,iron);
+  }
+  for (const sign of [-1,1]) {
+    const centre = 39+sign*7;
+    trim(centre,3.98,168.12,8.24);
+    trim(centre,11.74,168.12,8.28);
+    trim(39+sign*13,11.74,166.1,4.14);
+    trim(39+sign*17,11.74,164.1,4.14);
+    // The black courses of the source walls become recessed windows.
+    for (const x of [centre,centre+sign*1.72]) {
+      lancet(x,6.52,168.1);
+    }
+    for (const dx of [-3.78,3.78]) {
+      const x = centre+dx;
+      post(x,168.19,7.88,12.41,.4,.42,stone);
+      ledge(x,8.24,168.2,.53,.2,.57,iron);
+      ledge(x,12.24,168.18,.74,.28,.7,iron);
+      pinnacle(x,168.16,12.52,2.65);
+    }
+    // A projecting octagonal lantern above each inner pier. Keep the two
+    // roof peaks clear of the arch when looking along the centre line.
+    const x = 39+sign*4.68, z = 165.84;
+    turned(x,z,11.97,1.84,[
+      [12.26,1.94,iron], [12.5,1.72,stone], [12.61,1.62,slate],
+      [14.75,1.62,brick], [14.9,1.78,stone], [15.15,1.89,iron],
+      [15.59,1.36,slate], [18.75,.12,slate],
+    ],iron);
+    for (let i=0;i<8;i++) {
+      const theta = (i+.5)*Math.PI/4;
+      const dx = Math.sin(theta), dz = Math.cos(theta);
+      // Narrow panes, with the rim deep enough to cast a dark sill.
+      face([x+dx*1.52,12.89,z+dz*1.52],[dz,0,-dx],[0,1,0],[dx,0,dz],.55,1.46,glass,true);
+      post(x+dx*1.56,z+dz*1.56,12.86,14.4,.08,.08,slate);
+    }
+    post(x,z,18.64,19.65,.11,.11,iron);
+    turned(x,z,19.2,.09,[[19.43,.25,glass],[19.79,.018,stone]],iron);
+    for (const dx of [-1,1]) pinnacle(39+sign*12+dx*1.6,165.48,12.08,2.72);
+    // Deepen the moulding around the iron gate and return it to the tower.
+    beam([39+sign*2.88,9.12,164.35],[39,11.98,164.35],.24,.44,iron);
+    for (const y of [8.14,11.76])
+      beam([39+sign*3.01,y,164],[39+sign*3.01,y,168.14],.37,.32,iron);
+  }
+  ledge(39,11.98,163.91,6.18,.41,1.22,iron);
+  for (const x of [36.4,41.6]) pinnacle(x,164.1,12.39,1.94);
+  // A gilded quatrefoil over the centre. Reuse lantern glass without
+  // treating the ornament as an extra light.
+  for (let i=0;i<8;i++) {
+    const t = i*Math.PI/4;
+    beam([39+Math.cos(t)*.77,9.91+Math.sin(t)*.77,164.46],
+         [39+Math.cos(t+Math.PI/4)*.77,9.91+Math.sin(t+Math.PI/4)*.77,164.46],.12,.14,stone);
+    beam([39,9.91,164.42],[39+Math.cos(t)*.68,9.91+Math.sin(t)*.68,164.42],.105,.09,glass);
+  }
 }
 
 export function oxward(id, grid, quads, picture, prepare) {
