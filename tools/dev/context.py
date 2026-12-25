@@ -181,11 +181,11 @@ def check_queue():
     return len(expected)
 
 
-def open_tasks(deferred=False):
+def open_tasks():
     """Summarize the live roadmap even when the last handoff omits a task."""
     sections = {"Очередь": [], "При условии": []}
     for keys, state, note, _ in followups():
-        if state not in sections or (deferred and state != "При условии"):
+        if state not in sections:
             continue
         title = re.match(r"\*\*([^*]+)\*\*", note)
         ids = " ".join(keys)
@@ -197,18 +197,12 @@ def open_tasks(deferred=False):
             yield f"[{PLAN} · {state} · {len(tasks)} групп]\n" + "\n".join(tasks)
 
 
-def startup(brief=False):
+def startup(full=False):
+    """Keep the normal handoff independent of the report index and backlog."""
     yield excerpt("PROGRESS.md", r"^# ", True)
-    yield from open_tasks(deferred=brief)
-    yield ("После перерыва — python3 tools/dev/context.py --brief\n"
-           "Условия возврата — python3 tools/dev/context.py --deferred [ID ...]\n"
-           "Перед правкой карты — python3 tools/dev/context.py --locations")
-    if not brief:
+    if full:
+        yield from open_tasks()
         yield from owner_context()
-    for keys, state, note, _ in followups():
-        if state == "Очередь":
-            yield f"[{PLAN} · возврат к задачам]\nПовторная проверка из очереди · {' '.join(keys)} — {note}"
-            break
 
 
 def owner_context():
@@ -218,13 +212,6 @@ def owner_context():
             raise ValueError(f"CLAUDE.md: проверь решение §9.{n}")
     yield decisions
     yield excerpt(PLAN, r"### Выбор направления$", True)
-    active = excerpt(QUEUE, r"\*\*Активный опыт")
-    ids = re.findall(r"\bD\d+\b", active)
-    if len(ids) != 2:
-        raise ValueError(f"{QUEUE}: проверь активный опыт и очередной разбор")
-    yield active
-    for key in dict.fromkeys(ids):
-        yield from select(key)
 
 
 def playtest_cases(row):
@@ -278,18 +265,20 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--queue", action="store_true", help="Show follow-ups, optionally by ID")
     mode.add_argument("--deferred", action="store_true", help="Only conditional follow-ups, optionally by ID")
-    mode.add_argument("--brief", action="store_true", help="Short handoff after interruption")
+    mode.add_argument("--brief", action="store_true", help="Handoff only (default)")
+    mode.add_argument("--full", action="store_true", help="Include open tasks, owner decisions and directions")
     mode.add_argument("--locations", action="store_true", help="Map review procedure and camera commands")
     mode.add_argument("--evidence", action="store_true", help="Full matching playtest sections since P5")
     mode.add_argument("--check", action="store_true", help="Check startup and known IDs")
     args = parser.parse_args()
-    if args.topics and (args.check or args.brief or args.locations):
-        parser.error("--check, --brief и --locations запускаются отдельно")
+    if args.topics and (args.check or args.brief or args.full or args.locations):
+        parser.error("--check, --brief, --full и --locations запускаются отдельно")
     if args.evidence and not args.topics:
         parser.error("Укажи ID, например --evidence W63")
     try:
         if args.check:
             base = "\n\n".join(startup())
+            list(startup(full=True))
             total = check_queue()
             list(select("WINDOWS"))
             if not all(token in base for token in ("## Что проверено", "## Что осталось")):
@@ -311,14 +300,13 @@ def main():
                 parts = [part for key in topics for part in select(key)]
                 refs = list(evidence(set(topics)))
                 if refs:
-                    parts.insert(0, "Проверки с П5, сначала поздние (полный текст через --evidence)\n" + "\n".join(refs))
+                    parts.insert(0, "Технические проверки с П5, сначала поздние (полный текст через --evidence)\n" + "\n".join(refs))
                 notes = list(reminders(set(topics)))
                 if notes:
                     parts.append(f"[{PLAN} · возврат к задачам]\n" + "\n".join(notes))
                 print("\n\n".join(dict.fromkeys(parts)))
         else:
-            check_queue()
-            print("\n\n".join(startup(args.brief)))
+            print("\n\n".join(startup(full=args.full)))
     except (OSError, ValueError) as err:
         parser.error(str(err))
 

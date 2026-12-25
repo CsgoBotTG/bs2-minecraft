@@ -28,18 +28,18 @@ class HandoffTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "W69"):
                 context.check_queue()
 
-    def test_resume_without_previous_handoff(self):
-        original = context.lines
-        with patch.object(context, "lines", lambda p: ["# Перерыв"] if p == "PROGRESS.md" else original(p)):
-            brief = "\n".join(context.startup(True))
-            deferred = list(context.reminders(set(), True))
-            self.assertIn("Повторная проверка из очереди", brief)
-            self.assertNotIn(" · Очередь · ", brief)
-            self.assertTrue(all(entry.startswith("При условии · ") for entry in deferred))
-            for keys, state, *_ in context.followups():
-                if state == "При условии":
-                    self.assertIn(" ".join(keys)+" — ", brief)
-            self.assertIn("shot_gallery.py", "\n".join(context.locations()))
+    def test_default_reads_only_handoff(self):
+        with patch.object(context, "lines", return_value=["# Передача", "Текущая задача"]) as read:
+            self.assertEqual(list(context.startup()), ["[PROGRESS.md:1]\n# Передача\nТекущая задача"])
+            read.assert_called_once_with("PROGRESS.md")
+
+    def test_deferred_and_locations_on_demand(self):
+        deferred = list(context.reminders(set(), True))
+        self.assertTrue(all(entry.startswith("При условии · ") for entry in deferred))
+        for keys, state, *_ in context.followups():
+            if state == "При условии":
+                self.assertTrue(any(" ".join(keys) + " — " in entry for entry in deferred))
+        self.assertIn("shot_gallery.py", "\n".join(context.locations()))
 
     def test_inventory(self):
         self.assertGreaterEqual(context.check_queue(), 130)
@@ -70,7 +70,7 @@ class HandoffTest(unittest.TestCase):
 
     def test_summary_tracks_open_groups(self):
         summary = "\n".join(context.open_tasks())
-        self.assertIn(summary, "\n".join(context.startup()))
+        self.assertIn(summary, "\n".join(context.startup(full=True)))
         for keys, state, *_ in context.followups():
             marker = " ".join(keys) + " — "
             count = sum(line.startswith(marker) for line in summary.splitlines())
@@ -82,28 +82,14 @@ class HandoffTest(unittest.TestCase):
             with self.subTest(state=state):
                 entry = row.replace("При условии", state)
                 with self.plan(lambda rows: [entry if r.startswith("| W58 |") else r for r in rows]):
-                    self.assertEqual("W999 — Пример" in "\n".join(context.startup()),
+                    self.assertEqual("W999 — Пример" in "\n".join(context.startup(full=True)),
                                      state in {"Очередь", "При условии"})
 
     def test_missing_summary_title(self):
         with self.plan(lambda rows: ["| W58 | Очередь | Без названия | W50 |"
                                      if r.startswith("| W58 |") else r for r in rows]):
             with self.assertRaisesRegex(ValueError, "W58"):
-                list(context.startup())
-
-    def test_rotation(self):
-        def rotate(rows):
-            active = [i for i, row in enumerate(rows) if "| Очередь |" in row]
-            rows.insert(active[-1], rows.pop(active[0]))
-            return rows
-
-        pending = [keys for keys, state, *_ in context.followups() if state == "Очередь"]
-        if len(pending) < 2:
-            self.skipTest("Fewer than two pending groups")
-        with self.plan(rotate):
-            start = "\n".join(context.startup())
-            self.assertEqual(start.count("Повторная проверка из очереди ·"), 1)
-            self.assertIn("Повторная проверка из очереди · " + " ".join(pending[1]) + " —", start)
+                list(context.startup(full=True))
 
     def test_related_and_retired(self):
         self.assertTrue(any("A20" in x for x in context.reminders({"W51"})))
