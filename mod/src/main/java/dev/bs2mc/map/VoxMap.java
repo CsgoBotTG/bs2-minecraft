@@ -105,6 +105,15 @@ public final class VoxMap {
     }
 
     public static VoxMap load(Path file) throws IOException {
+        return read(file, true);
+    }
+
+    /** Server terrain uses runs for collision and free quads for standees. Skip client-only mesh data. */
+    static VoxMap loadForBuild(Path file) throws IOException {
+        return read(file, false);
+    }
+
+    private static VoxMap read(Path file, boolean visual) throws IOException {
         // Serve many short and float reads from each call to the inflater.
         try (InputStream raw = Files.newInputStream(file);
              var in = new DataInputStream(new BufferedInputStream(new GZIPInputStream(raw, 1 << 16), 1 << 16))) {
@@ -130,9 +139,13 @@ public final class VoxMap {
                 runs[i] = r;
             }
             int nf = in.readInt();
-            List<Face> faces = new ArrayList<>(nf);
+            List<Face> faces = visual ? new ArrayList<>(nf) : List.of();
             for (int i = 0; i < nf; i++) {
                 int x = in.readShort(), y = in.readShort(), z = in.readShort(), d = in.readUnsignedByte(), nl = in.readUnsignedByte();
+                if (!visual) {
+                    in.skipNBytes((Short.BYTES + 8L * Float.BYTES) * nl);
+                    continue;
+                }
                 Layer[] layers = new Layer[nl];
                 for (int l = 0; l < nl; l++) {
                     int a = in.readUnsignedShort();

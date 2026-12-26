@@ -14,6 +14,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -83,10 +85,6 @@ public final class MapBuilder {
         return Files.isDirectory(inGame) ? inGame : FMLPaths.GAMEDIR.get().resolve("bs2mc").resolve("maps");
     }
 
-    /**
-     * At the server's start: every map whose .vox is there and is not built yet is built now (once per world - then it
-     * is kept), so that walking into a big one later does not stop the game for a second.
-     */
     /** Maps to build in the background, the next ones first (see {@link #tick}). */
     private static final java.util.Deque<Integer> QUEUE = new java.util.ArrayDeque<>();
     private static final java.util.Set<Integer> QUEUED = new java.util.HashSet<>();
@@ -100,12 +98,18 @@ public final class MapBuilder {
      * background one at a time ({@link #tick}); a map the party goes to before that is built then ({@link MapWorld#ensure}).
      */
     public static void prebuild(net.minecraft.server.MinecraftServer server) {
+        reset();
+        near(START_MAP);
+    }
+
+    public static void reset() {
         loading = 0;
+        placement = null;
+        pending = null;
         loadingChunks.clear();
         QUEUE.clear();
         QUEUED.clear();
         NEAR.clear();
-        near(START_MAP);
     }
 
     /** Map {@code mapId} and the maps its exits lead to, to be built soon (before the ones queued so far). */
@@ -122,9 +126,9 @@ public final class MapBuilder {
         }
     }
 
-    /** Every server tick: the party's maps noticed, and one queued map built every half a second. */
+    /** Discover neighbouring maps periodically. Once one is ready, place some of its blocks every tick. */
     public static void tick(net.minecraft.server.MinecraftServer server) {
-        if (server.getTickCount() % 10 != 0) return;
+        if (placement == null && server.getTickCount() % 10 != 0) return;
         ServerLevel level = server.getLevel(MapWorld.WONDERLAND);
         if (level == null) return;
         if (server.getTickCount() % 40 == 0) {
@@ -145,20 +149,35 @@ public final class MapBuilder {
         // actual LevelChunks avoids blocking the server thread in getChunk on the next map.
         if (loading != 0) {
             var source = level.getChunkSource();
-            boolean built = built(level, loading);
-            if (!built && server.getTickCount() - loadingSince < 600) {
-                for (var c : loadingChunks) if (source.getChunkNow(c.x(), c.z()) == null) return;
+            boolean done = built(level, loading);
+            if (!done && placement == null) {
+                if (pending != null && !pending.isDone()) return;
+                if (server.getTickCount() - loadingSince < 600)
+                    for (var c : loadingChunks) if (source.getChunkNow(c.x(), c.z()) == null) return;
             }
-            int id = loading;
-            loading = 0;
             try {
-                if (!built) MapWorld.ensure(level, id);
+                if (!done) {
+                    if (pending != null) {
+                        if (placement == null) placement = pending.join().start(level,MapWorld.corner(loading));
+                        if (!placement.advance(level,false)) return;
+                    }
+                    // If somebody travels here early, ensure() uses the same placement and
+                    // completes it synchronously. A partial layout is never sent to players.
+                    MapWorld.ensure(level, loading);
+                    done = true;
+                }
             } catch (IOException | RuntimeException e) {
-                com.mojang.logging.LogUtils.getLogger().warn("BS2: could not build map {}: {}", id, e.toString());
+                done = true;
+                com.mojang.logging.LogUtils.getLogger().warn("BS2: could not build map {}: {}", loading, e.toString());
             } finally {
-                for (var c : loadingChunks)
-                    source.removeTicketWithRadius(net.minecraft.server.level.TicketType.PLAYER_LOADING, c, 0);
-                loadingChunks.clear();
+                if (done) {
+                    loading = 0;
+                    pending = null;
+                    placement = null;
+                    for (var c : loadingChunks)
+                        source.removeTicketWithRadius(net.minecraft.server.level.TicketType.PLAYER_LOADING, c, 0);
+                    loadingChunks.clear();
+                }
             }
             return;
         }
@@ -176,10 +195,35 @@ public final class MapBuilder {
                 }
             loading = id;
             loadingSince = server.getTickCount();
+            if (!DreamMeadow.isMeadow(id)) {
+                Path file = voxOf(id), json = jsonOf(id);
+                List<StoryData.Event> events = StoryData.events(id);
+                pending = CompletableFuture.supplyAsync(() -> {
+                    try {
+                        return Terrain.read(file,json,id,events);
+                    } catch (IOException e) {
+                        throw new CompletionException(e);
+                    }
+                },net.minecraft.util.Util.nonCriticalIoPool());
+            }
             return;
         }
     }
 
+    // Only the two local files and immutable event descriptions are touched off the server thread.
+    private record Terrain(VoxMap map, BuildData data) {
+        static Terrain read(Path file, Path json, int mapId, List<StoryData.Event> events) throws IOException {
+            VoxMap map = VoxMap.loadForBuild(file);
+            return new Terrain(map,buildData(json,mapId,map.width,map.height,events));
+        }
+
+        VoxPlacement start(ServerLevel level, BlockPos corner) {
+            return new VoxPlacement(level,corner,map,data);
+        }
+    }
+
+    private static CompletableFuture<Terrain> pending;
+    private static VoxPlacement placement;
     private static int loading;
     private static long loadingSince;
     private static final java.util.List<net.minecraft.world.level.ChunkPos> loadingChunks = new java.util.ArrayList<>();
@@ -234,7 +278,26 @@ public final class MapBuilder {
             return layout;
         }
         Path vox = VoxMap.fileOf(mapsDir(), mapId);
-        if (Files.exists(vox)) return buildVox(level, mapId, corner, VoxMap.load(vox));
+        if (Files.exists(vox)) {
+            boolean queued = mapId == loading && pending != null && level.dimension() == MapWorld.WONDERLAND
+                    && corner.equals(MapWorld.corner(mapId));
+            VoxPlacement work;
+            if (queued && placement != null) work = placement;
+            else {
+                Terrain terrain;
+                if (queued) {
+                    try {
+                        terrain = pending.join();
+                    } catch (CompletionException ex) {
+                        if (ex.getCause() instanceof IOException io) throw io;
+                        throw ex;
+                    }
+                } else terrain = Terrain.read(vox,jsonOf(mapId),mapId,StoryData.events(mapId));
+                work = terrain.start(level,corner);
+            }
+            if (!work.complete()) work.advance(level,true);
+            return finishVox(level,mapId,corner,work);
+        }
         JsonObject json = JsonParser.parseString(Files.readString(jsonOf(mapId), StandardCharsets.UTF_8)).getAsJsonObject();
         int w = json.get("width").getAsInt(), h = json.get("height").getAsInt();
         int tilesetId = json.has("tileset") && json.get("tileset").isJsonObject()
@@ -293,53 +356,11 @@ public final class MapBuilder {
      * sees or reaches it -, {@code bs2mc:standee} (no collision) where a free picture stands in the air, the rest of
      * the map's box cleared. The client draws every block from the same file.
      */
-    private static MapLayout buildVox(ServerLevel level, int mapId, BlockPos corner, VoxMap v) throws IOException {
+    private static MapLayout finishVox(ServerLevel level, int mapId, BlockPos corner, VoxPlacement work) {
         int ox = corner.getX(), oy = corner.getY(), oz = corner.getZ();
-        BlockState tile = Bs2Mc.TILE.get().defaultBlockState(), standee = Bs2Mc.STANDEE.get().defaultBlockState();
-        BlockState air = Blocks.AIR.defaultBlockState();
-        BuildData data = buildData(mapId, v.width, v.height);
-        boolean[] shutOut = data.blocked();
-        BlockState barrier = Bs2Mc.SHUT.get().defaultBlockState(), solidStandee = standee.setValue(dev.bs2mc.block.StandeeBlock.SOLID, true);
         BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
-        int placed = 0;
-        long t0 = System.nanoTime();
-        int cx0=ox>>4, cz0=oz>>4, cx1=(ox+v.sx-1)>>4, cz1=(oz+v.sz-1)>>4;
-        int stride=cx1-cx0+1;
-        boolean[] occupied = new boolean[stride*(cz1-cz0+1)];
-        for (int cz=cz0;cz<=cz1;cz++) for (int cx=cx0;cx<=cx1;cx++) {
-            // Snapshot before any writes. A rebuilt or partially edited map must still clear stale blocks.
-            occupied[(cz-cz0)*stride+cx-cx0] = level.getChunk(cx,cz).getHighestFilledSectionIndex() >= 0;
-        }
-        long t1 = System.nanoTime();
-        var columns = new VoxColumns(v);
-        int end = v.y0+v.sy+CLEAR;
-        for (int base=v.y0;base<end;base+=64) {
-            columns.slice(base,end);
-            for (int z=0;z<v.sz;z++) for (int x=0;x<v.sx;x++) {
-                int bx=ox+x, bz=oz+z;
-                boolean old = occupied[((bz>>4)-cz0)*stride+(bx>>4)-cx0];
-                boolean shut = shutOut[(z/MapLayout.BLOCKS)*v.width+x/MapLayout.BLOCKS];
-                long remaining = columns.column(x,z,shut,old);
-                while (remaining!=0) {
-                    int y = base+Long.numberOfTrailingZeros(remaining);
-                    long bit=Long.lowestOneBit(remaining);
-                    remaining &= remaining-1;
-                    BlockState want;
-                    if ((columns.tiles & bit)!=0) want=tile;
-                    else {
-                        boolean closed = (columns.barriers & bit)!=0;
-                        if ((columns.scenery & bit)!=0) {
-                            want = closed ? solidStandee : standee;
-                            if (columns.lit(x,y,z)) want = want.setValue(dev.bs2mc.block.StandeeBlock.LIT, true);
-                        } else want = closed ? barrier : air;
-                    }
-                    p.set(bx,oy+y,bz);
-                    if (old && level.getBlockState(p)==want) continue;
-                    level.setBlock(p,want,Block.UPDATE_CLIENTS | Block.UPDATE_SKIP_ALL_SIDEEFFECTS);
-                    if (want!=air) placed++;
-                }
-            }
-        }
+        VoxMap v = work.map;
+        BuildData data = work.data;
         int[] tops = new int[v.width * v.height];
         for (int i = 0; i < tops.length; i++) tops[i] = v.tops[i] == VoxMap.NO_TOP ? MapLayout.NO_TOP : oy + v.tops[i];
         // the game's bonfires: a bonfire block where the game's fire is (its event's cell); without the game's events,
@@ -365,8 +386,7 @@ public final class MapBuilder {
             level.setBlock(p.set(ox + bx * MapLayout.BLOCKS, oy + t + 1, oz + by * MapLayout.BLOCKS),
                     Bs2Mc.BONFIRE.get().defaultBlockState(), Block.UPDATE_CLIENTS);
         }
-        com.mojang.logging.LogUtils.getLogger().info("BS2: map {} built from its .vox: {} blocks ({} ms chunks, {} ms blocks)",
-                mapId, placed, (t1 - t0) / 1_000_000, (System.nanoTime() - t1) / 1_000_000);
+        work.log(mapId);
         MapLayout layout = new MapLayout(mapId, revision(mapId), ox, oy, oz, v.width, v.height, new int[v.width * v.height * 3], tops, new int[0], true);
         MapPlacements.get(level).add(layout);
         for (ServerPlayer pl : level.players()) added(pl, layout);
@@ -377,11 +397,14 @@ public final class MapBuilder {
     record BuildData(boolean[] blocked, JsonArray bonfires) {}
 
     static BuildData buildData(int mapId, int w, int h) {
-        Path json = jsonOf(mapId);
+        return buildData(jsonOf(mapId),mapId,w,h,StoryData.events(mapId));
+    }
+
+    private static BuildData buildData(Path json, int mapId, int w, int h, List<StoryData.Event> events) {
         if (Files.exists(json)) {
             try (var reader = Files.newBufferedReader(json, StandardCharsets.UTF_8)) {
                 var root = JsonParser.parseReader(reader).getAsJsonObject();
-                return buildData(root, mapId, w, h, StoryData.events(mapId));
+                return buildData(root, mapId, w, h, events);
             } catch (IOException | RuntimeException ex) {
                 com.mojang.logging.LogUtils.getLogger().warn("BS2: map {} passability: {}", mapId, ex.toString());
             }

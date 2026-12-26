@@ -44,7 +44,21 @@ class VoxColumnsTest {
                 for (int k=0;k<23;k++) out.writeFloat(0);
             }
         }
-        var v=VoxMap.load(file);
+        var v=VoxMap.loadForBuild(file);
+        assertEquals(5,v.free.size());
+        for (int step : new int[]{1,31,48,64,1000}) {
+            var partial = new VoxColumns(v);
+            int[] seen = {0};
+            VoxColumns.Visitor collect = (x,z,base) -> {
+                int expected = seen[0]++;
+                assertEquals(expected % (v.sx*v.sz),z*v.sx+x);
+                assertEquals(v.y0+64*(expected/(v.sx*v.sz)),base);
+                partial.column(x,z,false,false);
+            };
+            while (!partial.advance(step,collect)) assertEquals(0,seen[0]%step);
+            assertEquals(3*v.sx*v.sz,seen[0]);
+            assertTrue(partial.advance(step,(x,z,base) -> fail("Replayed column")));
+        }
         var plan=new VoxColumns(v);
         int end=v.y0+v.sy+MapBuilder.CLEAR;
         for (int base=v.y0;base<end;base+=64) {

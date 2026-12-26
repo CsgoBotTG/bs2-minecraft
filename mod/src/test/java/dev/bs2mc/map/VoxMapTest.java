@@ -56,6 +56,11 @@ class VoxMapTest {
             out.writeInt(0);
         }
         var map = VoxMap.load(file);
+        var server = VoxMap.loadForBuild(file);
+        assertTrue(server.faces.isEmpty());
+        assertArrayEquals(map.tops,server.tops);
+        for (int z=0;z<map.sz;z++) for (int x=0;x<map.sx;x++)
+            assertArrayEquals(map.runs(x,z),server.runs(x,z));
         assertEquals(count, map.faces.size());
         for (int i = 0; i < count; i++) {
             var f = map.faces.get(i);

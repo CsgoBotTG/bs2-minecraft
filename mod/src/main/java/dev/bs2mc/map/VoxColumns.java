@@ -11,11 +11,12 @@ final class VoxColumns {
     private final int row;
     private final long[] solid, props;
     private final LongOpenHashSet lamps = new LongOpenHashSet();
-    private int bottom;
+    private int bottom, next;
     private long valid;
 
     VoxColumns(VoxMap map) {
         this.map = map;
+        bottom = map.y0;
         row = map.sx+2;
         solid = new long[row*(map.sz+2)]; // empty rim: border blocks are exposed
         props = new long[map.sx*map.sz];
@@ -26,6 +27,25 @@ final class VoxColumns {
     static long span(int start, int end) {
         if (start >= 64 || end <= 0 || start >= end) return 0;
         return (-1L << Math.max(0,start)) & (-1L >>> Math.max(0,64-end));
+    }
+
+    @FunctionalInterface
+    interface Visitor {
+        void visit(int x, int z, int bottom);
+    }
+
+    /** Stop only between columns, never halfway through a 64-block mask. */
+    boolean advance(int limit, Visitor visitor) {
+        int end = map.y0+map.sy+MapBuilder.CLEAR;
+        while (bottom < end && limit-- > 0) {
+            if (next == 0) slice(bottom,end);
+            visitor.visit(next % map.sx, next / map.sx, bottom);
+            if (++next == props.length) {
+                next = 0;
+                bottom += 64;
+            }
+        }
+        return bottom >= end;
     }
 
     void slice(int y, int end) {

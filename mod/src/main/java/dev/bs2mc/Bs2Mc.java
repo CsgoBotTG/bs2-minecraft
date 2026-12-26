@@ -211,6 +211,7 @@ public class Bs2Mc {
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.server.ServerStoppedEvent event) ->
             {
                 dev.bs2mc.map.MapWorld.reset();
+                dev.bs2mc.map.MapBuilder.reset();
                 dev.bs2mc.story.StoryRunner.reset();
                 dev.bs2mc.story.MapEvents.reset();
                 dev.bs2mc.story.PartyDeath.reset();
