@@ -25,26 +25,33 @@ public record AttackZone(Shape shape, double x, double z, double aim, double rad
 
     /** Is a body of radius {@code bodyR} standing at (px, pz) inside? */
     public boolean contains(double px, double pz, double bodyR) {
-        double dx = px - x, dz = pz - z;
-        double dist = Math.hypot(dx, dz);
-        switch (shape) {
-            case CIRCLE:
-                return dist <= radius + bodyR;
-            case SECTOR: {
-                if (dist > radius + bodyR) return false;
-                if (dist <= bodyR) return true;
-                double off = Math.abs(angleDiff(Math.atan2(dz, dx), aim));
-                // the body's own width widens the fan a little at that distance
-                return off <= half + Math.asin(Math.min(1, bodyR / dist));
+        return contains(shape, px - x, pz - z, aim, radius, half, width, bodyR);
+    }
+
+    /** Test local coordinates directly so the HUD can check every pending area without allocating copies. */
+    static boolean contains(Shape shape, double dx, double dz, double aim, double radius, double half, double width, double bodyR) {
+        return switch (shape) {
+            case CIRCLE -> Math.hypot(dx, dz) <= radius + bodyR;
+            case SECTOR -> {
+                double dist = Math.hypot(dx, dz);
+                if (dist > radius + bodyR) yield false;
+                double outside = Math.abs(angleDiff(Math.atan2(dz, dx), aim)) - half;
+                if (outside <= 0 || dist <= bodyR) yield true;
+                // Outside the arc, the nearest point lies on a finite side, possibly its tip.
+                yield touchesSegment(dist * Math.cos(outside), dist * Math.sin(outside), radius, bodyR);
             }
-            case LINE: {
-                double along = dx * Math.cos(aim) + dz * Math.sin(aim);
-                double across = -dx * Math.sin(aim) + dz * Math.cos(aim);
-                return along >= -bodyR && along <= radius + bodyR && Math.abs(across) <= width / 2 + bodyR;
+            case LINE -> {
+                double c = Math.cos(aim), s = Math.sin(aim);
+                double along = dx * c + dz * s;
+                double gap = Math.max(0, Math.abs(dz * c - dx * s) - width / 2);
+                yield touchesSegment(along, gap, radius, bodyR);
             }
-            default:
-                return false;
-        }
+        };
+    }
+
+    // Clamping before measuring keeps a round body round at corners of the painted area.
+    private static boolean touchesSegment(double along, double gap, double radius, double bodyR) {
+        return Math.hypot(along - Math.clamp(along, 0, radius), gap) <= bodyR;
     }
 
     /** a - b wrapped into -π..π */

@@ -6,6 +6,9 @@ final class PatrolBack {
     private PatrolBack() {}
 
     static boolean supported(String name, int width, int height, int hue) {
+        var patrol = BattlePatrol.find(name);
+        if (patrol != null)
+            return patrol.width == width && patrol.height == height && Math.floorMod(hue, 360) == patrol.hue();
         if (hue % 360 != 0) return false;
         return width == 125 && height == 200 && (name.equals("10") || name.equals("11"))
                 || width == 187 && height == 195 && name.equals("15")
@@ -23,7 +26,10 @@ final class PatrolBack {
             case "10" -> pixel.applyAsInt(59, 48) == 0xFFD1CECC;
             case "11" -> pixel.applyAsInt(59, 48) == 0xFF48454A;
             case "15" -> pixel.applyAsInt(99, 19) == 0xFFAD7C70;
-            default -> false;
+            default -> {
+                var patrol = BattlePatrol.find(name);
+                yield patrol != null && patrol.matches(pixel);
+            }
         };
     }
 
@@ -35,6 +41,8 @@ final class PatrolBack {
         if (name.equals("9") || name.equals("1")) {
             return turn(name.equals("9"), x, y, pixel, value);
         }
+        var patrol = BattlePatrol.find(name);
+        if (patrol != null) return BattlePatrolBack.shade(patrol, x, y, pixel, value);
         int shade = rat ? fur(x, y, value) : coat(x, y, value);
         if (shade == -1) return pixel;
         double edge;
@@ -51,7 +59,7 @@ final class PatrolBack {
         return blend(pixel, shade, Math.clamp(edge, 0, 1));
     }
 
-    private static int blend(int pixel, int shade, double weight) {
+    static int blend(int pixel, int shade, double weight) {
         return (pixel & 0xFF000000) | mix(pixel, shade, 16, weight)
                 | mix(pixel, shade, 8, weight) | mix(pixel, shade, 0, weight);
     }

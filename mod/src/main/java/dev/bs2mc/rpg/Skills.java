@@ -453,6 +453,23 @@ public final class Skills {
                 .put(s.i("id"), p.level().getGameTime() + Math.round(cd * 20));
     }
 
+    /** A stationary line of crit particles obscures the moving gas and lingers at the caster's reticle. */
+    static boolean drawTrail(int animationId, boolean attached) {
+        return !attached || (animationId != 299 && animationId != 300);
+    }
+
+    private static void sendTrail(ServerLevel level, Vec3 from, Bs2Enemy enemy, boolean magical) {
+        Vec3 to = enemy.position().add(0, enemy.getBbHeight() * 0.5, 0);
+        Vec3 step = to.subtract(from);
+        int n = Math.max(1, (int) Math.ceil(step.length() * 2));
+        // A particle at the caster's eye fills the reticle. Keep the impact
+        // even at point blank, but start the trail three half-steps out.
+        for (int k = Math.min(3, n); k <= n; k++) {
+            Vec3 at = from.add(step.scale(k / (double) n));
+            level.sendParticles(magical ? ParticleTypes.ENCHANTED_HIT : ParticleTypes.CRIT, at.x, at.y, at.z, 1, 0, 0, 0, 0);
+        }
+    }
+
     /** Use skill {@code id} now: arm it, cast it, or apply it to the hero. */
     public static boolean use(ServerPlayer p, int id) {
         RObject s = raw(id);
@@ -474,22 +491,16 @@ public final class Skills {
             if (targets.isEmpty()) return fail(p, s, "message.bs2mc.skill_no_target");
             pay(p, s);
             SkillData sd = Bs2Game.skill(id);
+            int animationId = s.i("animation_id");
             boolean animated = false;
             var shown = new java.util.HashSet<Bs2Enemy>();
             Vec3 from = p.getEyePosition();
             for (Bs2Enemy e : targets) {
                 if (!e.acceptsSpell()) continue;
                 if (shown.add(e)) {
-                    animated |= dev.bs2mc.story.StoryRunner.animateSkill(e, s.i("animation_id"), !animated);
-                    Vec3 to = e.position().add(0, e.getBbHeight() * 0.5, 0);
-                    Vec3 step = to.subtract(from);
-                    int n = Math.max(1, (int) Math.ceil(step.length() * 2));
-                    // A particle at the caster's eye fills the reticle. Keep the impact
-                    // even at point blank, but start the trail three half-steps out.
-                    for (int k = Math.min(3, n); k <= n; k++) {
-                        Vec3 at = from.add(step.scale(k / (double) n));
-                        level.sendParticles(s.i("hit_type") == 2 ? ParticleTypes.ENCHANTED_HIT : ParticleTypes.CRIT, at.x, at.y, at.z, 1, 0, 0, 0, 0);
-                    }
+                    boolean attached = dev.bs2mc.story.StoryRunner.animateSkill(e, animationId, !animated);
+                    animated |= attached;
+                    if (drawTrail(animationId, attached)) sendTrail(level, from, e, s.i("hit_type") == 2);
                 }
                 float before = e.getHealth();
                 int mp = e.mp();

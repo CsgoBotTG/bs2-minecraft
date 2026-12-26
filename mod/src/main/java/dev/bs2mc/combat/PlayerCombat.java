@@ -4,7 +4,6 @@ import dev.bs2mc.entity.AnimEntity;
 import dev.bs2mc.item.KnightSwordItem;
 import java.util.Map;
 import java.util.WeakHashMap;
-import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
@@ -56,10 +55,32 @@ public final class PlayerCombat {
     /** What became of a blow. */
     public enum Outcome { EVADED, PERFECT, GUARDED, HIT }
 
+    /** One dodge can pass through several simultaneous or consecutive blows. Signal it just once. */
+    static final class Dodge {
+        private long start = Long.MIN_VALUE;
+        private boolean signalled;
+
+        boolean begin(long now, double stamina) {
+            if (now < start + EVADE_COOLDOWN || stamina <= EMPTY_STAMINA) return false;
+            start = now;
+            signalled = false;
+            return true;
+        }
+
+        boolean active(long now) {
+            return start <= now && now < start + IFRAME_TICKS;
+        }
+
+        boolean firstContact() {
+            if (signalled) return false;
+            signalled = true;
+            return true;
+        }
+    }
+
     private static final class State {
         long guardStart = Long.MIN_VALUE;
-        long iframesUntil = Long.MIN_VALUE;
-        long evadeReady = Long.MIN_VALUE;
+        final Dodge dodge = new Dodge();
         long powerUntil = Long.MIN_VALUE;
         long swingTick = Long.MIN_VALUE;
         float swingStrength = 1.0F;
@@ -99,15 +120,13 @@ public final class PlayerCombat {
     public static boolean evade(Player p, long now) {
         State s = state(p);
         s.loading = false;
-        if (now < s.evadeReady || s.stamina <= EMPTY_STAMINA) return false;
+        if (!s.dodge.begin(now, s.stamina)) return false;
         useStamina(s, now, DODGE_STAMINA, DODGE_WAIT);
-        s.iframesUntil = now + IFRAME_TICKS;
-        s.evadeReady = now + EVADE_COOLDOWN;
         return true;
     }
 
     public static boolean invincible(Player p, long now) {
-        return now < state(p).iframesUntil;
+        return state(p).dodge.active(now);
     }
 
     /** ×1.5 while the perfect guard's reward lasts, else 1; ×0.5 more on the last of the stamina (VR). */
@@ -204,6 +223,14 @@ public final class PlayerCombat {
         return s.swingTick == now ? s.swingStrength : 1.0F;
     }
 
+    /**
+     * Sample the body at release, independently for each victim of each part. A bystander in creative
+     * must not take states, feed a drain or use up a hit of a multi-part attack.
+     */
+    public static boolean inZone(AttackZone zone, Player p) {
+        return !p.isCreative() && !loading(p) && zone.contains(p.getX(), p.getZ(), p.getBbWidth() / 2.0);
+    }
+
     /** Does the player face {@code from} closely enough for a guard to take its blow? */
     static boolean facing(Player p, Vec3 from) {
         Vec3 look = p.getLookAngle();
@@ -231,8 +258,8 @@ public final class PlayerCombat {
         if (loading(p) || PlaytestMode.active(p)) return Outcome.EVADED;
         long now = level.getGameTime();
         State s = state(p);
-        if (!certain && now < s.iframesUntil) {
-            level.sendParticles(ParticleTypes.CLOUD, p.getX(), p.getY() + 0.3, p.getZ(), 6, 0.3, 0.1, 0.3, 0.02);
+        if (!certain && s.dodge.active(now)) {
+            if (s.dodge.firstContact()) AttackCue.evaded(level, p, from);
             return Outcome.EVADED;
         }
         if (guarding(p) && facing(p, from)) {

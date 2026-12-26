@@ -3,7 +3,9 @@ package dev.bs2mc.client;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
+import dev.bs2mc.combat.TelegraphData;
 import dev.bs2mc.entity.Bs2Enemy;
+import java.util.List;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
@@ -13,7 +15,7 @@ import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.util.ARGB;
 
 /**
- * Draws an enemy as its battle picture on one upright quad turned to the camera around the vertical axis
+ * Draws an enemy as its battle picture on an upright plane turned to the camera around the vertical axis
  * (a billboard), standing on the ground, like the VR mod's PlaneGeometry enemies. Hit: red flash.
  * Dying: the picture sinks into the ground.
  */
@@ -33,7 +35,7 @@ public class Bs2EnemyRenderer extends EntityRenderer<Bs2Enemy, Bs2EnemyRenderSta
         state.texture = BattlerTextures.get(enemy.battler(), enemy.hue());
         state.art = enemy.isBoss() || state.texture.equals(net.minecraft.client.renderer.texture.MissingTextureAtlasSprite.getLocation())
                 ? new EnemyArt(state.texture, enemy.pictureWidth(), enemy.pictureHeight(), 0, 1, 0.5F, null)
-                : EnemyArt.frame(state.texture, enemy.pictureHeight());
+                : EnemyArt.frame(state.texture, enemy.pictureHeight(), enemy.battler());
         super.extractRenderState(enemy, state, partialTicks);
         state.headYaw = enemy.getViewYRot(partialTicks);
         state.width = state.art.width();
@@ -45,9 +47,13 @@ public class Bs2EnemyRenderer extends EntityRenderer<Bs2Enemy, Bs2EnemyRenderSta
         int color = tint(state);
         state.headTint = ARGB.multiply(color, SpriteLighting.tint(state.x, state.y + state.height, state.z, true));
         state.footTint = ARGB.multiply(color, SpriteLighting.tint(state.x, state.y, state.z, false));
-        state.step = state.phase == Bs2Enemy.Phase.CHASE && enemy.isAlive() && !enemy.isBoss() && !state.hurt
-                ? (float) Math.sin(enemy.walkAnimation.position(partialTicks) * 0.67F) * enemy.walkAnimation.speed(partialTicks)
-                : 0F;
+        state.step = state.passing = 0;
+        if (state.phase == Bs2Enemy.Phase.CHASE && enemy.isAlive() && !enemy.isBoss() && !state.hurt) {
+            float angle = enemy.walkAnimation.position(partialTicks) * .67F;
+            float speed = enemy.walkAnimation.speed(partialTicks);
+            state.step = (float) Math.sin(angle) * speed;
+            if (state.art.patrol() != null) state.passing = (float) Math.cos(angle) * speed;
+        }
         state.health = enemy.getMaxHealth() > 0 ? Math.max(0F, enemy.getHealth() / enemy.getMaxHealth()) : 0F;
         state.arenaR = enemy.arenaRadius();
         if (state.arenaR > 0) {
@@ -64,15 +70,23 @@ public class Bs2EnemyRenderer extends EntityRenderer<Bs2Enemy, Bs2EnemyRenderSta
             if (age < 1F) state.popups.add(new Bs2EnemyRenderState.Popup(Integer.toString(p.amount()), age, p.big() ? 0xFFB030 : 0xFFE0A0, p.left()));
         }
         state.showBar = enemy.isAlive() && showBar(state);
-        Telegraph.read(enemy.isAlive() ? enemy.telegraph() : dev.bs2mc.combat.TelegraphData.NONE, enemy.level().getGameTime(), partialTicks, state.telegraph);
-        state.parts.clear();
-        if (enemy.isAlive()) for (dev.bs2mc.combat.TelegraphData t : enemy.parts()) {
-            Telegraph.State part = new Telegraph.State();
-            Telegraph.read(t, enemy.level().getGameTime(), partialTicks, part);
-            state.parts.add(part);
-        }
+        // A dialogue pauses the server's attack clock. The old deadlines must not advance
+        // the pose while waiting for the rescheduled areas, even on a reused render state.
+        boolean active = enemy.isAlive() && !enemy.isNoAi();
+        warnings(state, active ? enemy.telegraph() : TelegraphData.NONE, active ? enemy.parts() : List.of(),
+                enemy.level().getGameTime(), partialTicks);
         state.time = (enemy.tickCount + partialTicks) / 20.0F;
         state.dying = enemy.deathTime > 0 ? Math.min(1.0F, (enemy.deathTime + partialTicks) / 20.0F) : 0.0F;
+    }
+
+    static void warnings(Bs2EnemyRenderState state, TelegraphData main, List<TelegraphData> parts, long time, float partial) {
+        Telegraph.read(main, time, partial, state.telegraph);
+        state.parts.clear();
+        for (var area : parts) {
+            var part = new Telegraph.State();
+            Telegraph.read(area, time, partial, part);
+            state.parts.add(part);
+        }
     }
 
     @Override
@@ -97,7 +111,8 @@ public class Bs2EnemyRenderer extends EntityRenderer<Bs2Enemy, Bs2EnemyRenderSta
     /** An enemy whose body is out of view may still lay its blow across the screen: then it is drawn anyway. */
     @Override
     protected boolean affectedByCulling(Bs2Enemy enemy) {
-        return enemy.telegraph().none() && enemy.parts().isEmpty() && enemy.arenaRadius() <= 0;   // (a boss's fog: all round the player)
+        return enemy.arenaRadius() <= 0 && (!enemy.isAlive() || enemy.isNoAi()
+                || (enemy.telegraph().none() && enemy.parts().isEmpty()));
     }
 
     @Override
@@ -107,14 +122,27 @@ public class Bs2EnemyRenderer extends EntityRenderer<Bs2Enemy, Bs2EnemyRenderSta
         if (state.arenaR > 0) FogWall.submit((float) (state.arenaX - state.x), (float) (state.arenaY - state.y),
                 (float) (state.arenaZ - state.z), state.arenaR, state.time, poseStack, collector);
         Telegraph.State warning = nextWarning(state);
-        float tilt = lean(state) + 2.8F * state.step;
+        var patrol = state.art.patrol();
+        double dx = camera.pos.x - state.x, dz = camera.pos.z - state.z;
+        int dir = state.art.views() == null ? 2 : view(state, dx, dz);
+        var gait = BattlePatrolGait.moving(patrol, dir, state.step, state.passing);
+        float tilt = lean(state) + (gait == null ? 2.8F * state.step : gait.lean());
         if (state.phase == Bs2Enemy.Phase.STAGGER) tilt += 8F * (float) Math.sin(state.time * 6F);
-        int dir = state.art.views() == null ? 2 : view(state, camera.pos.x - state.x, camera.pos.z - state.z);
         if (dir == 4) tilt = -tilt;
+        if (patrol != null && state.phase == Bs2Enemy.Phase.CHASE && !state.hurt && state.dying == 0)
+            tilt += patrol.turn(dir, Math.toRadians(state.headYaw), dx, dz);
         float size = scale(state, warning);
         poseStack.pushPose();
-        poseStack.scale(size, size + 0.035F * Math.abs(state.step), size);
-        state.art.draw(poseStack, collector, EnemyArt.angle(camera, state.x, state.z), dir, tilt, state.dying,
+        if (patrol != null && patrol.floats()) {
+            // The mushroom and the floating pieces drift up and down as a unit.
+            float speed = (float) Math.hypot(state.step, state.passing);
+            poseStack.translate(0, .045F * state.height * (speed - state.passing), 0);
+            poseStack.scale(size, size, size);
+        } else {
+            float bob = gait == null ? .035F * Math.abs(state.step) : .014F * Math.abs(gait.lift());
+            poseStack.scale(size, size + bob, size);
+        }
+        state.art.draw(poseStack, collector, EnemyArt.angle(camera, state.x, state.z), dir, gait, tilt, state.dying,
                 state.footTint, state.headTint, OverlayTexture.pack(0F, state.hurt), state.lightCoords, rim(state, warning));
         poseStack.popPose();
         if (state.dying > 0 && state.dying < 1) {
@@ -178,11 +206,12 @@ public class Bs2EnemyRenderer extends EntityRenderer<Bs2Enemy, Bs2EnemyRenderSta
         if (state.phase == Bs2Enemy.Phase.GUARD) return -3F;
         var warning = nextWarning(state);
         if (warning == null || state.boss) return 0;
-        // Draw back gradually, release as the final flash starts, settle at impact.
-        float t = Math.clamp(warning.progress, 0F, 1F);
-        if (t <= 0.75F) return 6F * t / 0.75F;
-        if (t <= 0.95F) return 6F - 10F * (t - 0.75F) / 0.2F;
-        return -4F * (1F - t) / 0.05F;
+        // A long wind-up holds its pose. The final sweep follows the server's flash window:
+        // three ticks through the target, one to settle. Short wind-ups can start it mid-draw.
+        float draw = 6F * Math.clamp(warning.progress / .75F, 0F, 1F);
+        float release = Math.clamp(warning.release, 0F, 1F);
+        if (release <= .75F) return draw - (draw + 4F) * (release / .75F);
+        return -4F * (1F - release) / .25F;
     }
 
     /** Parts of a boss move share their start tick. Most advanced = next to land, even with crossing areas. */

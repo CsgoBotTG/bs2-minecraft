@@ -24,8 +24,32 @@ class GroggyTest {
     }
 
     @Test
+    void tenthCappedHitBreaksEvenWithAFractionalCap() {
+        for (double max : new double[]{759, 662, 1012, 36379, 759 * 1.35}) {
+            double left = max;
+            double hit = Groggy.blow(100000, 1, 1, max);
+            for (int i = 1; i < 10; i++) {
+                left = Groggy.remaining(left, hit, max);
+                assertTrue(left > 0);
+            }
+            assertTrue(Groggy.remaining(left, hit - .001, max) > 0);
+            assertEquals(0, Groggy.remaining(left, hit, max));
+        }
+    }
+
+    @Test
     void fillsFivePercentASecond() {
         assertEquals(50, Groggy.regen(1000, 1.0), 1e-9);
         assertTrue(Groggy.DELAY == 3);
+    }
+
+    @Test
+    void theBarNeverPromisesAnInterruptionWhileTheEnemyCanStillSwing() {
+        assertEquals(-1F, Groggy.bar(0, 0));
+        assertEquals(1F, Groggy.bar(759, 759));
+        assertEquals(61 / 62F, Groggy.bar(758, 759));
+        assertEquals(.5F, Groggy.bar(379.5, 759));
+        assertEquals(1 / 62F, Groggy.bar(1, 759));
+        assertEquals(0F, Groggy.bar(0, 759));
     }
 }

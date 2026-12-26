@@ -9,6 +9,7 @@ import dev.bs2mc.data.EnemyData;
 import dev.bs2mc.data.GameFiles;
 import dev.bs2mc.data.Pictures;
 import dev.bs2mc.diagnostics.PerformanceLog;
+import dev.bs2mc.map.MapLayout;
 import java.io.IOException;
 import java.util.List;
 import net.minecraft.core.particles.ParticleTypes;
@@ -224,6 +225,12 @@ public class Bs2Enemy extends Monster {
         return new PatrolNavigation(this, level);
     }
 
+    @Override
+    public int getMaxFallDistance() {
+        // Vanilla spends spare HP on shortcuts. A patrol must not leave the deck to bypass a gate.
+        return patrol() ? MapLayout.BLOCKS : super.getMaxFallDistance();
+    }
+
     /** AI: goals with priorities (lower runs first). Close in on the nearest player and fight; wander otherwise. */
     @Override
     protected void registerGoals() {
@@ -232,15 +239,32 @@ public class Bs2Enemy extends Monster {
         this.goalSelector.addGoal(2, combat);
         this.goalSelector.addGoal(7, new WaterAvoidingRandomStrollGoal(this, 0.8) {
             @Override public boolean canUse() {
-                if (!patrol()) return super.canUse();
-                // One walk back per chase. A blocked post must not start a path every tick.
-                if (!combat.returnPending || !onGround()) return false;
-                combat.returnPending = false;
-                if (distanceToSqr(patrolHome) <= 1) return false;
-                wantedX = patrolHome.x;
-                wantedY = patrolHome.y;
-                wantedZ = patrolHome.z;
+                return patrol() ? onGround() && post.ready(position(), tickCount) : super.canUse();
+            }
+
+            @Override public void start() {
+                if (!patrol()) { super.start(); return; }
+                var nav = getNavigation();
+                // Formation positions are already safe. Walk to the actual post, not an adjacent node.
+                nav.moveTo(nav.createPath(post.destination(getBbWidth()), 0), speedModifier);
+            }
+
+            @Override public boolean canContinueToUse() {
+                if (!super.canContinueToUse()) return false;
+                // BattleFooting can share a slot on a crowded landing (57, troop 303).
+                // Stop beside its occupant instead of pushing it off the last step.
+                if (patrol() && onGround() && post.near(position()) && !level().getEntitiesOfClass(
+                        Bs2Enemy.class, getBoundingBox().inflate(1.0),
+                        e -> e.isAlive() && post.occupiedBy(e.post, e.position())).isEmpty()) {
+                    post.arrive();
+                    return false;
+                }
                 return true;
+            }
+
+            @Override public void stop() {
+                super.stop();
+                if (patrol()) post.finishedPath(tickCount);
             }
         });
         this.goalSelector.addGoal(8, new LookAtPlayerGoal(this, Player.class, 8.0F));
@@ -259,6 +283,17 @@ public class Bs2Enemy extends Monster {
         this.targetSelector.addGoal(2, new NearestAttackableTargetGoal<>(this, Player.class, 0, true, false, null) {
             @Override protected double getFollowDistance() { return pursuitRange(super.getFollowDistance()); }
             @Override public boolean canContinueToUse() { return super.canContinueToUse() && !visibleAlternative(); }
+
+            @Override protected void findTarget() {
+                super.findTarget();
+                // An opening strike or command 339 can set the target before the first AI tick.
+                // If already behind cover, it still needs a running goal to expire its sight memory.
+                if (target != null || !patrol() || !(getTarget() instanceof Player assigned)) return;
+                double range = getFollowDistance();
+                if (assigned.level() == level() && Bs2Enemy.this.canAttack(assigned) && distanceToSqr(assigned) <= range * range)
+                    target = assigned;
+                else Bs2Enemy.this.setTarget(null);
+            }
         }.setUnseenMemoryTicks(UNSEEN_TICKS));
     }
 
@@ -766,13 +801,14 @@ public class Bs2Enemy extends Monster {
     // The interpreter owns these enemies. Keep normal chunk unloading, but never write them as field enemies.
     private Runnable storyDeath;
     private boolean rewardClaimed;
-    private Vec3 patrolHome;
+    private PatrolNavigation.Post post;
 
     boolean storyControlled() { return storyDeath != null; }
 
     /** Called after formation placement. Each member returns to its own spot. */
-    public void setPatrol(boolean patrol) { patrolHome = patrol ? position() : null; }
-    boolean patrol() { return patrolHome != null && !isBoss(); }
+    public void setPatrol(boolean patrol) { post = patrol ? new PatrolNavigation.Post(position()) : null; }
+    boolean patrol() { return post != null && !isBoss(); }
+    void leavePost() { if (patrol()) post.leave(); }
 
     public void investigate(Vec3 point) {
         if (patrol() && getTarget() == null) combat.lastSeen = point;
@@ -1238,7 +1274,7 @@ public class Bs2Enemy extends Monster {
         if (max <= 0 || phase() == Phase.STAGGER || grogDown) return;
         double g = Groggy.blow(atk, stun, mult, max);
         if (!(g > 0)) return;
-        grog = Math.max(0, grog - g);
+        grog = Groggy.remaining(grog, g, max);
         grogT = level.getGameTime();
         if (grog <= 0) grogDown = true;
         syncGroggy();
@@ -1251,23 +1287,25 @@ public class Bs2Enemy extends Monster {
         syncGroggy();
     }
 
-    /** Each server tick: an emptied gauge breaks it; otherwise the gauge fills again once the blows stop. */
+    /** Goals run before customServerAiStep. A gauge emptied before impact must cancel that blow. */
+    boolean consumeGroggyBreak() {
+        if (!grogDown || phase() == Phase.STAGGER || !isAlive() || groggyMax() <= 0) return false;
+        grogDown = false;
+        breakEnemy();                                         // the gauge's Break: whatever its Break rate
+        return true;
+    }
+
+    /** Also check the gauge when no combat goal ran this tick. */
     private void tickGroggy(ServerLevel level) {
         double max = groggyMax();
-        if (max <= 0) return;
-        if (grogDown) {
-            if (phase() == Phase.STAGGER || this.deathTime > 0) return;
-            grogDown = false;
-            breakEnemy();                                     // the gauge's Break: whatever its Break rate
-            return;
-        }
+        if (max <= 0 || consumeGroggyBreak()) return;
         if (phase() == Phase.STAGGER || grog >= max || level.getGameTime() - grogT < Groggy.DELAY * 20) return;
         grog = Math.min(max, grog + Groggy.regen(max, 0.05));
         syncGroggy();
     }
 
     private void syncGroggy() {
-        float v = grogMax > 0 ? Math.round(grog / grogMax * 62) / 62.0F : -1.0F;
+        float v = Groggy.bar(grog, grogMax);
         if (this.entityData.get(GROGGY) != v) this.entityData.set(GROGGY, v);
     }
 

@@ -3,9 +3,11 @@ package dev.bs2mc.client;
 import dev.bs2mc.Bs2Mc;
 import dev.bs2mc.combat.TelegraphData;
 import dev.bs2mc.entity.Bs2Enemy;
+import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.phys.AABB;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
 
@@ -36,8 +38,6 @@ public final class ThreatHud {
         }
     }
 
-    private static final double REACH = 24;
-
     private ThreatHud() {}
 
     public static void register(IEventBus modEventBus) {
@@ -48,7 +48,7 @@ public final class ThreatHud {
     private static void render(GuiGraphicsExtractor g, net.minecraft.client.DeltaTracker delta) {
         Minecraft mc = Minecraft.getInstance();
         var me = mc.player;
-        if (me == null || mc.level == null || mc.options.hideGui || me.isSpectator()) return;
+        if (me == null || mc.level == null || mc.options.hideGui || !me.isAlive() || me.isSpectator() || me.isCreative()) return;
         boolean reading = mc.screen instanceof StoryScreen story && story.showThreats() && StatesHud.customBar(mc);
         if (mc.screen != null && !reading) return;
         Bs2Enemy nearest = null;
@@ -56,29 +56,21 @@ public final class ThreatHud {
         long now = mc.level.getGameTime();
         Warnings warnings = new Warnings();
         double side = horizontalHalfAngle(mc.options.fov().get(), g.guiWidth(), g.guiHeight());
-        for (Bs2Enemy e : mc.level.getEntitiesOfClass(Bs2Enemy.class, me.getBoundingBox().inflate(REACH))) {
-            if (!e.isAlive()) continue;
+        AABB body = me.getBoundingBox();
+        // Shots can travel 26.67 blocks and a boss can put an area under a distant player.
+        // Test the announced areas of all tracked attackers, including those behind the camera.
+        for (var entity : mc.level.entitiesForRendering()) {
+            // Story dialogue can freeze one fight while nearby attackers keep winding up.
+            if (!(entity instanceof Bs2Enemy e) || !e.isAlive() || e.isNoAi()) continue;
             var t = e.telegraph();
-            TelegraphData next = threatens(t, me, now) ? t : null;
             var parts = e.parts();
-            for (var part : parts) {
-                if ((next == null || part.end() < next.end()) && threatens(part, me, now)) next = part;
-            }
-            if (next == null) continue;
-            int blows = next == t ? e.blowsLeft() : 1;
-            if (next != t) {
-                long second = Long.MAX_VALUE;
-                for (var later : parts) {
-                    if (later.end() <= next.end() || !threatens(later, me, now)) continue;
-                    if (second != Long.MAX_VALUE && second != later.end()) { blows = 3; break; }
-                    second = later.end();
-                    blows = 2;
-                }
-            }
-            warnings.add(new Warning(next, blows, e.braced()));
+            if (t.none() && parts.isEmpty()) continue;
+            Warning warning = incoming(t, parts, body, e.getBbHeight(), e.blowsLeft(), e.braced());
+            if (warning == null) continue;
+            warnings.add(warning);
             if (reading) {
-                if (warnings.first.area() == next) nearest = e;
-            } else arrow(g, mc, next, e, side, now, pt);
+                if (warnings.first == warning) nearest = e;
+            } else arrow(g, mc, warning.area(), e, side, now, pt);
         }
         if (reading) {
             if (nearest != null || me.hurtTime > 0) danger(g, mc, nearest, warnings.first, now, pt);
@@ -86,14 +78,38 @@ public final class ThreatHud {
         }
         if (warnings.first == null) return;
         HudLayout.push(g, HudLayout.Group.WARNING);
-        countdown(g, warnings.first, now + pt, 0);
-        if (warnings.second != null) countdown(g, warnings.second, now + pt, 7);
+        countdown(g, warnings.first, now, pt, 0);
+        if (warnings.second != null) countdown(g, warnings.second, now, pt, 7);
         g.pose().popMatrix();
     }
 
-    private static boolean threatens(TelegraphData t, net.minecraft.world.entity.player.Player me, long now) {
-        return !t.none() && t.end() >= now && Math.abs(me.getY() - t.y()) <= 3
-                && t.covers(me.getX(), me.getZ(), me.getBbWidth() / 2);
+    /** The server removes completed parts. Hold a full meter until the same update that removes
+     * the floor mark, even if the client's clock has already passed the landing tick. */
+    static Warning incoming(TelegraphData main, List<TelegraphData> parts, AABB body, double height,
+                            int blowsLeft, boolean braced) {
+        TelegraphData next = threatens(main, body, height, false) ? main : null;
+        for (int i = 0; i < parts.size(); i++) {
+            var part = parts.get(i);
+            if ((next == null || part.end() < next.end()) && threatens(part, body, height, true)) next = part;
+        }
+        if (next == null) return null;
+        int blows = next == main ? blowsLeft : 1;
+        if (next != main) {
+            long second = Long.MAX_VALUE;
+            for (int i = 0; i < parts.size(); i++) {
+                var later = parts.get(i);
+                if (later.end() <= next.end() || !threatens(later, body, height, true)) continue;
+                if (second != Long.MAX_VALUE && second != later.end()) { blows = 3; break; }
+                second = later.end();
+                blows = 2;
+            }
+        }
+        return new Warning(next, blows, braced);
+    }
+
+    static boolean threatens(TelegraphData t, AABB body, double attackerHeight, boolean part) {
+        return t.overlapsHeight(body.minY, body.maxY, attackerHeight, part)
+                && t.covers((body.minX + body.maxX) / 2, (body.minZ + body.maxZ) / 2, body.getXsize() / 2);
     }
 
     /** Only the first incoming strike and HP during dialogue. Keep both out of the text and portrait. */
@@ -110,30 +126,45 @@ public final class ThreatHud {
         var source = nearest != null ? nearest : hit == null ? null : hit.getEntity();
         if (source == null || source == me) return;
         double angle = Math.atan2(me.getX() - source.getX(), source.getZ() - me.getZ()) - Math.toRadians(me.getYRot(pt));
-        int color = warning == null || warning.area.end() - now <= Telegraph.FLASH_TICKS
+        int color = warning == null || Telegraph.flashing(warning.area, now, pt)
                 ? 0xFFFFF4DA : 0xFF000000 | warning.area.color();
         chevron(g, 121, 11, angle, 2, color, 255, 1);
     }
 
     /** A short, outlined meter below the crosshair. Dots are the remaining beats (three or more). */
-    private static void countdown(GuiGraphicsExtractor g, Warning warning, double now, int offset) {
+    private static void countdown(GuiGraphicsExtractor g, Warning warning, long now, float pt, int offset) {
         var t = warning.area;
         int blows = offset == 0 ? Math.min(3, warning.blows) : 0;
-        double progress = Math.clamp((now - t.start()) / Math.max(1, t.end() - t.start()), 0, 1);
-        int color = t.end() - now <= Telegraph.FLASH_TICKS ? 0xFFFFF4DA : 0xFF000000 | t.color();
-        meter(g, offset, progress, color, blows, warning.braced);
+        int color = Telegraph.flashing(t, now, pt) ? 0xFFFFF4DA : 0xFF000000 | t.color();
+        meter(g, offset, t.progress(now, pt), color, blows, warning.braced, Telegraph.edge(t.color()));
     }
 
     static void preview(GuiGraphicsExtractor g) {
-        meter(g, 0, .74, 0xFFFFB271, 3, true);
-        meter(g, 7, .36, 0xFFE38078, 0, false);
+        meter(g, 0, .74, 0xFFFFB271, 3, true, Telegraph.Edge.SOLID);
+        meter(g, 7, .36, 0xFFE38078, 0, false, Telegraph.Edge.DASHED);
     }
 
-    private static void meter(GuiGraphicsExtractor g, int offset, double progress, int color, int blows, boolean braced) {
+    private static void meter(GuiGraphicsExtractor g, int offset, double progress, int color, int blows, boolean braced, Telegraph.Edge edge) {
         int x = g.guiWidth() / 2, y = g.guiHeight() / 2 + TOP + 7 + offset;
         g.fill(x - 19, y - 1, x + 19, y + 4, 0xEB120C11);
-        g.fill(x - 18, y, x + 18, y + 3, 0xFF663941);
-        g.fill(x - 18, y, x - 18 + (int) Math.round(36 * progress), y + 3, color);
+        int end = x - 18 + (int) Math.round(36 * progress);
+        g.fill(x - 18, y, x + 18, y + 3, 0xFF58333C);
+        g.fill(x - 18, y, end, y + 3, color);
+        // Keep the edge code readable even while the floor is out of sight or the bar flashes white.
+        switch (edge) {
+            case SOLID -> {}
+            case DOUBLE -> {
+                g.fill(x - 18, y + 1, x + 18, y + 2, 0xFF160E15);
+                if ((color & 0xFFFFFF) == TelegraphData.CRIMSON)
+                    g.fill(x - 18, y, end, y + 1, 0xFFFF435A);
+            }
+            case DASHED, DOTTED -> {
+                int step = edge == Telegraph.Edge.DASHED ? 9 : 5;
+                for (int i = x - 18 + step - 2; i < x + 17; i += step)
+                    g.fill(i, y, i + 2, y + 3, 0xFF160E15);
+            }
+        }
+        if (end > x - 18) g.fill(end - 1, y, end, y + 3, 0xFFFFF4DA);
         for (int i = 0; blows > 1 && i < blows; i++) {
             int cx = x + 6 * i - 3 * (blows - 1);
             g.fill(cx - 2, y - 7, cx + 3, y - 2, 0xEB120C11);
@@ -145,6 +176,13 @@ public final class ThreatHud {
         }
     }
 
+    /** Integrate the increasing pulse rate over this wind-up only. Absolute world time causes rapid flicker. */
+    static float pulse(TelegraphData area, long now, float pt) {
+        float progress = area.progress(now, pt);
+        float elapsed = (area.end() - area.start()) * progress;
+        return 0.55F + 0.45F * (float) Math.sin(elapsed * (0.5F + 0.75F * progress));
+    }
+
     private static void arrow(GuiGraphicsExtractor g, Minecraft mc, TelegraphData t, Bs2Enemy source,
                               double side, long now, float pt) {
         var me = mc.player;
@@ -153,11 +191,9 @@ public final class ThreatHud {
         double toward = Math.toDegrees(Math.atan2(-dx, dz));
         double a = net.minecraft.util.Mth.wrapDegrees(toward - me.getYRot(pt));
         if (Math.abs(a) < side && dx * dx + dz * dz > 1) return;
-        double left = t.end() - (now + pt), span = Math.max(1, t.end() - t.start());
-        if (left < -2) return;
-        float progress = (float) Math.clamp(1 - left / span, 0, 1);
-        boolean last = left <= Telegraph.FLASH_TICKS;
-        float pulse = 0.55F + 0.45F * (float) Math.sin((now + pt) * (0.5 + 1.5 * progress));
+        float progress = t.progress(now, pt);
+        boolean last = Telegraph.flashing(t, now, pt);
+        float pulse = pulse(t, now, pt);
         int alpha = Math.round(255 * Math.clamp(0.75F + 0.25F * progress * pulse, 0F, 1F));
         int color = (alpha << 24) | (last ? 0xFFFFFF : t.color() & 0xFFFFFF);
         double r = Math.toRadians(a);

@@ -1,11 +1,21 @@
 package dev.bs2mc.entity;
 
+import dev.bs2mc.combat.AttackZone;
 import dev.bs2mc.map.MapWorld;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class EnemyChaseTest {
+    @Test void visiblePlayerAboveTheQueenslandStairsStillNeedsAReachableShot() {
+        // M57 e45: E235 can see the player's eyes but the next riser clips the line at 3.13.
+        double reach = EnemyCombatGoal.shotReach(3.13, 0.6);
+        assertTrue(EnemyCombatGoal.shouldChase(8.26, reach, true));
+        var line = AttackZone.line(0, 0, 0, 3.13, 1.8);
+        for (double distance : new double[] {3.1, 3.42, 3.44, 8.26})
+            assertEquals(line.contains(distance, 0, 0.3), distance <= reach);
+    }
+
     @Test void losingSightInsideMeleeOrProjectileRangeStillRequiresAPath() {
         for (double reach : new double[] {3, 9}) {
             assertFalse(EnemyCombatGoal.shouldChase(2, reach, true));

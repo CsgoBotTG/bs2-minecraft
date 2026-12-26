@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import dev.bs2mc.combat.TelegraphData;
 import dev.bs2mc.entity.Bs2Enemy;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class Bs2EnemyRendererTest {
@@ -14,10 +15,16 @@ class Bs2EnemyRendererTest {
         assertEquals(0F, Bs2EnemyRenderer.lean(state));
         state.telegraph.progress = 0.75F;
         assertEquals(6F, Bs2EnemyRenderer.lean(state));
-        state.telegraph.progress = 0.95F;
+        state.telegraph.progress = .95F;
+        assertEquals(6F, Bs2EnemyRenderer.lean(state));
+        state.telegraph.release = .75F;
         assertEquals(-4F, Bs2EnemyRenderer.lean(state), 0.001F);
-        state.telegraph.progress = 1F;
-        assertEquals(0F, Bs2EnemyRenderer.lean(state), 0.001F);
+        state.phase = Bs2Enemy.Phase.RECOVER;
+        assertEquals(0F, Bs2EnemyRenderer.lean(state));
+        state.phase = Bs2Enemy.Phase.WINDUP;
+        state.boss = true;
+        assertEquals(0F, Bs2EnemyRenderer.lean(state));
+        state.boss = false;
         state.recoil = 0.5F;
         assertTrue(Bs2EnemyRenderer.lean(state) > 0);
         state.phase = Bs2Enemy.Phase.STAGGER;
@@ -25,6 +32,47 @@ class Bs2EnemyRendererTest {
         state.phase = Bs2Enemy.Phase.GUARD;
         state.dying = 0.1F;
         assertEquals(0F, Bs2EnemyRenderer.lean(state));
+    }
+
+    @Test void shortAndLongAttacksSweepDuringTheSameLastFourTicks() {
+        var state = new Bs2EnemyRenderState();
+        state.phase = Bs2Enemy.Phase.WINDUP;
+        long start = 1L << 32;
+        for (int duration : new int[]{8, 20, 96}) {
+            long hit = start + duration;
+            var t = new TelegraphData(1, 0, 0, 0, 0, 3, .6, 0, 0xFF5FD0, start, hit);
+            Telegraph.read(t, hit - 5, .99F, state.telegraph);
+            float anticipation = Bs2EnemyRenderer.lean(state);
+            assertTrue(anticipation > 0);
+            Telegraph.read(t, hit - 4, .5F, state.telegraph);
+            assertTrue(Bs2EnemyRenderer.lean(state) < anticipation);
+            Telegraph.read(t, hit - 1, 0, state.telegraph);
+            assertEquals(-4F, Bs2EnemyRenderer.lean(state), .001F);
+            Telegraph.read(t, hit - 1, .5F, state.telegraph);
+            assertEquals(-2F, Bs2EnemyRenderer.lean(state), .001F);
+            Telegraph.read(t, hit, 0, state.telegraph);
+            assertEquals(0F, Bs2EnemyRenderer.lean(state), .001F);
+        }
+    }
+
+    @Test void dialogueClearsBothWarningsAndResumesAtTheSamePose() {
+        var state = new Bs2EnemyRenderState();
+        state.phase = Bs2Enemy.Phase.WINDUP;
+        var main = new TelegraphData(1, 0, 0, 0, 0, 3, .6, 0, 0xFF5FD0, 100, 120);
+        var later = main.delayed(5);
+        Bs2EnemyRenderer.warnings(state, main, List.of(later), 119, 0);
+        assertEquals(-4F, Bs2EnemyRenderer.lean(state), .001F);
+        assertTrue(state.telegraph.flash);
+        Bs2EnemyRenderer.warnings(state, TelegraphData.NONE, List.of(), 215, 0);
+        assertNull(Bs2EnemyRenderer.nextWarning(state));
+        assertTrue(state.parts.isEmpty());
+        assertFalse(state.telegraph.flash);
+        assertEquals(0F, state.telegraph.release);
+        assertEquals(0F, Bs2EnemyRenderer.lean(state));
+        assertEquals(0, Bs2EnemyRenderer.rim(state, Bs2EnemyRenderer.nextWarning(state)));
+        Bs2EnemyRenderer.warnings(state, main.delayed(100), List.of(later.delayed(100)), 219, 0);
+        assertEquals(-4F, Bs2EnemyRenderer.lean(state), .001F);
+        assertEquals(1, state.parts.size());
     }
 
     @Test void woundedPatrolLosesItsBarButGroggyRemainsVisibleEvenForABoss() {

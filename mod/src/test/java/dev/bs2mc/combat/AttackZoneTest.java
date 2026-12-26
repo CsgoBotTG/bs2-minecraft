@@ -32,6 +32,30 @@ class AttackZoneTest {
     }
 
     @Test
+    void sidestepPastTheEndOfAShotClearsTheCorner() {
+        var shot = AttackZone.line(3, -5, Math.PI / 2, 8, 2);
+        // The centre is less than a body radius past each edge but the body misses the corner.
+        assertFalse(shot.contains(4.24, 3.24, 0.3));
+        assertFalse(shot.contains(1.76, -5.24, 0.3));
+        assertTrue(shot.contains(4.19, 3.19, 0.3));
+        assertTrue(shot.contains(4.29, -1, 0.3));
+    }
+
+    @Test
+    void sidestepPastTheTipOfASwingClearsBothEdges() {
+        for (int sign : new int[]{-1, 1}) {
+            var swing = AttackZone.sector(0, 0, sign * .5, 4, .5);
+            // The nearer straight edge ends at (4,0). Neither the ray beyond it nor the empty
+            // strip just outside the arc is part of the attack.
+            assertFalse(swing.contains(4.24, -sign * .24, .3));
+            assertTrue(swing.contains(4.19, -sign * .19, .3));
+            assertTrue(swing.contains(3, -sign * .29, .3));
+            assertTrue(swing.contains(4.24, sign * .24, .3));
+            assertFalse(swing.contains(-.31, 0, .3));
+        }
+    }
+
+    @Test
     void angleDiffWraps() {
         assertEquals(-0.2, AttackZone.angleDiff(Math.PI - 0.1, -Math.PI + 0.1), 1e-9);
         assertEquals(0.3, AttackZone.angleDiff(0.3, 0), 1e-9);

@@ -15,7 +15,7 @@ public class Bs2EnemyRenderState extends EntityRenderState {
     public boolean hurt;
     public float recoil;
     /** Signed gait swing, driven by distance travelled with vanilla's smoothed speed envelope. */
-    float step;
+    float step, passing;
     /** The fight's phase (Bs2Enemy.Phase): a wind-up shows a warning above the sprite, a Break reels it in gold, a guard is blue. */
     public dev.bs2mc.entity.Bs2Enemy.Phase phase = dev.bs2mc.entity.Bs2Enemy.Phase.CHASE;
     /** The blow's area on the floor (shape 0: none). */

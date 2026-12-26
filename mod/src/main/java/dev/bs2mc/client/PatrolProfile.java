@@ -4,8 +4,10 @@ package dev.bs2mc.client;
 final class PatrolProfile {
     private final int width;
     private final int[] front, view;
+    private final boolean smooth;
 
-    private PatrolProfile(int width, int[] front) {
+    private PatrolProfile(int width, int[] front, boolean smooth) {
+        this.smooth = smooth;
         this.width = width;
         this.front = front;
         this.view = new int[front.length];
@@ -13,6 +15,7 @@ final class PatrolProfile {
 
     static int[] paint(String name, int width, int[] front) {
         // The guides are specific to these silhouettes. A same-size replacement must stay intact.
+        var patrol = BattlePatrol.find(name);
         int expected = switch (name) {
             case "1" -> 0x94298697;
             case "8" -> 0xED387379;
@@ -20,14 +23,16 @@ final class PatrolProfile {
             case "10" -> 0x73BF087C;
             case "11" -> 0xB6F833DF;
             case "15" -> 0x7A54624B;
-            default -> 0;
+            default -> patrol == null ? 0 : patrol.silhouette;
         };
-        if (expected == 0 || !PatrolBack.supported(name, width, front.length / width, 0)) return null;
+        if (expected == 0 || !PatrolBack.supported(name, width, front.length / width,
+                patrol == null ? 0 : patrol.hue())) return null;
         int signature = 1;
         for (int pixel : front) signature = signature * 31 + (pixel >>> 24);
         if (signature != expected) return null;
-        var profile = new PatrolProfile(width, front);
-        switch (name) {
+        var profile = new PatrolProfile(width, front, patrol != null);
+        if (patrol != null) profile.turn(patrol);
+        else switch (name) {
             case "1" -> profile.hollow();
             case "8" -> profile.giant();
             case "9" -> profile.hound();
@@ -35,6 +40,164 @@ final class PatrolProfile {
             default -> profile.coat(name.equals("11"));
         }
         return profile.view;
+    }
+
+    private void turn(BattlePatrol patrol) {
+        switch (patrol) {
+            case HOLLOW -> {
+                // Reach ahead with the claw; keep the tattered trousers and both bare feet.
+                strip(3,28,95,52,107, 32,26,95,49,107, 41,20,99,44,107,
+                        70,20,94,43,105, 99,20,90,35,98, 125,14,100,21,107,
+                        158,15,99,10,94, 195,15,100,0,85, 235,20,108,0,88, 249,20,108,0,88);
+                mirror();
+            }
+            case ROBBER -> {
+                // Knife, far sleeve and flying end of the cape behind the belly.
+                strip(20,0,77,5,65, 50,0,75,3,68, 85,0,70,0,61, 100,0,51,0,45);
+                strip(6,72,115,37,69, 33,72,115,37,69, 47,55,132,37,96, 70,61,124,43,95,
+                        90,61,124,42,99, 114,53,129,45,110, 142,51,135,48,127,
+                        184,52,124,52,124, 219,52,124,52,124);
+                // Folded cape, hand and bottle move together over the shoulder.
+                strip(34,99,126,69,96, 54,92,145,57,110, 78,92,154,53,115,
+                        93,100,168,61,129, 128,123,168,84,129);
+            }
+            case MAGUS -> magus();
+            case TORCH -> {
+                // Reach past the ribs with the torch. Keep flame, haft and hand together.
+                strip(30,0,49,0,28, 49,0,43,0,29, 72,0,37,0,29);
+                strip(7,50,80,19,45, 17,50,65,19,25, 27,50,65,19,25, 34,43,64,16,34, 38,39,83,18,55, 60,41,77,24,55,
+                        85,36,74,29,64, 101,31,82,29,73, 128,18,92,18,85, 164,0,100,0,100, 190,0,100,0,100);
+                strip(7,65,80,25,45, 27,65,80,25,45, 34,64,82,34,52);
+                strip(0,100,157,72,129, 44,100,157,72,129, 64,89,157,61,129,
+                        73,82,157,54,129, 84,92,157,64,129, 100,95,157,67,129);
+                strip(34,70,89,43,62, 54,73,91,46,64, 68,81,92,53,64, 76,84,95,56,67);
+            }
+            case BOW -> {
+                // The bow is already at the leading edge. Draw it behind the bent knee.
+                strip(0,0,23,0,23, 53,0,17,0,17, 74,0,19,0,19, 122,0,25,0,25, 155,0,39,0,39);
+                strip(39,23,41,12,30, 59,16,35,10,29, 72,7,23,6,22);
+                strip(14,26,68,11,45, 33,26,68,11,45, 49,30,65,17,48, 69,33,70,21,51,
+                        90,36,76,29,62, 113,25,81,23,71, 142,28,92,28,87, 174,23,94,23,94, 203,23,94,23,94);
+                strip(38,56,72,38,54, 60,72,90,54,72, 73,88,109,70,91, 82,99,117,81,99, 95,99,117,81,99);
+            }
+            case MACE -> {
+                strip(0,0,35,0,35, 40,0,54,1,38, 52,0,54,0,35, 65,0,55,0,38, 90,0,43,0,38);
+                strip(1,80,110,41,65, 21,79,107,41,63, 32,60,106,38,78, 47,50,100,32,76,
+                        70,55,97,42,78, 88,54,98,49,88, 119,45,110,45,103, 158,38,109,38,109, 189,38,109,38,109);
+                strip(22,102,141,63,102, 62,97,141,58,102, 102,104,141,65,102);
+            }
+            case WIZARD, GARDENER, KNIGHT, GUARD, PRIEST -> card(patrol);
+            case SHROOM_WARRIOR -> {
+                // Keep the entire blade in front of the cap and bring the shield across the stem.
+                strip(57,42,137,19,114, 88,40,120,18,98, 102,43,105,19,80, 119,56,106,33,82,
+                        138,52,134,29,101, 144,31,137,16,115, 163,31,125,23,110, 190,25,132,25,132, 221,0,182,0,182);
+                strip(0,0,45,0,45, 99,0,41,0,41, 114,0,42,0,42, 139,0,63,0,54);
+                strip(85,109,143,69,103, 101,103,182,62,141, 130,112,182,69,139, 162,138,182,95,139);
+            }
+            case SHROOM_MAGE -> {
+                // The gem, shaft, flash and grip of the staff stay in one straight line.
+                strip(48,57,139,32,114, 73,47,126,30,106, 87,46,109,31,92, 117,48,114,37,99,
+                        140,35,135,31,121, 177,38,133,38,133, 209,38,172,38,172);
+                strip(0,0,81,0,81, 49,0,81,0,81, 69,0,43,0,43, 107,0,43,0,43,
+                        121,0,63,0,59, 129,0,38,0,38, 209,0,38,0,38);
+                strip(71,117,166,81,130, 89,110,171,71,132, 113,119,172,75,128,
+                        126,123,172,80,129, 133,141,172,98,129);
+            }
+            case SKULL -> {
+                // The skull already looks right. Turn its jaw out from under the tallest cap.
+                strip(0,0,148,5,138, 50,0,148,5,138, 100,0,148,7,141,
+                        143,0,148,4,148, 166,0,148,7,148, 180,0,122,16,138, 199,0,114,24,138);
+                mirror();
+            }
+            case SAHUAGIN -> {
+                // Hunched under the high shoulder; the near hand hangs clear of the belly.
+                strip(27,18,43,12,30, 70,16,40,9,27, 119,10,45,4,33, 160,7,42,2,34);
+                strip(3,27,98,3,64, 30,29,99,6,63, 50,35,93,12,65, 81,30,95,14,72,
+                        116,31,80,24,65, 132,34,68,28,55, 152,38,64,31,57, 162,12,60,11,57, 179,5,60,5,60);
+                strip(97,100,121,79,100, 135,95,121,80,106, 155,95,120,86,111, 165,93,120,91,118, 179,93,120,93,120);
+                strip(17,70,102,44,76, 43,75,107,47,79, 75,85,115,53,83, 106,79,118,52,91,
+                        133,69,121,50,102, 149,72,103,53,84, 165,74,94,55,75);
+            }
+            case BANDIT -> {
+                strip(37,0,64,0,58, 65,0,83,0,66, 104,0,78,0,62);
+                strip(3,81,160,33,101, 25,69,156,26,101, 53,38,154,30,127, 77,72,157,46,120,
+                        97,80,150,59,125, 124,57,166,48,150, 160,37,175,40,170, 179,36,185,37,182,
+                        206,30,201,30,201, 219,30,201,30,201);
+                strip(15,124,170,75,121, 42,129,181,78,130, 55,135,191,80,136, 62,135,240,80,185,
+                        83,151,240,84,173, 114,165,240,95,170);
+            }
+            case CLERIC -> {
+                strip(0,0,50,0,50, 60,0,50,0,50, 90,0,58,0,49, 118,0,41,0,41, 209,0,41,0,41);
+                strip(0,63,103,34,74, 47,65,101,36,72, 66,43,110,28,88, 96,47,105,34,86,
+                        134,40,114,36,102, 157,41,119,41,110, 178,41,117,41,117, 209,41,117,41,117);
+                strip(50,91,130,61,100, 76,99,168,65,134, 117,110,168,69,127,
+                        142,119,168,94,143, 176,113,168,97,152);
+            }
+            case PAWN -> {
+                strip(26,0,45,0,29, 68,0,48,0,32, 81,0,49,0,36, 124,0,47,0,33, 198,0,52,0,39);
+                strip(1,43,92,17,58, 22,27,86,15,56, 46,11,90,8,62, 68,3,91,2,65, 72,46,91,25,66,
+                        101,44,98,29,77, 137,45,109,37,96, 169,51,104,47,100, 199,50,108,50,108);
+                strip(21,83,106,47,70, 45,88,123,49,84, 62,89,140,46,97, 69,91,140,43,92, 89,98,135,43,80,
+                        113,114,141,46,73, 153,108,144,29,65, 197,107,144,28,65);
+            }
+            case BISHOP -> {
+                // Fan the near wing out behind the eye, preserving the hanging split mantle.
+                strip(0,0,84,1,39, 57,0,84,3,44, 80,0,84,15,58,
+                        102,0,84,2,80, 119,0,84,0,84, 219,0,84,0,84);
+                strip(0,84,137,39,102, 57,84,137,44,107, 80,84,137,58,111,
+                        102,84,137,80,133, 119,84,137,84,137, 219,84,137,84,137);
+            }
+        }
+    }
+
+    // The source is his right profile. Join the visible eye, high collar, wing and mantle
+    // to their reflections for the front, then put the raised sleeve and staff back on top.
+    private void magus() {
+        strip(0,0,68,0,57, 48,0,68,0,57, 86,0,68,0,56, 117,0,68,0,57);
+        strip(0,70,94,55,77, 12,70,96,56,77, 40,68,95,55,77, 54,51,94,38,77,
+                64,42,93,31,77, 74,37,91,28,77, 85,34,89,26,77, 111,34,96,26,77,
+                150,30,96,22,77, 184,30,92,24,77, 263,21,92,19,77, 295,33,91,19,77, 299,33,91,19,77);
+        for (int row = 0; row < view.length; row += width) {
+            for (int x = 0; x < 77; x++) view[row + 153 - x] = view[row + x];
+        }
+        // Continue the dark folds up under the raised sleeve instead of duplicating the hand.
+        for (int y = 158; y < 217; y++) {
+            double weight = Math.clamp(Math.min(y - 158, 217 - y) / 10., 0, 1);
+            for (int x = 31; x < 62; x++) {
+                int fold = view[(215 + (y - 158) / 2) * width + x];
+                int dst = y * width + 153 - x;
+                if (fold >>> 24 > 240) view[dst] = PatrolBack.blend(view[dst], fold, weight);
+            }
+        }
+        strip(31,119,169,119,169, 114,122,169,122,169, 129,104,169,104,169,
+                147,105,169,105,169, 170,108,169,108,169, 176,130,169,130,169, 299,145,169,145,169);
+    }
+
+    private void mirror() {
+        for (int row = 0; row < view.length; row += width) {
+            for (int x = 0; x < width / 2; x++) {
+                int left = row + x, right = row + width - 1 - x;
+                int tmp = view[left];
+                view[left] = view[right];
+                view[right] = tmp;
+            }
+        }
+    }
+
+    private void card(BattlePatrol patrol) {
+        // The suits share a stance, but the shield overlaps the sash and the other tools
+        // continue below the wrist. Move those as rigid pieces, clear of the trailing boot.
+        strip(31,15,55,2,35, 59,16,53,1,31, 83,16,51,2,34, 152,15,49,1,35);
+        strip(2,29,87,6,55, 22,27,87,4,55, 48,29,94,10,64, 62,48,105,24,73,
+                80,51,117,30,89, 92,50,125,35,97, 103,50,105,39,88,
+                125,55,99,47,88, 148,54,98,50,94, 167,54,98,54,98, 199,54,99,54,99);
+        strip(20,83,115,47,79, 47,90,118,54,82, 63,102,122,66,86, 74,113,134,77,98, 83,120,139,84,103);
+        if (patrol == BattlePatrol.GUARD) {
+            strip(48,96,159,44,107, 86,93,159,41,107, 121,102,159,50,107);
+        } else {
+            strip(0,112,159,76,123, 66,117,159,81,123, 78,119,159,83,123,
+                    94,124,159,88,123, 150,104,159,68,123, 199,102,159,66,123);
+        }
     }
 
     private void hollow() {
@@ -123,13 +286,28 @@ final class PatrolProfile {
                 float from = at(guides, i + 1, t), to = at(guides, i + 2, t);
                 float left = at(guides, i + 3, t), right = at(guides, i + 4, t);
                 for (int x = Math.round(left); x < Math.round(right); x++) {
-                    int u = (int) (from + (x + .5F - left) * (to - from) / (right - left));
-                    int pixel = front[y * width + u];
+                    float u = from + (x + .5F - left) * (to - from) / (right - left);
+                    int pixel = smooth ? sample(y * width, u - .5F) : front[y * width + (int) u];
                     int p = y * width + x;
                     if ((pixel >>> 24) > 127 || (view[p] >>> 24) == 0) view[p] = pixel;
                 }
             }
         }
+    }
+
+    // Resample narrow diagonals (blades, limbs, sash) in premultiplied alpha so that
+    // invisible black or white texels cannot outline the compressed profile.
+    private int sample(int row, float x) {
+        x = Math.clamp(x, 0, width - 1);
+        int i = (int) x;
+        int a = front[row + i];
+        if (x == i) return a;
+        int b = front[row + i + 1];
+        float wa = (a >>> 24) * (1 - (x - i)), wb = (b >>> 24) * (x - i);
+        int alpha = Math.round(wa + wb);
+        if (alpha == 0) return 0;
+        int colour = PatrolBack.blend(a, b, wb / (wa + wb));
+        return alpha << 24 | (colour & 0xFFFFFF);
     }
 
     private static float at(int[] values, int i, float t) {

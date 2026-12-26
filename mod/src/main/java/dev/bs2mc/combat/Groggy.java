@@ -56,6 +56,20 @@ public final class Groggy {
         return Math.min(g, CAP * max);
     }
 
+    /** Ten capped hits empty one gauge. Rounding each subtraction can leave a few ulps (e.g. E24, 759). */
+    public static double remaining(double current, double hit, double max) {
+        double left = current - hit;
+        return left <= 8 * Math.ulp(max) ? 0 : left;
+    }
+
+    /** The bar has 62 steps. Reserve empty for the actual break and full for the end of recovery. */
+    public static float bar(double remaining, double max) {
+        if (max <= 0) return -1F;
+        if (remaining <= 0) return 0F;
+        if (remaining >= max) return 1F;
+        return Math.clamp(Math.round(remaining / max * 62), 1, 61) / 62F;
+    }
+
     /** What it fills in {@code dt} seconds once {@link #DELAY} has passed since the last blow. */
     public static double regen(double max, double dt) {
         return REGEN * max * dt;

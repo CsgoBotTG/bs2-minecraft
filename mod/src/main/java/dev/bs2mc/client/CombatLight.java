@@ -16,11 +16,22 @@ import net.minecraft.util.Util;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.event.RegisterRenderPipelinesEvent;
 
-/** Alpha-weighted additive layers. Light must not write depth and mask later animation cells. */
+/** Depth-test all combat effects without masking subsequent cells or overlapping warnings. */
 final class CombatLight {
     private static final RenderPipeline LIGHT = pipeline("animation_light", Identifier.withDefaultNamespace("core/entity"));
     private static final RenderPipeline RIM = pipeline("combat_rim", Identifier.fromNamespaceAndPath("bs2mc", "core/combat_rim"));
+    private static final RenderPipeline GLOW = pipeline("battle_glow", Identifier.fromNamespaceAndPath("bs2mc", "core/battle_glow"));
+    private static final Identifier MARK = Identifier.fromNamespaceAndPath("bs2mc", "core/combat_warning");
+    private static final RenderPipeline WARNING = RenderPipeline.builder(RenderPipelines.MATRICES_FOG_SNIPPET)
+            .withLocation(Identifier.fromNamespaceAndPath("bs2mc", "pipeline/combat_warning"))
+            .withVertexShader(MARK).withFragmentShader(MARK)
+            .withVertexFormat(DefaultVertexFormat.ENTITY, VertexFormat.Mode.QUADS)
+            .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
+            .withDepthStencilState(new DepthStencilState(CompareOp.LESS_THAN_OR_EQUAL, false)).withCull(false).build();
+    static final RenderType warning = RenderType.create("bs2mc_combat_warning",
+            RenderSetup.builder(WARNING).sortOnUpload().createRenderSetup());
     static final Function<Identifier, RenderType> animation = layer("bs2mc_animation_light", LIGHT);
+    static final Function<Identifier, RenderType> glow = layer("bs2mc_battle_glow", GLOW);
     static final Function<Identifier, RenderType> rim = layer("bs2mc_combat_rim", RIM);
 
     private static RenderPipeline pipeline(String name, Identifier shader) {
@@ -42,6 +53,8 @@ final class CombatLight {
         bus.addListener((RegisterRenderPipelinesEvent event) -> {
             event.registerPipeline(LIGHT);
             event.registerPipeline(RIM);
+            event.registerPipeline(GLOW);
+            event.registerPipeline(WARNING);
         });
     }
 }

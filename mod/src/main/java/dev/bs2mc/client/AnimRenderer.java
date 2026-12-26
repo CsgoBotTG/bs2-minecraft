@@ -31,12 +31,16 @@ import net.minecraft.util.Mth;
 public class AnimRenderer extends EntityRenderer<AnimEntity, AnimRenderer.State> {
     /** VR mod: 1/105 m a pixel; a block is 0.75 m. */
     private static final float PX = 1.0F / 105.0F / 0.75F;
+    /** VR flashAt suppresses a glow within 0.8 metres of the viewer. */
+    private static final double FLASH_NEAR = 0.8 / 0.75;
     private static List<?> animations;
 
     public static class State extends EntityRenderState {
         RObject anim;
         int frame;
-        float size, age;
+        float size, age, fraction;
+        AnimationCells.Flash flash;
+        AnimationCells.Column column;
         SpellLight.Shape substitute;
         boolean attached, self, billboard;
         Identifier[] sheets = new Identifier[2];
@@ -58,7 +62,7 @@ public class AnimRenderer extends EntityRenderer<AnimEntity, AnimRenderer.State>
     private static boolean drawn(AnimEntity effect) {
         RObject a = animation(effect.animation());
         if (a == null) return false;
-        if (effect.targetId() != -1 && SpellLight.shape(effect.animation()) != null) return true;
+        if (SpellLight.substitute(effect.animation(), effect.targetId() != -1) != null) return true;
         return !AnimationCells.needsParticles(a, effect.frame(0),
                 BattlerTextures.size(BattlerTextures.animation(a.s("animation1_name"), a.i("animation1_hue"))),
                 BattlerTextures.size(BattlerTextures.animation(a.s("animation2_name"), a.i("animation2_hue"))));
@@ -91,6 +95,8 @@ public class AnimRenderer extends EntityRenderer<AnimEntity, AnimRenderer.State>
         s.self = false;
         s.billboard = false;
         s.substitute = null;
+        s.flash = null;
+        s.column = null;
         if (s.attached) {
             var target = e.level().getEntity(e.targetId());
             if (target == null || target.isRemoved()) {
@@ -118,12 +124,16 @@ public class AnimRenderer extends EntityRenderer<AnimEntity, AnimRenderer.State>
         if (s.anim == null) return;
         float frame = e.frameTime(partialTicks);
         s.frame = (int) frame;
+        s.fraction = frame - s.frame;
         s.age = frame / Math.max(1, s.anim.list("frames").size());
         s.sheets[0] = BattlerTextures.animation(s.anim.s("animation1_name"), s.anim.i("animation1_hue"));
         s.sheets[1] = BattlerTextures.animation(s.anim.s("animation2_name"), s.anim.i("animation2_hue"));
-        s.substitute = s.attached && AnimationCells.needsParticles(s.anim, s.frame,
-                BattlerTextures.size(s.sheets[0]), BattlerTextures.size(s.sheets[1]))
-                ? SpellLight.shape(e.animation()) : null;
+        var fallback = SpellLight.substitute(e.animation(), s.attached);
+        if (fallback != null && AnimationCells.needsParticles(s.anim, s.frame,
+                BattlerTextures.size(s.sheets[0]), BattlerTextures.size(s.sheets[1]))) s.substitute = fallback;
+        if (!s.attached && s.substitute != null) s.column = AnimationCells.column(s.anim, s.frame);
+        if ((s.billboard || s.column != null) && frame < s.anim.list("frames").size())
+            s.flash = AnimationCells.flash(s.anim, frame, e.rate());
     }
 
     @Override
@@ -134,7 +144,11 @@ public class AnimRenderer extends EntityRenderer<AnimEntity, AnimRenderer.State>
         // At the edge of the screen the camera plane cuts through the inclined painting.
         // Match its actual facing for this viewer, including when a group spell spans the view.
         if (s.billboard) poseStack.mulPose(Axis.YP.rotation(EnemyArt.angle(camera, s.x, s.z)));
-        else poseStack.mulPose(camera.orientation);
+        else if (s.column != null) {
+            // Keep the entire stroke in front of the upright event sheet, even when looking down.
+            poseStack.mulPose(Axis.YP.rotationDegrees(180F - camera.yRot));
+            poseStack.translate(0, 0, 0.06F);
+        } else poseStack.mulPose(camera.orientation);
         float scale = s.size;
         if (s.self) poseStack.translate(0F, -0.33F, -1.7F);
         else if (s.attached) {
@@ -143,7 +157,20 @@ public class AnimRenderer extends EntityRenderer<AnimEntity, AnimRenderer.State>
             scale *= Math.clamp(distance * 0.75 / 1.6, 0.45, 1);
         }
         poseStack.scale(scale, scale, scale);
-        if (s.substitute != null) SpellLight.submit(poseStack, collector, s.substitute, s.age, s.self);
+        if (s.substitute == SpellLight.Shape.BLOCK || s.substitute == SpellLight.Shape.PARRY) {
+            boolean perfect = s.substitute == SpellLight.Shape.PARRY;
+            glow(poseStack, collector, perfect ? 0xFFD590 : 0x86C8FF, 0.46F * (1 - s.age), 0.65F);
+        } else if (s.flash != null && camera.pos.distanceToSqr(s.x, s.y, s.z) > FLASH_NEAR * FLASH_NEAR) {
+            var f = s.flash;
+            glow(poseStack, collector, f.rgb(), 0.63F * f.alpha(), 0.66F + 0.42F * f.age());
+        }
+        if (s.column != null) {
+            poseStack.translate(s.column.x() * PX, 0, 0);
+            float h = s.substitute == SpellLight.Shape.BOLT ? SpellLight.BOLT_HEIGHT : SpellLight.FIRE_HEIGHT;
+            poseStack.scale(1, s.column.height() * PX / h, 1);
+        }
+        if (s.substitute != null && s.substitute != SpellLight.Shape.SWORD)
+            SpellLight.submit(poseStack, collector, s.substitute, s.age, s.self);
         else submitCells(s, poseStack, collector);
         poseStack.popPose();
     }
@@ -159,18 +186,27 @@ public class AnimRenderer extends EntityRenderer<AnimEntity, AnimRenderer.State>
             if (pattern < 0) continue;
             Identifier tex = s.sheets[pattern < 100 ? 0 : 1];
             int[] size = BattlerTextures.size(tex);
-            if (!AnimationCells.fits(pattern, size) || cd.get(i, 6, 0) <= 0) continue;
+            if (cd.get(i, 6, 0) <= 0) continue;
+            boolean sword = s.substitute == SpellLight.Shape.SWORD && pattern < 6;
+            if (!sword && !AnimationCells.fits(pattern, size)) continue;
+            float zoom = Math.max(0.01F, cd.get(i, 3, 0) / 100.0F);
+            poseStack.pushPose();
+            poseStack.translate(cd.get(i, 1, 0) * PX, -cd.get(i, 2, 0) * PX, i * 0.004F);
+            poseStack.mulPose(Axis.ZP.rotationDegrees(cd.get(i, 4, 0)));
+            if (sword) {
+                // A243 (T42 command 337) starts a new Sword1 sequence halfway through the effect.
+                // Keep all individual sweeps, including the mirrored strokes and silent gap of A245.
+                poseStack.scale(cd.get(i, 5, 0) == 1 ? -zoom : zoom, zoom, 1F);
+                SpellLight.submit(poseStack, collector, s.substitute, (pattern + s.fraction) / 6F, s.self);
+                poseStack.popPose();
+                continue;
+            }
             int p = pattern % 100;
             // The sheets are linear-filtered. Stop at texel centres to avoid flashes from the next cell.
             float u0 = ((p % 5) * CELL + 0.5F) / size[0], u1 = u0 + (CELL - 1F) / size[0];
             float v0 = ((p / 5) * CELL + 0.5F) / size[1], v1 = v0 + (CELL - 1F) / size[1];
             if (cd.get(i, 5, 0) == 1) { float t = u0; u0 = u1; u1 = t; }
-            float zoom = Math.max(0.01F, cd.get(i, 3, 0) / 100.0F);
             int blend = cd.get(i, 7, 0);
-            poseStack.pushPose();
-            // (turned as the camera: x to the right of the view, y up; RPG Maker's y goes down the screen)
-            poseStack.translate(cd.get(i, 1, 0) * PX, -cd.get(i, 2, 0) * PX, i * 0.004F);
-            poseStack.mulPose(Axis.ZP.rotationDegrees(cd.get(i, 4, 0)));
             float half = CELL * PX * zoom / 2.0F;
             poseStack.scale(half, half, 1.0F);
             RenderType type = blend == 1 ? CombatLight.animation.apply(tex) : RenderTypes.eyes(tex);
@@ -184,6 +220,16 @@ public class AnimRenderer extends EntityRenderer<AnimEntity, AnimRenderer.State>
             });
             poseStack.popPose();
         }
+    }
+
+    private static void glow(PoseStack stack, SubmitNodeCollector collector, int rgb, float alpha, float radius) {
+        int col = Math.round(alpha * 255) << 24 | rgb;
+        collector.order(1).submitCustomGeometry(stack, CombatLight.glow.apply(Telegraph.white()), (pose, buffer) -> {
+            vertex(buffer, pose, -radius, -radius, 0, 0, col);
+            vertex(buffer, pose, radius, -radius, 1, 0, col);
+            vertex(buffer, pose, radius, radius, 1, 1, col);
+            vertex(buffer, pose, -radius, radius, 0, 1, col);
+        });
     }
 
     private static void vertex(VertexConsumer buffer, PoseStack.Pose pose, float x, float y, float u, float v, int color) {
