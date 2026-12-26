@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { regionFor } from '../lib/regions/index.mjs';
+import { regionFor, extraRole } from '../lib/regions/index.mjs';
 import { cathedral } from '../lib/regions/crown/cathedral.mjs';
 import { castle } from '../lib/regions/crown/castle.mjs';
 import { duchess } from '../lib/regions/crown/duchess.mjs';
@@ -24,8 +24,20 @@ test('each regional pass only owns its assigned maps', () => {
   assert.equal(regionFor(26), coast);
 });
 
+test('the two DLC chapters and the NG+ branch are disjoint from the initial assignments', () => {
+  const nightmare = [49,178,179,193,194,273];
+  const chaos = new Set(chapter(17));
+  const winter = new Set(chapter(18));
+  for (let id = 1; id <= 410; id++) {
+    if (chaos.has(id)) assert.equal(extraRole(id), 'battle');
+    else if (winter.has(id)) assert.equal(extraRole(id), id <= 344 || id === 348 || id === 358 ? 'hero' : 'crown');
+    else if (nightmare.includes(id)) assert.equal(extraRole(id), 'tide');
+    else assert.equal(extraRole(id), undefined, `foreign map ${id}`);
+  }
+});
+
 test('maps outside the assigned chapters skip regional edits', () => {
   const assigned = new Set([10,11,12,13,14,16].flatMap(chapter));
   for (let id = 1; id <= 410; id++)
-    if (!assigned.has(id)) assert.equal(regionFor(id), undefined, `map ${id}`);
+    if (!assigned.has(id) && !extraRole(id)) assert.equal(regionFor(id), undefined, `map ${id}`);
 });

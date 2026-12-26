@@ -4,7 +4,9 @@ from pathlib import Path
 import re
 import subprocess
 
-ROOT = Path(__file__).resolve().parents[2]
+# Older session branches can run this version from their ignored out/ directory.
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent if HERE.name == "out" else HERE.parents[1]
 ROLES = ("crown", "tide", "battle", "hero")
 # Other client rendering, registration, translations and shared code belong to the integrator.
 CLIENT = set("""
@@ -18,9 +20,11 @@ def allowed(role, path):
         return False
     if path == f"docs/dev/{role}.md":
         return True
+    if (path.startswith(f"tools/lib/regions/{role}/") and path.endswith(".mjs")
+            or re.fullmatch(rf"tools/inspect/{role}-[\w.-]+\.test\.mjs", path)):
+        return True
     if role in {"crown", "tide"}:
-        return (path.startswith(f"tools/lib/regions/{role}/") and path.endswith(".mjs")
-                or path.startswith(f"tools/inspect/{role}-") and path.endswith(".test.mjs"))
+        return False
     if role == "battle" and path.startswith("mod/src/main/resources/assets/bs2mc/shaders/core/"):
         return Path(path).stem.startswith(("combat_", "battle_")) and path.endswith((".fsh", ".vsh"))
     match = re.fullmatch(r"mod/src/(main|test)/java/dev/bs2mc/(\w+)/(\w+)\.java", path)

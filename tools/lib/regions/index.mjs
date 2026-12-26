@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { cathedral } from './crown/cathedral.mjs';
 import { castle } from './crown/castle.mjs';
 import { duchess } from './crown/duchess.mjs';
@@ -26,4 +27,36 @@ register(queensland, [44,45,46,57,60,161,162,163,164,165,167,168,169,170,173,174
 
 export function regionFor(mapId) {
   return passes.get(mapId);
+}
+
+// Optional second assignments. A missing file means work has not started yet.
+// A broken import inside an existing pass must fail the export.
+const extras = new Map();
+function reserve(role, ids) {
+  for (const id of ids) {
+    if (passes.has(id) || extras.has(id)) throw new Error(`Overlapping map ${id}`);
+    extras.set(id, role);
+  }
+}
+function range(from, to) {
+  return Array.from({ length: to - from + 1 }, (_, i) => from + i);
+}
+
+reserve('tide', [49,178,179,193,194,273]);
+reserve('battle', [...range(202,214), ...range(216,251), ...range(253,259), ...range(262,272),
+  278, ...range(280,303), ...range(305,309), 315,397, ...range(403,408)]);
+reserve('hero', [304,310,312,313,314, ...range(316,344), 348,358]);
+reserve('crown', [345,346,347, ...range(349,357), ...range(359,387), ...range(392,396),
+  ...range(398,402), 409,410]);
+
+export function extraRole(id) {
+  return extras.get(id);
+}
+
+for (const role of new Set(extras.values())) {
+  const file = new URL(`./${role}/extra.mjs`, import.meta.url);
+  if (!existsSync(file)) continue;
+  const { extra } = await import(file);
+  if (typeof extra !== 'function') throw new TypeError(`Missing extra() in ${file.pathname}`);
+  register(extra, [...extras.keys()].filter(id => extras.get(id) === role));
 }

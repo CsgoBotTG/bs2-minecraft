@@ -106,6 +106,13 @@ class SessionTest(unittest.TestCase):
         self.assertFalse(team.allowed("battle", "mod/src/main/java/dev/bs2mc/client/HeroScreen.java"))
         self.assertFalse(team.allowed("hero", "mod/src/main/java/dev/bs2mc/client/AnimRenderer.java"))
 
+    def test_each_worker_can_only_extend_its_own_region(self):
+        for role in team.ROLES:
+            for owner in team.ROLES:
+                for path in [f"tools/lib/regions/{owner}/extra.mjs", f"tools/inspect/{owner}-dlc.test.mjs"]:
+                    self.assertEqual(role == owner, team.allowed(role, path))
+            self.assertFalse(team.allowed(role, f"tools/inspect/{role}-fake/foreign.test.mjs"))
+
     def test_boundaries(self):
         for role in team.ROLES:
             for path in ["tools/voxelize-map.mjs", "PROGRESS.md", "tools/lib/regions/index.mjs",
