@@ -18,7 +18,7 @@
 #   -PshotCmd="bs2 souls 500;bs2 menu"            chat commands (; between), at -PshotCmdTick=N (default 2)
 #   -PshotHud=1                                   the HUD in the side shot (on a map; map 0 always has it)
 #   -PshotSideTick=N                              when the side shot is taken (default 200)
-# The log: $SHOT_LOG (default /tmp/bs2mc-shot.log). No sound there (no OpenAL device): normal.
+# The log: $SHOT_LOG (default mod/run/bs2mc-shot.log in this worktree). No sound there (no OpenAL device): normal.
 # Do not commit the screenshots: they show the game's art.
 set -eu
 
@@ -41,7 +41,7 @@ for arg in "$@"; do
   [[ "$arg" != --from-save && "$arg" != --from-save=* ]] || fail 'put --from-save once, immediately after -1'
 done
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-LOG="${SHOT_LOG:-/tmp/bs2mc-shot.log}"
+LOG="${SHOT_LOG:-$ROOT/mod/run/bs2mc-shot.log}"
 JAVA_HOME="${JAVA_HOME:-/opt/jdk-25}"
 cd "$ROOT/mod"
 saves=run/saves

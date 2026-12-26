@@ -71,11 +71,12 @@ def suggest(paths):
             commands.update(["python3 tools/dev/context.py --check", "python3 -B tools/dev/test_context.py"])
         elif p in {"tools/dev/checks.py", "tools/dev/test_checks.py"}:
             commands.add("python3 -B tools/dev/test_checks.py")
-        elif p in {"tools/dev/shot_pairs.py", "tools/dev/test_shot_pairs.py",
+        elif p in {"tools/dev/views.py", "tools/dev/test_views.py",
+                   "tools/dev/shot_pairs.py", "tools/dev/test_shot_pairs.py",
                    "tools/dev/shot_gallery.py", "tools/dev/test_shot_gallery.py"}:
-            commands.update(["python3 -B tools/dev/test_shot_pairs.py", "python3 -B tools/dev/test_shot_gallery.py",
+            commands.update(["python3 -B tools/dev/test_views.py", "python3 -B tools/dev/test_shot_pairs.py", "python3 -B tools/dev/test_shot_gallery.py",
                              "python3 tools/dev/context.py --locations"])
-        elif p in {"tools/dev/start-session.sh", ".github/workflows/build.yml"}:
+        elif p in {"tools/dev/start-session.sh", "tools/dev/team.py", "tools/dev/test_team.py", ".github/workflows/build.yml"}:
             commands.update(["bash tools/dev/start-session.sh", "python3 -B -m unittest discover -s tools/dev",
                              "Проверить выборочную копию без gamedata и vendor по docs/dev/CODEX-CLOUD.md."])
         elif p in {"tools/dev/check-shot.sh", "tools/dev/check-opening.sh", "tools/dev/check-park.sh", "tools/dev/check-ward.sh", "tools/dev/check-world.sh", "tools/dev/shot.sh", "tools/dev/shot_check.py"}:

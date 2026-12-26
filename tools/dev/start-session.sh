@@ -9,6 +9,12 @@ for id in "$@"; do
   [[ $id =~ ^[0-9]{1,3}$ ]] || { echo 'Usage: bash tools/dev/start-session.sh [--fetch] [map ...]' >&2; exit 2; }
 done
 if [[ -e .git && -f mod/gradlew ]]; then
+  current=$(git branch --show-current)
+  case "$current" in
+    codex/crown|codex/tide|codex/battle) branch=$current ;;
+    ""|codex/opening-runtime) ;;
+    *) if [[ $fetch == yes ]]; then echo "Проверь ветку $current" >&2; exit 1; fi ;;
+  esac
   git worktree list
   git status -sb
   git log -5 --oneline
@@ -18,12 +24,11 @@ if [[ -e .git && -f mod/gradlew ]]; then
       https://github.com/CsgoBotTG/bs2-minecraft|git@github.com:CsgoBotTG/bs2-minecraft|ssh://git@github.com/CsgoBotTG/bs2-minecraft) ;;
       *) echo 'Сверь origin вручную. Fetch пропущен.' >&2; exit 1 ;;
     esac
-    git fetch origin "$branch"
-    counts=$(git rev-list --left-right --count HEAD...FETCH_HEAD)
-    echo "HEAD...FETCH_HEAD ($branch)  $counts"
+    ref="refs/remotes/origin/$branch"
+    git fetch --no-tags --no-write-fetch-head origin "refs/heads/$branch:$ref"
+    counts=$(git rev-list --left-right --count "HEAD...$ref")
+    echo "HEAD...origin/$branch  $counts"
     [[ $counts == $'0\t0' ]] || { echo 'Истории расходятся. Сохрани правки и сверь базу.' >&2; exit 1; }
-    current=$(git branch --show-current)
-    [[ -z $current || $current == "$branch" ]] || { echo "Проверь ветку $current" >&2; exit 1; }
   else
     echo 'Локальный обзор. Удалённая база не сверена.'
   fi
@@ -53,4 +58,9 @@ for id in "$@"; do
   done
   if (( ${#missing[@]} )); then echo "Нет ${missing[*]}"; else echo "$map · три файла есть, версию сверь отдельно"; fi
 done
-python3 tools/dev/context.py
+if [[ $branch == codex/opening-runtime ]]; then
+  python3 tools/dev/context.py
+else
+  echo "Задачи $branch · docs/dev/PARALLEL.md"
+  sed -n "/^## ${branch##*/}$/,/^$/p" docs/dev/PARALLEL.md
+fi

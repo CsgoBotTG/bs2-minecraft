@@ -59,7 +59,7 @@ else
             play+="map $map;wait 144;look $yaw $pitch;wait 21;shot;"
         done
     fi
-    log=${SHOT_LOG:-/tmp/bs2mc-shot.log}
+    log=${SHOT_LOG:-$PWD/mod/run/bs2mc-shot.log}
     tools/dev/shot.sh new -PshotSideTick=2600 -PshotCmdTick=60 "-PshotCmd=$start" "-PshotPlay=${play}stop" "$@"
 fi
 python3 tools/dev/shot_check.py --logs "$log"

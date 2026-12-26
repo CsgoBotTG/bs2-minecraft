@@ -118,6 +118,8 @@ test ! -e "$world/$heroes/heroes.dat"
 grep -Fxq -- '-PshotMap=52' mod/called
 grep -Fxq 'user data' mod/run/saves/bs2shot-backup.*/level.dat
 grep -Fxq template "$world/level.dat"
+env -u SHOT_LOG MODE=ok tools/dev/shot.sh -1 >result
+grep -Fq 'devShot: done, closing' mod/run/bs2mc-shot.log
 echo previous > "$world/level.dat"
 check 0 ok new
 grep -Fxq -- '-PshotMap=-1' mod/called

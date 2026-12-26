@@ -77,7 +77,7 @@ if [[ $mode == cottage ]]; then
     p+='walkto 70 14 21;wait 10;look 180 -6;wait 15;shot;walkto 70 14 15;wait 14;look 180 4;wait 14;shot;cmd bs2 story;wait 14;shot;stop'
     tools/dev/shot.sh new -PshotSideTick=3400 -PshotCmdTick=60 \
         '-PshotCmd=gamemode adventure;bs2 god on;bs2 sen 100;bs2 enter 68 40 29' "-PshotPlay=$p" "$@"
-    verify_ward "${SHOT_LOG:-/tmp/bs2mc-shot.log}"
+    verify_ward "${SHOT_LOG:-$PWD/mod/run/bs2mc-shot.log}"
     exit 0
 fi
 
@@ -131,4 +131,4 @@ play+='cmd bs2 story;wait 15;shot;stop'
 
 tools/dev/shot.sh new -PshotSideTick=5800 -PshotCmdTick=60 \
     '-PshotCmd=gamemode adventure;bs2 god on;bs2 sen 100;bs2 switch 14 on;bs2 enter 66 21 43' "-PshotPlay=$play" "$@"
-verify_ward "${SHOT_LOG:-/tmp/bs2mc-shot.log}"
+verify_ward "${SHOT_LOG:-$PWD/mod/run/bs2mc-shot.log}"

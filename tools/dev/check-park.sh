@@ -41,4 +41,4 @@ done
 play+='look 180 0;wait 12;shot;walk 17;map 8;wait 160;shot;cmd bs2 var 11;wait 16;shot;stop'
 tools/dev/shot.sh new -PshotSideTick=2900 -PshotCmdTick=60 \
     '-PshotCmd=gamemode adventure;bs2 god on;bs2 sen 100;bs2 enter 4 49 3' "-PshotPlay=$play" "$@"
-verify_route "${SHOT_LOG:-/tmp/bs2mc-shot.log}"
+verify_route "${SHOT_LOG:-$PWD/mod/run/bs2mc-shot.log}"

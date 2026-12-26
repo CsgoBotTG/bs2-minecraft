@@ -37,7 +37,10 @@ jobs:
           bash -n tools/dev/start-session.sh
           python3 tools/dev/context.py --check
           python3 -B -m unittest discover -s tools/dev
-          node --test tools/inspect/coverage.test.mjs tools/inspect/transfer.test.mjs
+          node --test tools/inspect/coverage.test.mjs tools/inspect/transfer.test.mjs tools/inspect/regions.test.mjs
+          shopt -s nullglob
+          regions=(tools/inspect/{crown,tide}-*.test.mjs)
+          if (( ${#regions[@]} )); then node --test "${regions[@]}"; fi
           tools/dev/check-shot.sh
 
       - name: Setup JDK 25
