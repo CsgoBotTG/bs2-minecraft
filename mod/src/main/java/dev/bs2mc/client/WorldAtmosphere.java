@@ -36,11 +36,21 @@ final class WorldAtmosphere {
     private static final RenderType ROOFS = RenderType.create("bs2mc_roofs", RenderSetup.builder(HORIZON).createRenderSetup());
     private static MapLayout previous;
     private static boolean moonlit;
+    private static List<CityBackdrop.Panel> shafts = List.of();
+    private static List<LanternLight.Lamp> lamps = List.of();
     private static List<CityBackdrop.Panel> panels = List.of(), landmarks = List.of();
+
+    static void clear() {
+        previous = null;
+        lamps = List.of();
+        panels = landmarks = shafts = List.of();
+        moonlit = false;
+    }
 
     static void register(IEventBus bus) {
         MapPanorama.register(bus);
         NightSky.register(bus);
+        WaterSurface.register(bus);
         bus.addListener((RegisterRenderPipelinesEvent event) -> event.registerPipeline(LanternGlow.PIPELINE));
         bus.addListener((RegisterRenderPipelinesEvent event) -> event.registerPipeline(HORIZON));
         NeoForge.EVENT_BUS.addListener(WorldAtmosphere::horizon);
@@ -91,6 +101,21 @@ final class WorldAtmosphere {
         var m = ClientMaps.at(scene.blockPos.getX(), scene.blockPos.getZ());
         if (m == null) return;
         LanternGlow.submit(event, m, level.getGameTime());
+        var hall = GreatHall.at(m.mapId(),m.width(),m.height());
+        if (hall != null) {
+            if (!m.vox() || !Bs2ClientConfig.ROOMS.get() || scene.pos.y >= m.oy()+hall.height) return;
+            if (previous != m) {
+                var mesh = hall.build();
+                panels = mesh.panels();
+                lamps = mesh.lamps();
+                shafts = hall == GreatHall.RIPON ? RiponVault.shafts() : List.of();
+                previous = m;
+            }
+            submit(event,m,panels,false);
+            if (!shafts.isEmpty() && Bs2ClientConfig.AIR.get()) submit(event,m,shafts,false,LanternGlow.GLOW);
+            if (Bs2ClientConfig.LANTERNS.get()) LanternGlow.lights(event,m,level.getGameTime(),lamps,.69F);
+            return;
+        }
         if (m.mapId() == 101 && m.width() == 44 && m.height() == 50 && m.vox()
                 && Bs2ClientConfig.ROOMS.get() && scene.pos.y < m.oy()+LibraryVault.HEIGHT) {
             submit(event, m, LibraryVault.PANELS, false);
@@ -109,13 +134,18 @@ final class WorldAtmosphere {
         RoomCeiling room = RoomCeiling.at(m.mapId());
         if (room != null) {
             if (!m.vox() || !Bs2ClientConfig.ROOMS.get() || scene.pos.y >= m.oy()+room.height()) return;
-        } else if (region != null) {
-            if (!Bs2ClientConfig.REGIONS.get()) return;
-        } else if (woods ? !Bs2ClientConfig.COTTAGE_WOODS.get()
-                : !CityBackdrop.city(m.mapId()) || !Bs2ClientConfig.DISTANT_ROOFS.get()) return;
+        } else if (region != null ? !Bs2ClientConfig.REGIONS.get()
+                : woods ? !Bs2ClientConfig.COTTAGE_WOODS.get()
+                : !CityBackdrop.city(m.mapId()) || !Bs2ClientConfig.DISTANT_ROOFS.get()) {
+            WaterSurface.still(event, m, ROOFS);
+            return;
+        }
         boolean night = NightSky.submit(event, m.mapId(), level.getGameTime());
+        boolean water = WaterSurface.submit(event, m);
         if (previous != m || moonlit != night) {
             moonlit = night;
+            shafts = List.of();
+            lamps = List.of();
             previous = m;
             int w = m.width()*MapLayout.BLOCKS, h = m.height()*MapLayout.BLOCKS;
             landmarks = RegionLandmarks.build(m.mapId(),w,h);
@@ -125,10 +155,15 @@ final class WorldAtmosphere {
             else panels = CityBackdrop.build(m.mapId(),w,h,night);
         }
         submit(event, m, panels, region != null);
-        if (!landmarks.isEmpty()) submit(event, m, landmarks, false);
+        if (!water && !landmarks.isEmpty()) submit(event, m, landmarks, false);
     }
 
     private static void submit(SubmitCustomGeometryEvent event, MapLayout m, List<CityBackdrop.Panel> batch, boolean sky) {
+        submit(event, m, batch, sky, ROOFS);
+    }
+
+    private static void submit(SubmitCustomGeometryEvent event, MapLayout m, List<CityBackdrop.Panel> batch,
+                               boolean sky, RenderType type) {
         var scene = event.getLevelRenderState().cameraRenderState;
         var stack = event.getPoseStack();
         stack.pushPose();
@@ -137,7 +172,7 @@ final class WorldAtmosphere {
             float scale = scene.depthFar * .0058F;
             stack.scale(scale, scale, scale);
         } else stack.translate(m.ox() - scene.pos.x, m.oy() - scene.pos.y, m.oz() - scene.pos.z);
-        event.getSubmitNodeCollector().submitCustomGeometry(stack, ROOFS, (pose, buffer) -> {
+        event.getSubmitNodeCollector().submitCustomGeometry(stack, type, (pose, buffer) -> {
             for (var q : batch) {
                 vertex(pose.pose(), buffer, q.a());
                 vertex(pose.pose(), buffer, q.b());

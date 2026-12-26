@@ -30,6 +30,7 @@ public class Bs2McClient {
         ThreatHud.register(modEventBus);
         QuickSkillHud.register(modEventBus);
         // the maps built from the game: their tiles - the pack of sheets, the block model, the layouts from the server
+        modEventBus.addListener(ClientVox::stitched);
         modEventBus.addListener((net.neoforged.neoforge.client.event.RegisterBlockStateModels event) -> {
             event.registerModel(net.minecraft.resources.Identifier.fromNamespaceAndPath(dev.bs2mc.Bs2Mc.MODID, "tile"), TileModel.Unbaked.MAP_CODEC);
             event.registerModel(net.minecraft.resources.Identifier.fromNamespaceAndPath(dev.bs2mc.Bs2Mc.MODID, "standee"), TileModel.Unbaked.STANDEE_CODEC);
@@ -42,7 +43,11 @@ public class Bs2McClient {
         });
         dev.bs2mc.net.MapLayoutPayload.receiver = ClientMaps::set;
         net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(
-                (net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent.LoggingOut e) -> ClientVox.clear());
+                (net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent.LoggingOut e) -> {
+                    ClientMaps.clear();
+                    ClientVox.clear();
+                    WorldAtmosphere.clear();
+                });
         net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(PartyView::render);
         GameAudio.register(modEventBus);
         Atmosphere.register();

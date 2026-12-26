@@ -23,7 +23,13 @@ final class RegionLandmarks {
             case 35 -> scene.castle(7);
             case 36 -> scene.castle(23);
             case 41 -> scene.manor(31);
-            case 46 -> scene.castle(29);
+            case 46 -> {
+                scene.castle(29);
+                scene.lowerTowers(width, length);
+            }
+            case 96 -> {
+                if (width==110 && length==80) Slaughterhouse.foundry(new VaultMesh(scene.panels));
+            }
             case 57 -> scene.castle(31);
             case 9 -> scene.college(37);
             // The same skyline from the street and the corresponding roof.
@@ -93,6 +99,33 @@ final class RegionLandmarks {
         rect(x,-20,47,-16,13,palette.near);
         for (int i=-7; i<=7; i++) rect(x+3*i,-20,1.7F,13,14.7F,palette.near);
         wall(-43.9F).strip(x,7,58,60,58.4F,0xFF94364D,0xFF94364D);
+    }
+
+    /** The approach to Queensland is high above the fair. Distant buildings extend
+     * down into the haze on both sides, beyond the playable bridge and balloons. */
+    private void lowerTowers(int width, int length) {
+        var random = new Random(46);
+        for (int side : new int[]{-1,1}) {
+            float edge = side<0 ? 0 : width;
+            for (int i=0;i<9;i++) {
+                float centre = -32+(length+52)*i/8F, end = centre+9;
+                float x = edge+side*(4+random.nextInt(16));
+                float h = random.nextInt(19)-14;
+                int top=palette.near+0x090510;
+                var row = new Row(panels,false,x,top);
+                row.strip(centre,end-centre,-72,h,h,0xff121121,top);
+                row.strip(centre-1,5.5F,h,h,h+6,top,0xff171228);
+                row.strip(centre+4.5F,5.5F,h,h+6,h,0xff29203b,0xff171228);
+                row.strip(centre+4.27F,.46F,h+5,h+9,h+9,top,top);
+                var windows = new Row(panels,false,x-side*.1F,top);
+                for (int k=0;k<6;k++) for (int j=0;j<3;j++) {
+                    if (random.nextInt(3)==0) continue;
+                    float y=h-5-5*k;
+                    int tint= random.nextInt(4)==0 ? 0xffc48b51 : 0xff564268;
+                    windows.strip(centre+1+j*2.9F,.9F,y,y+2,y+2,0xff382545,tint);
+                }
+            }
+        }
     }
 
     private void manor(float x) {

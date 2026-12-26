@@ -69,6 +69,7 @@ final class RegionSky {
             }
             float h = sea ? 2 : p == Region.RIDGES ? 27 : p == Region.CLIFF || mountains ? 22 : 12;
             float size = p == Region.CLIFF || mountains ? 3 : sea ? .65F : 1;
+            if (p==Region.TOWERS) band(96,x,end,-95,-95,-1,-1,p.zenith,p.sky);
             band(96,x,end,-1,-1,h+size*slope(i,1),h+size*slope(i+1,1),p.sky,p.far);
             if (mountains) {
                 float a = h+size*slope(i,1), b = h+size*slope(i+1,1);

@@ -94,6 +94,8 @@ record RoomCeiling(Material material, int height) {
                 flat(out,a-.04F,z-.65F,a+.04F,z+.65F,t-.06F,base,trim);
             }
         }
+        if (map.mapId()==30 && width==140 && length==60)
+            Slaughterhouse.corridors(new VaultMesh(out));
         return List.copyOf(out);
     }
 

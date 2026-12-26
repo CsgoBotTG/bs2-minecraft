@@ -2,7 +2,9 @@ package dev.bs2mc.client;
 
 import com.mojang.blaze3d.pipeline.BlendFunction;
 import com.mojang.blaze3d.pipeline.ColorTargetState;
+import com.mojang.blaze3d.pipeline.DepthStencilState;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.platform.CompareOp;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.bs2mc.map.MapLayout;
 import net.minecraft.client.renderer.RenderPipelines;
@@ -10,6 +12,7 @@ import net.minecraft.client.renderer.rendertype.RenderSetup;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.resources.Identifier;
 import net.neoforged.neoforge.client.event.SubmitCustomGeometryEvent;
+import java.util.List;
 import org.joml.Matrix4f;
 
 /** Light scattered by air around the panes. The lamp itself is part of the chunk. */
@@ -17,8 +20,9 @@ final class LanternGlow {
     static final RenderPipeline PIPELINE = RenderPipeline.builder(RenderPipelines.DEBUG_FILLED_SNIPPET)
             .withLocation(Identifier.fromNamespaceAndPath("bs2mc", "pipeline/lantern"))
             .withColorTargetState(new ColorTargetState(BlendFunction.LIGHTNING))
+            .withDepthStencilState(new DepthStencilState(CompareOp.LESS_THAN_OR_EQUAL, false))
             .withCull(false).build();
-    private static final RenderType GLOW = RenderType.create("bs2mc_lantern",RenderSetup.builder(PIPELINE).createRenderSetup());
+    static final RenderType GLOW = RenderType.create("bs2mc_lantern",RenderSetup.builder(PIPELINE).createRenderSetup());
     private static final float[] RADIUS = {0, .28F, .55F, .90F, 1.65F, 2.85F};
     private static final int[] OPACITY = {202, 119, 62, 33, 12, 0};
     private static final float[] SIN = new float[21];
@@ -32,19 +36,24 @@ final class LanternGlow {
         if (!map.vox() || !Bs2ClientConfig.LANTERNS.get() || !LanternLight.supports(map.mapId())) return;
         var cached = ClientVox.loaded(map.mapId());
         if (cached == null || cached.lanterns == null || cached.lanterns.lamps.isEmpty()) return;
+        lights(event, map, time, cached.lanterns.lamps, 1);
+    }
+
+    static void lights(SubmitCustomGeometryEvent event, MapLayout map, long time, List<LanternLight.Lamp> lamps, float gainScale) {
+        if (lamps.isEmpty()) return;
         var pos = event.getLevelRenderState().cameraRenderState.pos;
         float x = (float)(pos.x-map.ox()), y = (float)(pos.y-map.oy()), z = (float)(pos.z-map.oz());
         event.getSubmitNodeCollector().submitCustomGeometry(event.getPoseStack(), GLOW, (pose, out) -> {
             var facing = new Matrix4f();
             var transform = new Matrix4f();
-            for (var lamp : cached.lanterns.lamps) {
+            for (var lamp : lamps) {
                 float dx = lamp.x()-x, dy = lamp.y()-y, dz = lamp.z()-z;
                 float horizontal = (float)Math.sqrt(dx*dx+dz*dz);
                 float distance = (float)Math.sqrt(horizontal*horizontal+dy*dy);
                 if (horizontal < .1F || distance < 1 || distance > 49) continue;
                 float gain = Math.min(1,(distance-1)*.37F) * Math.min(1,(49-distance)/21);
                 float phase = lamp.x()*17 + lamp.z()*3;
-                gain *= (float)(.92+.047*Math.sin(phase+time*.21)+.033*Math.sin(phase+time*.37));
+                gain *= gainScale * (float)(.92+.047*Math.sin(phase+time*.21)+.033*Math.sin(phase+time*.37));
                 // Shift the halo just in front of the glass so depth still rejects intervening scenery.
                 float scale = 1-.39F/distance;
                 // Limit the angular size near the camera. Two lamps on opposite walls

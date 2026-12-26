@@ -7,9 +7,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
-import net.minecraft.data.AtlasIds;
 import net.neoforged.neoforge.client.event.SubmitCustomGeometryEvent;
 import net.neoforged.neoforge.client.model.quad.BakedColors;
 import org.joml.Matrix4f;
@@ -84,8 +82,7 @@ final class ParkGround {
 
     static void glow(SubmitCustomGeometryEvent event, MapLayout map) {
         if (!map.vox() || !Bs2ClientConfig.TORCH_GLOW.get()) return;
-        var atlas = Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS);
-        var cached = ClientVox.get(map.mapId(), atlas);
+        var cached = ClientVox.get(map.mapId());
         if (cached == null || cached.ground == null || cached.ground.lamps.isEmpty()) return;
         var pos = event.getLevelRenderState().cameraRenderState.pos;
         float x = (float) (pos.x - map.ox()), y = (float) (pos.y - map.oy()), z = (float) (pos.z - map.oz());

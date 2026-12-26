@@ -48,7 +48,7 @@ enum Region {
             case 156 -> TEA;
             case 11,13,25,86,93 -> HARBOUR;
             case 26,201 -> SHORE;
-            case 31,107,108,109,146,180 -> RIVER;
+            case 31,32,107,108,109,146,180 -> RIVER;
             case 345,346,347,349,350,352,409,410 -> CASTLETOWN;
             case 157,158,160 -> CLOCK;
             case 96,103 -> KILN;

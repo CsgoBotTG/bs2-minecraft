@@ -28,7 +28,7 @@ import java.util.zip.GZIPOutputStream;
 
 /** An index of PNG dimensions and file stamps. Minecraft still reads the pack itself to stitch the atlas. */
 final class TileCache {
-    private static final String VERSION = "BS2 tiles 1";
+    private static final String VERSION = "BS2 tiles 2";
     private static final Pattern NAME = Pattern.compile("t/[a-z0-9_]+|map[0-9]{3}_[0-9]");
 
     @FunctionalInterface
@@ -42,7 +42,7 @@ final class TileCache {
         }
     }
 
-    private record Entry(Stamp source, Stamp output, int width, int height) {
+    private record Entry(Stamp source, Stamp output, int width, int height, boolean loop) {
         boolean png() { return width != 0; }
 
         long pixels(boolean half) {
@@ -51,12 +51,13 @@ final class TileCache {
         }
     }
 
-    private record Index(boolean half, Map<String, Entry> files) {}
-    private record Job(String name, List<String> tiles) {}
+    private record Index(boolean half, Map<String, Entry> files, boolean legacy) {}
+    private record Job(String name, List<String> tiles, boolean animated) {}
     private static final long AUTO_HALF_PIXELS = 40_000_000L;
     static int edge(boolean half) { return half ? 16 : 32; }
 
-    record Slot(String sheet, int index, int edge, int pad) {
+    record Slot(String sheet, int index, int edge, int pad, boolean animated) {
+        Slot(String sheet, int index, int edge, int pad) { this(sheet, index, edge, pad, false); }
         float u(float local) { return coordinate(index % SIDE, local); }
         float v(float local) { return coordinate(index / SIDE, local); }
 
@@ -64,7 +65,8 @@ final class TileCache {
             int stride = edge + 2 * pad;
             // terrain.fsh samples up to 3/8 px outside the fragment with RGSS. Keep the
             // quarter-tile joins exact, including reversed UVs on the backs of free quads.
-            float pixel = Math.clamp(local * edge, 0.375F, edge - 0.375F);
+            // Mirror-padded loops already reproduce a loose sprite's full sampling footprint.
+            float pixel = animated ? local * edge : Math.clamp(local * edge, 0.375F, edge - 0.375F);
             return (cell * stride + pad + pixel) / (SIDE * stride);
         }
     }
@@ -74,9 +76,14 @@ final class TileCache {
 
     Map<String, Slot> layout() { return Map.copyOf(slots); }
 
+    private Slot slot(String name) {
+        return slots.get(name.endsWith(".mcmeta") ? name.substring(0, name.length() - 7) : name);
+    }
+
     private String outputName(String name) {
-        Slot slot = slots.get(name);
-        return slot == null ? name : slot.sheet + ".png";
+        Slot slot = slot(name);
+        if (slot == null) return name;
+        return slot.sheet + (name.endsWith(".mcmeta") ? ".png.mcmeta" : ".png");
     }
     record Result(long pixels, int written, int removed, int workers, long writeMs, long cleanupMs) {}
 
@@ -107,6 +114,7 @@ final class TileCache {
         long scanned = System.nanoTime();
         int count = 0, headers = 0;
         long pixels = 0;
+        var inspectStrips = new ArrayList<String>();
         for (String sprite : sprites) {
             if (!NAME.matcher(sprite).matches()) throw new IOException("Invalid .vox sprite: " + sprite);
             String name = sprite + ".png";
@@ -114,28 +122,42 @@ final class TileCache {
             Stamp source = sources.get(key);
             if (source == null) continue;
             Entry entry = previous.files.get(name);
-            if (entry == null || !entry.source.equals(source)) {
+            String side = name + ".mcmeta";
+            Stamp meta = sources.get(key + ".mcmeta");
+            Entry oldMeta = previous.files.get(side);
+            boolean inspect = entry == null || !entry.source.equals(source);
+            if (inspect) {
                 Path png = this.maps.resolve(key);
                 try (var in = Files.newInputStream(png)) {
                     int[] size = Pictures.pngSize(in.readNBytes(24));
                     if (size == null || size[0] <= 0 || size[1] <= 0) throw new IOException("Invalid PNG: " + png);
-                    entry = new Entry(source, existing.get(name), size[0], size[1]);
+                    entry = new Entry(source, existing.get(name), size[0], size[1], false);
                     headers++;
+                }
+            }
+            if (entry.width == 32 && entry.height == 96 && name.startsWith("t/")) {
+                if (meta == null) {
+                    if (entry.loop) entry = new Entry(source, entry.output, 32, 96, false);
+                } else if (inspect || previous.legacy || !previous.half || oldMeta == null || !meta.equals(oldMeta.source)) {
+                    inspectStrips.add(name);
                 }
             }
             count++;
             pixels += entry.pixels(false);
             wanted.put(name, entry);
-            Stamp meta = sources.get(key + ".mcmeta");
-            if (meta != null) {
-                String side = name + ".mcmeta";
-                wanted.put(side, new Entry(meta, existing.get(side), 0, 0));
-            }
+            if (meta != null) wanted.put(side, new Entry(meta, oldMeta == null ? existing.get(side) : oldMeta.output, 0, 0, false));
         }
         sourcePixels = pixels;
         pictures = count;
         headersRead = headers;
         half = detail.equalsIgnoreCase("half") || (!detail.equalsIgnoreCase("full") && sourcePixels > AUTO_HALF_PIXELS);
+        // Full-detail packs copy strips verbatim. Keep their cold scan header-only.
+        if (half) for (String name : inspectStrips) {
+            Entry strip = wanted.get(name);
+            long bytes = wanted.get(name + ".mcmeta").source.size;
+            boolean loop = TileLoops.accepts(this.maps.resolve(sourceName(name)), bytes);
+            wanted.put(name, new Entry(strip.source, strip.output, 32, 96, loop));
+        }
         // mapgen/common.js repeats the edge of each tile. Four pixels protect mip 3.
         // On large half-detail packs limit this to mip 2 to avoid doubling the block atlas.
         pad = half && sourcePixels > AUTO_HALF_PIXELS ? 2 : 4;
@@ -162,27 +184,40 @@ final class TileCache {
         });
     }
 
-    /** Only complete square sheets. Leave animation strips, large pictures and the tail alone. */
-    private void groupTiles(List<Job> jobs) {
+    /** Only complete square sheets. Leave large pictures and the tail alone. */
+    private void groupTiles(List<Job> jobs, boolean loops) {
         var names = wanted.entrySet().stream()
                 .filter(e -> e.getKey().startsWith("t/") && e.getValue().width == 32 && e.getValue().height == 32
                         && !wanted.containsKey(e.getKey() + ".mcmeta"))
                 .map(Map.Entry::getKey).sorted().toList();
+        group(jobs, names, false);
+        // A map picture not divisible by 16 limits SpriteLoader to mip 3 or below.
+        if (loops && half && sourcePixels > AUTO_HALF_PIXELS && wanted.entrySet().stream().anyMatch(e ->
+                e.getKey().startsWith("map") && e.getValue().png()
+                && ((e.getValue().width / 2 | e.getValue().height / 2) & 15) != 0)) {
+            var strips = wanted.entrySet().stream().filter(e -> e.getValue().loop).map(Map.Entry::getKey).sorted().toList();
+            group(jobs, strips, true);
+        }
+    }
+
+    private void group(List<Job> jobs, List<String> names, boolean animated) {
+        int border = animated ? TileLoops.PAD : pad;
         for (int i = 0; i + COUNT <= names.size(); i += COUNT) {
             var members = names.subList(i, i + COUNT);
             // The order is part of the key: a newly installed map can shift every UV on this sheet.
-            String sheet = "sheet_p" + pad + "_" + java.util.UUID.nameUUIDFromBytes(
+            String sheet = (animated ? "loop_" : "sheet_p" + pad + "_") + java.util.UUID.nameUUIDFromBytes(
                     String.join("\n", members).getBytes(java.nio.charset.StandardCharsets.UTF_8));
             String file = sheet + ".png";
             Stamp stamp = existing.remove(file);
-            boolean dirty = stamp == null || previous.half != half;
+            Stamp meta = animated ? existing.remove(file + ".mcmeta") : null;
+            boolean dirty = stamp == null || previous.half != half || animated && meta == null;
             for (int j = 0; j < COUNT; j++) {
                 String name = members.get(j);
-                slots.put(name, new Slot(sheet, j, edge(half), pad));
-                Entry e = wanted.get(name);
-                dirty |= !e.equals(previous.files.get(name)) || !java.util.Objects.equals(e.output, stamp);
+                slots.put(name, new Slot(sheet, j, edge(half), border, animated));
+                dirty |= changed(name, stamp);
+                if (animated) dirty |= changed(name + ".mcmeta", meta);
             }
-            if (dirty) jobs.add(new Job(file, members));
+            if (dirty) jobs.add(new Job(file, members, animated));
         }
     }
 
@@ -190,25 +225,35 @@ final class TileCache {
         return update(resize, !Boolean.getBoolean("bs2mc.looseTiles"));
     }
 
+    private boolean changed(String name, Stamp stamp) {
+        Entry e = wanted.get(name);
+        Entry old = previous.files.get(name);
+        return stamp == null || old == null || !e.source.equals(old.source) || !stamp.equals(old.output);
+    }
+
     Result update(Resize resize, boolean pack) throws IOException {
+        return update(resize, pack, true);
+    }
+
+    Result update(Resize resize, boolean pack, boolean loops) throws IOException {
         long start = System.nanoTime();
         long pixels = 0;
         List<Job> jobs = new ArrayList<>();
-        if (pack) groupTiles(jobs);
+        if (pack) groupTiles(jobs, loops);
         for (var pair : wanted.entrySet()) {
             String name = pair.getKey();
             Entry e = pair.getValue();
             pixels += e.pixels(half);
-            Slot slot = slots.get(name);
+            Slot slot = slot(name);
             if (slot != null) {
-                int stride = slot.edge + 2 * pad;
-                pixels += stride * stride - slot.edge * slot.edge;
+                if (!e.png()) continue;
+                int stride = slot.edge + 2 * slot.pad;
+                pixels += (stride * stride - slot.edge * slot.edge) * (slot.animated ? TileLoops.FRAMES : 1);
                 continue;
             }
             Stamp stamp = existing.remove(name);
-            if ((!e.png() || previous.half == half) && e.equals(previous.files.get(name))
-                    && e.output.equals(stamp)) continue;
-            jobs.add(new Job(name, List.of()));
+            if ((!e.png() || previous.half == half) && !changed(name, stamp)) continue;
+            jobs.add(new Job(name, List.of(), false));
         }
         // Each sheet job already decodes COUNT tiles, even if only a few sheets changed.
         boolean parallel = jobs.size() >= 64 || jobs.stream().anyMatch(job -> !job.tiles.isEmpty());
@@ -220,9 +265,10 @@ final class TileCache {
         Path mark = dir.resolve("detail.txt");
         String detail = half ? "half" : "full";
         if (!Files.exists(mark) || !Files.readString(mark).equals(detail)) Files.writeString(mark, detail);
-        if (!jobs.isEmpty() || previous.files.size() != wanted.size() || previous.half != half)
+        if (!jobs.isEmpty() || previous.legacy || previous.files.size() != wanted.size() || previous.half != half)
             writeIndex(jobs);
-        return new Result(pixels, jobs.size(), existing.size(), workers, (written - start) / 1_000_000,
+        int writes = jobs.size() + (int) jobs.stream().filter(Job::animated).count();
+        return new Result(pixels, writes, existing.size(), workers, (written - start) / 1_000_000,
                 (System.nanoTime() - written) / 1_000_000);
     }
 
@@ -251,7 +297,8 @@ final class TileCache {
             Job job = jobs.get(i);
             Path out = dir.resolve(job.name);
             if (!job.tiles.isEmpty()) {
-                TilePack.writeSheet(maps, job.tiles, half, pad, out);
+                if (job.animated) TileLoops.write(maps, job.tiles, out);
+                else TilePack.writeSheet(maps, job.tiles, half, pad, out);
                 continue;
             }
             Path from = maps.resolve(sourceName(job.name));
@@ -261,20 +308,24 @@ final class TileCache {
     }
 
     private Index readIndex() {
-        Index empty = new Index(false, Map.of());
+        Index empty = new Index(false, Map.of(), false);
         if (!Files.isRegularFile(index)) return empty;
         try (var file = Files.newInputStream(index);
              var in = new DataInputStream(new BufferedInputStream(new GZIPInputStream(file, 65536)))) {
-            if (!VERSION.equals(in.readUTF()) || !maps.toString().equals(in.readUTF())) return empty;
+            String version = in.readUTF();
+            // Reuse existing PNG stamps on upgrade. Only 32 x 96 strips need classification.
+            boolean old = "BS2 tiles 1".equals(version);
+            if ((!old && !VERSION.equals(version)) || !maps.toString().equals(in.readUTF())) return empty;
             boolean reduced = in.readBoolean();
             Map<String, Entry> files = new HashMap<>();
             while (in.readBoolean()) {
                 String key = in.readUTF();
-                files.put(key, new Entry(new Stamp(in.readLong(), in.readLong()), new Stamp(in.readLong(), in.readLong()),
-                        in.readInt(), in.readInt()));
+                Entry e = new Entry(new Stamp(in.readLong(), in.readLong()), new Stamp(in.readLong(), in.readLong()),
+                        in.readInt(), in.readInt(), !old && in.readBoolean());
+                files.put(key, e);
             }
             // Read to EOF to validate the gzip checksum before trusting the index.
-            if (in.read() == -1) return new Index(reduced, files);
+            if (in.read() == -1) return new Index(reduced, files, old);
         } catch (IOException ignored) {
             // A stale or incomplete cache is rebuilt from the exported files.
         }
@@ -287,8 +338,13 @@ final class TileCache {
             scan(dir, "", outputs);
             scan(dir.resolve("t"), "t/", outputs);
         } else {
-            for (Job job : jobs)
+            for (Job job : jobs) {
                 outputs.put(job.name, new Stamp(Files.readAttributes(dir.resolve(job.name), BasicFileAttributes.class)));
+                if (job.animated) {
+                    String meta = job.name + ".mcmeta";
+                    outputs.put(meta, new Stamp(Files.readAttributes(dir.resolve(meta), BasicFileAttributes.class)));
+                }
+            }
         }
         Path tmp = Files.createTempFile(dir, "index-", ".tmp");
         try {
@@ -310,6 +366,7 @@ final class TileCache {
                     out.writeLong(stamp.modified);
                     out.writeInt(file.width);
                     out.writeInt(file.height);
+                    out.writeBoolean(file.loop);
                 }
                 out.writeBoolean(false);
             }

@@ -198,17 +198,17 @@ public final class TileModel implements DynamicBlockStateModel {
 
     // ---- the sheets in the block atlas ----------------------------------------------------------------------------
 
-    private static volatile TextureAtlas atlasSeen;
-    private static final Map<String, TextureAtlasSprite> SHEETS = new ConcurrentHashMap<>();
+    private static volatile Map<String, TextureAtlasSprite> sheets = new ConcurrentHashMap<>();
+
+    static void clearSheets() {
+        // An in-flight lookup can finish on the previous map without repopulating this one.
+        sheets = new ConcurrentHashMap<>();
+    }
 
     /** A sheet's sprite in the block atlas, or null when the pack has no such picture. */
     private static TextureAtlasSprite sheet(String name) {
         TextureAtlas atlas = Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS);
-        if (atlas != atlasSeen) {                          // resources were reloaded: a new atlas
-            SHEETS.clear();
-            atlasSeen = atlas;
-        }
-        TextureAtlasSprite s = SHEETS.computeIfAbsent(name, n -> atlas.getSprite(
+        TextureAtlasSprite s = sheets.computeIfAbsent(name, n -> atlas.getSprite(
                 Identifier.fromNamespaceAndPath(dev.bs2mc.Bs2Mc.MODID, "block/sheet/" + TilesetData.sheetKey(n))));
         return s == atlas.missingSprite() ? null : s;
     }
@@ -221,8 +221,7 @@ public final class TileModel implements DynamicBlockStateModel {
      * per block and kept; null when it shows nothing.
      */
     private BlockStateModelPart voxPart(MapLayout m, BlockPos pos) {
-        TextureAtlas atlas = Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS);
-        ClientVox cached = ClientVox.get(m.mapId(), atlas);
+        ClientVox cached = ClientVox.get(m.mapId());
         if (cached == null) return standee ? null : stone;
         int x = pos.getX() - m.ox(), y = pos.getY() - m.oy(), z = pos.getZ() - m.oz();
         return cached.parts.part(VoxMap.key(x, y, z), cached, bakePart);
@@ -272,11 +271,13 @@ public final class TileModel implements DynamicBlockStateModel {
         float[] n = q.normal();
         Direction d = Direction.getApproximateNearest(n[0], n[1], n[2]);
         var shade = cached.ward != null && !q.diffuser() ? cached.ward.surface(q.x(), q.z(), vs, false) : BakedColors.DEFAULT;
+        boolean regional = cached.regionLight != null && cached.regionLight.lightsProps() && !q.lit();
+        if (regional) shade = cached.regionLight.surface(q.x(),q.y(),q.z(),vs);
         if (cached.lanterns != null && !q.lit()) shade = cached.lanterns.surface(q.x(),q.y(),q.z(),vs,shade);
         inside.add(pixelQuad(vs, q.uv(), s, cached.map.spriteSize[q.sprite()], d, false, shade,
                 q.lit() || q.diffuser() && cached.ward != null ? 14 : cached.map.mapId == 101 && LibraryLight.flight(q) ? 9 : 0));
         if (q.bothSides()) inside.add(pixelQuad(vs, q.uv(), s, cached.map.spriteSize[q.sprite()], d.getOpposite(), true,
-                cached.lanterns != null ? BakedColors.of(shade.color(3),shade.color(2),shade.color(1),shade.color(0))
+                regional || cached.lanterns != null ? BakedColors.of(shade.color(3),shade.color(2),shade.color(1),shade.color(0))
                 : cached.ward != null ? cached.ward.surface(q.x(), q.z(), vs, true) : BakedColors.DEFAULT, 0));
     }
 

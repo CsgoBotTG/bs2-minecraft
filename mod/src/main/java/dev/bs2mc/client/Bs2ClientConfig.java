@@ -21,7 +21,7 @@ public final class Bs2ClientConfig {
             .define("tileDetail", "auto");
 
     static final ModConfigSpec.BooleanValue NIGHT_SKY = BUILDER
-            .comment("Moonlight and drifting clouds above the streets and college.").define("nightSky", true);
+            .comment("Moonlight and drifting clouds above streets and outdoor regions.").define("nightSky", true);
     static final ModConfigSpec.BooleanValue LANTERNS = BUILDER
             .comment("Lantern pools, soft shadows and warm halos.").define("lanternLighting", true);
     static final ModConfigSpec.BooleanValue ROOMS = BUILDER

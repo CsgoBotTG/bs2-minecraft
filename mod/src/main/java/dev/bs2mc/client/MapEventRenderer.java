@@ -62,7 +62,9 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
         String sheet = e.sheet();
         if (sheet.isEmpty() || e.opacity() == 0 || e.mode() == MapEventEntity.LYING) return box;
         if (e.patrolArt() > 0) box = box.inflate(1, 0, 1).setMaxY(Math.max(box.maxY, e.getY() + 3));
-        return frameBounds(box, sheet, e.scale(), BattlerTextures.characterSizeIfLoaded(sheet));
+        box = frameBounds(box, sheet, e.scale(), BattlerTextures.characterSizeIfLoaded(sheet));
+        var offset = WaterSurface.offset(e);
+        return offset == null ? box : box.move(offset);
     }
 
     // Keep the top of tall artwork in view without changing movement or interaction.
@@ -94,6 +96,13 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
         s.w = fw / 16.0F * e.scale();                 // 32 px = 1 tile = 2 blocks
         s.h = fh / 16.0F * e.scale();
         s.mode = FloorDrawing.mode(e);
+        var offset = WaterSurface.offset(e);
+        if (offset != null) {
+            s.x += offset.x;
+            s.y += offset.y;
+            s.z += offset.z;
+            s.mode = MapEventEntity.BILLBOARD;
+        }
         s.gear = s.mode == MapEventEntity.LYING && e.corpse()
                 && (sheet.equals("!Map1_a") || sheet.equals("!Other3"));
         s.body = !s.gear && e.corpse() && !e.note() && e.footprint() != null;

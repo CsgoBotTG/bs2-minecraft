@@ -13,6 +13,11 @@ public final class ClientMaps {
 
     private ClientMaps() {}
 
+    /** Drop the disconnected server's placements without scheduling any more chunk work. */
+    static void clear() {
+        maps = new Index(List.of());
+    }
+
     /**
      * The maps the server told: all of them ({@code all}: chunks already drawn are drawn again with their tiles), or
      * one more built (only its own chunks are drawn again).

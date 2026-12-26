@@ -10,12 +10,16 @@ final class RegionLight {
     private final int[] shadow;
     private final int tint;
     private final boolean library;
+    private final GreatHall hall;
     private final byte[] glow;
+    private final Daylight daylight;
 
     private RegionLight(RoomCeiling room, VoxMap map) {
         width = map.sx;
         length = map.sz;
         shadow = null;
+        daylight = null;
+        hall = null;
         library = false;
         tint = room.material().shade;
         glow = new byte[(width+1)*(length+1)];
@@ -36,6 +40,8 @@ final class RegionLight {
         width = map.sx;
         length = map.sz;
         shadow = null;
+        daylight = null;
+        hall = null;
         library = true;
         tint = 0xFF706392;
         glow = new byte[(width+1)*(length+1)];
@@ -48,14 +54,27 @@ final class RegionLight {
         }
     }
 
+    RegionLight(GreatHall hall) {
+        this.hall = hall;
+        width = hall.width*2;
+        length = hall.length*2;
+        glow = null;
+        shadow = null;
+        daylight = null;
+        tint = -1;
+        library = false;
+    }
+
     static RegionLight create(VoxMap map) {
+        var hall = GreatHall.at(map.mapId,map.width,map.height);
+        if (hall != null) return Bs2ClientConfig.ROOMS.get() ? new RegionLight(hall) : null;
         if (map.mapId == 101 && map.width == 44 && map.height == 50)
             return Bs2ClientConfig.ROOMS.get() ? new RegionLight(map) : null;
         RoomCeiling room = RoomCeiling.at(map.mapId);
         if (room != null) return Bs2ClientConfig.ROOMS.get() ? new RegionLight(room,map) : null;
         Region region = Region.at(map.mapId);
         if (region == null || !Bs2ClientConfig.REGION_LIGHT.get()) return null;
-        return new RegionLight(region, map.sx, map.sz, map.free, map::isSolid);
+        return new RegionLight(region, map.sx, map.sz, map.free, map::isSolid, map);
     }
 
     interface Solid {
@@ -63,10 +82,15 @@ final class RegionLight {
     }
 
     RegionLight(Region region, int width, int length, Iterable<VoxMap.Free> props, Solid solid) {
+        this(region,width,length,props,solid,null);
+    }
+
+    private RegionLight(Region region, int width, int length, Iterable<VoxMap.Free> props, Solid solid, VoxMap map) {
         this.width = width;
         this.length = length;
         glow = null;
         shadow = new int[(width+1)*(length+1)];
+        hall = null;
         library = false;
         tint = switch (region) {
             case SPORES -> 0xFFE2D9FD;
@@ -82,6 +106,7 @@ final class RegionLight {
             case ABYSS -> 0xFF87BFF0;
             case CLOCK, TOWERS, CLIFF -> 0xFFE3D8FF;
         };
+        daylight = map == null ? null : Daylight.create(map,region,tint);
         for (var prop : props) {
             if (!prop.bothSides() || prop.lit() || Math.abs(prop.normal()[1]) > .12F) continue;
             var p = prop.pos();
@@ -90,6 +115,19 @@ final class RegionLight {
             int floor = Math.round(base);
             // Reject suspended signs, upper tiles of tall cutouts and the sides of walls.
             int ix = (int)Math.floor(x), iz = (int)Math.floor(z);
+            // Upper pieces of a tree, mushroom or monument shade the ground away from
+            // the trunk. Project each two-sided cutout once, with softer edges higher up.
+            if (daylight != null) {
+                int top = map.top(ix/2,iz/2);
+                if (top != VoxMap.NO_TOP) {
+                    int ground = top+1;
+                    float h = prop.y()+(p[1]+p[7])*.5F-ground;
+                    if (h>1.5F && h<=15) {
+                        float dz = region==Region.CHURCHYARD ? -h : h;
+                        contact(x-.58F*h,z+dz,ground,2.1F+.22F*h,.38F-.013F*h);
+                    }
+                }
+            }
             if (!solid.at(ix,floor-1,iz) || solid.at(ix,floor,iz)) continue;
             contact(x,z,floor,2.4F,.40F);
             if (region == Region.SPORES || region == Region.NAMELESS || region == Region.SMOKE)
@@ -111,6 +149,7 @@ final class RegionLight {
 
     int colour(int x, int y, int z) {
         if (x<0 || z<0 || x>width || z>length) return tint;
+        if (hall != null) return hall.light(x,y,z);
         if (glow != null) {
             int light = glow[z*(width+1)+x]&255;
             if (library && y == 0) {
@@ -120,10 +159,16 @@ final class RegionLight {
             int r=tint>>16&255, g=tint>>8&255, b=tint&255;
             return 0xFF000000 | (r+(255-r)*light/255)<<16 | (g+(255-g)*light/255)<<8 | (b+(255-b)*light/255);
         }
-        int cell = shadow[z*(width+1)+x];
-        if ((cell>>8) != y || (cell&255)==0) return tint;
+        int key = z*(width+1)+x;
+        int base = daylight == null ? tint : daylight.colour(key,y);
+        int cell = shadow[key];
+        if ((cell>>8) != y || (cell&255)==0) return base;
         int light = 255-(cell&255);
-        return 0xFF000000 | ((tint>>16&255)*light/255)<<16 | ((tint>>8&255)*light/255)<<8 | (tint&255)*light/255;
+        return 0xFF000000 | ((base>>16&255)*light/255)<<16 | ((base>>8&255)*light/255)<<8 | (base&255)*light/255;
+    }
+
+    boolean lightsProps() {
+        return hall != null || daylight != null;
     }
 
     private int vertex(int x, int y, int z, Vector3f v) {

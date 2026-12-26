@@ -117,6 +117,16 @@ class MapBuilderTest {
     }
 
     @Test
+    void riverBoatsAndRailsNeedNewHostsButSurfaceLightingAloneDoesNot() {
+        for (int id : new int[]{31,32,107,108,304}) {
+            assertFalse(MapBuilder.current(new MapLayout(id,3,0,64,0,1,1,new int[3],new int[1],new int[0],true)));
+            assertTrue(MapBuilder.current(new MapLayout(id,4,0,64,0,1,1,new int[3],new int[1],new int[0],true)));
+        }
+        for (int id : new int[]{26,37,86,146,201})
+            assertTrue(MapBuilder.current(new MapLayout(id,3,0,64,0,1,1,new int[3],new int[1],new int[0],true)));
+    }
+
+    @Test
     void dungeonRebuildClearsOldWallsOnlyAtTheGates() {
         assertFalse(MapBuilder.current(new MapLayout(152, 3, 0, 64, 0, 1, 1, new int[3], new int[1], new int[0], true)));
         assertTrue(MapBuilder.current(new MapLayout(152, 4, 0, 64, 0, 1, 1, new int[3], new int[1], new int[0], true)));

@@ -65,6 +65,9 @@ final class NightSky {
         var texture = new DynamicTexture("BS2 moonlight", w, h, false);
         var image = texture.getPixels();
         for (int y=0; y<h; y++) for (int x=0; x<w; x++) image.setPixel(x,y,pixels[y*w+x]);
+        // The cloud deck ends at the horizon. Reserve one unused texel below it for
+        // vertex-coloured twilight, so the sky and its veil stay in a single draw.
+        image.setPixel(0,h-1,0xFFFFFFFF);
         texture.upload();
         Minecraft.getInstance().getTextureManager().register(TEXTURE,texture);
         ready = true;
@@ -73,36 +76,43 @@ final class NightSky {
     }
 
     static boolean submit(SubmitCustomGeometryEvent event, int id, long time) {
-        boolean city = CityBackdrop.city(id);
-        if ((!city && id != 9) || !Bs2ClientConfig.NIGHT_SKY.get() || !available()) return false;
+        var region = Region.at(id);
+        var weather = CityBackdrop.city(id) ? SkyWeather.CITY : SkyWeather.at(region);
+        if (weather == null || !Bs2ClientConfig.NIGHT_SKY.get() || !available()) return false;
         var stack = event.getPoseStack();
         stack.pushPose();
         float radius = event.getLevelRenderState().cameraRenderState.depthFar*.92F;
         stack.scale(radius,radius,radius);
-        int tint = city ? 0xFFFFC5B6 : 0xFFE9F4FF;
-        float wind = (float)((time % 36000) * Math.TAU / 36000);
+        float wind = (float)((time % weather.period) * Math.TAU / weather.period);
         event.getSubmitNodeCollector().submitCustomGeometry(stack, DOME, (pose,out) -> {
-            draw(pose.pose(), out, 0, tint);
-            draw(new Matrix4f(pose.pose()).rotateY(wind), out, .5F, tint);
+            if (weather.sky == 0) twilight(pose.pose(), out, region);
+            else {
+                var sky = new Matrix4f(pose.pose()).rotateY(weather.azimuth);
+                draw(sky, out, 0, weather.sky, weather.azimuth == 0 ? GRID : LOW_MOON);
+            }
+            draw(new Matrix4f(pose.pose()).rotateY(wind), out, .5F, weather.clouds, GRID);
         });
         stack.popPose();
         return true;
     }
 
     private static final int COLS = 80, ROWS = 20;
-    private static final Point[][] GRID = dome();
+    private static final Point[][] GRID = dome(false), LOW_MOON = dome(true);
     private record Point(float x, float y, float z, float u, float v) {
         void emit(Matrix4f pose, VertexConsumer out, float layer, int tint) {
             out.addVertex(pose,x,y,z).setUv(u,v+layer).setColor(tint);
         }
     }
 
-    private static Point[][] dome() {
+    private static Point[][] dome(boolean lowMoon) {
         var grid = new Point[ROWS+2][COLS+1];
         for (int y=0; y<=ROWS+1; y++) {
             double theta = y>ROWS ? Math.PI : y*Math.PI/32;
             double radius = y>ROWS ? 0 : Math.sin(theta);
-            float v = (.5F+(Moonlight.ROWS-1)*Math.min(y,ROWS)/ROWS)/(2*Moonlight.ROWS);
+            // Move the disc closer to the ridge without tilting the horizon or the stars at the pole.
+            float row = Math.min(y, ROWS);
+            if (lowMoon && y < 16) row -= 2.25F * Math.min(y/12F,(16-y)/4F);
+            float v = (.5F+(Moonlight.ROWS-1)*row/ROWS)/(2*Moonlight.ROWS);
             for (int x=0; x<=COLS; x++) {
                 double phi = Math.TAU*(x%COLS)/COLS;
                 grid[y][x] = new Point((float)(radius*Math.sin(phi)), (float)Math.cos(theta),
@@ -112,13 +122,31 @@ final class NightSky {
         return grid;
     }
 
-    private static void draw(Matrix4f pose, VertexConsumer out, float layer, int tint) {
+    private static void flat(Matrix4f pose, VertexConsumer out, Point p, int colour) {
+        out.addVertex(pose,p.x,p.y,p.z).setUv(.5F/Moonlight.WIDTH,1-.25F/Moonlight.ROWS).setColor(colour);
+    }
+
+    private static void twilight(Matrix4f pose, VertexConsumer out, Region region) {
+        int upper = region.zenith;
+        for (int y=0; y<=ROWS; y++) {
+            int lower = SkyWeather.sunset(region,(y+1)/16F);
+            for (int x=0; x<COLS; x++) {
+                flat(pose,out,GRID[y][x],upper);
+                flat(pose,out,GRID[y][x+1],upper);
+                flat(pose,out,GRID[y+1][x+1],lower);
+                flat(pose,out,GRID[y+1][x],lower);
+            }
+            upper = lower;
+        }
+    }
+
+    private static void draw(Matrix4f pose, VertexConsumer out, float layer, int tint, Point[][] grid) {
         int rows = layer == 0 ? ROWS+1 : ROWS*Moonlight.HORIZON/Moonlight.ROWS;
         for (int y=0; y<rows; y++) for (int x=0; x<COLS; x++) {
-            GRID[y][x].emit(pose,out,layer,tint);
-            GRID[y][x+1].emit(pose,out,layer,tint);
-            GRID[y+1][x+1].emit(pose,out,layer,tint);
-            GRID[y+1][x].emit(pose,out,layer,tint);
+            grid[y][x].emit(pose,out,layer,tint);
+            grid[y][x+1].emit(pose,out,layer,tint);
+            grid[y+1][x+1].emit(pose,out,layer,tint);
+            grid[y+1][x].emit(pose,out,layer,tint);
         }
     }
 }

@@ -15,6 +15,8 @@ import java.util.HashSet;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.TextureFilteringMethod;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.packs.PackLocationInfo;
 import net.minecraft.server.packs.PackSelectionConfig;
@@ -43,7 +45,7 @@ public final class TilePack {
 
     /** The pack finder: called each time Minecraft looks for packs (start-up, F3+T). */
     public static void load(Consumer<Pack> out) {
-        ClientVox.clear();                              // (F3+T: maps voxelized again are read again)
+        ClientVox.prepare(java.util.Map.of());
         PerformanceLog.record("tile_pack_begin", "");
         Path root = write();
         if (root == null) {
@@ -91,18 +93,23 @@ public final class TilePack {
                 readable, found, cache.sourcePixels, detail, cache.half ? "half" : "full");
         LOGGER.info("BS2: tile pack .vox headers={} ms, file scan={} ms, PNG headers={}/{} in {} ms",
                 mapMs, cache.scanMs, cache.headersRead, cache.pictures, cache.headersMs);
-        TileCache.Result result = cache.update(TilePack::copyHalf);
+        // Anisotropic filtering can sample beyond the mirrored border of a cycle.
+        var mc = Minecraft.getInstance();
+        boolean loops = mc != null && mc.options != null
+                && mc.options.textureFiltering().get() != TextureFilteringMethod.ANISOTROPIC;
+        TileCache.Result result = cache.update(TilePack::copyHalf, !Boolean.getBoolean("bs2mc.looseTiles"), loops);
         var layout = cache.layout();
-        ClientVox.install(layout);
-        LOGGER.info("BS2: grouped {} static tiles into {} sheets", layout.size(), layout.size() / TileCache.COUNT);
+        ClientVox.prepare(layout);
+        long animated = layout.values().stream().filter(TileCache.Slot::animated).count();
+        LOGGER.info("BS2: grouped {} tiles ({} animated) into {} sheets", layout.size(), animated, layout.size() / TileCache.COUNT);
         LOGGER.info("BS2: tile pack wrote {} files with {} workers in {} ms, removed {}, cleanup/index={} ms, total={} ms",
                 result.written(), result.workers(), result.writeMs(), result.removed(), result.cleanupMs(), (System.nanoTime() - start) / 1_000_000);
         PerformanceLog.record("tile_cache",
-                "maps=%d/%d source_pixels=%d detail=%s vox_ms=%d scan_ms=%d png_headers=%d/%d png_ms=%d written=%d workers=%d write_ms=%d removed=%d cleanup_ms=%d missing=%d total_ms=%d grouped=%d sheets=%d",
+                "maps=%d/%d source_pixels=%d detail=%s vox_ms=%d scan_ms=%d png_headers=%d/%d png_ms=%d written=%d workers=%d write_ms=%d removed=%d cleanup_ms=%d missing=%d total_ms=%d grouped=%d sheets=%d animated_grouped=%d",
                 readable, found, cache.sourcePixels, cache.half ? "half" : "full", mapMs, cache.scanMs, cache.headersRead,
                 cache.pictures, cache.headersMs, result.written(), result.workers(), result.writeMs(), result.removed(),
                 result.cleanupMs(), Math.max(0, want.size() - cache.pictures), (System.nanoTime() - start) / 1_000_000,
-                layout.size(), layout.size() / TileCache.COUNT);
+                layout.size(), layout.size() / TileCache.COUNT, animated);
         int n = cache.pictures;
         long pixels = result.pixels();
         LOGGER.info("BS2: {} pictures of voxelized maps in the pack ({} Mpx{})", n, pixels / 1_000_000, cache.half ? ", half detail: tileDetail in bs2mc-client.toml" : "");
@@ -164,7 +171,7 @@ public final class TilePack {
         }
     }
 
-    private static void downsample(NativeImage img, NativeImage out, int dx, int dy, int w, int h) {
+    static void downsample(NativeImage img, NativeImage out, int dx, int dy, int w, int h) {
         for (int y = 0; y < h; y++)
             for (int x = 0; x < w; x++) {
                 long a = 0, r = 0, g = 0, b = 0;

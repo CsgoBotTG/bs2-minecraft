@@ -17,6 +17,7 @@
 //  and MapNNN.json as export-map.mjs writes it (the mod reads entrances and bonfires from it).
 import { clockGears, hiddenWalk, rampHeight } from './lib/clock-tower.mjs';
 import { sewer } from './lib/sewer.mjs';
+import { riverBoat, riverEdges } from './lib/water.mjs';
 import { movesOnPage } from './lib/event-route.mjs';
 import { underBridge } from './lib/bridge131.mjs';
 import { isolation } from './lib/isolation.mjs';
@@ -245,7 +246,7 @@ export async function voxelizeMap(mapId, arrivals) {
   // more atlases: [2] the events' pictures (never a face's layer: always free quads), [3] the parallax floor
   const nScene = quads.length;
   const living = [];
-  const evAtlas = await eventPictures(map, view, quads, living);
+  const { atlas: evAtlas, originalTop } = await eventPictures(map, view, quads, living, M);
   for (let k = nScene; k < quads.length; k++) prepare(quads[k]).decal = true;
   if (mapId === 157) clockwork(grid, quads, picture, prepare, clockGears(grid, living, view));
   if (mapId === 56) quads = sewer(grid, quads, prepare);
@@ -256,7 +257,7 @@ export async function voxelizeMap(mapId, arrivals) {
 
   // ---- the block grid: x 0..sx (east), z 0..sz (south), y from y0 up
   const sx = grid.w * 2, sz = grid.h * 2;
-  let ylo = foundation, yhi = -Infinity;
+  let ylo = foundation, yhi = originalTop;
   for (const q of quads) for (const v of q.p) { ylo = Math.min(ylo, v[1]); yhi = Math.max(yhi, v[1]); }
   if (!quads.length) { ylo = 0; yhi = 1; }
   const y0 = Math.floor(ylo) - 2;                 // (two blocks of ground under the lowest surface)
@@ -467,6 +468,8 @@ export async function voxelizeMap(mapId, arrivals) {
     tops[cx + cy * grid.w] = best;
   }
 
+  if (riverEdges(M, faces, free, tops, quads)) bare = faces.filter(f => !f.layers.length).length;
+
   // ---- write
   const base = path.join(OUT, `Map${String(mapId).padStart(3, '0')}`);
   fs.mkdirSync(OUT, { recursive: true });
@@ -611,9 +614,10 @@ const FACING = {           // a side of a block: normal, and right as one looks 
 // Graphics/Characters standing where the VR mod sets them (sprites.js layMode, its view's spotOnSolid): on a wall's face
 // (eyes on the side-view tower, a door in its doorway), lying on the floor (corpses, blood, things below the player),
 // else upright as a cross. Still pictures: they do not move or change yet (that is the event interpreter's work).
-// Adds them to quads as atlas 2; returns that atlas (a canvas).
-async function eventPictures(map, view, quads, living) {
+// Adds them to quads as atlas 2; returns that atlas and the height of any replaced wall picture.
+async function eventPictures(map, view, quads, living, M) {
   const frames = [];
+  let originalTop = -Infinity;
   const conditional = c => c.switch1_valid || c.switch2_valid || c.self_switch_valid || c.item_valid || c.actor_valid
     || (c.variable_valid && c.variable_value > 0);
   // events a move route gives a picture (Set Move Route 205 with Change Graphic 41 - the beast out of Lutwidge's mirror,
@@ -678,6 +682,14 @@ async function eventPictures(map, view, quads, living) {
   for (const f of frames) {
     g2.drawImage(f.img, f.sx, f.sy, f.info.fw, f.info.fh, f.ax, f.ay, f.info.fw, f.info.fh);
     const { ev, page, info } = f;
+    if (riverBoat(M, f, quads)) {
+      // Retain the old build envelope even where a sail was high on a wall.
+      if (view.isSolid(ev.x, ev.y)) {
+        const spot = eventSpot(view, ev.x, ev.y, page);
+        if (spot) originalTop = Math.max(originalTop, spot.y*2 + info.fh/16);
+      }
+      continue;
+    }
     if (map.__id === 5 && f.g.character_name === '!$vardo' && wagon(f, frames, picture, quads)) continue;
     const w = info.fw / 16, h = shortDoor(f.g.character_name) ? 3 : info.fh / 16;
     const px = [f.ax, f.ay, f.ax + info.fw, f.ay + info.fh];
@@ -709,7 +721,7 @@ async function eventPictures(map, view, quads, living) {
       add(picture([X * 2 + 1, base + lift, Y * 2 + 1], [0, 0, -1], [0, 1, 0], [1, 0, 0], w, h, px, 2));
     }
   }
-  return c;
+  return { atlas:c, originalTop };
 }
 
 // A light attached to a rotating standee has a pivot (about), not an x/z pair.

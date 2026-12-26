@@ -5,12 +5,21 @@ final class SpriteLighting {
     private SpriteLighting() {}
 
     static int tint(double worldX, double worldY, double worldZ, boolean face) {
-        if (!Bs2ClientConfig.LANTERNS.get()) return -1;
         var map = ClientMaps.at((int)Math.floor(worldX), (int)Math.floor(worldZ));
-        if (map == null || !map.vox() || !LanternLight.supports(map.mapId())) return -1;
+        if (map == null || !map.vox()) return -1;
         var loaded = ClientVox.loaded(map.mapId());
-        if (loaded == null || loaded.lanterns == null) return -1;
-        return tint(loaded.lanterns,(float)(worldX-map.ox()),(float)(worldY-map.oy()),(float)(worldZ-map.oz()),face);
+        if (loaded == null) return -1;
+        float x = (float)(worldX-map.ox()), y = (float)(worldY-map.oy()), z = (float)(worldZ-map.oz());
+        if (loaded.regionLight != null && loaded.regionLight.lightsProps())
+            return tint(loaded.regionLight,x,y,z,face);
+        return loaded.lanterns == null ? -1 : tint(loaded.lanterns,x,y,z,face);
+    }
+
+    static int tint(RegionLight field, float x, float y, float z, boolean face) {
+        int i = (int)Math.floor(x), j = Math.round(y), k = (int)Math.floor(z);
+        int a = LightMath.mix(field.colour(i,j,k),field.colour(i+1,j,k),x-i);
+        int b = LightMath.mix(field.colour(i,j,k+1),field.colour(i+1,j,k+1),x-i);
+        return LightMath.mix(LightMath.mix(a,b,z-k),-1,face ? .54F : .23F);
     }
 
     static int tint(LanternLight field, float x, float y, float z, boolean face) {
