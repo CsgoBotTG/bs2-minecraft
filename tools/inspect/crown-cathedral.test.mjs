@@ -105,7 +105,8 @@ test('34 retains the complete front of the shrine, the bonfire and the nave gate
   const {added,out}=s.run();
   assert.equal(out.filter(q=>!q.solid && !q.detail).length,24);
   assert.ok(out.filter(q=>!q.solid && !q.detail).every(q=>q.n[2]===1));
-  assert.ok(added.some(q=>q.c[1]>14 && q.c[2]>68));
+  assert.ok(added.some(q=>q.c[1]>14 && Math.abs(q.c[2]-68)<.2));
+  empty(added,38,72,8,18,70,94); // clear span for the client vault
   assert.ok(added.some(q=>q.c[1]>24 && q.c[0]>90));
   empty(added,50,60,0,3,54,64);
   empty(added,52,58,0,3,64,68);

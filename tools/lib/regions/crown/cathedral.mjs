@@ -344,14 +344,9 @@ function nave(grid,art,remove,shop) {
   // At the end of the red runner the old wall stopped after three courses.
   // Leave the whole opening and the moving gate on the far side unobstructed.
   if (!grid.anyPassable(27,33) || grid.anyPassable(25,33) || grid.anyPassable(29,33)) return;
-  vault(shop,55,68,19,28,8,8,stone);
+  // RiponVault spans the nave at +26. Keep the gate pillars and end walls
+  // without a second, lower roof across its stained glass and light shafts.
   for (const s of [-1,1]) {
-    for (let z=69;z<96;z+=2)
-      face([55+19*s,6,z],[0,0,s],[0,1,0],[-s,0,0],2,2,stone);
-    for (const z of [69,79,89,95]) {
-      post(55+s*18.87,z,6,7.68,.64,.85,trim);
-      beam([55+s*18.87,7.68,z],[55,15.65,z],.64,.85,trim);
-    }
     const x=55+s*3.62;
     post(x,67.86,0,.66,1.08,.96,trim);
     turned(x,67.87,.66,.48,[[4.41,.4,stone],[4.77,.57,trim]],trim);
@@ -366,7 +361,7 @@ function nave(grid,art,remove,shop) {
       }
     }
     for (let j=-9;j<=9;j++) {
-      const x=55+2*j, top=16-Math.abs(j)*.81;
+      const x=55+2*j, top=sign>0 ? 16-Math.abs(j)*.81 : 9;
       for (let y=Math.abs(j)<2?9:6;y<top;y+=2)
         face([x,y,z-sign*.25],[sign,0,0],[0,1,0],[0,0,sign],2,Math.min(top-y,2.01),stone);
     }

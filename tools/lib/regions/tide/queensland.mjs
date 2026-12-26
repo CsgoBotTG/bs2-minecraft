@@ -745,11 +745,7 @@ function chessHall(grid,quads,picture,prepare) {
     post(b,z,7.46,8.8,.13,.13,gold);
     lamp(b,6.58,z,gold,fire);
   }
-  vault(shop,39,37,15.78,4.52,2,65,[10,24,42,58,64],mats);
-  for (const [z,s,lo] of [[3.8,1,12],[64.2,-1,8]]) {
-    for (let x=4; x<78; x+=4)
-      face([x,lo,z],[s,0,0],[0,1,0],[0,0,s],4,20.32-lo,velvet);
-  }
+  // QueenslandStage owns the glass canopy above the rooks and lamps.
   // The actual theatre door is event 14 on (19,3).
   for (const x of [36.36,41.64]) {
     post(x,6.13,0,6.43,.57,.32,dark);
@@ -812,10 +808,7 @@ function theatre(grid,quads,picture,prepare) {
   const gold=paint(9,11,12,10,14,20,19), velvet=paint(9,7,12,0,0,30,27);
   const dark=paint(6,1,29,1,28,30,31), fire=paint(7,0,25,24,1,30,9);
   if (![gold,velvet,dark,fire].every(Boolean)) return quads;
-  vault(shop,35,29,9.12,6.43,11,75,[12,22,36,51,66,74],{velvet,dark,gold});
-  for (const [z,s,lo] of [[11.91,1,12],[74.1,-1,8]])
-    for (let x=8; x<64; x+=4)
-      face([x,lo,z],[s,0,0],[0,1,0],[0,0,s],4,15.6-lo,velvet);
+  // Keep the stage clear up to the client's pelmet and chandelier chains.
   for (const x of [7,63]) {
     post(x,22.9,1.2,9.35,1.36,1.3,velvet);
     for (const y of [1.32,1.62,3.8,8.73,9.04]) post(x,22.9,y,y+.2,1.55,1.58,gold);
@@ -861,25 +854,10 @@ function circus(grid,quads,picture,prepare) {
   const {paint,beam,post,face,turned}=workshop(quads,picture,prepare);
   const gold=paint(23,11,32,1,1,30,3), fire=paint(24,11,33,1,22,4,26);
   const velvet=paint(24,1,33), purple=paint(24,11,33,16,6,30,14);
-  const maroon=paint(23,1,32,1,1,30,30);
-  if (![gold,fire,velvet,purple,maroon].every(Boolean)) return quads;
-  // Radial stripes from the rim to a small ring over centre stage.
-  const point=(x,z,t)=>[25+(x-25)*t,16-5*t,21+(z-21)*t];
-  const corners=[[10,10],[42,10],[42,32],[10,32],[10,10]];
-  for (let side=0; side<4; side++) {
-    const [x,z]=corners[side], [a,b]=corners[side+1];
-    const nx=z-b, nz=a-x;
-    const run=Math.abs(nx*(25-x)+nz*(21-z));
-    for (let i=0; i<8; i++) {
-      const px=x+(a-x)*i/8, pz=z+(b-z)*i/8;
-      const qx=px+(a-x)/8, qz=pz+(b-z)/8;
-      panel(quads,prepare,[point(px,pz,.085),point(px,pz,1),point(qx,qz,1),point(qx,qz,.085)],
-        [nx*5,-run,nz*5],i%2 ? maroon : velvet);
-    }
-  }
-  face([25,15.56,19.7],[1,0,0],[0,0,1],[0,-1,0],3.02,2.4,purple);
-  post(25,21,10.05,15.6,.18,.18,gold);
-  turned(25,21,9.24,.21,[[10.1,1.53,purple],[10.23,1.66,gold]],gold);
+  if (![gold,fire,velvet,purple].every(Boolean)) return quads;
+  // Suspend the centre lamp from the single radial tent in QueenslandStage.
+  post(25,22,10.05,21.6,.18,.18,gold);
+  turned(25,22,9.24,.21,[[10.1,1.53,purple],[10.23,1.66,gold]],gold);
   for (const x of [13.81,18.19,31.81,36.19]) {
     beam([x,2.52,14.18],[x,1.69,15.83],.16,.13,gold);
     for (const [z,y] of [[14.18,2.52],[15.83,1.69]])
