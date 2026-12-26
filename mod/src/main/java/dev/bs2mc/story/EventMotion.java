@@ -68,6 +68,13 @@ public final class EventMotion {
             n.eventId = e.id();
             n.x = n.tx = e.x();
             n.y = n.ty = e.y();
+            // Hanover: after checking the ticket, 45/e11 steps southeast before setting S428.
+            // A reloaded p1 only speaks. Spawning on p0's cell would seal the train entrance again.
+            if (mapId == 45 && e.id() == 11 && e.x() == 16 && e.y() == 11 && page != null
+                    && page.cond().switch1() && page.cond().switch1Id() == 428) {
+                n.x = n.tx = 17;
+                n.y = n.ty = 12;
+            }
             n.dir = page == null ? 2 : page.direction();
             n.speed = page == null ? 3 : page.moveSpeed();
             return n;

@@ -28,7 +28,7 @@ public final class PartyPosition extends SavedData {
         ).apply(i, Point::new));
 
         boolean valid(MapLayout layout) {
-            return layout.mapId() == map && layout.top(x, y) != MapLayout.NO_TOP;
+            return layout.mapId() == map && (layout.top(x, y) != MapLayout.NO_TOP || MapWorld.creditsCell(layout, x, y));
         }
     }
 
@@ -128,6 +128,10 @@ public final class PartyPosition extends SavedData {
             for (MapLayout m : maps) {
                 if ((destination != 0 && destination != m.mapId()) || !m.covers(player.getBlockX(), player.getBlockZ())) continue;
                 int x = m.cellX(player.getBlockX()), row = m.cellY(player.getBlockZ());
+                // Older saves can have no arrival and the reader already falling through
+                // the credits. A later transfer (notably 101) wins via destination above.
+                if (MapWorld.creditsCell(m, x, row))
+                    return move(player, level, m, new Point(m.mapId(), x, row, player.getYRot()), false);
                 int landing = PlayerRoute.liftLanding(m.mapId(), x, row, StoryState.get(level.getServer()));
                 if (landing < 0) break;
                 if (landing == row) {

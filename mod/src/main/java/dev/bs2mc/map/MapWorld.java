@@ -101,7 +101,18 @@ public final class MapWorld {
     /** Map 185 has no floor during its fade. Also repair worlds where its empty layout is already cached. */
     public static void supportOpening(ServerLevel level, MapLayout start, int x, int y) {
         if (start.mapId() != 185 || start.top(x, y) != MapLayout.NO_TOP) return;
-        // Leave room for party members to push apart while they wait for 185/e1.
+        supportCell(level, start, x, y);
+    }
+
+    // Both original entrances to 121 are over a blank backdrop. CE212 keeps the party
+    // here for several minutes. Only these cells may be used as otherwise empty landings.
+    static boolean creditsCell(MapLayout m, int x, int y) {
+        return m.mapId() == 121 && x == 14 && (y == 12 || y == 13)
+                && m.inside(x, y) && m.top(x, y) == MapLayout.NO_TOP;
+    }
+
+    private static void supportCell(ServerLevel level, MapLayout start, int x, int y) {
+        // Leave room for party members to push apart.
         var center = new BlockPos(start.ox() + x * MapLayout.BLOCKS + 1, start.oy() - 1, start.oz() + y * MapLayout.BLOCKS + 1);
         var floor = Bs2Mc.SHUT.get().defaultBlockState();
         for (int dx = -3; dx < 3; dx++) for (int dz = -3; dz < 3; dz++) {
@@ -163,6 +174,7 @@ public final class MapWorld {
 
     private static boolean moveOne(ServerPlayer p, ServerLevel level, MapLayout m, int cx, int cy, float yaw,
                                    float pitch, boolean requireLanding) {
+        if (creditsCell(m, cx, cy)) supportCell(level, m, cx, cy);
         Vec3 at = transferPoint(m, cx, cy, requireLanding, pos -> hasStandingRoom(p, level, pos));
         if (at == null) return false;
         if (!p.teleportTo(level, at.x, at.y, at.z, Set.of(), yaw, pitch, true)) return false;
@@ -178,6 +190,7 @@ public final class MapWorld {
     static Vec3 transferPoint(MapLayout m, int x, int y, boolean requireLanding, Predicate<Vec3> room) {
         int top = m.top(x, y);
         double px = m.ox() + x * MapLayout.BLOCKS + 1.0, pz = m.oz() + y * MapLayout.BLOCKS + 1.0;
+        if (creditsCell(m, x, y)) top = m.oy() - 1;
         if (top != MapLayout.NO_TOP) {
             Vec3 at = new Vec3(px, top + 1.0, pz);
             return !requireLanding || room.test(at) ? at : null;

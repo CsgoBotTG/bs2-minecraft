@@ -56,7 +56,27 @@ public final class PlayerRoute {
         along = 1;
         if (mapId != onMap) directionFix = false;
         mapId = onMap;
+        var approach = dinahApproach(onMap, eventId, r);
+        if (approach != null) {
+            var level = server.getLevel(MapWorld.WONDERLAND);
+            var arena = level == null ? null : layout(level);
+            if (arena != null) for (var player : party(level, arena)) {
+                MapWorld.stopAt(player, arena, approach.x(), approach.y(), player.position());
+                MapWorld.arrived(player, arena, arena.cellX(player.getBlockX()), arena.cellY(player.getBlockZ()));
+            }
+        }
         return () -> !active();
+    }
+
+    // VX returns from T309 on the trigger (10,7). In a real-time fight the player can end up in
+    // row 1, where the three forced steps towards Alice would otherwise leave the map entirely.
+    static StoryData.Event dinahApproach(int map, int event, RObject move) {
+        if (map != 175 || event != 6 || !move.b("wait")) return null;
+        var steps = move.list("list");
+        if (steps.size() != 4) return null;
+        for (int i = 0; i < 3; i++)
+            if (!(steps.get(i) instanceof RObject step) || step.i("code") != 4) return null;
+        return StoryData.event(map, event);
     }
 
     static boolean active() {

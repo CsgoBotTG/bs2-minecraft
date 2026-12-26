@@ -81,15 +81,38 @@ public class StoryState extends SavedData {
     BattleCheckpoint afterBattle() { return afterBattle; }
     boolean pendingEncounter() { return battle != null || afterBattle != null || !additional.isEmpty(); }
 
-    // These pages change before CE12 returns. V11, the bookcase transfer and the
-    // dean's summon reward still follow. Jack also enables his rematch after CE11.
-    private static boolean bossContinuation(BattleCheckpoint fight) {
+    // These pages can either hide their trigger or still be replayable during CE12.
+    // V11, summon rewards or a transfer still follow. Jack also enables his rematch after CE11.
+    static boolean bossContinuation(BattleCheckpoint fight) {
+        int map = fight.map(), event = fight.event(), page = fight.source();
         return switch (fight.troop()) {
-            case 174 -> fight.map() == 52 && fight.event() == 23;
-            case 181 -> fight.map() == 85 && fight.event() == 9;
-            case 183 -> fight.map() == 153 && fight.event() == 20 && (fight.source() == 0 || fight.source() == 1);
-            case 184 -> fight.map() == 154 && fight.event() == 5 && fight.source() == 0;
-            case 185 -> fight.map() == 149 && fight.event() == 9 && fight.source() == 0;
+            case 174 -> map == 52 && event == 23;
+            case 178 -> map == 83 && event == 32 && page == 0;
+            case 179 -> map == 93 && event == 19 && page == 0;
+            case 180 -> map == 105 && event == 17 && page == 0;
+            case 181 -> map == 85 && event == 9;
+            case 182 -> map == 108 && event == 15 && page == 0;
+            case 183 -> map == 153 && event == 20 && (page == 0 || page == 1);
+            case 184 -> map == 154 && event == 5 && page == 0;
+            case 185 -> map == 149 && event == 9 && page == 0;
+            case 186 -> map == 137 && (event == 6 || event == 11 || event == 12) && page == 0;
+            case 187 -> map == 158 && event == 10 && page == 0;
+            case 192 -> map == 73 && event == 16 && page == 0;
+            case 195 -> map == 40 && event == 12 && page == 0;
+            case 198 -> map == 81 && event == 8 && (page == 1 || page == 2);
+            case 202 -> map == 35 && (event == 40 || event == 42) && (page == 0 || page == 1);
+            case 214 -> map == 170 && event == 15 && page == 0;
+            case 215 -> map == 137 && event == 13 && (page == 0 || page == 3);
+            case 216 -> map == 127 && (event == 21 || event >= 23 && event <= 27) && page == 0;
+            // T220 awards V11 before CE12, T221 after it. Both hide e10 with S463 after CE12.
+            case 220 -> map == 180 && event == 10 && (page == 0 || page == 1);
+            case 221 -> map == 180 && event == 10 && page == 3;
+            case 222 -> map == 65 && event == 62 && (page == 0 || page == 1);
+            case 291 -> map == 45 && event == 11 && page == 0;
+            // S505 replaces the trigger with an empty page before CE12 and the final choice.
+            // At zero SEN a second 301 on the same page takes ownership of the checkpoint.
+            case 309, 310, 311, 312 -> map == 175 && event == 6 && page >= 0 && page <= 2
+                    && (fight.troop() == 309 || fight.troop() == 310 + page);
             default -> false;
         };
     }
@@ -122,7 +145,12 @@ public class StoryState extends SavedData {
 
     // Saving the interpreter position must not retrigger autoruns that watch the story version.
     public void setBattle(BattleCheckpoint battle) {
-        if (battle != null) additional.remove(new Encounter(battle));
+        if (battle != null) {
+            additional.remove(new Encounter(battle));
+            // The gate guards and the Gryphon can either accept a gift or fight. Only one cursor owns the page.
+            if (prologue != null && prologue.map() == battle.map() && prologue.event() == battle.event())
+                prologue = null;
+        }
         this.battle = battle;
         afterBattle = null;
         setDirty();

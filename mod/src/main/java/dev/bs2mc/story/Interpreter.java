@@ -362,12 +362,12 @@ public final class Interpreter {
             int index = f.index;
             // A transfer before its midpoint has not happened yet.
             if (pendingTransfer != null && f == stack.peek()) index--;
-            // Reopen the unanswered prompt. 303 has advanced one command, 101 past all its lines.
+            // Reopen the unanswered prompt. 303 has advanced one command, 101 and 105 past their lines.
             if (awaiting && f == stack.peek()) {
                 int at = index - 1;
                 if (nameActor > 0 && at >= 0 && f.list.get(at).code() == 303) index = at;
-                while (at >= 0 && f.list.get(at).code() == 401) at--;
-                if (at >= 0 && f.list.get(at).code() == 101) index = at;
+                while (at >= 0 && (f.list.get(at).code() == 401 || f.list.get(at).code() == 405)) at--;
+                if (at >= 0 && (f.list.get(at).code() == 101 || f.list.get(at).code() == 105)) index = at;
             }
             frames.add(new BattleCheckpoint.Cursor(index, BattleCheckpoint.Cursor.layout(f.list),
                     Map.copyOf(f.branch), Map.copyOf(f.jumps)));
@@ -389,7 +389,7 @@ public final class Interpreter {
     static Interpreter resumeOutcome(Host host, BattleCheckpoint saved, List<Cmd> root) {
         Interpreter in = restore(host, saved, root);
         if (in == null) return null;
-        // These pages have a single direct encounter. A stale cursor must never recreate its troop.
+        // Use the recorded troop's own result. 175/e6 can nest a second battle inside the first victory.
         Frame caller = in.stack.getLast();
         for (int k = 0; k < caller.index; k++) {
             Cmd c = root.get(k);

@@ -230,7 +230,7 @@ public final class PartyDeath {
             if (deathTransfer(StoryState.get(server).battle()))
                 StoryRunner.screen(server, "fade", new int[] {0, 0}, "", false);
             else screen(server, "fade", List.of(255, 30));
-            StoryRunner.settlePatrolWipe(server);
+            StoryRunner.settleDefeat(server);
             return;
         }
         // the game's own death: its common event 11 (全滅処理) - the first one takes the party to the Library of Dreams

@@ -974,17 +974,19 @@ public final class StoryRunner {
         return false;
     }
 
-    /** After revival, commit the shared 603 before a save can restore the old 301.
-     * A pending troop message must not leave the loss waiting for a dead reader. */
-    static void settlePatrolWipe(MinecraftServer server) {
+    /** Revival happens after the interpreter tick. Commit 603 before a save can restore
+     * the old 301, even if a fallen reader had an unanswered troop message. */
+    static void settleDefeat(MinecraftServer server) {
         var story = StoryState.get(server);
         var saved = story.battle();
-        if (!PatrolGroup.valid(story, saved)) return;
+        if (saved == null) return;
+        boolean patrol = PatrolGroup.valid(story, saved);
+        if (!patrol && !StoryState.bossContinuation(saved)) return;
         var loss = Interpreter.resumeBattle(new ServerHost(server, saved.source()), saved, saved.root());
         if (loss == null || !loss.resumeDefeat()) return;
         patrols.abandon(story);
         StoryBattle.abandonAll();
-        if (story.sw(6)) story.setSw(6, false);  // interrupted one-shot backstab
+        if (patrol && story.sw(6)) story.setSw(6, false);  // interrupted one-shot backstab
         current = loss;
         currentEvent = ((long) saved.map() << 32) | saved.event();
         if (!canAnswer(ownerPlayer(server))) {
@@ -1058,7 +1060,7 @@ public final class StoryRunner {
             return true;
         }
         var saved = story.prologue();
-        String scene = saved.bookcase() ? "bookcase" : "prologue";
+        String scene = saved.description();
         current = saved.resume(new ServerHost(server, saved.page()));
         if (current == null) {
             LOGGER.warn("BS2 story: incompatible {} checkpoint {}/e{}p{}", scene, saved.map(), saved.event(), saved.page());
@@ -1260,7 +1262,9 @@ public final class StoryRunner {
         shown = null;
         if (reply.text().isEmpty()) current.answer(reply.choice());
         else current.answerText(reply.text());
-        StoryState.get(player.level().getServer()).checkpointPrologue(current);
+        var story = StoryState.get(player.level().getServer());
+        story.checkpointOutcome(current);
+        story.checkpointPrologue(current);
     }
 
     /**

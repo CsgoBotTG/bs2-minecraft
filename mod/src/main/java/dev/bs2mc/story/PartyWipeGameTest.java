@@ -212,6 +212,7 @@ public final class PartyWipeGameTest {
             PartyDeath.Stains.tick(server);
             PartyDeath.Stains.tick(server);
             helper.assertTrue(Hero.of(leader).gold() == 41 && Hero.of(guest).gold() == 0, "wrong owner or duplicate pickup");
+            endingLoss(helper);
         } finally {
             PartyDeath.reset();
             StoryRunner.reset();
@@ -220,6 +221,47 @@ public final class PartyWipeGameTest {
             storage.set(PartyDeath.Stains.TYPE, oldStains);
             storage.set(StoryState.TYPE, oldStory);
         }
+    }
+
+    // PartyDeath.tick is the last story-related callback in the server tick. A save is
+    // possible after both readers are revived but before StoryRunner.tick runs again.
+    private static void endingLoss(GameTestHelper h) {
+        var level = h.getLevel();
+        var server = level.getServer();
+        var story = new StoryState();
+        server.overworld().getDataStorage().set(StoryState.TYPE, story);
+        story.setVar(8, 1);
+        story.setVar(38, 80);
+        var list = StoryData.event(175, 6).pages().getFirst().list();
+        var at = new BattleCheckpoint.Cursor(22, BattleCheckpoint.Cursor.layout(list), java.util.Map.of(), java.util.Map.of());
+        story.setBattle(new BattleCheckpoint(175, 175, 6, 0, 309, List.of(at), -1, -1,
+                List.of(), List.of(), List.of()));
+        StoryRunner.settleDefeat(server);
+        var codec = StoryState.TYPE.codecFactory().create(level);
+        var saved = codec.parse(NbtOps.INSTANCE, codec.encodeStart(NbtOps.INSTANCE, story).getOrThrow()).getOrThrow();
+        var branch = saved.afterBattle();
+        h.assertTrue(saved.battle() == null && branch != null, "revival saved T309 again instead of its ending");
+        var host = new Interpreter.Host() {
+            int visits;
+            public StoryState state() { return saved; }
+            public int currentMap() { return visits == 0 ? 175 : 121; }
+            public void message(String face, int index, int position, String text, List<String> options, int cancel) {
+                h.assertTrue(options.isEmpty(), "lost to Dinah but received her victory choice");
+            }
+            public void transfer(int map, int x, int y, int dir) {
+                h.assertTrue(map == 121 && x == 14 && y == 13, "T309 loss did not lead to the credits");
+                visits++;
+            }
+        };
+        var event = Interpreter.resumeOutcome(host, branch, branch.root());
+        h.assertTrue(event != null, "a different reader could not take over the loss");
+        for (int tick = 0; tick < 1000 && event.running(); tick++) {
+            event.tick();
+            if (event.awaiting()) event.answer(0);
+            saved.checkpointOutcome(event);
+        }
+        h.assertTrue(!saved.pendingEncounter() && saved.sw(509) && !saved.sw(505) && host.visits == 1,
+                "scripted loss did not finish ending C exactly once");
     }
 
     private static void firstVisitAndScriptedLoss(GameTestHelper helper, List<StoryData.Cmd> commands) {

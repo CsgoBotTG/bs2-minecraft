@@ -100,6 +100,7 @@ public final class CellPathGameTest {
             forestJump(h, p);
             sewerDrop(h, p);
             liftLogin(h, p, start);
+            CreditsLandingGameTest.run(h, p);
         } finally {
             StoryRunner.reset();
             EventMotion.unlockAll();

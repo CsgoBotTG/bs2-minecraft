@@ -22,8 +22,19 @@ record PrologueCheckpoint(int map, int event, int page, List<BattleCheckpoint.Cu
                     || event >= 3 && event <= 11 && page == 0;
             case 110 -> event == 8 && page == 0;
             case ABYSS_MAP -> abyss(map, event) && page == 0;
+            // The guards move back after taking I74 but before opening the gate (S237/238).
+            case 35 -> (event == 40 || event == 42) && page == 0;
+            // CE198 at the forest boundary and S429 when boarding follow their respective transfers.
+            case 45 -> (event == 7 || event == 8 || event == 13) && page == 0;
+            case 61 -> event == 6 && page == 0;  // S41 hides the lever before V11 increases
+            case 62 -> event == 84 && page == 1; // Bill's pass precedes self switch A
+            case 80 -> event == 14 && page == 3; // the Duchess's ticket precedes V11 and A
+            // CE212 and the ending title precede 201. The cleanup after it runs on map 101.
+            case 121 -> event == 1 && page == 0;
+            case 137 -> event == 13 && page == 0; // the Gryphon takes I78 before the second choice and 201
             // The bookcase cutaway hides its own autorun with S392 before returning to the Library.
             case 155 -> event == 66 && page == 0;
+            case 161 -> (event == 101 || event == 111) && page == 0; // CE199 restores names back in Hanover
             default -> false;
         };
     }
@@ -34,6 +45,15 @@ record PrologueCheckpoint(int map, int event, int page, List<BattleCheckpoint.Cu
 
     boolean bookcase() {
         return map == 155 && event == 66 && page == 0;
+    }
+
+    String description() {
+        return switch (map) {
+            case 7, 110, ABYSS_MAP -> "prologue";
+            case 155 -> "bookcase";
+            case 121 -> "credits";
+            default -> "event";
+        };
     }
 
     boolean inAbyssBlackout() {
