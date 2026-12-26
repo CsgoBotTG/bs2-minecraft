@@ -14,6 +14,7 @@ def plan(points):
     steps = ["hud off"]
     expected = {}
     last = None
+    previous_map = None
     for point in points:
         fields = [int(x) for x in point.split(",")]
         if len(fields) not in (5, 6):
@@ -23,12 +24,22 @@ def plan(points):
         if not (1 <= m <= 410 and x >= 0 and y >= 0 and -90 <= pitch <= 90 and 0 <= height <= 256):
             raise ValueError(f"invalid view {point}")
         cell = f"{m} {x} {y}"
-        if (cell, height) != last:
-            steps += [f"cmd bs2 enter {cell}", f"cell {cell}", "wait 48", "terrain"]
-            if height:
-                steps += [f"cmd tp @s ~ ~{height} ~", "wait 40"]
-            last = (cell, height)
-        steps += [f"look {yaw} {pitch}", "wait 16"]
+        # Re-entering the current cell can satisfy "cell" before the teleport packet,
+        # resetting the camera after "look". Move vertically from the previous pose instead.
+        new_cell = last is None or last[0] != cell
+        if new_cell:
+            steps += [f"cmd bs2 enter {cell}", f"cell {cell}"]
+        steps.append(f"look {yaw} {pitch}")
+        if new_cell:
+            steps += ["wait 116" if previous_map != m else "wait 48", "terrain"]
+        start_height = 0 if new_cell else last[1]
+        if start_height != height:
+            steps += [f"cmd tp @s ~ ~{height-start_height} ~ {yaw} {pitch}", "wait 40"]
+        if not height and not new_cell:
+            steps.append("terrain")
+        previous_map = m
+        last = (cell, height)
+        steps += ["wait 16"]
         key = (m, x, y, yaw % 360, pitch, height)
         if key in expected.values():
             raise ValueError(f"duplicate view {point}")
@@ -37,7 +48,7 @@ def plan(points):
     return ";".join(steps + ["stop"]), expected
 
 
-def capture(folder, points, maps):
+def capture(folder, points, maps, survey=False):
     import fcntl
     script, expected = plan(points)
     run = ROOT / "mod" / "run"
@@ -49,6 +60,8 @@ def capture(folder, points, maps):
         args = ["tools/dev/shot.sh", "new", "--max-workers=2", "-PshotSize=1152x648",
                 "-PshotCmd=gamemode spectator", f"-PshotSideTick={600+550*len(points)}",
                 f"-Pbs2MapsDir={maps}", f"-PshotPlay={script}"]
+        if survey:
+            args.append("-PshotSurvey=true")
         env = dict(os.environ, SHOT_LOG=str(folder / "run.log"))
         marker = folder / "start"
         marker.touch()
@@ -73,8 +86,9 @@ if __name__ == "__main__":
     parser.add_argument("folder", type=Path)
     parser.add_argument("points", nargs="+", metavar="MAP,X,Y,YAW,PITCH[,HEIGHT]")
     parser.add_argument("--maps", type=Path, default=ROOT / "out" / "maps")
+    parser.add_argument("--survey", action="store_true", help="clear distance haze in vertical overhead views")
     args = parser.parse_args()
     try:
-        capture(args.folder.resolve(), args.points, args.maps.resolve())
+        capture(args.folder.resolve(), args.points, args.maps.resolve(), args.survey)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"{error}\n")

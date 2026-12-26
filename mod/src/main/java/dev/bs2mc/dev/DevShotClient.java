@@ -2,10 +2,13 @@ package dev.bs2mc.dev;
 
 import com.mojang.logging.LogUtils;
 import dev.bs2mc.client.StoryScreen;
+import dev.bs2mc.map.MapLayout;
 import dev.bs2mc.net.StoryPayload;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.ViewportEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import org.slf4j.Logger;
 
@@ -26,6 +29,17 @@ public final class DevShotClient {
     public static void register() {
         if (!DevShot.ON) return;
         NeoForge.EVENT_BUS.addListener((ClientTickEvent.Post e) -> tick());
+        if (Boolean.getBoolean("bs2mc.devShotSurvey")) {
+            LOGGER.info("devShot: overhead survey enabled");
+            NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, (ViewportEvent.RenderFog e) -> {
+                var player = Minecraft.getInstance().player;
+                if (player != null && player.isSpectator() && player.getXRot() == 90) {
+                    var fog = e.getFogData();
+                    fog.environmentalStart = 512;
+                    fog.environmentalEnd = 600;
+                }
+            });
+        }
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.RenderFrameEvent.Post e) -> terrainFrame());
     }
 
@@ -37,7 +51,7 @@ public final class DevShotClient {
         var mc = Minecraft.getInstance();
         var p = mc.player;
         if (mc.level == null || p == null || mc.screen != null || mc.getOverlay() != null
-                || !mc.level.hasChunkAt(p.blockPosition()) || mc.levelRenderer.countRenderedSections() == 0
+                || mc.levelRenderer.countRenderedSections() == 0
                 || !mc.levelRenderer.isSectionCompiledAndVisible(p.blockPosition().below())
                 || !mc.levelRenderer.hasRenderedAllSections() || !nearbyTerrain(mc, p)) {
             terrainFrames = 0;
@@ -52,11 +66,22 @@ public final class DevShotClient {
         double dx = -Math.sin(yaw), dz = Math.cos(yaw);
         var map = dev.bs2mc.client.ClientMaps.at(p.getBlockX(), p.getBlockZ());
         if (map == null) return false;
+        // ClientLevel.hasChunk always returns true. The rendering queue can be empty while
+        // the next batch from the server is still in flight, notably in the cathedral nave.
+        var chunks = mc.level.getChunkSource();
+        int radius = Math.clamp(mc.options.getEffectiveRenderDistance()-2, 0, 4);
+        int cx = p.getBlockX() >> 4, cz = p.getBlockZ() >> 4;
+        int minX = Math.max(cx-radius, map.ox() >> 4), minZ = Math.max(cz-radius, map.oz() >> 4);
+        int maxX = Math.min(cx+radius, (map.ox()+map.width()*MapLayout.BLOCKS-1) >> 4);
+        int maxZ = Math.min(cz+radius, (map.oz()+map.height()*MapLayout.BLOCKS-1) >> 4);
+        for (int z=minZ; z<=maxZ; z++) for (int x=minX; x<=maxX; x++) {
+            if ((z-cz)*(z-cz)+(x-cx)*(x-cx) <= radius*radius && !chunks.hasChunk(x,z)) return false;
+        }
         for (int side = -1; side <= 1; side++) {
             var pos = net.minecraft.core.BlockPos.containing(p.getX() + 8 * dx + side * 4 * dz,
                     p.getY() - 0.1, p.getZ() + 8 * dz - side * 4 * dx);
             if (!map.covers(pos.getX(), pos.getZ())) continue;
-            if (!mc.level.hasChunkAt(pos)) return false;
+            if (!chunks.hasChunk(pos.getX() >> 4, pos.getZ() >> 4)) return false;
             if (!mc.level.isEmptyBlock(pos) && !mc.levelRenderer.isSectionCompiledAndVisible(pos)) return false;
         }
         return true;
