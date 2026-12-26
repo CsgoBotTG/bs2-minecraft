@@ -90,12 +90,12 @@ function river(id) {
   return grid;
 }
 
-test('108 drops false walls without filling holes, moving the deck or fencing in the jump', () => {
+test('108 preserves invisible barriers for riverEdges without filling holes, moving the deck or fencing in the jump', () => {
   const grid=river(108);
   const deck=floor(81,0,29), water=floor(1,12,1), hole=floor(17,12,65);
   const out=coast(108,grid,[water,deck,hole],picture,prepare);
   assert.ok(out.includes(deck));
-  assert.deepEqual(out.filter(q=>q.solid && q!==deck).map(q=>q.c),[[1,0,1],[17,0,65]]);
+  assert.deepEqual(out.filter(q=>q.solid && q!==deck).map(q=>q.c),[[1,12,1],[17,12,65]]);
   const art=details(out);
   assert.ok(art.some(q=>q.c[0]>16 && q.c[0]<18 && q.c[2]>64 && q.c[2]<66 && q.c[1]>.1));
   assert.ok(art.some(q=>q.c[0]>86 && q.c[2]<22 && q.c[1]>1));
@@ -374,7 +374,8 @@ test('32 frames the door without sealing the quay, aisle or market counters', ()
   for (const q of [pine,fir,candle,eaves]) assert.ok(!out.includes(q));
   const art=details(out);
   assert.ok(art.some(q=>q.lit && q.c[2]>30));
-  assert.ok(art.some(q=>q.c[2]>54 && q.c[1]<0));
+  assert.ok(!art.some(q=>q.c[2]>54 && q.decal && q.lampGain && q.c[1]<0),
+    'static water must not cover the animated river');
   for (const q of art) {
     const min=k=>Math.min(...q.p.map(p=>p[k])), max=k=>Math.max(...q.p.map(p=>p[k]));
     if (max(1)<.23 || min(1)>2.45) continue;

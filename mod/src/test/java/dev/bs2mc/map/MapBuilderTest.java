@@ -117,13 +117,17 @@ class MapBuilderTest {
     }
 
     @Test
-    void riverBoatsAndRailsNeedNewHostsButSurfaceLightingAloneDoesNot() {
-        for (int id : new int[]{31,32,107,108,304}) {
-            assertFalse(MapBuilder.current(new MapLayout(id,3,0,64,0,1,1,new int[3],new int[1],new int[0],true)));
-            assertTrue(MapBuilder.current(new MapLayout(id,4,0,64,0,1,1,new int[3],new int[1],new int[0],true)));
+    void tideRebuildsChangedHostsIncludingPreviouslyRevisedBridgesAndForests() {
+        for (int id : new int[]{11,13,26,45,86,91,139,165,279,304,311}) assertRevision(id,4);
+        for (int id : new int[]{31,32,44,107,108,109,161,162}) assertRevision(id,5);
+        for (int id : new int[]{37,111,146,196,197,261}) assertRevision(id,3);
+    }
+
+    private static void assertRevision(int id, int expected) {
+        for (int revision : new int[]{expected-1,expected}) {
+            var layout = new MapLayout(id,revision,0,64,0,1,1,new int[3],new int[1],new int[0],true);
+            assertEquals(revision == expected, MapBuilder.current(layout), "map " + id);
         }
-        for (int id : new int[]{26,37,86,146,201})
-            assertTrue(MapBuilder.current(new MapLayout(id,3,0,64,0,1,1,new int[3],new int[1],new int[0],true)));
     }
 
     @Test

@@ -193,9 +193,9 @@ function drownedTrees(grid, quads, prepare, remove) {
   }
 }
 
-// VR raises the blank A5 backing of the east-west bridges as high as
-// the forest. Move only blocked background tops to river level. The
-// original passable deck, inclines, gaps and event cells on it stay put.
+// Leave transparent A5 barriers intact for riverEdges, which strips their
+// visible faces after collision is baked. WaterMesh draws the river and
+// its still fallback below the deck, at the same height as the boats.
 function carroll(id, grid, input, picture, prepare) {
   const bank = id === 109 || id === 180;
   const water = input.find(q => q.solid && q.n[1] === 1 && q.c[0] === 1 && q.c[2] === 1 &&
@@ -242,7 +242,7 @@ function carroll(id, grid, input, picture, prepare) {
       continue;
     }
     const lantern = id === 31 && x === 30 && z === 23 && tile === 84;
-    const backing = water && base === 1544 && (lantern || [0,867,868,876,883,884].includes(tile));
+    const backing = water && base === 1544 && lantern;
     if (backing || ditch) {
       const depth = ditch && soil ? -.96 : 0;
       if (q.n[1] === 1) quads.push(prepare({...q,uv:lantern ? water.uv : q.uv,p:q.p.map(([u,,v]) => [u,depth,v])}));
@@ -275,7 +275,6 @@ function carroll(id, grid, input, picture, prepare) {
       }
     }
   }
-  if (water) riverLight(id, grid, quads, water, picture, prepare);
   if (tree) clearingTree(tree, wood(quads, prepare));
   if (soil) meadow(grid, kit, soil);
   return quads;
@@ -341,49 +340,6 @@ function spans(id, grid, {beam,post}, [timber,iron,cord]) {
   }
 }
 
-
-// The original water1 / water2 backdrops have long dark reaches and
-// short patches of broken reflections. Use the local blue-grey shadow
-// swatch until the common exporter can draw the water panoramas.
-function riverLight(id, grid, quads, water, picture, prepare) {
-  const mat = id === 107 ? sample(water,23,30,24,31) : id === 32 ? sample(water,5,10,6,11) : sample(water,8,8,24,24);
-  const height = z => id === 107 || id === 32 ? -.1 : id === 108 ? .016 : .016 - Math.max(0, Math.min(8.55,(z-66)*.26));
-  function sheet(x,z,w,d,gain,lift=0) {
-    const y = height(z+d)+lift;
-    quads.push(prepare({
-      ...picture([x,y,z+d],[1,0,0],[0,(height(z)-height(z+d))/d,-1],[0,1,0],w,d,mat,0),
-      detail:true, decal:true, both:false, lampGain:gain,
-    }));
-  }
-  // Bank to bank, including the transparent (no A-layer) cells of 31.
-  // Stop strips at the bank so their centre is always over open water.
-  const wet = (x,z) => x>=0 && z>=0 && x<grid.w && z<grid.h && !grid.anyPassable(x,z) && !grid.tile(x,z,2) &&
-    [0,1544].includes(grid.tile(x,z,0)) && !grid.tile(x,z,1);
-  for (let z=0; z<grid.h; z++) for (let x=0; x<grid.w;) {
-    if (!wet(x,z)) { x++; continue; }
-    const start=x;
-    while (x<grid.w && x-start<5 && wet(x,z)) x++;
-    sheet(start+x,2*z,(x-start)*2,2,2.1);
-  }
-  // Longitudinal gaps in the deck art otherwise show daylight. Keep the
-  // underlay below even the lowest of the three west-bank descents.
-  for (let z=0; z<grid.h; z++) for (let x=0; x<grid.w;) {
-    const deck = u => id!==32 && u<grid.w && grid.tile(u,z,2)>=867 && grid.tile(u,z,2)<=884;
-    if (!deck(x)) { x++; continue; }
-    const start=x;
-    while (x-start<5 && deck(x)) x++;
-    sheet(start+x,2*z,(x-start)*2,2,1.57,-.43);
-  }
-  const glints = id === 32 ? [[12,62],[24,58],[38,61],[54,59],[63,66]] :
-    id === 107 ? [[12,41],[22,53],[28,77],[96,46],[86,69],[104,76]] : id === 108
-    ? [[12,54],[28,73],[52,50],[55,81],[71,12],[68,42],[95,21],[97,43],[113,67]]
-    : [[11,5],[42,10],[68,40],[19,41],[42,72],[46,103],[89,89],[118,103],[128,49],[152,68]];
-  for (const [cx,cz] of glints) for (let i=0; i<31; i++) {
-    const x = cx + Math.sin(i*1.7+cz)*3.1, z = cz + (i-15)*.37;
-    const w = .45+Math.cos(i*.88)*.32+(1-Math.abs(i-15)/16)*1.6;
-    if (wet(Math.floor(x/2),Math.floor(z/2))) sheet(x,z,w,.085+(i%4)*.03, [3,4,3.8,5.6][i%4],.036);
-  }
-}
 
 // 109 and 180 share one 8x11 picture. VR cuts it into separate islands
 // at three different depths, attaching parts of the canopy to the ground.
@@ -525,7 +481,6 @@ function snowBank(grid,input,picture,prepare) {
     if (roofs.has(z*grid.w+x) && grid.anyPassable(x,z))
       spruce(limb,paint,2*x+1,2*z+1,0,11.38+.71*Math.sin(z),true);
   }
-  riverLight(107,grid,quads,dark,picture,prepare);
   return quads;
 }
 
@@ -1494,8 +1449,6 @@ function winterSquare(grid,input,picture,prepare) {
     kit.post(65,z,2.11,2.22,.44,.43,paint.frost);
   }
   shopFront(kit,limb,paint);
-  const water=source(35,.5,54);
-  if (water) riverLight(32,grid,quads,water,picture,prepare);
   return quads;
 }
 
