@@ -141,22 +141,25 @@ public final class MapBuilder {
         // Building the next street can stall this one for the entire 2/e87 flyover.
         var bird = dev.bs2mc.story.MapEvents.live(2, 87);
         if (bird != null && bird.priority() == 2 && !bird.sheet().isEmpty() && bird.tickCount < 240) return;
-        // the next map's chunks are loaded (generated) in the background first - loading them on the server's thread
-        // as it builds held the game up for a third of a second a map - then it is built at once
+        // A ticket makes hasChunk true before terrain generation is finished. Waiting for the
+        // actual LevelChunks avoids blocking the server thread in getChunk on the next map.
         if (loading != 0) {
-            boolean ready = true;
-            for (net.minecraft.world.level.ChunkPos c : loadingChunks) if (!level.getChunkSource().hasChunk(c.x(), c.z())) { ready = false; break; }
-            if (!ready && server.getTickCount() - loadingSince < 600) return;
+            var source = level.getChunkSource();
+            boolean built = built(level, loading);
+            if (!built && server.getTickCount() - loadingSince < 600) {
+                for (var c : loadingChunks) if (source.getChunkNow(c.x(), c.z()) == null) return;
+            }
             int id = loading;
             loading = 0;
             try {
-                if (!built(level, id)) MapWorld.ensure(level, id);
+                if (!built) MapWorld.ensure(level, id);
             } catch (IOException | RuntimeException e) {
                 com.mojang.logging.LogUtils.getLogger().warn("BS2: could not build map {}: {}", id, e.toString());
+            } finally {
+                for (var c : loadingChunks)
+                    source.removeTicketWithRadius(net.minecraft.server.level.TicketType.PLAYER_LOADING, c, 0);
+                loadingChunks.clear();
             }
-            for (net.minecraft.world.level.ChunkPos c : loadingChunks)
-                level.getChunkSource().removeTicketWithRadius(net.minecraft.server.level.TicketType.PLAYER_LOADING, c, 0);
-            loadingChunks.clear();
             return;
         }
         while (!QUEUE.isEmpty()) {
@@ -294,46 +297,47 @@ public final class MapBuilder {
         int ox = corner.getX(), oy = corner.getY(), oz = corner.getZ();
         BlockState tile = Bs2Mc.TILE.get().defaultBlockState(), standee = Bs2Mc.STANDEE.get().defaultBlockState();
         BlockState air = Blocks.AIR.defaultBlockState();
-        java.util.Set<Long> decor = new java.util.HashSet<>();
-        java.util.Set<Long> litDecor = new java.util.HashSet<>();
-        for (VoxMap.Free q : v.free) if (!v.isSolid(q.x(), q.y(), q.z())) {
-            long key = VoxMap.key(q.x(), q.y(), q.z());
-            decor.add(key);
-            if (q.lit()) litDecor.add(key);
-        }
         BuildData data = buildData(mapId, v.width, v.height);
         boolean[] shutOut = data.blocked();
         BlockState barrier = Bs2Mc.SHUT.get().defaultBlockState(), solidStandee = standee.setValue(dev.bs2mc.block.StandeeBlock.SOLID, true);
         BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
         int placed = 0;
         long t0 = System.nanoTime();
-        for (int cz = (oz) >> 4; cz <= (oz + v.sz - 1) >> 4; cz++)
-            for (int cx = (ox) >> 4; cx <= (ox + v.sx - 1) >> 4; cx++) level.getChunk(cx, cz);
+        int cx0=ox>>4, cz0=oz>>4, cx1=(ox+v.sx-1)>>4, cz1=(oz+v.sz-1)>>4;
+        int stride=cx1-cx0+1;
+        boolean[] occupied = new boolean[stride*(cz1-cz0+1)];
+        for (int cz=cz0;cz<=cz1;cz++) for (int cx=cx0;cx<=cx1;cx++) {
+            // Snapshot before any writes. A rebuilt or partially edited map must still clear stale blocks.
+            occupied[(cz-cz0)*stride+cx-cx0] = level.getChunk(cx,cz).getHighestFilledSectionIndex() >= 0;
+        }
         long t1 = System.nanoTime();
-        for (int z = 0; z < v.sz; z++) for (int x = 0; x < v.sx; x++) {
-            for (int y = v.y0; y < v.y0 + v.sy + CLEAR; y++) {
-                p.set(ox + x, oy + y, oz + z);
-                BlockState want;
-                if (v.isSolid(x, y, z)) {
-                    boolean shut = v.isSolid(x + 1, y, z) && v.isSolid(x - 1, y, z) && v.isSolid(x, y + 1, z)
-                            && v.isSolid(x, y - 1, z) && v.isSolid(x, y, z + 1) && v.isSolid(x, y, z - 1);
-                    want = shut ? air : tile;
-                } else {
-                    int cx = x / MapLayout.BLOCKS, cy = z / MapLayout.BLOCKS;
-                    int top = cx < v.width && cy < v.height ? v.top(cx, cy) : VoxMap.NO_TOP;
-                    boolean closed = top != VoxMap.NO_TOP && shutOut[cx + cy * v.width] && y > top && y <= top + SHUT;
-                    long key = VoxMap.key(x, y, z);
-                    if (decor.contains(key)) {
-                        want = closed ? solidStandee : standee;
-                        if (litDecor.contains(key)) want = want.setValue(dev.bs2mc.block.StandeeBlock.LIT, true);
-                    } else want = closed ? barrier : air;
+        var columns = new VoxColumns(v);
+        int end = v.y0+v.sy+CLEAR;
+        for (int base=v.y0;base<end;base+=64) {
+            columns.slice(base,end);
+            for (int z=0;z<v.sz;z++) for (int x=0;x<v.sx;x++) {
+                int bx=ox+x, bz=oz+z;
+                boolean old = occupied[((bz>>4)-cz0)*stride+(bx>>4)-cx0];
+                boolean shut = shutOut[(z/MapLayout.BLOCKS)*v.width+x/MapLayout.BLOCKS];
+                long remaining = columns.column(x,z,shut,old);
+                while (remaining!=0) {
+                    int y = base+Long.numberOfTrailingZeros(remaining);
+                    long bit=Long.lowestOneBit(remaining);
+                    remaining &= remaining-1;
+                    BlockState want;
+                    if ((columns.tiles & bit)!=0) want=tile;
+                    else {
+                        boolean closed = (columns.barriers & bit)!=0;
+                        if ((columns.scenery & bit)!=0) {
+                            want = closed ? solidStandee : standee;
+                            if (columns.lit(x,y,z)) want = want.setValue(dev.bs2mc.block.StandeeBlock.LIT, true);
+                        } else want = closed ? barrier : air;
+                    }
+                    p.set(bx,oy+y,bz);
+                    if (old && level.getBlockState(p)==want) continue;
+                    level.setBlock(p,want,Block.UPDATE_CLIENTS | Block.UPDATE_SKIP_ALL_SIDEEFFECTS);
+                    if (want!=air) placed++;
                 }
-                BlockState has = level.getBlockState(p);
-                if (has == want) continue;
-                // (no neighbour shape updates and no placing side effects: the map's blocks are plain, and a big map was
-                // seconds of them)
-                level.setBlock(p, want, Block.UPDATE_CLIENTS | Block.UPDATE_SKIP_ALL_SIDEEFFECTS);
-                if (want != air) placed++;
             }
         }
         int[] tops = new int[v.width * v.height];
