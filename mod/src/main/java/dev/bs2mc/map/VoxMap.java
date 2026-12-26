@@ -1,14 +1,13 @@
 package dev.bs2mc.map;
 
+import java.io.BufferedInputStream;
 import java.io.DataInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.zip.GZIPInputStream;
 
 /**
@@ -89,7 +88,10 @@ public final class VoxMap {
 
     /** Just the names of the pictures map file {@code file} draws with (its header: quick). */
     public static String[] spriteNames(Path file) throws IOException {
-        try (InputStream raw = Files.newInputStream(file); DataInputStream in = new DataInputStream(new GZIPInputStream(raw, 1 << 16))) {
+        // Pack discovery opens every map but stops before its terrain. Buffer short reads
+        // without allocating a full terrain buffer for each header.
+        try (InputStream raw = Files.newInputStream(file);
+             var in = new DataInputStream(new BufferedInputStream(new GZIPInputStream(raw, 2048), 2048))) {
             header(in, file);
             int ns = in.readInt();
             if (ns < 0 || ns > 65535) throw new IOException("bad .vox sprites in " + file);
@@ -103,7 +105,9 @@ public final class VoxMap {
     }
 
     public static VoxMap load(Path file) throws IOException {
-        try (InputStream raw = Files.newInputStream(file); DataInputStream in = new DataInputStream(new GZIPInputStream(raw, 1 << 16))) {
+        // Serve many short and float reads from each call to the inflater.
+        try (InputStream raw = Files.newInputStream(file);
+             var in = new DataInputStream(new BufferedInputStream(new GZIPInputStream(raw, 1 << 16), 1 << 16))) {
             Header header = header(in, file);
             int mapId = header.mapId, w = header.width, h = header.height;
             int sx = header.sx, sy = header.sy, sz = header.sz, y0 = header.y0;
@@ -174,24 +178,5 @@ public final class VoxMap {
     /** A block's packed key (relative coordinates). */
     public static long key(int x, int y, int z) {
         return ((long) (x & 0xFFFF) << 32) | ((long) (z & 0xFFFF) << 16) | (y & 0xFFFF);
-    }
-
-    /** What block (x, y, z) shows: its open faces and the free quads it keeps. */
-    public record Look(Face[] faces, List<Free> free) {}
-
-    private volatile Map<Long, Look> looks;
-
-    /** Every block that shows something, by {@link #key}. Built once, on first use. */
-    public Map<Long, Look> looks() {
-        Map<Long, Look> l = looks;
-        if (l != null) return l;
-        synchronized (this) {
-            if (looks != null) return looks;
-            Map<Long, Look> m = new HashMap<>();
-            for (Face f : faces) m.computeIfAbsent(key(f.x(), f.y(), f.z()), k -> new Look(new Face[6], new ArrayList<>())).faces()[f.dir()] = f;
-            for (Free q : free) m.computeIfAbsent(key(q.x(), q.y(), q.z()), k -> new Look(new Face[6], new ArrayList<>())).free().add(q);
-            looks = m;
-            return m;
-        }
     }
 }

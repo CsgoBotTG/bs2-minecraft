@@ -11,8 +11,8 @@ import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BiFunction;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.geom.builders.UVPair;
 import net.minecraft.client.renderer.Sheets;
@@ -44,21 +44,28 @@ import org.joml.Vector3f;
  * is plain stone.
  */
 public final class TileModel implements DynamicBlockStateModel {
+    private static final Direction[] DIRECTIONS = Direction.values();
     private final Material.Baked fallback;
     private final Part stone;
+
+    // Bind the model once. Even a cache hit otherwise allocates a capturing lambda per block.
+    private final BiFunction<ClientVox, VoxParts.Block<BlockStateModelPart>, BlockStateModelPart> bakePart = this::buildVoxPart;
 
     /** bs2mc:standee rather than bs2mc:tile. */
     private final boolean standee;
 
-    /** Plain dark (blackstone): faces of a voxel map no quad of the VR mod's scene lies on. */
-    private final Material.Baked dark;
+    /** One shared blackstone model per direction for the bare underside and outer walls. */
+    private final Part[] bare = new Part[DIRECTIONS.length];
 
     private TileModel(Material.Baked fallback, Material.Baked dark, boolean standee) {
         this.fallback = fallback;
-        this.dark = dark;
         this.standee = standee;
         Map<Direction, List<BakedQuad>> q = new EnumMap<>(Direction.class);
-        for (Direction d : Direction.values()) q.put(d, List.of(quad(d, fallback.sprite(), 0, 0, 1, 1, 0)));
+        for (Direction d : DIRECTIONS) {
+            q.put(d, List.of(quad(d, fallback.sprite(), 0, 0, 1, 1, 0)));
+            if (dark != null) bare[d.ordinal()] = new Part(
+                    Map.of(d, List.of(quad(d, dark.sprite(), 0, 0, 1, 1, 0))), List.of(), fallback);
+        }
         this.stone = new Part(q, List.of(), fallback);
     }
 
@@ -88,7 +95,7 @@ public final class TileModel implements DynamicBlockStateModel {
                 float u = (patch % 16) * 16, v = (patch / 16) * 16;
                 float w = s.contents().width(), h = s.contents().height();
                 Map<Direction, List<BakedQuad>> faces = new EnumMap<>(Direction.class);
-                for (Direction d : Direction.values())
+                for (Direction d : DIRECTIONS)
                     faces.put(d, List.of(quad(d, s, u / w, v / h, (u + 16) / w, (v + 16) / h, 0)));
                 parts.add(new Part(faces, List.of(), fallback));
                 return;
@@ -97,7 +104,7 @@ public final class TileModel implements DynamicBlockStateModel {
         int cx = m.cellX(x), cy = m.cellY(z);
         int xq = Math.floorMod(x - m.ox(), MapLayout.BLOCKS), zq = Math.floorMod(z - m.oz(), MapLayout.BLOCKS);
         Map<Direction, List<BakedQuad>> quads = new EnumMap<>(Direction.class);
-        for (Direction d : Direction.values()) {
+        for (Direction d : DIRECTIONS) {
             int artX = cx, artY = cy, q = zq * 2 + xq;
             if (d.getAxis().isHorizontal()) {
                 // A side face: the game draws a wall's face on the rows under its top, so the face hangs the art of
@@ -218,29 +225,25 @@ public final class TileModel implements DynamicBlockStateModel {
         ClientVox cached = ClientVox.get(m.mapId(), atlas);
         if (cached == null) return standee ? null : stone;
         int x = pos.getX() - m.ox(), y = pos.getY() - m.oy(), z = pos.getZ() - m.oz();
-        return cached.parts.computeIfAbsent(VoxMap.key(x, y, z),
-                key -> Optional.ofNullable(buildVoxPart(cached, key))).orElse(null);
+        return cached.parts.part(VoxMap.key(x, y, z), cached, bakePart);
     }
 
-    private Part buildVoxPart(ClientVox cached, long key) {
+    private Part buildVoxPart(ClientVox cached, VoxParts.Block<BlockStateModelPart> look) {
+        var face = look.onlyFace();
+        if (face != null && face.layers().length == 0 && look.free().isEmpty()
+                && cached.ground == null && bare[face.dir()] != null) return bare[face.dir()];
         VoxMap v = cached.map;
         var sprites = cached.sprites;
-        VoxMap.Look look = v.looks().get(key);
-        if (look == null) return null;
         Map<Direction, List<BakedQuad>> quads = new EnumMap<>(Direction.class);
-        for (Direction d : Direction.values()) {
-            VoxMap.Face f = look.faces()[d.ordinal()];
+        for (Direction d : DIRECTIONS) {
+            VoxMap.Face f = look.face(d.ordinal());
             if (f == null) continue;
             List<BakedQuad> list = new ArrayList<>(f.layers().length);
             for (int l = 0; l < f.layers().length; l++) {
                 VoxMap.Layer layer = f.layers()[l];
                 ClientVox.Region s = layer.sprite() < sprites.length ? sprites[layer.sprite()] : null;
                 if (s == null) continue;
-                float lift = l * 0.002F;
-                float[][] c = CUBE[d.ordinal()];
-                Vector3f[] vs = new Vector3f[4];
-                for (int i = 0; i < 4; i++)
-                    vs[i] = new Vector3f(c[i][0] + d.getStepX() * lift, c[i][1] + d.getStepY() * lift, c[i][2] + d.getStepZ() * lift);
+                Vector3f[] vs = l == 0 ? BASE[d.ordinal()] : corners(d, l * 0.002F);
                 var tint = cached.ground != null && d == Direction.UP && l == 0
                         ? cached.ground.surface(f.x(), f.y(), f.z())
                         : cached.regionLight != null ? cached.regionLight.surface(f.x(), f.y(), f.z(), vs)
@@ -251,11 +254,11 @@ public final class TileModel implements DynamicBlockStateModel {
             }
             // a face no quad of the VR mod's scene lies on (the ground under the map, its outer edge): plain dark, as the
             // VR mod backs its walls
-            if (list.isEmpty() && dark != null) list.add(quad(d, dark.sprite(), 0, 0, 1, 1, 0));
+            if (list.isEmpty() && bare[d.ordinal()] != null) list = bare[d.ordinal()].getQuads(d);
             quads.put(d, list);
         }
-        List<BakedQuad> inside = new ArrayList<>();
-        if (cached.ground != null) parkEdge(cached, look.faces()[Direction.UP.ordinal()], inside);
+        List<BakedQuad> inside = cached.ground == null && look.free().isEmpty() ? List.of() : new ArrayList<>();
+        if (cached.ground != null) parkEdge(cached, look.face(Direction.UP.ordinal()), inside);
         for (VoxMap.Free q : look.free()) addProp(cached, q, 0, 0, inside);
         if (quads.isEmpty() && inside.isEmpty()) return null;
         return new Part(quads, inside, fallback);
@@ -287,9 +290,8 @@ public final class TileModel implements DynamicBlockStateModel {
         for (int step = 1; step <= ParkGround.DEPTH; step++) {
             int offset = sign * step;
             int x = edge.x() + offset - sign * span;
-            var look = cached.map.looks().get(VoxMap.key(x, edge.y(), edge.z()));
             // Use grass underneath raised scenery where there is no face at lawn height.
-            var floor = look == null ? null : look.faces()[up];
+            var floor = cached.parts.face(VoxMap.key(x, edge.y(), edge.z()), up);
             if (floor == null || floor.layers().length == 0) floor = edge;
             if (floor.layers().length == 0) continue;
             var layer = floor.layers()[0];
@@ -314,18 +316,32 @@ public final class TileModel implements DynamicBlockStateModel {
             {{1, 1, 1}, {1, 0, 1}, {1, 0, 0}, {1, 1, 0}},
     };
 
+    // Lighting reads the coordinates. BakedQuad exposes them as read-only Vector3fc.
+    private static final Vector3f[][] BASE = new Vector3f[DIRECTIONS.length][];
+    static {
+        for (Direction d : DIRECTIONS) BASE[d.ordinal()] = corners(d, 0);
+    }
+
+    private static Vector3f[] corners(Direction d, float lift) {
+        float[][] c = CUBE[d.ordinal()];
+        Vector3f[] v = new Vector3f[4];
+        for (int i = 0; i < 4; i++)
+            v[i] = new Vector3f(c[i][0] + d.getStepX() * lift, c[i][1] + d.getStepY() * lift, c[i][2] + d.getStepZ() * lift);
+        return v;
+    }
+
     /** A quad with corners {@code v} showing pixels {@code uv} (u, v per corner) of a VR atlas of size {@code size}; back: the same, seen from behind. */
     private static BakedQuad pixelQuad(Vector3f[] v, float[] uv, ClientVox.Region region, int[] size, Direction d, boolean back, BakedColors tint, int emission) {
-        int[] order = back ? new int[] {3, 2, 1, 0} : new int[] {0, 1, 2, 3};
-        long[] packed = new long[4];
-        Vector3f[] p = new Vector3f[4];
-        for (int i = 0; i < 4; i++) {
-            int k = order[i];
-            packed[i] = UVPair.pack(region.u(uv[k * 2] / size[0]), region.v(uv[k * 2 + 1] / size[1]));
-            p[i] = v[k];
-        }
+        long uv0 = pixelUV(uv, 0, region, size), uv1 = pixelUV(uv, 2, region, size);
+        long uv2 = pixelUV(uv, 4, region, size), uv3 = pixelUV(uv, 6, region, size);
         BakedQuad.MaterialInfo info = new BakedQuad.MaterialInfo(region.sprite(), ChunkSectionLayer.CUTOUT, Sheets.cutoutBlockItemSheet(), -1, emission < 14, emission, true);
-        return new BakedQuad(p[0], p[1], p[2], p[3], packed[0], packed[1], packed[2], packed[3], d, info, BakedNormals.UNSPECIFIED, tint);
+        return back
+                ? new BakedQuad(v[3], v[2], v[1], v[0], uv3, uv2, uv1, uv0, d, info, BakedNormals.UNSPECIFIED, tint)
+                : new BakedQuad(v[0], v[1], v[2], v[3], uv0, uv1, uv2, uv3, d, info, BakedNormals.UNSPECIFIED, tint);
+    }
+
+    private static long pixelUV(float[] uv, int offset, ClientVox.Region region, int[] size) {
+        return UVPair.pack(region.u(uv[offset] / size[0]), region.v(uv[offset + 1] / size[1]));
     }
 
     // ---- quads ----------------------------------------------------------------------------------------------------
@@ -333,21 +349,11 @@ public final class TileModel implements DynamicBlockStateModel {
     /** One face of the unit cube showing (u0, v0)-(u1, v1) of {@code sprite} (0-1 of it): up is north, as on the map. */
     private static BakedQuad quad(Direction d, TextureAtlasSprite sprite, float u0, float v0, float u1, float v1, float lift) {
         // corners in Minecraft's own order (FaceInfo): top left, bottom left, bottom right, top right of the picture
-        float[][] c = switch (d) {
-            case DOWN -> new float[][] {{0, 0, 1}, {0, 0, 0}, {1, 0, 0}, {1, 0, 1}};
-            case UP -> new float[][] {{0, 1, 0}, {0, 1, 1}, {1, 1, 1}, {1, 1, 0}};
-            case NORTH -> new float[][] {{1, 1, 0}, {1, 0, 0}, {0, 0, 0}, {0, 1, 0}};
-            case SOUTH -> new float[][] {{0, 1, 1}, {0, 0, 1}, {1, 0, 1}, {1, 1, 1}};
-            case WEST -> new float[][] {{0, 1, 0}, {0, 0, 0}, {0, 0, 1}, {0, 1, 1}};
-            case EAST -> new float[][] {{1, 1, 1}, {1, 0, 1}, {1, 0, 0}, {1, 1, 0}};
-        };
         float[][] uv = {{u0, v0}, {u0, v1}, {u1, v1}, {u1, v0}};
         long[] packed = new long[4];
         for (int i = 0; i < 4; i++) packed[i] = UVPair.pack(sprite.getU(uv[i][0]), sprite.getV(uv[i][1]));
         BakedQuad.MaterialInfo info = new BakedQuad.MaterialInfo(sprite, ChunkSectionLayer.CUTOUT, Sheets.cutoutBlockItemSheet(), -1, true, 0);
-        Vector3f[] v = new Vector3f[4];
-        for (int i = 0; i < 4; i++)
-            v[i] = new Vector3f(c[i][0] + d.getStepX() * lift, c[i][1] + d.getStepY() * lift, c[i][2] + d.getStepZ() * lift);
+        Vector3f[] v = lift == 0 ? BASE[d.ordinal()] : corners(d, lift);
         return new BakedQuad(v[0], v[1], v[2], v[3],
                 packed[0], packed[1], packed[2], packed[3], d, info);
     }

@@ -11,7 +11,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.client.renderer.block.dispatch.BlockStateModelPart;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
@@ -37,7 +36,7 @@ public final class ClientVox {
     final RegionLight regionLight;
     final LanternLight lanterns;
     final Region[] sprites;
-    final Map<Long, Optional<BlockStateModelPart>> parts = new ConcurrentHashMap<>();
+    final VoxParts<BlockStateModelPart> parts;
 
     static synchronized void install(Map<String, TileCache.Slot> next) {
         layout = next;
@@ -50,7 +49,7 @@ public final class ClientVox {
         ward = WardLight.create(map);
         regionLight = RegionLight.create(map);
         lanterns = LanternLight.create(map);
-        map.looks();
+        parts = new VoxParts<>(map.faces, map.free);
         var slots = layout;
         sprites = new Region[map.sprites.length];
         for (int k = 0; k < sprites.length; k++) {
