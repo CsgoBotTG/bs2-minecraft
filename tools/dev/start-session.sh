@@ -4,20 +4,36 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 branch=codex/opening-runtime
 fetch=no
-if [[ ${1:-} == --fetch ]]; then fetch=yes; shift; fi
+context=()
+while (( $# )); do
+  case "$1" in
+    --fetch) fetch=yes ;;
+    --full) context=(--full) ;;
+    *) break ;;
+  esac
+  shift
+done
 for id in "$@"; do
-  [[ $id =~ ^[0-9]{1,3}$ ]] || { echo 'Usage: bash tools/dev/start-session.sh [--fetch] [map ...]' >&2; exit 2; }
+  [[ $id =~ ^[0-9]{1,3}$ ]] && (( 10#$id >= 1 && 10#$id <= 410 )) || {
+    echo 'Usage: bash tools/dev/start-session.sh [--fetch] [--full] [map 1..410 ...]' >&2; exit 2
+  }
 done
 if [[ -e .git && -f mod/gradlew ]]; then
   current=$(git branch --show-current)
-  case "$current" in
-    codex/crown|codex/tide|codex/battle|codex/hero) branch=$current ;;
-    ""|codex/opening-runtime) ;;
-    *) if [[ $fetch == yes ]]; then echo "Проверь ветку $current" >&2; exit 1; fi ;;
-  esac
-  git worktree list
   git status -sb
-  git log -5 --oneline
+  echo "HEAD $(git rev-parse HEAD)"
+  handoff=$(git log -1 --format=%H -- PROGRESS.md)
+  if [[ -n $handoff && $handoff != "$(git rev-parse HEAD)" ]]; then
+    echo "После PROGRESS.md (${handoff:0:7}) ещё $(git rev-list --count "$handoff..HEAD") коммитов. Последние изменения"
+    git log -8 --oneline "$handoff..HEAD"
+  else
+    git log -3 --oneline
+  fi
+  if [[ -n $current && $current != "$branch" ]]; then
+    echo "Рабочая ветка $branch. Сейчас $current, проверь git worktree list и docs/dev/CODEX-CLOUD.md." >&2
+    # Cloud can attach a temporary work branch at the exact requested SHA.
+    if [[ $fetch == yes && ( $current != work || ${context[0]:-} != --full ) ]]; then exit 1; fi
+  fi
   if [[ $fetch == yes ]]; then
     url=$(git remote get-url origin)
     case "${url%.git}" in
@@ -58,9 +74,4 @@ for id in "$@"; do
   done
   if (( ${#missing[@]} )); then echo "Нет ${missing[*]}"; else echo "$map · три файла есть, версию сверь отдельно"; fi
 done
-if [[ $branch == codex/opening-runtime ]]; then
-  python3 tools/dev/context.py
-else
-  echo "Задачи $branch · docs/dev/PARALLEL.md"
-  sed -n "/^## ${branch##*/}$/,/^$/p" docs/dev/PARALLEL.md
-fi
+python3 tools/dev/context.py "${context[@]}"
