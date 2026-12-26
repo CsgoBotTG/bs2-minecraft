@@ -117,10 +117,10 @@ class MapBuilderTest {
     }
 
     @Test
-    void tideRebuildsChangedHostsIncludingPreviouslyRevisedBridgesAndForests() {
-        for (int id : new int[]{11,13,26,45,86,91,139,165,279,304,311}) assertRevision(id,4);
-        for (int id : new int[]{31,32,44,107,108,109,161,162}) assertRevision(id,5);
-        for (int id : new int[]{37,111,146,196,197,261}) assertRevision(id,3);
+    void regionPassesRebuildChangedHostsIncludingPreviouslyRevisedMaps() {
+        for (int id : new int[]{11,13,26,33,34,35,36,37,45,75,80,86,91,137,139,143,165,279,304,311}) assertRevision(id,4);
+        for (int id : new int[]{31,32,44,76,107,108,109,161,162}) assertRevision(id,5);
+        for (int id : new int[]{111,146,196,197,261}) assertRevision(id,3);
     }
 
     private static void assertRevision(int id, int expected) {

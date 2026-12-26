@@ -19,10 +19,20 @@ class ChecksTest(unittest.TestCase):
     def test_cross_package(self):
         files = {"mod/src/main/java/dev/bs2mc/" + name + ".java"
                  for name in ("entity/EnemyCombatGoal", "combat/AttackZone")}
-        lines = "\n".join(checks.suggest(files))
+        # Keep the focused command deterministic as new combat tests are added.
+        root = checks.ROOT / checks.TESTS / "dev/bs2mc"
+        cases = [root / "entity/BeastChargeTest.java", root / "combat/AttackZoneTest.java"]
+        with patch("checks.Path.rglob", return_value=cases):
+            lines = "\n".join(checks.suggest(files))
         self.assertIn("--tests dev.bs2mc.entity.BeastChargeTest", lines)
         self.assertIn("--tests dev.bs2mc.combat.AttackZoneTest", lines)
         self.assertIn("runGameTestServer", lines)
+
+    def test_large_combat_selection_runs_the_whole_suite(self):
+        cases = [checks.ROOT / checks.TESTS / f"combat/Example{i}Test.java" for i in range(6)]
+        with patch("checks.Path.rglob", return_value=cases), patch("checks.Path.read_text", return_value="AttackZone"):
+            lines = list(checks.junit({"combat/AttackZone.java"}))
+        self.assertIn("(cd mod && ./gradlew test)", lines)
 
     def test_shared_class(self):
         lines = "\n".join(checks.suggest({"mod/src/main/java/dev/bs2mc/story/StoryState.java"}))
