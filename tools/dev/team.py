@@ -1,11 +1,11 @@
-"""One session, three named worktrees. Check scope locally, publish only on explicit request."""
+"""One session, four named worktrees. Check scope locally, publish only on explicit request."""
 import argparse
 from pathlib import Path
 import re
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
-ROLES = ("crown", "tide", "battle")
+ROLES = ("crown", "tide", "battle", "hero")
 # Other client rendering, registration, translations and shared code belong to the integrator.
 CLIENT = set("""
 AnimRenderer AnimationCells Bs2EnemyRenderer Bs2EnemyRenderState CombatLight EnemyArt
@@ -18,10 +18,10 @@ def allowed(role, path):
         return False
     if path == f"docs/dev/{role}.md":
         return True
-    if role != "battle":
+    if role in {"crown", "tide"}:
         return (path.startswith(f"tools/lib/regions/{role}/") and path.endswith(".mjs")
                 or path.startswith(f"tools/inspect/{role}-") and path.endswith(".test.mjs"))
-    if path.startswith("mod/src/main/resources/assets/bs2mc/shaders/core/"):
+    if role == "battle" and path.startswith("mod/src/main/resources/assets/bs2mc/shaders/core/"):
         return Path(path).stem.startswith(("combat_", "battle_")) and path.endswith((".fsh", ".vsh"))
     match = re.fullmatch(r"mod/src/(main|test)/java/dev/bs2mc/(\w+)/(\w+)\.java", path)
     if not match:
@@ -29,6 +29,10 @@ def allowed(role, path):
     tree, package, name = match.groups()
     if tree == "test":
         name = name.removesuffix("Test")
+    if role == "hero":
+        return package == "client" and (name.startswith(("Menu", "Held", "Avatar", "Hero"))
+                or name in {"OffhandSwap", "ScaledMenu", "SkillGesture", "HudLayout", "StatesHud",
+                            "Hotbar", "QuickSkillHud"})
     return (package in {"entity", "combat"} or package == "rpg" and name == "Skills"
             or package == "client" and (name in CLIENT or name.startswith("Battle")))
 
@@ -105,7 +109,11 @@ def review(base):
     seen |= names("ls-files", "--others", "--exclude-standard")
     for role in ROLES:
         tip = fetch(role)
-        paths = check(role, base, tip)
+        # A later worker may share the integrator's setup commit. Apply only its own diff.
+        start = git("merge-base", "HEAD", tip)
+        git("merge-base", "--is-ancestor", base, start)
+        print(f"{role} · база {start}")
+        paths = check(role, start, tip)
         if not paths:
             print(f"{role} · нет новых коммитов")
         if seen & paths:

@@ -11,7 +11,7 @@ done
 if [[ -e .git && -f mod/gradlew ]]; then
   current=$(git branch --show-current)
   case "$current" in
-    codex/crown|codex/tide|codex/battle) branch=$current ;;
+    codex/crown|codex/tide|codex/battle|codex/hero) branch=$current ;;
     ""|codex/opening-runtime) ;;
     *) if [[ $fetch == yes ]]; then echo "Проверь ветку $current" >&2; exit 1; fi ;;
   esac

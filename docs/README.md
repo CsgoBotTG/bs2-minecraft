@@ -2,7 +2,7 @@
 
 [Другой ПК и Legacy Launcher](play/run-guide.md#установка-через-legacy-launcher) · [Запустить на Windows](play/run-guide.md) · [Пройти плейтест](play/playtest.md) · [Посмотреть очередь задач](plan/ROADMAP.md#возврат-к-задачам) · [Как открыть макет](#макет-интерфейса)
 
-[Откуда продолжать](../PROGRESS.md) · [Четыре чата](dev/PARALLEL.md) · [Старт сессии и выборка по ID](dev/CODEX-CLOUD.md#выборка-для-сессии) · [Обход карт](design/ART-DIRECTION.md#обход-локации-с-камерой) · [Сравнение кадров и галерея](dev/CODEX-CLOUD.md#сравнение-ракурсов)
+[Откуда продолжать](../PROGRESS.md) · [Пять чатов](dev/PARALLEL.md) · [Старт сессии и выборка по ID](dev/CODEX-CLOUD.md#выборка-для-сессии) · [Обход карт](design/ART-DIRECTION.md#обход-локации-с-камерой) · [Сравнение кадров и галерея](dev/CODEX-CLOUD.md#сравнение-ракурсов)
 
 | Раздел | Что внутри |
 |---|---|
