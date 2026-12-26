@@ -16,7 +16,8 @@ import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.Identifier;
 
 /** A thin extrusion of the player's own 24px IconSet cell, with a grip near the handle. */
-record HeldIcon(int left, int top, int width, int height, int rotation, float gripX, float gripY, List<Edge> edges) {
+record HeldIcon(int left, int top, int width, int height, int rotation, float gripX, float gripY,
+                float centerX, float centerY, int span, List<Edge> edges) {
     private static final int SIZE = 24;
     private static final Map<Integer, HeldIcon> CACHE = new HashMap<>();
 
@@ -41,10 +42,14 @@ record HeldIcon(int left, int top, int width, int height, int rotation, float gr
         int left = index % cols * SIZE, top = index / cols * SIZE;
         boolean[][] mask = new boolean[SIZE + 2][SIZE + 2];
         double xx = 0, yy = 0, xy = 0, sx = 0, sy = 0;
-        int count = 0;
+        int count = 0, minX = SIZE, maxX = 0, minY = SIZE, maxY = 0;
         for (int y = 0; y < SIZE; y++) for (int x = 0; x < SIZE; x++) {
             if ((pixel.applyAsInt(left + x, top + y) >>> 24) <= 100) continue;
             mask[y + 1][x + 1] = true;
+            minX = Math.min(minX, x);
+            maxX = Math.max(maxX, x + 1);
+            minY = Math.min(minY, y);
+            maxY = Math.max(maxY, y + 1);
             sx += x;
             sy += y;
             xx += x * x;
@@ -57,8 +62,13 @@ record HeldIcon(int left, int top, int width, int height, int rotation, float gr
         double angle = .5 * Math.atan2(2 * (xy - sx * sy / count), xx - yy - (sx * sx - sy * sy) / count);
         int axis = (int) Math.round(angle * 4 / Math.PI) * 45;
         int rotation = switch (index) {
-            case 668, 669, 813, 719, 761, 153 -> 225; // icons drawn with the tip down
-            case 427, 428, 779, 426 -> -45;
+            case 668, 669, 813, 719, 761 -> 225; // icons drawn with the tip down
+            case 426 -> -45;
+            case 687 -> 30; // shank of the anchor
+            // Lay bows and firearms with the arrow or barrel pointing left, butt down.
+            case 427, 428, 779, 633 -> 45;
+            case 153, 634, 706, 707 -> -45;
+            case 655 -> 180;
             case 407, 408 -> 0;
             default -> Math.abs(axis) == 45 ? -axis : 0;
         };
@@ -77,7 +87,7 @@ record HeldIcon(int left, int top, int width, int height, int rotation, float gr
             if (!mask[y + 1][x + 2]) edges.add(new Edge(x + 1, y, 0, 1, u, v));
         }
         // Centre the fist on actual painted pixels, including short or off-centre handles.
-        double target = low - (low - high) * .16;
+        double target = low - Math.min(3.2, (low - high) * .18);
         float gx = 0, gy = 0;
         int samples = 0;
         for (int y = 0; y < SIZE; y++) for (int x = 0; x < SIZE; x++) {
@@ -87,13 +97,47 @@ record HeldIcon(int left, int top, int width, int height, int rotation, float gr
                 samples++;
             }
         }
-        return new HeldIcon(left, top, width, height, rotation, samples == 0 ? 12 : gx / samples,
-                samples == 0 ? 12 : gy / samples, List.copyOf(edges));
+        float cx = (minX + maxX) * .5F, cy = (minY + maxY) * .5F;
+        // The extremity of a bow is the string, not its riser. Likewise the barrel of a pistol,
+        // the axe blade and the ball of the flail can extend past the actual handhold.
+        var pivot = switch (index) {
+            case 285 -> new Pivot(19.5F, 17.5F);
+            case 427, 428 -> new Pivot(6, 6);
+            case 779 -> new Pivot(9, 9);
+            case 426 -> new Pivot(18, 16);
+            case 687 -> new Pivot(6, 20);
+            case 633 -> new Pivot(14, 15);
+            case 153, 634 -> new Pivot(17, 8);
+            case 706, 707 -> new Pivot(15, 13);
+            case 655 -> new Pivot(9, 14);
+            default -> samples > 0 ? new Pivot(gx / samples, gy / samples) : new Pivot(cx, cy);
+        };
+        // Averaging disjoint runs (e.g. a hooked blade) can put the wrist in transparent air.
+        if (!mask[(int) pivot.y + 1][(int) pivot.x + 1]) pivot = pivot.onInk(mask);
+        return new HeldIcon(left, top, width, height, rotation, pivot.x, pivot.y, cx, cy,
+                Math.max(maxX - minX, maxY - minY), List.copyOf(edges));
     }
 
-    void submit(Identifier atlas, PoseStack stack, SubmitNodeCollector collector, int light, boolean weapon) {
-        if (weapon) stack.mulPose(Axis.ZP.rotationDegrees(rotation));
-        stack.translate(weapon ? -gripX : -12, weapon ? gripY : 12, 0);
+    private record Pivot(float x, float y) {
+        Pivot onInk(boolean[][] mask) {
+            float best = Float.POSITIVE_INFINITY;
+            int px = 0, py = 0;
+            for (int j = 0; j < SIZE; j++) for (int i = 0; i < SIZE; i++) {
+                if (!mask[j + 1][i + 1]) continue;
+                float dx = i + .5F - x, dy = j + .5F - y;
+                if (dx * dx + dy * dy < best) {
+                    best = dx * dx + dy * dy;
+                    px = i;
+                    py = j;
+                }
+            }
+            return new Pivot(px + .5F, py + .5F);
+        }
+    }
+
+    void submit(Identifier atlas, PoseStack stack, SubmitNodeCollector collector, int light, boolean byHandle) {
+        if (byHandle) stack.mulPose(Axis.ZP.rotationDegrees(rotation));
+        stack.translate(byHandle ? -gripX : -centerX, byHandle ? gripY : centerY, 0);
         collector.submitCustomGeometry(stack, RenderTypes.entityCutout(atlas), (pose, buffer) -> {
             float u = (float) left / width, v = (float) top / height;
             float u1 = (float) (left + SIZE) / width, v1 = (float) (top + SIZE) / height;

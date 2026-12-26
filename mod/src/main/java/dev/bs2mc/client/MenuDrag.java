@@ -31,6 +31,15 @@ final class MenuDrag {
     int x() { return x; }
     int y() { return y; }
 
+    /** A press on × stays a removal action. During a drag its corner belongs to the whole slot. */
+    int target(int hit) {
+        return moved && hit <= -10 && hit >= -17 ? -hit - 9 : hit;
+    }
+
+    boolean canSwap(int target) {
+        return moved && row >= 5 && row <= 8 && target >= 5 && target <= 8 && row != target;
+    }
+
     /** Nonnegative row is a menu pick. Nonnegative slot is a shortcut edit (zero clears). */
     record Drop(int row, int slot, int binding) {}
     static final Drop CANCEL = new Drop(-1, -1, 0);

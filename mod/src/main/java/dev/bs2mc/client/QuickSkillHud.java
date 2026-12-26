@@ -4,12 +4,14 @@ import static dev.bs2mc.client.MenuSkin.*;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.bs2mc.Bs2Mc;
+import dev.bs2mc.net.HeroPayload;
 import dev.bs2mc.net.MenuPickPayload;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
+import net.minecraft.util.FormattedCharSequence;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
@@ -29,9 +31,11 @@ public final class QuickSkillHud {
     private record Art(int id, String name, int icon, int mp, int cd, int flags) {
         boolean ready() { return (flags & 1) != 0; }
         boolean armed() { return (flags & 2) != 0; }
-        String info() {
+        String info(boolean compact) {
             if (armed()) return Component.translatable("screen.bs2mc.skills_blade").getString();
-            if (cd > 0) return String.format("%.1fs", cd / 10.0);
+            if (cd > 0) return Component.translatable("hud.bs2mc.state_seconds", "", cd / 10 + "." + cd % 10).getString().strip();
+            var hero = HeroPayload.shown;
+            if (!compact && !ready() && hero != null && hero.mp() < mp) return hero.mp() + " / " + mp + " MP";
             return mp + " MP";
         }
     }
@@ -43,6 +47,10 @@ public final class QuickSkillHud {
     private static boolean canceled;
 
     private QuickSkillHud() {}
+
+    static boolean ringVisible() {
+        return !arts.isEmpty() && gesture.visible(net.minecraft.util.Util.getMillis());
+    }
 
     static void set(dev.bs2mc.net.ScreenPayload packet) {
         int version = packet.arg(0);
@@ -145,7 +153,7 @@ public final class QuickSkillHud {
         g.fill(x-r-1, y-r-1, x+r+1, y+r+1, selected ? 0xFF354D5B : 0xFF151D24);
         if (MenuScreen.icon(g, art.icon, x-r, y-r, size) == 0) {
             var font = Minecraft.getInstance().font;
-            String fallback = CAST.getTranslatedKeyMessage().getString();
+            String fallback = Hotbar.keyLabel(CAST);
             g.centeredText(font, font.plainSubstrByWidth(fallback, size), x, y-4, PAPER);
         }
         if (!art.ready()) g.fill(x-r, y-r, x+r, y+r, 0x9F10151B);
@@ -183,6 +191,33 @@ public final class QuickSkillHud {
         }
     }
 
+    /** Clear the top/bottom sectors, including the second page and multi-line armed caption. */
+    record WheelText(int names, int details, int top) {
+        static WheelText layout(int r, int count, boolean pages, int names, int details) {
+            int first = -r + (pages ? 25 : 14);
+            int bottom = r - 14;
+            // On a partial page of five or seven the last line can land between two lower icons.
+            while (bottom > 0 && rowWidth(r, count, bottom - 9) < 30) bottom--;
+            int capacity = (bottom - first - 1) / 10;
+            int m = Math.min(2, details), n = Math.min(Math.min(3, names), capacity - m);
+            int top = Math.clamp(-5 * (m + n), first, bottom - 10 * (m + n) - 1);
+            return new WheelText(n, m, top);
+        }
+
+        /** The usable width varies by row, especially beside the diagonal icons on a full page. */
+        static int rowWidth(int r, int count, int dy) {
+            int far = Math.max(Math.abs(dy), Math.abs(dy + 9));
+            int half = (int) Math.sqrt(Math.max(0, r*r - far*far)) - 2;
+            for (int i = 0; i < count; i++) {
+                double angle = 2 * Math.PI * i / count;
+                int iy = -(int) Math.round(Math.cos(angle) * r);
+                if (dy < iy + 13 && dy + 9 > iy - 13)
+                    half = Math.min(half, Math.abs((int)Math.round(Math.sin(angle)*r)) - 13);
+            }
+            return Math.max(0, 2 * half);
+        }
+    }
+
     private static void wheel(GuiGraphicsExtractor g, Art art) {
         var font = Minecraft.getInstance().font;
         var bounds = HudLayout.base(HudLayout.Group.RING, g.guiWidth(), g.guiHeight());
@@ -197,20 +232,38 @@ public final class QuickSkillHud {
             double angle = 2 * Math.PI * i / count;
             int ix = x + (int)Math.round(Math.sin(angle)*radius);
             int iy = y - (int)Math.round(Math.cos(angle)*radius);
-            icon(g, ix, iy, arts.get(start+i), 18, start+i == preview);
+            boolean selected = start+i == preview;
+            icon(g, ix, iy, arts.get(start+i), 18, selected);
+            // Some pairs of weapon arts share an icon. Match the numbering in the art editor.
+            if (arts.size() > 1) {
+                String number = Integer.toString(start+i+1);
+                g.fill(ix-10, iy+1, ix-8+font.width(number), iy+10, selected ? GOLD : 0xEC101519);
+                g.text(font, number, ix-9, iy+2, selected ? 0xFF171D23 : PAPER, !selected);
+            }
         }
         // With only top and bottom occupied, let longer names use the free sides of the dial.
         int width = 2 * radius - (count <= 2 ? 12 : 32);
         var lines = font.split(Component.literal(art.name), width);
-        var detail = font.split(Component.literal(art.info()), width);
+        var detail = font.split(Component.literal(art.info(false)), width);
         int pages = Math.ceilDiv(arts.size(), PER_PAGE);
-        int m = Math.min(2, detail.size()), n = Math.min(3, lines.size());
-        if (pages > 1) g.centeredText(font, (page+1) + " / " + pages, x, y-radius+14, BLUE);
-        int ty = Math.max(y - 5*(m+n), y - radius + (pages > 1 ? 25 : 14));
-        for (int i = 0; i < n; i++)
-            g.centeredText(font, lines.get(i), x, ty+i*10, art.ready() ? PAPER : DIM);
-        for (int i = 0; i < m; i++)
-            g.centeredText(font, detail.get(i), x, ty+(n+i)*10+2, art.ready() ? GOLD : LOSS);
+        var layout = WheelText.layout(radius, count, pages > 1, lines.size(), detail.size());
+        if (pages > 1) g.centeredText(font, (page+1) + "/" + pages, x, y-radius+14, BLUE);
+        for (int i = 0; i < layout.names + layout.details; i++) {
+            boolean name = i < layout.names;
+            var line = name ? lines.get(i) : detail.get(i-layout.names);
+            if (i == layout.names - 1 && lines.size() > layout.names)
+                line = FormattedCharSequence.composite(line, Component.literal("…").getVisualOrderText());
+            int dy = layout.top + i*10 + (name ? 0 : 2);
+            int room = WheelText.rowWidth(radius, count, dy);
+            float scale = Math.min(1F, (float) room / Math.max(1, font.width(line)));
+            int color = name ? (art.ready() ? PAPER : DIM) : (art.ready() || art.armed() ? GOLD : LOSS);
+            var pose = g.pose();
+            pose.pushMatrix();
+            pose.translate(x, y + dy);
+            pose.scale(scale, scale);
+            g.centeredText(font, line, 0, 0, color);
+            pose.popMatrix();
+        }
     }
 
     static void layoutPreview(GuiGraphicsExtractor g, boolean ring) {
@@ -223,12 +276,16 @@ public final class QuickSkillHud {
     private static void compact(GuiGraphicsExtractor g, Art art) {
         int x = g.guiWidth()/2-32, y = g.guiHeight()/2;
         icon(g, x, y, art, 12, false);
+        var font = Minecraft.getInstance().font;
+        String text = art.armed() ? "⚔" : art.info(true);
+        float scale = Math.min(0.75F, 28F / Math.max(1, font.width(text)));
+        int half = Math.round(font.width(text) * scale / 2) + 2;
+        g.fill(x-half, y+8, x+half, y+18, 0xCE11171D);
         var pose = g.pose();
         pose.pushMatrix();
         pose.translate(x, y+10);
-        pose.scale(0.75F, 0.75F);
-        g.centeredText(Minecraft.getInstance().font, art.armed() ? "⚔" : art.info(), 0, 0,
-                art.armed() ? GOLD : art.ready() ? PAPER : 0xffff9084);
+        pose.scale(scale, scale);
+        g.centeredText(font, text, 0, 0, art.armed() ? GOLD : art.ready() ? PAPER : LOSS);
         pose.popMatrix();
     }
 
@@ -250,7 +307,8 @@ public final class QuickSkillHud {
         g.pose().popMatrix();
         if (now - changedAt < 1200 && changedAt != 0) {
             var at = HudLayout.position(HudLayout.Group.ART, g.guiWidth(), g.guiHeight());
-            String name = fit(mc.font, art.name, 150);
+            String key = "[" + Hotbar.keyLabel(CAST) + "] ";
+            String name = fit(mc.font, key + art.name, Math.min(150, g.guiWidth()/2 - 22));
             var label = HudLayout.skillLabel(at, mc.font.width(name), g.guiWidth(), g.guiHeight());
             g.fill(label.x(), label.y(), label.x() + label.width(), label.y() + label.height(), 0xD611171D);
             g.text(mc.font, name, label.x() + 3, label.y() + 2, PAPER, true);

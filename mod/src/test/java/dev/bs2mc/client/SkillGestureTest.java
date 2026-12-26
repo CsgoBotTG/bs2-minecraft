@@ -30,6 +30,16 @@ class SkillGestureTest {
         assertFalse(input.release(2010));
     }
 
+    @Test void oneNotchInTenthsStepsOnceInEitherDirectionAndNeverCasts() {
+        for (int sign : new int[]{-1, 1}) {
+            input.press(0);
+            for (int i = 0; i < 9; i++) assertEquals(0, input.scroll(.1 * sign, i));
+            assertEquals(-sign, input.scroll(.1 * sign, 9));
+            assertEquals(0, input.scroll(.1 * sign, 10));
+            assertFalse(input.release(11));
+        }
+    }
+
     @Test void discardExcessAndResetFractionOnReversalOrCancel() {
         assertEquals(-1, input.scroll(20.7, 0));
         assertEquals(0, input.scroll(0.5, 1));

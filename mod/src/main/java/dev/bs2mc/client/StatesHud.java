@@ -14,6 +14,7 @@ import net.minecraft.network.chat.Component;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.event.CustomizeGuiOverlayEvent;
 import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
+import net.neoforged.neoforge.client.event.RenderGuiEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.client.event.RenderGuiLayerEvent;
 import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
@@ -28,10 +29,17 @@ public final class StatesHud {
 
     private static final int PANEL_TOP_FROM_BOTTOM = 40;
     private static final int LABEL_OFFSET = 14;
+    private static final int ROW = 13;
+    private static HudLayout.Box bossBars;
 
     public static void register(IEventBus modEventBus) {
         NeoForge.EVENT_BUS.addListener(StatesHud::chat);
         NeoForge.EVENT_BUS.addListener(StatesHud::replaceVanilla);
+        NeoForge.EVENT_BUS.addListener((RenderGuiEvent.Pre event) -> bossBars = null);
+        NeoForge.EVENT_BUS.addListener((CustomizeGuiOverlayEvent.BossEventProgress event) -> {
+            int left = event.getX();
+            bossBars = new HudLayout.Box(left, 0, event.getGuiGraphics().guiWidth() - 2 * left, event.getY() + 8);
+        });
         // Keep Minecraft's movement lesson out of the story. Never change the tutorial setting.
         NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.Clone event) -> {
             // The first movement hint can already be visible in the overworld before transfer.
@@ -101,7 +109,7 @@ public final class StatesHud {
                     g.fill(x + 1, y + 18, x + 1 + ready, y + 19, 0xFFF1B765);
                 }
             }
-            if (Hotbar.draw(g, i, x, y, selected, mc.screen == null)) {
+            if (Hotbar.draw(g, i, x, y)) {
                 if (!empty && MenuScreen.icon(g, weapon, x, y, 8) == 0) {
                     g.pose().pushMatrix();
                     g.pose().translate(x, y);
@@ -113,7 +121,7 @@ public final class StatesHud {
                 if (MenuScreen.icon(g, weapon, x + 2, y + 2, 16) == 0) g.item(stack, x + 2, y + 2, i + 1);
                 g.itemDecorations(mc.font, stack, x + 2, y + 2);
             } else {
-                String label = mc.options.keyHotbarSlots[i].getTranslatedKeyMessage().getString();
+                String label = Hotbar.keyLabel(i);
                 if (mc.font.width(label) <= 15)
                     g.text(mc.font, label, x + (20 - mc.font.width(label)) / 2, y + 6,
                             selected ? 0xFFEACD96 : 0xFF806F62, false);
@@ -151,13 +159,16 @@ public final class StatesHud {
         if (ScreenFx.viewingTelescope()) return;
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.options.hideGui || mc.screen instanceof StoryScreen || mc.screen instanceof ScaledMenu || mc.screen instanceof HudLayout) return;
-        HudLayout.push(g, HudLayout.Group.STATUS);
-        status(g, mc, false);
-        g.pose().popMatrix();
+        if (!StatesPayload.shown.isEmpty() || dev.bs2mc.net.StaminaPayload.shown.show()) {
+            HudLayout.push(g, HudLayout.Group.STATUS);
+            status(g, mc, false);
+            g.pose().popMatrix();
+        }
         if (mc.screen == null && customBar(mc)) {
             HudLayout.push(g, HudLayout.Group.BAR);
             hotbar(g, mc);
             g.pose().popMatrix();
+            Hotbar.selectedLabel(g, mc.player.getInventory().getSelectedSlot());
         }
         if (showHero(mc)) {
             HudLayout.push(g, HudLayout.Group.HEALTH);
@@ -166,44 +177,81 @@ public final class StatesHud {
         }
     }
 
-    private static Component statusText(StatesPayload.Entry e) {
-        return e.seconds() >= 0 ? Component.translatable("hud.bs2mc.state_seconds", e.name(), e.seconds())
-                : Component.literal(e.name());
+    private static String time(StatesPayload.Entry entry) {
+        return entry.seconds() < 0 ? ""
+                : Component.translatable("hud.bs2mc.state_seconds", "", entry.seconds()).getString().strip();
     }
 
-    /** At the lower or right edge, make room for the whole stack, including newly applied states. */
-    static HudLayout.Box statusBox() {
+    static HudLayout.Box statusBounds(int width, int height, int contentWidth, int count) {
+        int rows = Math.clamp(count, 1, Math.max(1, (height / 2 - 24) / ROW));
+        int limit = Math.clamp(width / 3, 110, 168);
+        return new HudLayout.Box(4, 4, Math.clamp(contentWidth + 14, 102, limit), 11 + rows * ROW);
+    }
+
+    static HudLayout.Box statusBox(int width, int height) {
         var list = StatesPayload.shown;
-        if (list.isEmpty()) return new HudLayout.Box(4, 4, 102, 24);
-        var font = Minecraft.getInstance().font;
-        int width = 102;
-        for (var entry : list) width = Math.max(width, font.width(statusText(entry)) + 6);
-        return new HudLayout.Box(4, 4, width, 11 + list.size()*(font.lineHeight+4));
+        int widest = 0;
+        if (!list.isEmpty()) {
+            var font = Minecraft.getInstance().font;
+            for (var entry : list) widest = Math.max(widest, font.width(entry.name()) + font.width(time(entry)));
+        }
+        return statusBounds(width, height, widest, list.size());
+    }
+
+    /** Avoid the live boss overlay and wheel without persisting a change to the user's anchors. */
+    static HudLayout.Box statusSpace(HudLayout.Box at, HudLayout.Box boss, HudLayout.Box ring, int height) {
+        int top = boss != null && at.overlaps(boss) ? boss.bottom() : at.y();
+        var moved = new HudLayout.Box(at.x(), top, at.width(), at.height());
+        int bottom = ring != null && moved.overlaps(ring) && ring.y() > top ? ring.y() - 2 : height;
+        return new HudLayout.Box(at.x(), top, at.width(), Math.clamp(bottom - top, 0, at.height()));
     }
 
     static void status(GuiGraphicsExtractor g, Minecraft mc, boolean preview) {
         var list = StatesPayload.shown;
         var font = mc.font;
+        int width = g.guiWidth(), height = g.guiHeight();
+        var bounds = statusBox(width, height);
+        int available = bounds.height();
+        if (!preview && (bossBars != null || QuickSkillHud.ringVisible())) {
+            var at = HudLayout.position(HudLayout.Group.STATUS, width, height);
+            var ring = QuickSkillHud.ringVisible() ? HudLayout.position(HudLayout.Group.RING, width, height) : null;
+            var space = statusSpace(at, bossBars, ring, height);
+            float scale = (float) at.width() / bounds.width();
+            g.pose().translate(0, (space.y() - at.y()) / scale);
+            available = Math.min(available, Math.round(space.height() / scale));
+        }
         int y = 6;
         // the stamina bar (VR: green, red while winded), hidden when full out of a fight
         var st = dev.bs2mc.net.StaminaPayload.shown;
         if (preview || st.show() && !mc.player.isCreative() && !mc.player.isSpectator()) {
             int w = 100, fillW = Math.round(w * Math.clamp(st.stamina(), 0F, 1F));
-            g.fill(4, 4, 6 + w, 11, 0x90000000);
-            g.fill(5, 5, 5 + fillW, 10, st.winded() ? 0xFFC04030 : 0xFF50C050);
+            g.fill(4, 4, 6 + w, 11, 0xDE101519);
+            g.fill(5, 5, 5 + fillW, 10, st.winded() ? 0xFFC04030 : 0xFF50B854);
+            g.fill(5, 5, 5 + fillW, 6, st.winded() ? 0xFFFF998C : 0xFF99DAA4);
+            for (int tick = 30; tick < 105; tick += 25) g.fill(tick, 8, tick + 1, 10, 0x97101519);
             y = 16;
         }
 
         if (preview && list.isEmpty()) {
-            g.text(font, net.minecraft.network.chat.Component.translatable("hud.bs2mc.layout.2"), 6, y, MenuSkin.PAPER, true);
+            g.fill(4, y - 2, bounds.right(), y + 9, 0xCE11171D);
+            g.fill(4, y - 2, 6, y + 9, MenuSkin.BLUE);
+            g.text(font, Component.translatable("hud.bs2mc.layout.2"), 9, y, MenuSkin.PAPER, true);
             return;
         }
-        for (StatesPayload.Entry e : list) {
-            var line = statusText(e);
-            int w = font.width(line);
-            g.fill(4, y - 2, 10 + w, y + font.lineHeight, 0x90000000);
-            g.text(font, line, 7, y, 0xFF000000 | e.color(), true);
-            y += font.lineHeight + 4;
+        int rows = Math.max(0, (available - (y - 6)) / ROW);
+        for (int i = 0; i < Math.min(rows, list.size()); i++, y += ROW) {
+            var entry = list.get(i);
+            int color = 0xFF000000 | entry.color();
+            String timer = time(entry);
+            String extra = i == rows - 1 && list.size() > rows ? "  +" + (list.size() - rows) : "";
+            int end = bounds.right() - 4, right = end - font.width(extra);
+            int tx = right - font.width(timer);
+            String name = MenuSkin.fit(font, entry.name(), tx - 14);
+            g.fill(4, y - 2, bounds.right(), y + 9, 0xCE11171D);
+            g.fill(4, y - 2, 6, y + 9, color);
+            g.text(font, name, 9, y, color, true);
+            if (!timer.isEmpty()) g.text(font, timer, tx, y, MenuSkin.PAPER, true);
+            if (!extra.isEmpty()) g.text(font, extra, right, y, MenuSkin.GOLD, true);
         }
     }
 

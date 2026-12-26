@@ -52,24 +52,56 @@ final class Hotbar {
         }
     }
 
-    static boolean draw(GuiGraphicsExtractor g, int slot, int x, int y, boolean selected, boolean world) {
+    private static int color(MenuPayload.Entry item) {
+        return !item.enabled() ? 0xFFA9928B : item.binding() % 4 == 3 ? 0xFFAAD7FF : 0xFFFFE6B9;
+    }
+
+    static boolean draw(GuiGraphicsExtractor g, int slot, int x, int y) {
         if (binding(slot) == 0) return false;
         var item = MenuPayload.hotbar.get(slot);
-        var mc = Minecraft.getInstance();
-        var font = mc.font;
-        int color = !item.enabled() ? 0xFFA9928B : item.binding() % 4 == 3 ? 0xFFAAD7FF : 0xFFFFE6B9;
+        var font = Minecraft.getInstance().font;
+        int color = color(item);
         if (MenuScreen.icon(g, item.icon(), x + 1, y + 1, 16) == 0)
             g.text(font, font.plainSubstrByWidth(item.name(), 14), x + 2, y + 2, color, false);
         if (!item.enabled()) g.fill(x + 1, y + 1, x + 18, y + 18, 0x99000000);
-        g.text(font, item.right(), x + 18 - font.width(item.right()), y + 10, color, true);
-        if (selected && world) {
-            String label = "[" + FlaskKey.KEY.getTranslatedKeyMessage().getString() + "] " + item.name()
-                    + (item.binding() % 4 == 3 ? " · " + item.right() + " MP" : "");
-            var at = HudLayout.position(HudLayout.Group.BAR, g.guiWidth(), g.guiHeight());
-            g.centeredText(font, MenuSkin.fit(font, label, 172), g.guiWidth() / 2,
-                    at.y() < 17 ? y + 24 : y - 14, color);
+        int digits = font.width(item.right());
+        if (digits > 0) {
+            float scale = Math.min(1F, 16F / digits);
+            var pose = g.pose();
+            pose.pushMatrix();
+            pose.translate(x + 18, y + 18);
+            pose.scale(scale, scale);
+            g.fill(-digits - 1, -8, 0, 0, 0xA1101519);
+            g.text(font, item.right(), -digits, -8, color, true);
+            pose.popMatrix();
         }
         return true;
+    }
+
+    /** Place in viewport coordinates after the bar transform, keeping key and cost on long names. */
+    static void selectedLabel(GuiGraphicsExtractor g, int slot) {
+        if (binding(slot) == 0) return;
+        var item = MenuPayload.hotbar.get(slot);
+        var font = Minecraft.getInstance().font;
+        String key = "[" + MenuSkin.fit(font, keyLabel(FlaskKey.KEY), 42) + "] ";
+        String cost = item.binding() % 4 == 3 ? " · " + item.right() + " MP" : "";
+        int width = g.guiWidth(), height = g.guiHeight();
+        var bar = HudLayout.position(HudLayout.Group.BAR, width, height);
+        var hero = HudLayout.position(HudLayout.Group.HEALTH, width, height);
+        float scale = bar.width() / 206F;
+        int text = Math.min(172, font.width(key + item.name() + cost));
+        var box = HudLayout.barLabel(bar, hero, (int) Math.ceil((text + 8) * scale),
+                (int) Math.ceil(13 * scale), width, height);
+        int room = (int) (box.width() / scale) - 8;
+        String name = MenuSkin.fit(font, item.name(), room - font.width(key + cost));
+        g.fill(box.x(), box.y(), box.right(), box.bottom(), 0xD611171D);
+        var pose = g.pose();
+        pose.pushMatrix();
+        pose.translate(box.x(), box.y());
+        pose.scale(scale, scale);
+        g.text(font, key, 4, 2, MenuSkin.GOLD, true);
+        g.text(font, name + cost, 4 + font.width(key), 2, color(item), true);
+        pose.popMatrix();
     }
 
     static int assigned(int code) {
@@ -88,8 +120,13 @@ final class Hotbar {
         return binding.getTranslatedKeyMessage().getString();
     }
 
+    static HudLayout.Box slots(int width, int height) {
+        return new HudLayout.Box(width / 2 - 90, height - 23, 180, 23);
+    }
+
     static void render(GuiGraphicsExtractor g, int chosen, int width, int height, int target, MenuDrag drag) {
-        int left = width / 2 - 90, y = height - 21;
+        var slots = slots(width, height);
+        int left = slots.x(), y = slots.y() + 2;
         var font = Minecraft.getInstance().font;
         boolean moving = drag != null && drag.moving();
         g.fill(left - 2, y - 2, left + 181, y + 21, 0xDE101519);
@@ -99,13 +136,14 @@ final class Hotbar {
             if (focus) g.fill(x, y - 2, x + 19, y + 20, MenuSkin.GOLD);
             else g.fill(x, y, x + 19, y + 19, i == target ? MenuSkin.BLUE : 0xFF766B55);
             g.fill(x + 1, y + 1, x + 18, y + 18, focus ? 0xFF354D5B : 0xFF171D23);
-            if (!draw(g, i, x, y, false, false))
+            if (!draw(g, i, x, y))
                 g.centeredText(font, MenuSkin.fit(font, keyLabel(i), 16), x + 9, y + 5, MenuSkin.DIM);
             if (moving && i == drag.slot) g.fill(x, y, x + 19, y + 19, 0xAF111821);
         }
         int available = left - 12;
-        Component primary = Component.translatable(moving && drag.slot >= 0 ? "screen.bs2mc.drop_clear"
-                : chosen > 0 ? "screen.bs2mc.drag" : "screen.bs2mc.quick_access");
+        Component primary = moving && drag.slot >= 0
+                ? Component.translatable("screen.bs2mc.assigned", keyLabel(drag.slot))
+                : Component.translatable(chosen > 0 ? "screen.bs2mc.drag" : "screen.bs2mc.quick_access");
         if (target >= 0) {
             if (moving && drag.item.binding() > 0) {
                 int source = assigned(drag.item.binding());
@@ -153,7 +191,7 @@ final class Hotbar {
     }
 
     static int hit(double x, double y, int w, int h) {
-        double left = x - (w / 2 - 90);
-        return y >= h - 21 && y < h && left >= 0 && left < 180 ? (int) left / 20 : -1;
+        var slots = slots(w, h);
+        return slots.contains(x, y) ? (int) (x - slots.x()) / 20 : -1;
     }
 }

@@ -37,7 +37,7 @@ public class MenuScreen extends ScaledMenu {
     private MenuDrag drag;
     private MenuArtEditor editor;
     private Row dropArea;
-    private int previewRemoval = -1;
+    private int previewRemoval = -1, ringDestination = -1;
     private int hover = -1;
     private MenuGrid grid;
     private int firstLine;
@@ -121,6 +121,8 @@ public class MenuScreen extends ScaledMenu {
         grid = null;
         hover = -1;
         int previousSlot = filteredSlot();
+        int movedTo = ringDestination;
+        ringDestination = -1;
         gearChanged = false;
         this.menu = m;
         if (editor != null) selected = 0;
@@ -154,12 +156,13 @@ public class MenuScreen extends ScaledMenu {
                     selected = previousSlot;
                     gearChanged = true;
                 } else if (previewRemoval == filteredSlot() && unequipIndex() >= 0) selected = unequipIndex();
-                else move(1);
+                else selected = MenuEquipmentLayout.initialChoice(m.entries(), GEAR_END + 1);
                 previewRemoval = -1;
                 return;
             }
             // Do not leave focus on a consumable after changing equipment.
-            if (previousSlot > 0) selected = previousSlot;
+            if (movedTo > 0) selected = movedTo;
+            else if (previousSlot > 0) selected = previousSlot;
         }
         if (selected < 0 || selected >= m.entries().size() || m.entries().get(selected).header()) {
             selected = -1;
@@ -268,58 +271,36 @@ public class MenuScreen extends ScaledMenu {
     private Row replacements;
 
     private void gearPage(GuiGraphicsExtractor g, int x, int y, int w, int h) {
-        boolean choosing = filteredSlot() > 0;
-        if (w >= 396 && h >= 185) {
-            int side = Math.min(132, w - 290);
-            MenuGear.status(g, font, x, y, side, h, focused() > GEAR_END ? highlighted() : null);
-            g.fill(x + side + 1, y + 3, x + side + 2, y + h - 4, RULE);
-            x += side + 6;
-            w -= side + 6;
+        int slot = filteredSlot();
+        var layout = MenuEquipmentLayout.fit(w, h, slot > 0);
+        boolean stats = layout.stats() > 0;
+        if (stats) {
+            MenuGear.status(g, font, x, y, layout.stats(), h, focused() > GEAR_END ? highlighted() : null);
+            int rule = x + layout.stats() + 1;
+            g.fill(rule, y + 3, rule + 1, y + h - 4, RULE);
         }
-        int desc = choosing ? Math.clamp(h / 4, 41, 64) : Math.clamp(h / 3, 54, 80);
-        details.draw(g, font, highlighted(), x, y, w, desc, false, true, false);
-        g.fill(x + 4, y + desc, x + w - 4, y + desc + 1, RULE);
-        int start = y + desc + 5;
-        int available = h - desc - 6;
-        int rowHeight = choosing ? Math.clamp((available - 50) / 3, 24, 55) : available / 2;
-        int step = (w - 6) / 4;
-        for (int k = 0; k < 8; k++) {
-            int left = x + 3 + (k % 4) * step;
-            int top = start + (k / 4) * rowHeight;
-            gearCell(g, k, left, top, step - 1, rowHeight);
+        int left = x + (stats ? layout.stats() + 6 : 0);
+        int width = layout.gridWidth();
+        details.gear(g, font, highlighted(), slot > 0 ? menu.entries().get(slot) : null,
+                left, y, width, layout.description(), stats);
+        int line = y + layout.description();
+        g.fill(left + 4, line, left + width - 4, line + 1, RULE);
+        int step = (width - 6) / MenuEquipmentLayout.COLUMNS;
+        int cell = layout.cellHeight();
+        for (int k = 0; k < GEAR_END - 1; k++) {
+            int sx = left + 3 + k % MenuEquipmentLayout.COLUMNS * step;
+            int sy = line + 4 + k / MenuEquipmentLayout.COLUMNS * cell;
+            var entry = menu.entries().get(k + 1);
+            int color = row(g, k + 1, sx, sy, step - 1, cell);
+            if (!MenuGear.Slot.parse(entry.name()).empty())
+                rows.addFirst(new Row(-10 - k, sx + step - 14, sy, sx + step - 1, sy + 13));
+            MenuGear.cell(g, font, entry, k, sx, sy, step - 1, cell, color, hover == -10 - k);
         }
-        if (choosing) {
-            int top = start + rowHeight * 2 + 2;
-            replacements = new Row(-1, x, top, x + w, y + h - 22);
-            choices(g, x, top, w, y + h - top);
-        }
-    }
-
-    private void gearCell(GuiGraphicsExtractor g, int k, int x, int y, int w, int h) {
-        var entry = menu.entries().get(k + 1);
-        int color = row(g, k + 1, x, y, w, h);
-        if (!entry.right().isEmpty()) g.fill(x, y + h - 2, x + w, y + h - 1, GOLD);
-        boolean empty = entry.name().endsWith("—");
-        int split = entry.name().indexOf(": ");
-        String type = split < 0 ? "" : entry.name().substring(0, split);
-        String name = split < 0 ? entry.name() : entry.name().substring(split + 2);
-        int room = w - (empty ? 9 : 18);
-        if (k >= 4 && font.width(type) > room) type = fit(type.substring(0, type.length() - 1), room - 9) + " " + (k - 3);
-        g.text(font, fit(type, room), x + 5, y + 3, BLUE, false);
-        if (!empty) {
-            int remove = x + w - 13;
-            rows.addFirst(new Row(-10 - k, remove, y, x + w, y + 13));
-            g.text(font, "×", remove + 3, y + 3, hover == -10 - k ? LOSS : DIM, false);
-        }
-        if (h >= 46) {
-            int size = Math.min(32, h - 28);
-            icon(g, entry.icon(), x + (w - size) / 2, y + (h - size) / 2, size);
-            g.centeredText(font, fit(name, w - 6), x + w / 2, y + h - 12, empty ? DIM : color);
-        } else {
-            int size = Math.min(18, h - 14);
-            int pad = icon(g, entry.icon(), x + 4, y + (h + 11 - size) / 2, size);
-            g.text(font, fit(name, w - 8 - pad), x + 4 + pad, y + (h + 1) / 2, empty ? DIM : color, true);
-        }
+        if (slot < 0) return;
+        int lx = x + layout.listX(), ly = y + layout.listY();
+        if (layout.beside()) g.fill(lx - 3, y + 3, lx - 2, y + h - 4, RULE);
+        replacements = new Row(-1, lx, ly, lx + layout.listWidth(), y + h - 22);
+        choices(g, lx, ly, layout.listWidth(), layout.listHeight(), layout.beside());
     }
 
     private void equipment(GuiGraphicsExtractor g, int x, int y, int w, int h) {
@@ -400,13 +381,17 @@ public class MenuScreen extends ScaledMenu {
         }
     }
 
+    private int visibleStart(int first, int end, int visible) {
+        int start = Math.clamp(top, first, Math.max(first, end - visible));
+        if (selected < first || selected >= end) return start;
+        return Math.clamp(start, selected - visible + 1, selected);
+    }
+
     private void list(GuiGraphicsExtractor g, int first, int end, int x, int y, int w, int h) {
         int listHeight = filteredSlot() > 0 ? h - 21 : h;
         int visible = Math.max(1, (listHeight - 8) / ROW);
         var entries = menu.entries();
-        top = Math.clamp(top, first, Math.max(first, end - visible));
-        if (selected >= first && selected < top) top = selected;
-        if (selected < end && selected >= top + visible) top = selected - visible + 1;
+        top = visibleStart(first, end, visible);
         for (int k = top; k < Math.min(end, top + visible); k++) {
             var e = entries.get(k);
             int ry = y + 4 + (k - top) * ROW;
@@ -426,7 +411,7 @@ public class MenuScreen extends ScaledMenu {
                 }
             }
             int pad = icon(g, e, x + 8, ry + 1, ROW - 3);
-            g.text(font, fit(e.name(), w - 25 - right - pad), x + 9 + pad, ry + 3, color, true);
+            g.text(font, MenuGear.fitName(font, e.name(), w - 25 - right - pad), x + 9 + pad, ry + 3, color, true);
             if (right > 0) g.text(font, e.right(), x + w - 10 - font.width(e.right()), ry + 3, e.enabled() ? GOLD : DIM, false);
         }
         int count = end - first;
@@ -440,14 +425,24 @@ public class MenuScreen extends ScaledMenu {
         return i > GEAR_END && menu.entries().get(i).right().isEmpty() ? i : -1;
     }
 
-    private void choices(GuiGraphicsExtractor g, int x, int y, int w, int h) {
+    private void choices(GuiGraphicsExtractor g, int x, int y, int w, int h, boolean beside) {
         int back = menu.entries().size() - 1, off = unequipIndex();
         int end = off < 0 ? back : off;
-        list(g, gearPage() ? GEAR_END + 1 : GEAR_END, end, x, y, w, h);
+        if (beside) {
+            String title = menu.entries().get(GEAR_END).name();
+            g.text(font, fit(title, w - 45), x + 7, y + 5, GOLD, true);
+            String count = Integer.toString(end - GEAR_END - 1);
+            g.text(font, count, x + w - font.width(count) - 8, y + 5, BLUE, false);
+            g.fill(x + 5, y + 17, x + w - 6, y + 18, RULE);
+            y += 18;
+            h -= 18;
+            offers(g, GEAR_END + 1, end, x, y, w, h - 22);
+        } else list(g, gearPage() ? GEAR_END + 1 : GEAR_END, end, x, y, w, h);
         if (end == GEAR_END + 1) {
             var empty = Component.translatable("screen.bs2mc.no_matching_gear");
-            int ty = y + (h - 32) / 2;
-            for (var line : font.split(empty, w - 16)) {
+            var lines = font.split(empty, w - 16);
+            int ty = y + (h - 22 - lines.size() * (font.lineHeight + 1)) / 2;
+            for (var line : lines) {
                 g.text(font, line, x + (w - font.width(line)) / 2, ty, DIM, false);
                 ty += font.lineHeight + 1;
             }
@@ -457,13 +452,54 @@ public class MenuScreen extends ScaledMenu {
         actionButton(g, back, x + w - half - 4, y + h - 22, half, true);
     }
 
+    /** Two lines leave the item name free of both the count and the stat summary. */
+    private void offers(GuiGraphicsExtractor g, int first, int end, int x, int y, int w, int h) {
+        // Use the spare height in short lists to wrap long names without shrinking the icons.
+        int stride = (end - first) * 40 <= h - 6 ? 40 : h >= 154 ? 32 : 28;
+        int visible = Math.max(1, (h - 6) / stride);
+        top = visibleStart(first, end, visible);
+        for (int k = top; k < Math.min(end, top + visible); k++) {
+            var entry = menu.entries().get(k);
+            int sy = y + 3 + (k - top) * stride;
+            int color = row(g, k, x + 4, sy, w - 10, stride);
+            int size = Math.min(24, stride - 7);
+            int left = x + 10 + icon(g, entry, x + 8, sy + (stride - size) / 2, size);
+            int room = x + w - 10 - left;
+            int ty = sy + (stride - 22) / 2;
+            if (stride == 40 && font.width(entry.name()) > room) {
+                var lines = font.split(Component.literal(entry.name()), room);
+                if (lines.size() == 2) {
+                    ty += 5;
+                    g.text(font, lines.getFirst(), left, ty - 11, color, true);
+                    g.text(font, lines.getLast(), left, ty, color, true);
+                } else g.text(font, MenuGear.fitName(font, entry.name(), room), left, ty, color, true);
+            } else g.text(font, MenuGear.fitName(font, entry.name(), room), left, ty, color, true);
+            int right = x + w - 10 - font.width(entry.right());
+            g.text(font, entry.right(), right, ty + 12, entry.enabled() ? GOLD : DIM, false);
+            var changes = MenuGear.changes(entry.about());
+            for (int n = 0; n < changes.size(); n++) {
+                var change = changes.get(n);
+                int length = font.width(change.delta());
+                if (left + length + (n + 1 < changes.size() ? 18 : 4) > right) {
+                    g.text(font, "…", left, ty + 12, DIM, false);
+                    break;
+                }
+                g.text(font, change.delta(), left, ty + 12, change.color(), false);
+                left += length + 7;
+            }
+        }
+        scrollbar(g, x + w - 4, y + 3, h - 6, top - first, visible, end - first);
+    }
+
     private void actionButton(GuiGraphicsExtractor g, int index, int x, int y, int w, boolean back) {
         boolean focus = focused() == index;
         rows.add(new Row(index, x, y, x + w, y + 18));
-        MenuSkin.row(g, x, y, w, 18, focus);
-        String label = Component.translatable(back ? "screen.bs2mc.bag" : "screen.bs2mc.unequip").getString();
+        if (focus || !back) MenuSkin.row(g, x, y, w, 18, focus);
+        String label = label(back ? "bag" : "unequip");
         if (back && font.width(label + "  Esc") <= w - 8) label += "  Esc";
-        int color = menu.entries().get(index).enabled() ? (focus ? GOLD : PAPER) : DIM;
+        boolean enabled = menu.entries().get(index).enabled();
+        if (!back && font.width("×  " + label) <= w - 8) label = "×  " + label;
+        int color = !enabled ? DIM : focus ? GOLD : back ? BLUE : LOSS;
         g.centeredText(font, fit(label, w - 6), x + w / 2, y + 5, color);
     }
 
@@ -552,7 +588,11 @@ public class MenuScreen extends ScaledMenu {
             left += 150;
         } else {
             String title = gearPage() ? label("equipment") : menu.title();
-            if (gearPage() && filteredSlot() > 0) title += "  ·  " + menu.entries().get(GEAR_END).name();
+            if (gearPage() && filteredSlot() > 0) {
+                String slot = menu.entries().get(GEAR_END).name();
+                String full = title + "  ·  " + slot;
+                title = !info.isEmpty() && font.width(full) + font.width(info) > w - 30 ? slot : full;
+            }
             if (gearChanged) title = menu.entries().get(GEAR_END).name() + "  ·  " + label("gear_changed");
             String text = fit(title, w - 22);
             g.text(font, text, left, y + 11, GOLD, true);
@@ -585,7 +625,7 @@ public class MenuScreen extends ScaledMenu {
         rows.clear();
         boolean combat = combatItems();
         int viewport = menuHeight() - (shortcuts() ? 24 : 0);
-        int w = Math.min(menuWidth() - 18, combat ? Math.clamp(menuWidth() / 2 - 12, 144, 215) : 516);
+        int w = Math.min(menuWidth() - 18, combat ? Math.clamp(menuWidth() / 2 - 12, 144, 215) : gearPage() ? 634 : 516);
         int h = Math.min(viewport - 12, combat ? 88 + Math.min(5, menu.entries().size()) * ROW : 309);
         if (bagOnly && w >= 424) {
             // Fixed while switching tabs, without reserving eight empty rows in a new game.
@@ -603,11 +643,16 @@ public class MenuScreen extends ScaledMenu {
         int y = (viewport - h) / 2;
         panel(g, x, y, w, h);
         String info = menu.footer();
-        if (gearPage() && w >= 424 && h >= 222) {
+        if (gearPage()) {
             boolean ring = drag != null && drag.moving() && drag.row >= 5 && drag.row < GEAR_END;
-            info = label(ring ? "gear_switch" : filteredSlot() > 0 ? "gear_compare" : "gear_choose");
+            if (ring) info = label("gear_switch");
+            else if (filteredSlot() < 0) info = label("gear_choose");
+            else info = menu.entries().get(GEAR_END + 1).right().isEmpty() ? "" : label("gear_compare");
         }
-        if (bagOnly && dev.bs2mc.net.HeroPayload.shown != null) {
+        if (bagOnly && page >= 2) {
+            info = selected >= bagStart() && selected < bagEnd()
+                    ? (selected - bagStart() + 1) + " / " + (bagEnd() - bagStart()) : "";
+        } else if (bagOnly && dev.bs2mc.net.HeroPayload.shown != null) {
             var stats = dev.bs2mc.net.HeroPayload.shown;
             info = "MP  " + stats.mp() + " / " + stats.mmp();
             if (minecraft.player != null && page == 0) {
@@ -663,7 +708,7 @@ public class MenuScreen extends ScaledMenu {
         } else if (inventory() && bodyH >= 108) {
             int gear = w / 2;
             equipment(g, x, y, gear, bodyH);
-            if (filteredSlot() > 0) choices(g, x + gear + 3, y, w - gear - 3, bodyH);
+            if (filteredSlot() > 0) choices(g, x + gear + 3, y, w - gear - 3, bodyH, false);
             else list(g, GEAR_END, menu.entries().size(), x + gear + 3, y, w - gear - 3, bodyH);
         } else list(g, 0, menu.entries().size(), x, y, bodyW, bodyH);
         if (side) g.fill(x + bodyW, y + 3, x + bodyW + 1, y + h - 4, RULE);
@@ -693,13 +738,17 @@ public class MenuScreen extends ScaledMenu {
             g.fill(dropArea.left, dropArea.top, dropArea.left + 2, dropArea.bottom, GOLD);
         }
         boolean equipped = inventory() && drag.row > 0 && drag.row < GEAR_END;
-        if (equipped && drag.row >= 5 || equipmentTarget(drag.row) > 0) {
-            int target = rowAt(mouseX, mouseY);
-            for (Row row : rows) if (row.index == target && (equipped ? row.index >= 5 && row.index < GEAR_END
-                    && row.index != drag.row : row.index == filteredSlot()))
-                g.fill(row.left, row.top, row.right, row.bottom, 0x5084C9D8);
+        int destination = equipmentTarget(drag.row);
+        if (equipped && drag.row >= 5 || destination > 0) {
+            int target = drag.target(rowAt(mouseX, mouseY));
+            for (Row row : rows) {
+                if (equipped ? !drag.canSwap(row.index) : row.index != destination) continue;
+                boolean over = row.index == target;
+                if (over) g.fill(row.left, row.top, row.right, row.bottom, 0x5084C9D8);
+                g.fill(row.left, row.bottom - 2, row.right, row.bottom - 1, over ? GOLD : BLUE);
+            }
         }
-        if (drag.item.binding() == 0 && !equipped && equipmentTarget(drag.row) < 0) return;
+        if (drag.item.binding() == 0 && !equipped && destination < 0) return;
         g.fill(mouseX - 10, mouseY - 10, mouseX + 10, mouseY + 10, 0xE4141A20);
         if (icon(g, drag.item.icon(), mouseX - 9, mouseY - 9, 18) == 0)
             g.centeredText(font, fit(drag.item.name(), 18), mouseX, mouseY - 4, GOLD);
@@ -707,7 +756,7 @@ public class MenuScreen extends ScaledMenu {
 
     private int equipmentTarget(int row) {
         if (filteredSlot() < 0 || row <= GEAR_END || row >= menu.entries().size() - 1
-                || menu.entries().get(row).right().isEmpty()) return -1;
+                || !menu.entries().get(row).enabled() || menu.entries().get(row).right().isEmpty()) return -1;
         return filteredSlot();
     }
 
@@ -863,7 +912,7 @@ public class MenuScreen extends ScaledMenu {
             else if (menu.window().equals("shop")) pick(row.index);
             else if (inventory() && row.index > 0 && row.index < GEAR_END) {
                 var item = menu.entries().get(row.index);
-                if (item.name().endsWith("—")) pick(row.index);
+                if (MenuGear.Slot.parse(item.name()).empty()) pick(row.index);
                 else {
                     drag = new MenuDrag(e.x(), e.y(), row.index, -1, item, true);
                     selected = row.index;
@@ -901,17 +950,17 @@ public class MenuScreen extends ScaledMenu {
         drag = null;
         hover = -1;
         held.move(e.x(), e.y());
+        int target = held.target(rowAt(e.x(), e.y()));
         if (held.moving() && inventory() && held.row > 0 && held.row < GEAR_END) {
-            int to = rowAt(e.x(), e.y());
-            if (held.row >= 5 && to >= 5 && to < GEAR_END && to != held.row) {
-                selected = to;
-                ClientPacketDistributor.sendToServer(new MenuPickPayload("ring" + held.row + ":" + menu.kind(), to));
+            if (held.canSwap(target)) {
+                ringDestination = target;
+                ClientPacketDistributor.sendToServer(new MenuPickPayload("ring" + held.row + ":" + menu.kind(), target));
             } else if (replacements != null && replacements.contains(e.x(), e.y())) removal(held.row);
             return true;
         }
         int slot = shortcuts() ? Hotbar.hit(e.x(), e.y(), menuWidth(), menuHeight()) : -1;
         boolean overList = dropArea != null && dropArea.contains(e.x(), e.y());
-        var drop = held.release(rowAt(e.x(), e.y()), slot, overList, held.slot >= 0 ? Hotbar.binding(held.slot) : 0,
+        var drop = held.release(target, slot, overList, held.slot >= 0 ? Hotbar.binding(held.slot) : 0,
                 equipmentTarget(held.row));
         if (drop.row() >= 0) pick(drop.row());
         else if (drop.slot() >= 0 && Hotbar.binding(drop.slot()) != drop.binding()) Hotbar.send(drop.slot(), drop.binding());

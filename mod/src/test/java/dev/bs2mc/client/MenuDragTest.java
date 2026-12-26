@@ -44,4 +44,30 @@ class MenuDragTest {
         assertEquals(MenuDrag.CANCEL, drag.release(-1, 4, false, 0, 7));
         assertEquals(new MenuDrag.Drop(11, -1, 0), drag.release(7, -1, false, 0, 7));
     }
+
+    @Test void droppingOverTheRemoveButtonStillTargetsTheWholeSlotWithoutActivatingIt() {
+        var ring = new MenuPayload.Entry("Кольцо Прикетт", "", "×1", true, false, 512);
+        var drag = new MenuDrag(12, 20, 10, -1, ring, true);
+        assertEquals(-10, drag.target(-10));
+        drag.move(80, 95);
+        for (int i = 1; i <= 8; i++) {
+            assertEquals(i, drag.target(-9 - i));
+            assertEquals(i, drag.target(i));
+        }
+        for (int other : new int[]{-100, -18, -9, -1, 0, 9}) assertEquals(other, drag.target(other));
+        assertEquals(new MenuDrag.Drop(10, -1, 0), drag.release(drag.target(-17), -1, false, 0, 8));
+        assertEquals(MenuDrag.CANCEL, drag.release(drag.target(-16), -1, false, 0, 8));
+    }
+
+    @Test void aWornRingMayMoveToEachOtherFingerButNeverToAnotherRowOrItself() {
+        var ring = new MenuPayload.Entry("Кольцо 1: Кольцо Лиф", "", "", true, false, 512);
+        var fingers = java.util.Set.of(5, 6, 7, 8);
+        for (int from = 1; from <= 10; from++) {
+            var drag = new MenuDrag(20, 20, from, -1, ring, true);
+            assertFalse(drag.canSwap(6));
+            drag.move(35, 40);
+            for (int to = 1; to <= 10; to++)
+                assertEquals(fingers.contains(from) && fingers.contains(to) && from != to, drag.canSwap(to));
+        }
+    }
 }

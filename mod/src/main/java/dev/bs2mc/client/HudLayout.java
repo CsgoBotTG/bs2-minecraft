@@ -13,8 +13,15 @@ import org.lwjgl.glfw.GLFW;
 public final class HudLayout extends Screen {
     enum Group { HEALTH, BAR, STATUS, RING, ART, WARNING }
     record Box(int x, int y, int width, int height) {
+        int right() { return x + width; }
+        int bottom() { return y + height; }
+
         boolean contains(double mx, double my) {
-            return mx >= x && mx < x + width && my >= y && my < y + height;
+            return mx >= x && mx < right() && my >= y && my < bottom();
+        }
+
+        boolean overlaps(Box other) {
+            return x < other.right() && other.x < right() && y < other.bottom() && other.y < bottom();
         }
     }
 
@@ -43,12 +50,15 @@ public final class HudLayout extends Screen {
     }
 
     static Box base(Group group, int w, int h) {
-        int r = Math.clamp(w / 8, 41, 58);
+        // Keep three status rows above the ring on a short screen. Its right edge also clears
+        // the compact skill preview when the editor displays both at the same time.
+        int room = h - 43 - StatesHud.lift(w) - 3 - 56;
+        int r = Math.clamp(Math.min(w / 8, Math.min(room / 2, h / 2 - 56) - 14), 41, 58);
         return switch (group) {
             case HEALTH -> new Box(4, h - 43 - StatesHud.lift(w), 124, 37);
             case BAR -> new Box(w / 2 - 92, h - 26, 206, 26);
-            case STATUS -> StatesHud.statusBox();
-            case RING -> new Box(Math.max(0, w / 2 - 2*r - 58), ringY(w, h, r) - r - 14, 2*r + 28, 2*r + 28);
+            case STATUS -> StatesHud.statusBox(w, h);
+            case RING -> new Box(Math.max(0, w / 2 - 2*r - 78), ringY(w, h, r) - r - 14, 2*r + 28, 2*r + 28);
             case WARNING -> new Box(w / 2 - 21, h / 2 + ThreatHud.TOP, 42, 19);
             case ART -> new Box(w / 2 - 48, h / 2 - 8, 32, 26);
         };
@@ -66,6 +76,28 @@ public final class HudLayout extends Screen {
         int left = at.x() + at.width()/2 < width/2 ? at.x() + at.width() - w : at.x();
         int top = at.y() < h+3 ? at.y() + at.height() + 2 : at.y() - h - 2;
         return new Box(Math.clamp(left, 1, width-w-1), Math.clamp(top, 1, height-h-1), w, h);
+    }
+
+    /** The selected shortcut follows the nine slots, excluding the offhand at the right. */
+    static Box barLabel(Box bar, Box hero, int labelWidth, int labelHeight, int width, int height) {
+        int center = bar.x + Math.round(92F * bar.width / 206);
+        int top = bar.y - labelHeight - 2;
+        if (top < 1) top = bar.bottom() + 2;
+        int left = 2, right = width - 2;
+        if (top < hero.bottom() && top + labelHeight > hero.y) {
+            // A raised health panel occupies most of the usual label position at GUI width 320.
+            if (hero.x > width - hero.right()) right = hero.x - 2;
+            else left = hero.right() + 2;
+            int other = top < bar.y ? bar.bottom() + 2 : bar.y - labelHeight - 2;
+            if (right - left < labelWidth && other >= 1 && other + labelHeight < height
+                    && (other >= hero.bottom() || other + labelHeight <= hero.y)) {
+                top = other;
+                left = 2;
+                right = width - 2;
+            }
+        }
+        int w = Math.min(labelWidth, right - left);
+        return new Box(Math.clamp(center - w / 2, left, right - w), top, w, labelHeight);
     }
 
     static Box position(Group group, int width, int height) {
