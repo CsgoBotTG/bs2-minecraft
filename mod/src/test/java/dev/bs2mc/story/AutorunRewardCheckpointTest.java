@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.nbt.NbtOps;
 import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -28,8 +29,12 @@ class AutorunRewardCheckpointTest implements Interpreter.Host {
         answer = choices.size() <= 1 ? 0 : reward;
     }
 
-    private void start(int source, int id, int page) {
+    @BeforeEach
+    void requireGameData() {
         Assumptions.assumeTrue(Files.isDirectory(Path.of(System.getProperty("bs2mc.gameDir", ""), "Data")));
+    }
+
+    private void start(int source, int id, int page) {
         map = source;
         var original = StoryData.event(map, id);
         var active = state.page(map, original);
