@@ -9,6 +9,7 @@ import dev.bs2mc.entity.FloorDrawing;
 import dev.bs2mc.entity.MapEventEntity;
 import dev.bs2mc.entity.PickupGlow;
 import net.minecraft.world.entity.Entity;
+import dev.bs2mc.guide.world.GuideWorld;
 import dev.bs2mc.map.MapLayout;
 import dev.bs2mc.map.MapPlacements;
 import dev.bs2mc.map.MapWorld;
@@ -1724,7 +1725,7 @@ public final class StoryRunner {
 
     /** Reserve all event effects together, before the item is spent or any other effect is applied. */
     public static boolean queueItem(ServerPlayer player, List<Integer> ids, int itemId) {
-        if (!canAnswer(player)) return false;
+        if (!canAnswer(player) || GuideWorld.active(player)) return false;
         MinecraftServer server = player.level().getServer();
         if (server.getPlayerList().getPlayer(player.getUUID()) != player) return false;
         boolean running = telescope.active() || current != null || PartyDeath.wipePending() || StoryState.get(server).pendingEncounter()
@@ -1818,7 +1819,7 @@ public final class StoryRunner {
 
     /** The block and examine key both start the active page. Only calling CE1 actually rests. */
     public static void bonfire(ServerPlayer player, net.minecraft.core.BlockPos pos) {
-        if (busy() || !canUseBonfire(player) || !(player.level() instanceof ServerLevel lvl)) return;
+        if (GuideWorld.active(player) || busy() || !canUseBonfire(player) || !(player.level() instanceof ServerLevel lvl)) return;
         if (lvl.dimension() != MapWorld.WONDERLAND) {
             dev.bs2mc.block.BonfireBlock.rest(lvl, pos, player);
             return;

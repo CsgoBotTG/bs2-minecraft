@@ -1,6 +1,7 @@
 package dev.bs2mc.net;
 
 import dev.bs2mc.Bs2Mc;
+import dev.bs2mc.guide.world.GuideWorld;
 import dev.bs2mc.story.StoryRunner;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
@@ -37,7 +38,7 @@ public record StoryInputPayload(boolean talk, int choice, String text, long prom
     }
 
     static void handle(StoryInputPayload payload, IPayloadContext context) {
-        if (!(context.player() instanceof ServerPlayer sp)) return;
+        if (!(context.player() instanceof ServerPlayer sp) || GuideWorld.active(sp)) return;
         if (payload.talk && payload.prompt != 0) StoryRunner.cancelTelescope(sp, (int) payload.prompt);
         else if (payload.talk) StoryRunner.talk(sp);
         else StoryRunner.answer(sp, payload);

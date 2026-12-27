@@ -1,6 +1,7 @@
 package dev.bs2mc.net;
 
 import dev.bs2mc.Bs2Mc;
+import dev.bs2mc.guide.world.GuideWorld;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
@@ -21,6 +22,7 @@ public record TravelPickPayload(int index) implements CustomPacketPayload {
     }
 
     static void handle(TravelPickPayload payload, IPayloadContext context) {
-        if (context.player() instanceof ServerPlayer sp) dev.bs2mc.story.StoryRunner.pickTravel(sp, payload.index);
+        if (!(context.player() instanceof ServerPlayer sp) || GuideWorld.active(sp)) return;
+        dev.bs2mc.story.StoryRunner.pickTravel(sp, payload.index);
     }
 }
