@@ -201,4 +201,29 @@ class MovesTest {
         assertEquals(0.65, Moves.openingAim(plain, false, 0, 1, 0, 0.64, 2));
         assertEquals(3.2, Moves.openingAim(plain, false, 0, 1, 3.1, 3.1, -3), 1e-6);
     }
+
+    @Test
+    void directArrowsCannotBecomeAllRoundBlastsButGravelStillLandsOnTheFloor() throws java.io.IOException {
+        var path = java.nio.file.Path.of(System.getProperty("bs2mc.gameDir", ""));
+        org.junit.jupiter.api.Assumptions.assumeTrue(java.nio.file.Files.isDirectory(path.resolve("Data")));
+        var skills = SkillData.loadAll(dev.bs2mc.data.GameFiles.open(path, null));
+        boolean cover = Boolean.parseBoolean(System.getProperty("bs2mc.shotCover", "true"));
+        for (int id : new int[]{101, 165}) {
+            var arrow = skills.get(id);
+            for (boolean boss : new boolean[]{false, true}) {
+                var plan = Moves.plan(arrow, Moves.style(arrow), boss, .4);
+                assertTrue(plan.certain() && plan.blockable());
+                assertEquals(cover, plan.shot());
+                assertEquals(cover ? AttackZone.Shape.LINE : AttackZone.Shape.CIRCLE, plan.shape());
+            }
+        }
+        var gravel = skills.get(505);
+        var lob = Moves.plan(gravel, Moves.style(gravel), false, .4);
+        assertTrue(lob.onTarget() && lob.look() == Moves.Look.LOB);
+        for (var s : skills) {
+            if (!cover || s == null || s.hitType() != 0 || s.scope() != 1 || Moves.style(s) != Moves.Style.PROJECTILE
+                    || Moves.look(s) == Moves.Look.LOB) continue;
+            assertTrue(Moves.plan(s, Moves.style(s), false, .4).shot(), "S" + s.id());
+        }
+    }
 }

@@ -2,6 +2,7 @@ package dev.bs2mc.rpg;
 
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
+import dev.bs2mc.combat.progression.ArmorEffects;
 import dev.bs2mc.Bs2Mc;
 import dev.bs2mc.data.Bs2Game;
 import dev.bs2mc.data.GameFiles;
@@ -189,9 +190,43 @@ public final class Hero extends SavedData {
         return r;
     }
 
-    /** How much healing heals the hero (pharmacology: the covenant's special parameter 3). */
+    public static double criticalRate(ServerPlayer p) {
+        return dev.bs2mc.combat.progression.WeaponCritical.cri(Skills.sources(p),
+                dev.bs2mc.combat.PlayerStates.states(p));
+    }
+
+    /** VX Ace state susceptibility for hostile effects only. Death remains an execution in PlayerCombat. */
+    public static double stateRate(Player player, int stateId) {
+        if (!ArmorEffects.ENABLED || stateId <= 1 || !(player instanceof ServerPlayer p) || p.level().getServer() == null) return 1;
+        return stateRate(Skills.sources(p), dev.bs2mc.combat.PlayerStates.states(p), stateId);
+    }
+
+    static double stateRate(List<RObject> sources, java.util.Collection<dev.bs2mc.data.StateData> active, int stateId) {
+        double rate = 1;
+        for (RObject source : sources) if (source != null) for (Object o : source.list("features")) {
+            if (!(o instanceof RObject f) || f.i("data_id") != stateId) continue;
+            if (f.i("code") == 14) return 0;
+            if (f.i("code") == 13) rate *= f.d("value");
+        }
+        for (var state : active) for (var f : state.features()) {
+            if (f.dataId() != stateId) continue;
+            if (f.code() == 14) return 0;
+            if (f.code() == 13) rate *= f.value();
+        }
+        return Math.max(0, rate);
+    }
+
+    /** HP recovery from items uses both the recipient's REC and item-only PHA (rings and covenant). */
     public static double pharmacology(Player p) {
-        return p instanceof ServerPlayer sp && sp.level().getServer() != null ? partnerRate(of(sp).partner, 23, 3) : 1;
+        if (!(p instanceof ServerPlayer sp) || sp.level().getServer() == null) return 1;
+        if (!ArmorEffects.ENABLED) return partnerRate(of(sp).partner, 23, 3);
+        return itemRecovery(Skills.sources(sp), Skills.recoveryRate(sp));
+    }
+
+    static double itemRecovery(List<RObject> sources, double recovery) {
+        for (RObject source : sources) if (source != null) for (Object o : source.list("features"))
+            if (o instanceof RObject f && f.i("code") == 23 && f.i("data_id") == 3) recovery *= f.d("value");
+        return Math.max(0, recovery);
     }
 
     private static final Codec<Hero> CODEC = RecordCodecBuilder.create(i -> i.group(
@@ -348,6 +383,26 @@ public final class Hero extends SavedData {
 
     // ---- what happens to it --------------------------------------------------------------------------------------
 
+    /** Party ability 4 affects only enemy souls. Do not multiply story grants, refunds or purchases. */
+    public static int enemySouls(int base, List<ServerPlayer> recipients) {
+        if (base <= 0 || !ArmorEffects.ENABLED) return Math.max(0, base);
+        boolean doubled = recipients.stream().anyMatch(player ->
+                doubleSouls(Skills.sources(player), dev.bs2mc.combat.PlayerStates.states(player)));
+        return soulReward(base, doubled);
+    }
+
+    static int soulReward(int base, boolean doubled) {
+        return Math.clamp(base * (doubled ? 2L : 1L), 0, MAX_GOLD);
+    }
+
+    static boolean doubleSouls(List<RObject> sources, java.util.Collection<dev.bs2mc.data.StateData> active) {
+        for (var source : sources) if (source != null) for (var obj : source.list("features"))
+            if (obj instanceof RObject f && f.i("code") == 64 && f.i("data_id") == 4) return true;
+        for (var state : active) for (var f : state.features())
+            if (f.code() == 64 && f.dataId() == 4) return true;
+        return false;
+    }
+
     /** Souls (the game's gold) gained or lost (negative). */
     public static void addGold(ServerPlayer p, int n) {
         Data d = of(p);
@@ -488,7 +543,10 @@ public final class Hero extends SavedData {
         if (done == null || p.level().getGameTime() < done) return;
         SIPPING.remove(p.getUUID());
         if (!p.isAlive() || p.isSpectator()) return;
-        p.heal((float) (p.getMaxHealth() * 0.5F * pharmacology(p)));
+        // The charge was spent on wind-up. Apply I1's effects once, including removal of Frailty.
+        RObject flask = dbItem('i', 1);
+        if (ArmorEffects.ENABLED && flask != null) Menus.applyEffects(p, flask);
+        else p.heal((float) (p.getMaxHealth() * 0.5F * pharmacology(p)));
         if (p.level() instanceof net.minecraft.server.level.ServerLevel l)
             l.sendParticles(net.minecraft.core.particles.ParticleTypes.HAPPY_VILLAGER, p.getX(), p.getY() + 1.0, p.getZ(), 10, 0.3, 0.5, 0.3, 0);
     }
@@ -528,6 +586,25 @@ public final class Hero extends SavedData {
         PacketDistributor.sendToPlayer(p, new dev.bs2mc.net.HeroPayload(d.level, ps[0], ps[1], d.gold, d.exp, next, ps[2], ps[3], flasks(p), mp(p)));
         if (p.level().dimension() == dev.bs2mc.map.MapWorld.WONDERLAND && p.connection.hasChannel(HeroProfilePayload.TYPE))
             PacketDistributor.sendToPlayer(p, profile(d, ps, StoryState.get(p.level().getServer())));
+    }
+
+    /** One combat turn of MP regeneration. HP and status durations belong to PlayerStates. */
+    public static void regenerateMana(ServerPlayer p) {
+        int max = params(p)[1];
+        if (max <= 0) return;
+        int gain = manaTurn(max, Skills.sources(p), dev.bs2mc.combat.PlayerStates.states(p));
+        if (gain == 0) return;
+        int current = mp(p);
+        if (gain > 0 ? current < max : current > 0) addMp(p, gain);
+    }
+
+    static int manaTurn(int max, List<RObject> sources, java.util.Collection<dev.bs2mc.data.StateData> active) {
+        double sum = 0;
+        for (var source : sources) if (source != null) for (var obj : source.list("features"))
+            if (obj instanceof RObject f && f.i("code") == 22 && f.i("data_id") == 8) sum += f.d("value");
+        for (var state : active) for (var f : state.features())
+            if (f.code() == 22 && f.dataId() == 8) sum += f.value();
+        return (int) (sum * Math.max(0, max));
     }
 
     /** Every 40 ticks per player: the HUD kept right (equipment and the like change it without a call). */

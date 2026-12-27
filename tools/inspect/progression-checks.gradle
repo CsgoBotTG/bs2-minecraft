@@ -1,0 +1,18 @@
+// Isolated verification only. Use with one run task, never with a build or jar task.
+// Compile a single test fixture into the dev run. A normal compile has no extra inputs.
+def fixtures = [
+    runClientShot: 'combat/boss/decision/TimingProbe.java',
+    runGameTestServer: 'test/BossContactGameTest.java'
+]
+def requested = gradle.startParameter.taskNames
+if (requested.size() != 1 || !fixtures.containsKey(requested[0])) {
+    throw new GradleException('Use progression-checks.gradle with runGameTestServer or runClientShot alone')
+}
+def fixture = fixtures[requested[0]]
+allprojects {
+    layout.buildDirectory.set(layout.projectDirectory.dir("build/combat-checks/" + requested[0]))
+    plugins.withId('java') {
+        def input = file('src/test/java/dev/bs2mc/' + fixture)
+        tasks.named('compileJava', JavaCompile).configure { source(input) }
+    }
+}

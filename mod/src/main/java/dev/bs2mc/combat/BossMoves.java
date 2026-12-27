@@ -1,5 +1,7 @@
 package dev.bs2mc.combat;
 
+import dev.bs2mc.combat.boss.patterns.PhasePatterns;
+import dev.bs2mc.combat.boss.patterns.TheaterMoves;
 import dev.bs2mc.data.SkillData;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -41,11 +43,26 @@ public final class BossMoves {
      */
     public record Plan(Family family, List<Part> parts, double windup, boolean heavy, boolean blockable, boolean certain,
                        int cap, Motion motion) {
+        /** Keep the original geometry and travel. Only death-state skills use the crimson warning. */
+        public Plan execution() {
+            return new Plan(family, parts, Math.max(windup, Moves.EXECUTION_WINDUP), true, false, true, 1, motion);
+        }
+
         /** Seconds from the start of the wind-up to its last area. */
         public double length() {
             double last = 0;
             for (Part p : parts) last = Math.max(last, p.at());
             return windup + last;
+        }
+
+        /** A volley of simultaneous rays is one wave. Track the wave and total separately per victim. */
+        public boolean canHit(int priorHits, boolean sameWave) {
+            return !sameWave && priorHits < cap;
+        }
+
+        /** Only SPIN condenses repeated swings into one contact. A rain clipped to one circle still hits once. */
+        public int damageHits() {
+            return family == Family.SPIN && parts.size() == 1 ? cap : 1;
         }
     }
 
@@ -98,6 +115,18 @@ public final class BossMoves {
 
     private static final Pattern ATK = Pattern.compile("a\\.atk\\s*\\*\\s*([\\d.]+)");
 
+    /**
+     * Optional VR flurry on the existing re-aimed melee combo path (bossacts.js startBossMove).
+     * Zero leaves the original skill alone. When enabled each swing spends one hit, never the whole series.
+     */
+    public static int flurryLength(SkillData s, Moves.Plan plan) {
+        if (s == null || plan == null || plan.hits() < 2 || plan.shape() != AttackZone.Shape.SECTOR
+                || plan.heavy() || plan.certain() || Moves.executes(s) || Moves.style(s) != Moves.Style.MELEE
+                || (s.damageType() != 1 && s.damageType() != 5) || family(s) != null) return 0;
+        Matcher m = ATK.matcher(s.formula() == null ? "" : s.formula());
+        return m.find() && Double.parseDouble(m.group(1)) > 0 ? Math.min(plan.hits(), 5) : 0;
+    }
+
     /** skilljudge.js family(): the move a boss makes of skill {@code s}, or null (a plain blow, as {@link Moves#plan}). */
     public static Family family(SkillData s) {
         if (s == null) return null;
@@ -139,6 +168,29 @@ public final class BossMoves {
         if (st == Moves.Style.AREA && s.hitType() == 1)
             return atk == 0 && (s.formula() != null && s.formula().matches(".*\\ba\\.mat\\b.*")) ? Family.NOVA : Family.SWEEP;
         return null;
+    }
+
+    // This port has neither VR's advancing spin nor its alternate long-range nova ring.
+    private static final double SPIN_REACH = 2.2;
+    private static final double NOVA_REACH = 7.5;
+
+    /** Direct contact or fire from the boss. Recheck each victim before spending a contact at release.
+     * Dashes use the locked path instead (the boss has already moved). Floor effects land independently. */
+    public static boolean requiresSight(Family family) {
+        return switch (family) {
+            case SWEEP, EXECUTE, SPIN, BREATH, THRUST, GRAB, VOLLEY, STAR_SPIN, QUAKE, ROAR, WAVE, FISSURE -> true;
+            default -> false;
+        };
+    }
+
+    /** Like fits, with cover and the real reach of stationary discs. All distances in metres. */
+    public static boolean fitsArena(Family family, double distance, double body, double targetRadius, boolean sees) {
+        if (!fits(family, distance, body, sees) || (!sees && requiresSight(family))) return false;
+        return switch (family) {
+            case SPIN -> distance <= body + SPIN_REACH + targetRadius;
+            case NOVA -> distance <= body + NOVA_REACH + targetRadius;
+            default -> true;
+        };
     }
 
     /** combat/bossacts.js bossMoveFits: is the player ({@code d} metres off; {@code body}: the boss's radius) in reach of it. */
@@ -199,7 +251,7 @@ public final class BossMoves {
                 hv = heavy; block = !heavy;
             }
             case SPIN -> {
-                parts.add(new Part(AttackZone.circle(ex, ez, body + 2.2), 0));
+                parts.add(new Part(AttackZone.circle(ex, ez, body + SPIN_REACH), 0));
                 hv = false; block = true; cap = Math.max(2, hits);
             }
             case THRUST -> {
@@ -221,7 +273,7 @@ public final class BossMoves {
                 tmin = 1.8; tmax = 3.0;
             }
             case NOVA -> {            // a blast all round it (only close in is safe, or only far off)
-                parts.add(new Part(AttackZone.circle(ex, ez, body + 7.5), 0));
+                parts.add(new Part(AttackZone.circle(ex, ez, body + NOVA_REACH), 0));
                 hv = false;
                 tmin = 1.4; tmax = 2.6;
             }
@@ -321,6 +373,16 @@ public final class BossMoves {
         double t = tmin + rnd.nextDouble() * (tmax - tmin);
         if (hv && f != Family.EXECUTE) t *= 1.1;
         return new Plan(f, parts, Math.max(Moves.MIN_WINDUP, t), hv, block, cert, Math.max(1, cap), motion);
+    }
+
+    /** A later phase changes the order and geometry of warnings, never an attack already announced. */
+    public static Plan plan(Family f, SkillData s, double ex, double ez, double body, double tx, double tz, Random rnd,
+                            Run run, BiPredicate<Double, Double> walkable, int phase) {
+        if (f == Family.RAIN && TheaterMoves.diceFace(s.id()) > 0)
+            return TheaterMoves.dice(s.id(), tx, tz, Math.atan2(tz - ez, tx - ex), walkable);
+        Plan base = plan(f, s, ex, ez, body, tx, tz, rnd, run, walkable);
+        if (base.parts().isEmpty() || phase <= 0 || Moves.executes(s)) return base;
+        return PhasePatterns.arrange(base, phase, s.id(), ex, ez, tx, tz, run, walkable);
     }
 
     /** How far a band from the boss along angle {@code aim} is clear of walls, up to {@code max} metres. */

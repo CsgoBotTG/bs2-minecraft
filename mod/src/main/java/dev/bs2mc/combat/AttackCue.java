@@ -13,7 +13,23 @@ import net.minecraft.world.phys.Vec3;
 public final class AttackCue {
     private static final DustParticleOptions SLIP = new DustParticleOptions(0x63DFF5, .76F);
 
+    private static final DustParticleOptions STANCE = new DustParticleOptions(0x72ABFF, .9F);
+    private static final DustParticleOptions COLD = new DustParticleOptions(0xDBF2FF, .67F);
+
     private AttackCue() {}
+
+    /** Cold glints climb both sides of a counter stance. Leave the centre clear for the weapon. */
+    public static void stance(ServerLevel level, LivingEntity source, LivingEntity target) {
+        Vec3 toward = target.position().subtract(source.position()).multiply(1, 0, 1).normalize();
+        double edge = Math.max(.4, source.getBbWidth() * .55);
+        double rise = (source.tickCount % 24) / 24.0;
+        Vec3 base = source.position().add(toward.scale(edge * .82)).add(0, source.getBbHeight() * (.34 + .4 * rise), 0);
+        for (int side = -1; side <= 1; side += 2) {
+            Vec3 at = base.add(-toward.z * edge * side, 0, toward.x * edge * side);
+            level.sendParticles(STANCE, at.x, at.y, at.z, 2, .04, .08, .04, .01);
+            level.sendParticles(COLD, at.x, at.y + .08, at.z, 1, 0, 0, 0, 0);
+        }
+    }
 
     /** Only the first announcement of a blow sounds. Turning or resuming dialogue is silent. */
     public static void start(ServerLevel level, LivingEntity source, TelegraphData mark) {

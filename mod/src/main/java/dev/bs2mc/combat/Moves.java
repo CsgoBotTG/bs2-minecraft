@@ -47,6 +47,8 @@ public final class Moves {
     private static final Set<Integer> SHOT_SKILLS = Set.of(14, 18, 19, 20, 57, 79, 88, 101, 165, 505, 840, 875, 878, 880,
             881, 882, 888, 889, 891, 892, 893, 902, 963, 964, 965);
 
+    private static final boolean SHOT_COVER = Boolean.parseBoolean(System.getProperty("bs2mc.shotCover", "true"));
+
     /** How the skill shows ({@link Look}). */
     public static Look look(SkillData s) {
         return s == null ? Look.NONE : LOOKS.getOrDefault(s.id(), Look.NONE);
@@ -206,8 +208,9 @@ public final class Moves {
         // a death spell's dark circle keeps to the player until a moment before it strikes: get out then
         if (look == Look.DEATH && style != Style.MELEE)
             return new Plan(AttackZone.Shape.CIRCLE, boss ? 2.2 : 1.6, 0, 0, true, false, certain, false, false, false, hits, look, DEATH_LOCK);
-        // a gun fires along a narrow line even when it cannot miss; a guard holds it
-        if ((look == Look.GUN || look == Look.KNIFE) && style == Style.PROJECTILE && s.scope() == 1)
+        // Sure arrows (S101/S165) use the same narrow, cover-sensitive lane as guns and knives.
+        boolean arrow = SHOT_COVER && certain && look == Look.NONE && SHOT_SKILLS.contains(s.id());
+        if ((look == Look.GUN || look == Look.KNIFE || arrow) && style == Style.PROJECTILE && s.scope() == 1)
             return new Plan(AttackZone.Shape.LINE, 20, 0, boss ? 1.6 : 1.1, false, false, certain, true, false, true, hits, look, -1);
         // a sure hit covers a wide circle around the enemy: run out of it while it charges, or take it on the guard
         if (certain) return new Plan(AttackZone.Shape.CIRCLE, (boss ? 14 : 8.0) + body, 0, 0, false, false, true, true, false, false, hits);

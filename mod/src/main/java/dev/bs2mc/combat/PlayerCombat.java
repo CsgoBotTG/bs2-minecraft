@@ -1,5 +1,7 @@
 package dev.bs2mc.combat;
 
+import dev.bs2mc.combat.pressure.GuardTiming;
+import dev.bs2mc.combat.progression.ArmorEffects;
 import dev.bs2mc.entity.AnimEntity;
 import dev.bs2mc.item.KnightSwordItem;
 import java.util.Map;
@@ -78,12 +80,18 @@ public final class PlayerCombat {
         }
     }
 
+    public static final boolean PARRY_ONCE = Boolean.parseBoolean(System.getProperty("bs2mc.parryOnce", "true"));
+    public static final boolean SWING_RESERVE = Boolean.parseBoolean(System.getProperty("bs2mc.swingReserve", "true"));
+    public static final boolean GUARD_BUFF = Boolean.parseBoolean(System.getProperty("bs2mc.guardBuff", "true"));
+    private static final boolean GUARD_RECOVERY = Boolean.getBoolean("bs2mc.guardRecovery");
+
     private static final class State {
+        int manaTicks;
+        final GuardTiming guard = new GuardTiming();
         long guardStart = Long.MIN_VALUE;
         final Dodge dodge = new Dodge();
         long powerUntil = Long.MIN_VALUE;
-        long swingTick = Long.MIN_VALUE;
-        float swingStrength = 1.0F;
+        final Swing swing = new Swing();
         double stamina = 1.0;
         long staminaWait = Long.MIN_VALUE;
         boolean winded, inFight, loading;
@@ -109,6 +117,7 @@ public final class PlayerCombat {
         State s = state(p);
         s.loading = false;
         s.guardStart = now;
+        if (GUARD_RECOVERY) s.guard.press(now);
     }
 
     /** Is the player holding a guard up? */
@@ -139,10 +148,59 @@ public final class PlayerCombat {
     public static void recordSwing(Player p, long now, float strength) {
         State s = state(p);
         s.loading = false;
-        boolean fresh = s.swingTick != now;              // one swing a tick, however many it reaches, pays
-        s.swingTick = now;
-        s.swingStrength = strength;
-        if (fresh) useStamina(s, now, strength >= dev.bs2mc.entity.Bs2Enemy.STRONG_SWING ? CHARGED_STAMINA : BLOW_STAMINA, BLOW_WAIT);
+        if (s.swing.begin(now, strength, s.stamina, SWING_RESERVE && !PlaytestMode.active(p)))
+            useStamina(s, now, strength >= dev.bs2mc.entity.Bs2Enemy.STRONG_SWING ? CHARGED_STAMINA : BLOW_STAMINA, BLOW_WAIT);
+    }
+
+    static final class Swing {
+        private long tick = Long.MIN_VALUE;
+        private boolean landed;
+        private float strength;
+
+        private static boolean ready(double stamina) {
+            // Do not admit .05000000000000007 after spending four charges and a dodge.
+            return stamina > EMPTY_STAMINA + 1e-9;
+        }
+
+        /** Return true only for a new payment. Empty clicks never restart the refill delay. */
+        boolean begin(long now, float charge, double stamina, boolean reserve) {
+            boolean fresh = tick != now;  // one payment per tick, including a sweep
+            if (reserve && !ready(stamina)) return false;
+            tick = now;
+            strength = charge;
+            landed = false;
+            return fresh;
+        }
+
+        /** The last payment may empty the bar. Its sweep belongs to it, a second primary click does not. */
+        boolean contact(long now, double stamina, boolean secondary) {
+            if (tick != now) return ready(stamina); // direct damage outside an attack event
+            if (secondary) return landed;
+            if (landed && !ready(stamina)) return false;
+            landed = true;
+            return true;
+        }
+    }
+
+    public static boolean swingContact(Player p, long now, boolean secondary) {
+        if (!SWING_RESERVE || PlaytestMode.active(p)) return true;
+        State s = state(p);
+        return s.swing.contact(now, s.stamina, secondary);
+    }
+
+    /** VR damage.js withGuardBuff: a temporary +2 DEF/MDF buff on incoming formulas only.
+     * State traits multiply separately. Start from fresh base stats, never mutate equipment or a prior result. */
+    public static int[] defending(Player p, int[] params, long now) {
+        int[] out = PlayerStates.withRates(params, p);
+        if (GUARD_BUFF && now < state(p).powerUntil) {
+            out[3] = guardStat(params[3], PlayerStates.paramRate(p, 3));
+            out[5] = guardStat(params[5], PlayerStates.paramRate(p, 5));
+        }
+        return out;
+    }
+
+    static int guardStat(int base, double rate) {
+        return Math.max(1, (int) Math.floor(base * rate * (1 + 2 * .25)));
     }
 
     // ---- stamina ------------------------------------------------------------------------------------------------
@@ -187,11 +245,20 @@ public final class PlayerCombat {
     public static void tick(net.minecraft.server.level.ServerPlayer p) {
         long now = p.level().getGameTime();
         State s = state(p);
+        if (GUARD_RECOVERY && !guarding(p)) s.guard.release(now);
         if (s.loading && (p.tickCount >= 600 || p.isUsingItem()
                 || !p.getLastClientInput().equals(net.minecraft.world.entity.player.Input.EMPTY))) s.loading = false;
         if (now % 10 == 0) {
             s.inFight = !p.isCreative() && !p.isSpectator() && !p.level().getEntitiesOfClass(dev.bs2mc.entity.Bs2Enemy.class,
                     p.getBoundingBox().inflate(FIGHT_RANGE), e -> e.isAlive() && e.getTarget() == p).isEmpty();
+        }
+        if (!s.inFight || !p.isAlive() || p.isSpectator() || p.isCreative()
+                || p.level().dimension() != dev.bs2mc.map.MapWorld.WONDERLAND
+                || dev.bs2mc.story.PartyDeath.downed(p) || dev.bs2mc.story.PartyDeath.ghost(p)) {
+            s.manaTicks = 0;
+        } else if (++s.manaTicks >= 20 * dev.bs2mc.data.StateData.TURN_SECONDS) {
+            s.manaTicks = 0;
+            dev.bs2mc.rpg.Hero.regenerateMana(p);
         }
         if (s.inFight && p.isSprinting() && !s.winded) {
             useStamina(s, now, RUN_STAMINA / 20, RUN_WAIT);
@@ -220,7 +287,7 @@ public final class PlayerCombat {
     /** How charged the player's blow of this tick was (1 when unknown: a blow not from a swing). */
     public static float swingStrength(Player p, long now) {
         State s = state(p);
-        return s.swingTick == now ? s.swingStrength : 1.0F;
+        return s.swing.tick == now ? s.swing.strength : 1.0F;
     }
 
     /**
@@ -259,12 +326,17 @@ public final class PlayerCombat {
         long now = level.getGameTime();
         State s = state(p);
         if (!certain && s.dodge.active(now)) {
-            if (s.dodge.firstContact()) AttackCue.evaded(level, p, from);
+            if (s.dodge.firstContact()) {
+                AttackCue.evaded(level, p, from);
+                if (damage > 0 && attacker instanceof dev.bs2mc.entity.Bs2Enemy enemy) enemy.rolledThrough(p);
+            }
             return Outcome.EVADED;
         }
-        if (guarding(p) && facing(p, from)) {
+        if (guarding(p) && (!GUARD_RECOVERY || s.guard.ready(now)) && facing(p, from)) {
             // Subtracting the unset Long.MIN_VALUE timestamp would overflow into a free parry.
-            if (s.guardStart <= now && s.guardStart >= now - PERFECT_TICKS) {
+            if (GUARD_RECOVERY ? s.guard.parry(now, PERFECT_TICKS)
+                    : s.guardStart <= now && s.guardStart >= now - PERFECT_TICKS) {
+                if (PARRY_ONCE && !s.guard.firstReward(s.guardStart)) return Outcome.PERFECT;
                 p.heal(p.getMaxHealth() * PERFECT_HEAL);
                 s.powerUntil = now + POWER_TICKS;
                 s.stamina = Math.min(1, s.stamina + PERFECT_STAMINA);
@@ -284,7 +356,7 @@ public final class PlayerCombat {
             useStamina(s, now, GUARD_STAMINA, GUARD_WAIT);
             level.playSound(null, p.getX(), p.getY(), p.getZ(), SoundEvents.SHIELD_BLOCK, SoundSource.PLAYERS, 1.0F, 0.9F);
             AnimEntity.clash(level, p, from, false);
-            hurt(level, p, attacker, damage * GUARD_MULT);
+            hurt(level, p, attacker, damage * GUARD_MULT * ArmorEffects.guard(p));
             return Outcome.GUARDED;
         }
         hurt(level, p, attacker, damage);
