@@ -1,15 +1,21 @@
 import { workshop, sample } from '../../workshop.mjs';
+import { depths } from './depths.mjs';
+import { sea } from './sea.mjs';
+import { hotel } from './hotel.mjs';
 import { wood } from './wood.mjs';
 
 export function coast(mapId, grid, quads, picture, prepare) {
-  if (mapId === 11) return wrecks(grid, quads, picture, prepare);
-  if (mapId === 13) return erebus(grid, quads, picture, prepare);
-  if (mapId === 14 || mapId === 15) return holds(mapId, grid, quads, picture, prepare);
+  if (mapId === 11) quads = wrecks(grid, quads, picture, prepare);
+  if (mapId === 13) quads = erebus(grid, quads, picture, prepare);
+  if (mapId === 14 || mapId === 15) quads = holds(mapId, grid, quads, picture, prepare);
   if (mapId === 26 || mapId === 201) return beach(mapId, grid, quads, picture, prepare);
-  if (mapId === 28) return lagoon(grid, quads, picture, prepare);
+  if (mapId === 28) quads = lagoon(grid, quads, picture, prepare);
   if (mapId === 32) return winterSquare(grid, quads, picture, prepare);
   if (mapId === 107) return snowBank(grid, quads, picture, prepare);
-  if (mapId === 139) return reef(grid, quads, picture, prepare);
+  if (mapId === 139) quads = reef(grid, quads, picture, prepare);
+  if ([13,14,15,139,141,196,197].includes(mapId)) return depths(mapId, grid, quads, picture, prepare);
+  if ([112,114,199].includes(mapId)) return hotel(mapId, grid, quads, picture, prepare);
+  if ([10,11,28,117,118,119,120,122,123,124,125,140].includes(mapId)) return sea(mapId, grid, quads, picture, prepare);
   if ([31,108,109,180].includes(mapId)) return carroll(mapId, grid, quads, picture, prepare);
   return quads;
 }
