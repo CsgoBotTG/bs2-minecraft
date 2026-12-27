@@ -107,20 +107,14 @@ class MapBuilderTest {
     }
 
     @Test
-    void gateAndTowerRebuildTheHostsForTheNewFreeQuads() {
-        for (int id : new int[]{9,24,156,157,158,159,160}) {
-            int old = id == 24 || id == 158 ? 3 : 4;
-            assertFalse(MapBuilder.current(new MapLayout(id,old,0,64,0,1,1,new int[3],new int[1],new int[0],true)));
-            assertTrue(MapBuilder.current(new MapLayout(id,old+1,0,64,0,1,1,new int[3],new int[1],new int[0],true)));
-        }
-        assertTrue(MapBuilder.current(new MapLayout(155,4,0,64,0,1,1,new int[3],new int[1],new int[0],true)));
-    }
-
-    @Test
     void regionPassesRebuildChangedHostsIncludingPreviouslyRevisedMaps() {
-        for (int id : new int[]{11,13,26,33,34,35,36,37,45,75,80,86,91,137,139,143,165,279,304,311}) assertRevision(id,4);
-        for (int id : new int[]{31,32,44,76,107,108,109,161,162}) assertRevision(id,5);
-        for (int id : new int[]{111,146,196,197,261}) assertRevision(id,3);
+        for (int id : new int[]{7,111,146,248,261,378}) assertRevision(id,3);
+        for (int id : new int[]{3,10,24,26,34,75,80,91,143,158,165,196,197,202,203,207,222,279,313,339,347,410}) assertRevision(id,4);
+        for (int id : new int[]{4,11,13,32,33,35,36,37,44,45,64,76,86,107,137,139,152,155,156,159,160,161,162,304,310,311,408}) assertRevision(id,5);
+        for (int id : new int[]{1,9,31,108,109,157}) assertRevision(id,6);
+        assertRevision(12, 7);
+        for (int id : new int[]{2,6}) assertRevision(id,9);
+        assertRevision(5, 10);
     }
 
     private static void assertRevision(int id, int expected) {
@@ -132,8 +126,6 @@ class MapBuilderTest {
 
     @Test
     void dungeonRebuildClearsOldWallsOnlyAtTheGates() {
-        assertFalse(MapBuilder.current(new MapLayout(152, 3, 0, 64, 0, 1, 1, new int[3], new int[1], new int[0], true)));
-        assertTrue(MapBuilder.current(new MapLayout(152, 4, 0, 64, 0, 1, 1, new int[3], new int[1], new int[0], true)));
         org.junit.jupiter.api.Assumptions.assumeTrue(Files.isDirectory(Path.of(System.getProperty("bs2mc.gameDir", ""), "Data")));
         var json = JsonParser.parseString("""
                 {"cells":[{"x":12,"y":13,"pass":false},{"x":13,"y":13,"pass":true},{"x":14,"y":13,"pass":false}]}
