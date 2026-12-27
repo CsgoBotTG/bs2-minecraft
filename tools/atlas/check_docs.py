@@ -12,6 +12,7 @@ root = Path(__file__).resolve().parents[2]
 atlas = root / 'docs/reference/bs2-atlas'
 errors = []
 links = 0
+navigation = {}
 
 
 @lru_cache(None)
@@ -56,6 +57,8 @@ def check(path):
                 errors.append(f'{loc} missing {href}')
             elif fragment and target.suffix == '.md' and fragment not in anchors(target):
                 errors.append(f'{loc} unknown anchor {href}')
+            elif target.suffix == '.md':
+                navigation.setdefault(path, set()).add(target)
             elif fragment and target.suffix == '.java':
                 match = re.fullmatch(r'L(\d+)(?:-L(\d+))?', fragment)
                 if not match or not 1 <= int(match[1]) <= int(match[2] or match[1]) <= len(read(target).splitlines()):
@@ -64,8 +67,20 @@ def check(path):
         errors.append(f'{path} unclosed code block')
 
 
-for path in [*root.glob('*.md'), *(root / 'docs').rglob('*.md'), root / 'tools/atlas/README.md']:
+for path in [*root.glob('*.md'), *(root / 'docs').rglob('*.md'), *(root / 'tools/dev').glob('*.md'), root / 'tools/atlas/README.md']:
     check(path)
+
+# A valid link cannot tell us about a report that was never linked anywhere.
+for folder in ('reports', 'archive'):
+    directory = root / 'docs' / folder
+    pending = {directory / 'README.md'}
+    seen = set()
+    while pending:
+        page = pending.pop()
+        seen.add(page)
+        pending.update(p for p in navigation.get(page, ()) if p.is_relative_to(directory) and p not in seen)
+    for page in sorted(set(directory.rglob('*.md')) - seen):
+        errors.append(f"{page.relative_to(root)} unreachable from docs/{folder}/README.md")
 
 cards = Counter()
 for path in atlas.glob('??.md'):

@@ -5,18 +5,25 @@ cd "$(dirname "$0")/../.."
 branch=codex/opening-runtime
 fetch=no
 context=()
+usage() {
+  echo 'Usage: bash tools/dev/start-session.sh [--fetch] [--full | --focus TOPIC] [map 1..410 ...]' >&2
+  exit 2
+}
 while (( $# )); do
   case "$1" in
     --fetch) fetch=yes ;;
-    --full) context=(--full) ;;
+    --full) (( ${#context[@]} == 0 )) || usage; context=(--full) ;;
+    --focus)
+      (( ${#context[@]} == 0 && $# >= 2 )) || usage
+      [[ $2 =~ ^[a-z][a-z0-9-]*$ ]] || usage
+      context=(--focus "$2")
+      shift ;;
     *) break ;;
   esac
   shift
 done
 for id in "$@"; do
-  [[ $id =~ ^[0-9]{1,3}$ ]] && (( 10#$id >= 1 && 10#$id <= 410 )) || {
-    echo 'Usage: bash tools/dev/start-session.sh [--fetch] [--full] [map 1..410 ...]' >&2; exit 2
-  }
+  [[ $id =~ ^[0-9]{1,3}$ ]] && (( 10#$id >= 1 && 10#$id <= 410 )) || usage
 done
 if [[ -e .git && -f mod/gradlew ]]; then
   current=$(git branch --show-current)

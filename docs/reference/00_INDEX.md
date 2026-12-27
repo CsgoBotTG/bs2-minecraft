@@ -42,10 +42,10 @@
 - [bs2-design-brief.md](bs2-design-brief.md) — дизайн-бриф мода: как игровые системы ложатся на Minecraft.
 
 ## Устаревшие редакции (не читать)
-Файлы с префиксом `_ARCHIVE_` — прошлые версии справок, оставлены только для истории:
-- [_ARCHIVE_bs2-guide-notes.md](_ARCHIVE_bs2-guide-notes.md) — заметки по гайду (заменены на `01_SEN...` и `02_Equipment...`);
-- [_ARCHIVE_bs2-playthrough.md](_ARCHIVE_bs2-playthrough.md) — старый маршрут прохождения (заменён новым `bs2-playthrough.md`);
-- [_ARCHIVE_bs2-systems.md](_ARCHIVE_bs2-systems.md) — старый обзор систем (заменён новым `bs2-systems.md`).
+## Прежние версии
+- [Заметки](../archive/reference/bs2-guide-notes.md) — заметки по гайду (заменены на `01_SEN...` и `02_Equipment...`);
+- [Прохождение](../archive/reference/bs2-playthrough.md) — старый маршрут прохождения (заменён новым `bs2-playthrough.md`);
+- [Системы](../archive/reference/bs2-systems.md) — старый обзор систем (заменён новым `bs2-systems.md`).
 
 ## Источники
 - `BS2_manual_v1.1.pdf` — мануал по Black Souls II v1.13 + DLC1–3. Лежит у пользователя (`Downloads`), в репозиторий

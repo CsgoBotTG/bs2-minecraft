@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 
 ROOT = Path(__file__).resolve().parents[2]
+TOPICS = "tools/dev/README.md"
 PLAN = "docs/plan/ROADMAP.md"
 QUEUE = "docs/plan/IMPROVEMENTS.md"
 AUDIT = "docs/reports/AUDIT.md"
@@ -63,8 +64,8 @@ def triggered(text, topics):
 def improvements():
     for row in lines(QUEUE):
         if re.match(r"\| D\d+ \|", row):
-            cells = [part.strip() for part in row.strip("|").split("|")]
-            if len(cells) != 4 or not all(cells):
+            cells = [part.strip() for part in row[1:-1].split("|")]
+            if not row.endswith("|") or len(cells) != 4 or not all(cells):
                 raise ValueError(f"{QUEUE}: проверь строку {row}")
             yield cells
 
@@ -205,6 +206,40 @@ def startup(full=False):
         yield from owner_context()
 
 
+def focus_index():
+    """Use the live table as the only source of priorities and next steps."""
+    rows = excerpt("PROGRESS.md", r"## Что осталось$", True).splitlines()
+    table = [line for line in rows if line.startswith("|")]
+    if len(table) < 3 or table[:2] != [
+        "| Приоритет | Тема | Уже известно | Следующий результат |", "|---|---|---|---|"
+    ]:
+        raise ValueError("PROGRESS.md: проверь таблицу приоритетов")
+    index = {}
+    for row in table[2:]:
+        cells = [v.strip() for v in row[1:-1].split("|")]
+        if not row.endswith("|") or len(cells) != 4 or not all(cells) or not re.fullmatch(r"P[0-2]", cells[0]):
+            raise ValueError(f"PROGRESS.md: проверь приоритет и поля строки {row}")
+        priority, link, known, step = cells
+        match = re.fullmatch(r"\[([a-z][a-z0-9-]*)\]\(tools/dev/README\.md#\1\)", link)
+        if not match or match[1] in index:
+            raise ValueError(f"PROGRESS.md: неверная или повторная тема {link}")
+        key = match[1]
+        index[key] = f"{priority} · {key}\nУже известно — {known}\nДальше — {step}"
+    headings = [line[3:] for line in lines(TOPICS) if line.startswith("## ")]
+    if len(headings) != len(index) or set(headings) != set(index):
+        raise ValueError(f"Сверь темы PROGRESS.md и {TOPICS}: {headings} / {list(index)}")
+    return index
+
+
+def focus(key, index):
+    if key not in index:
+        raise ValueError("Выбери тему из PROGRESS.md — " + ", ".join(index))
+    section = excerpt(TOPICS, rf"## {key}$", True)
+    if len(section.splitlines()) < 3:
+        raise ValueError(f"{TOPICS}: пустая тема {key}")
+    return index[key] + "\n\n" + section
+
+
 def owner_context():
     decisions = excerpt("CLAUDE.md", r"## 9\. ", True)
     for n in range(1, 19):
@@ -266,25 +301,31 @@ def main():
     mode.add_argument("--queue", action="store_true", help="Show follow-ups, optionally by ID")
     mode.add_argument("--deferred", action="store_true", help="Only conditional follow-ups, optionally by ID")
     mode.add_argument("--brief", action="store_true", help="Handoff only (default)")
+    mode.add_argument("--focus", metavar="TOPIC", help="One priority, next step and checks from PROGRESS.md")
     mode.add_argument("--full", action="store_true", help="Include open tasks, owner decisions and directions")
     mode.add_argument("--locations", action="store_true", help="Map review procedure and camera commands")
     mode.add_argument("--evidence", action="store_true", help="Full matching playtest sections since P5")
     mode.add_argument("--check", action="store_true", help="Check startup and known IDs")
     args = parser.parse_args()
-    if args.topics and (args.check or args.brief or args.full or args.locations):
-        parser.error("--check, --brief, --full и --locations запускаются отдельно")
+    if args.topics and (args.check or args.brief or args.full or args.focus is not None or args.locations):
+        parser.error("--check, --brief, --full, --focus и --locations запускаются отдельно")
     if args.evidence and not args.topics:
         parser.error("Укажи ID, например --evidence W63")
     try:
         if args.check:
             base = "\n\n".join(startup())
             list(startup(full=True))
+            index = focus_index()
+            for key in index:
+                focus(key, index)
             total = check_queue()
             list(select("WINDOWS"))
             if not all(token in base for token in ("## Что проверено", "## Что осталось")):
                 raise ValueError("Проверь передачу PROGRESS.md")
             size = len(base) + 1 + len((ROOT / "AGENTS.md").read_text(encoding="utf-8"))
-            print(f"OK · {total} ID + Windows · старт с AGENTS.md {size} знаков")
+            print(f"OK · {len(index)} тем · {total} ID + Windows · старт с AGENTS.md {size} знаков")
+        elif args.focus is not None:
+            print(focus(args.focus, focus_index()))
         elif args.locations:
             print("\n\n".join(locations()))
         elif args.topics or args.queue or args.deferred:

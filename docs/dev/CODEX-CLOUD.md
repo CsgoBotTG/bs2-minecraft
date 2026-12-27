@@ -1,21 +1,20 @@
 # Разработка и диагностика в Codex Cloud
 
-Проверено 12.12.2026 на коде `13a2e81`. При новом запуске сначала проверь окружение. Локальные пути и прогретый кэш относятся к этой машине.
+[Правила](../../AGENTS.md) · [Приоритеты](../../PROGRESS.md) · [По теме](../../tools/dev/README.md) · [Сборка](#3-компиляция-тесты-сборка) · [Сравнение кадров](#сравнение-ракурсов)
 
 ## 1. Найти правильный Git-каталог
 
-Для нового чата выбери ветку `codex/opening-runtime` и напиши «прочитай». В `main` может отсутствовать сам мод. [Все четыре рабочие ветки уже сведены](../reports/DEV-68d9b89.md).
+Для новой сессии выбери `codex/opening-runtime`. Если видишь `mod/gradlew`, начни с `bash tools/dev/start-session.sh --fetch` и перейди к [выборке](#выборка-для-сессии). Локальные пути и состояние кэша зависят от окружения.
 
-В этой сессии `/workspace/bs2-minecraft` открылся на `work` с `e9452a5`. В нём не было мода. Каталог `/workspace/.bs2/current` был распакованным снимком без Git, с путями к данным из другой копии. Коммиты выполнялись в отдельном Git worktree. Не принимай ни один из этих путей за гарантию текущей версии.
+Если Cloud открыл `main` или `work` без мода, проверь из корня Git-копии, что origin ведёт в `CsgoBotTG/bs2-minecraft`, и найди актуальный каталог.
 
 ```bash
-cd /workspace/bs2-minecraft
 git remote get-url origin
 git status -sb
 git worktree list
 git branch -avv
 base=codex/opening-runtime
-git fetch origin "refs/heads/$base:refs/remotes/origin/$base"
+git fetch --no-tags --no-write-fetch-head origin "refs/heads/$base:refs/remotes/origin/$base"
 git ls-remote origin "refs/heads/$base"
 git rev-parse "origin/$base"
 git log -5 --oneline "origin/$base"
@@ -25,11 +24,11 @@ git log -5 --oneline "origin/$base"
 
 ### Когда владелец запретил создавать ветки
 
-Если локальной `codex/opening-runtime` нет, после успешного fetch выше можно открыть конкретный коммит удалённой ветки без создания ветки. Используй свободный путь. Если `/workspace/opening` уже есть в списке worktree, пропусти команду добавления и сначала сверь состояние этого каталога.
+Если подходящего каталога нет, после успешного fetch открой точный коммит в новом рабочем каталоге. Проверь доступное место для данных.
 
 ```bash
-git worktree add --detach /workspace/opening origin/codex/opening-runtime
-cd /workspace/opening
+dest=$(mktemp -d /workspace/bs2-runtime-XXXXXX)
+git worktree add --detach "$dest" origin/codex/opening-runtime && cd "$dest"
 git status -sb
 git rev-list --left-right --count HEAD...origin/codex/opening-runtime
 ```
@@ -40,10 +39,11 @@ git rev-list --left-right --count HEAD...origin/codex/opening-runtime
 
 ### Выборка для сессии
 
-В Cloud после [AGENTS.md](../../AGENTS.md) для восстановления контекста запусти из корня `bash tools/dev/start-session.sh --fetch --full 202 304 310`. Вместо примера можно указать другие номера или опустить их. Обёртка показывает статус, SHA и последние изменения после PROGRESS.md, сверяет origin и останавливается при расхождении. Она не переключает ветку. Изучи локальные правки до работы. Проверь JDK 25, Node, Python, пути Data, RTP и наличие трёх файлов каждой карты. Наличие файлов не говорит об их свежести. Переменные BS2 задавай абсолютными путями. Если загруженный профиль ссылается на прежнюю копию, сверь путь и при наличии локального RTP задай из корня `export BS2_RTP_DIR="$PWD/gamedata/RTP"`. Без `--fetch` доступен автономный обзор, в том числе из архива без Git.
+В Cloud после [AGENTS.md](../../AGENTS.md) для работы с погоней запусти из корня `bash tools/dev/start-session.sh --fetch --focus dlc3 202 304 310`. Вместо примера можно указать другие номера или опустить их. Обёртка показывает статус, SHA и последние изменения после PROGRESS.md, сверяет origin и останавливается при расхождении. Она не переключает ветку. Изучи локальные правки до работы. Проверь JDK 25, Node, Python, пути Data, RTP и наличие трёх файлов каждой карты. Наличие файлов не говорит об их свежести. Переменные BS2 задавай абсолютными путями. Если загруженный профиль ссылается на прежнюю копию, сверь путь и при наличии локального RTP задай из корня `export BS2_RTP_DIR="$PWD/gamedata/RTP"`. Без `--fetch` доступен автономный обзор, в том числе из архива без Git.
 
-Без --full обёртка выводит только [текущую точку](../../PROGRESS.md) после диагностики. То же без Git и запуска игры — `python3 tools/dev/context.py` или `--brief`. Нужен Python 3.10+ без пакетов. Остальные режимы независимы.
+Без `--full` или `--focus` обёртка выводит только [текущую точку](../../PROGRESS.md) после диагностики. То же без Git и запуска игры — `python3 tools/dev/context.py` или `--brief`. Нужен Python 3.10+ без пакетов. Остальные режимы независимы.
 
+- `python3 tools/dev/context.py --focus coop` выводит одну строку приоритетов и подсказки для этой темы. Ключи находятся в [PROGRESS](../../PROGRESS.md).
 - `python3 tools/dev/context.py --full` добавляет открытые задачи, решения §9 и направления разработки.
 - `python3 tools/dev/context.py W61 W62` собирает сведения по теме. Ссылки на технические проверки идут от новых к старым. Для W52–57 включены замечания П4. Для последнего пользовательского прохождения см. [разбор замечаний владельца](../reports/PLAYTEST-2026-12-19.md#повторный-плейтест) и W52–W69. П6 — технические прогоны Codex.
 - `--queue` выводит задачи, `--deferred` оставляет отложенные, оба принимают ID.
@@ -90,26 +90,22 @@ xvfb-run -a glxinfo -B
 - JUnit 5.11.4 входит в build. XML — `mod/build/test-results/test/`, отчёт — `mod/build/reports/tests/test/index.html`. JAR — `mod/build/libs/`. После сборки из корня выполни `python3 tools/dev/check-jar.py` (Python 3.10+). По умолчанию проверяются все JAR в `mod/build/libs/`. Для проверки отдельного файла передай путь аргументом. Просмотреть имена файлов можно через `jar tf mod/build/libs/bs2mc-0.1.0.jar`.
 - Проверка сравнивает упакованные ресурсы с файлами `mod/src/main/resources/`, проверяет обязательные метаданные, входной класс, совпадение ключей и аргументов переводов EN/RU. Лишние файлы вне ресурсов мода, известные форматы данных игры и каталоги сгенерированных тайлов блокируют загрузку JAR. Новые ресурсы по-прежнему проверяй вручную. По имени и байтам нельзя установить происхождение произвольной картинки. При смене структуры сборки обнови список ожидаемых файлов вместе с ней.
 - GameTests запускаются отдельно на сервере. Нужны успешный код Gradle и строка `All … required tests passed`. При сбое сохрани имя, `failed at`, фазу и тик до повтора. В истории встречались `lob_lands_where_player_stood` и `boss_arena_fog`. Один повтор не устанавливает причину.
-- CI в `.github/workflows/build.yml` на push, PR и вручную берёт корневые документы, `docs/`, `mod/`, `.github/`, `tools/dev/`, `tools/inspect/` и `tools/lib/` через sparse checkout. Проверяет передачу, тесты Python, тесты Node для инвентаризации и переноса, затем `tools/dev/check-shot.sh` на имитации клиента. После build и GameTests проверяет JAR и загружает `bs2mc-jar` только при успехе всех проверок. Без игровых данных часть JUnit и GameTests недоступна. Сверяй число выполненных и пропущенных отдельно. Не добавлять приватные данные в CI. Проверяй SHA запуска.
+- CI в `.github/workflows/build.yml` на push, PR и вручную берёт корневые документы, `docs/`, `mod/`, `.github/`, `tools/dev/`, `tools/atlas/`, `tools/inspect/` и `tools/lib/` через sparse checkout. [check-tools.sh](../../tools/dev/check-tools.sh) проверяет темы, ID, ссылки, таблицы, атлас, сценарии кампании, регионы и съёмку на имитации клиента. После build и GameTests проверяет JAR и загружает `bs2mc-jar` только при успехе всех проверок. Без игровых данных часть JUnit и GameTests недоступна. Сверяй число выполненных и пропущенных отдельно. Не добавлять приватные данные в CI. Проверяй SHA запуска.
 - Для запуска из IDE или диагностики доступны задачи `runClient`, `runServer`, `runData`. Генерация данных может менять файлы. Не запускай её для проверки документации.
 
 ### Проверка перед отправкой
 
-Для изменений `tools/inspect` прогони обе проверки. В полной копии `world.test.mjs` читает таблицы переходов и регионов. В выборочной копии Build из docs доступны таблицы атласа, но нет игровых данных и VR. Там `coverage.test.mjs` проверяет обработчики, размеры наборов и состав регионов. Не добавляй в неё игровые данные для обхода ошибки. Из корня после коммита в Bash
+Из рабочей копии выполни `bash tools/dev/check-tools.sh`. Для изменений экспортёра проверь все сценарии с готовыми картами. Для воспроизведения CI используй уже закоммиченный HEAD в отдельной выборке без игровых данных.
 
 ```bash
-node --test tools/inspect/*.test.mjs
+BS2_CHAOS_MAPS="$PWD/out/maps" node --test --test-concurrency=2 tools/inspect/*.test.mjs tools/dev/campaign_data.test.mjs
 (
   set -euo pipefail
   ci=$(mktemp -d)
-  git archive HEAD AGENTS.md CLAUDE.md PROGRESS.md README.md docs mod .github tools/dev tools/lib tools/inspect | tar -x -C "$ci"
+  git archive HEAD AGENTS.md CLAUDE.md PROGRESS.md README.md docs mod .github tools/dev tools/lib tools/inspect tools/atlas | tar -x -C "$ci"
   cd "$ci"
-  unset BS2_GAME_DIR BS2_RTP_DIR BS2_OUT_DIR
-  bash tools/dev/start-session.sh > /dev/null
-  python3 tools/dev/context.py --check
-  python3 -B -m unittest discover -s tools/dev
-  node --test tools/inspect/coverage.test.mjs tools/inspect/transfer.test.mjs
-  tools/dev/check-shot.sh
+  unset BS2_GAME_DIR BS2_RTP_DIR BS2_OUT_DIR BS2_CHAOS_MAPS
+  bash tools/dev/check-tools.sh
 )
 ```
 

@@ -28,6 +28,27 @@ class HandoffTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "W69"):
                 context.check_queue()
 
+    def test_each_focus_reads_one_route(self):
+        index = context.focus_index()
+        for key in index:
+            with self.subTest(key=key):
+                text = context.focus(key, index)
+                self.assertIn(index[key], text)
+                self.assertEqual([r for r in text.splitlines() if r.startswith("## ")], ["## " + key])
+        with self.assertRaisesRegex(ValueError, "PROGRESS"):
+            context.focus("unknown/topic", index)
+
+    def test_invalid_priorities_and_routes(self):
+        original = context.lines
+        rows = original("PROGRESS.md")
+        row = next(r for r in rows if r.startswith("| P"))
+        for bad in ("", row.replace("| P", "| X"), row.replace("#", "#oops"), row + "|",
+                    row.rsplit("|", 2)[0] + " | |", row + "\n" + row):
+            changed = "\n".join(rows).replace(row, bad).splitlines()
+            with self.subTest(bad=bad), patch.object(context, "lines", lambda p: changed if p == "PROGRESS.md" else original(p)):
+                with self.assertRaises(ValueError):
+                    context.focus_index()
+
     def test_default_reads_only_handoff(self):
         with patch.object(context, "lines", return_value=["# Передача", "Текущая задача"]) as read:
             self.assertEqual(list(context.startup()), ["[PROGRESS.md:1]\n# Передача\nТекущая задача"])

@@ -16,6 +16,12 @@ class ChecksTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             checks.changed("--help")
 
+    def test_campaign_and_docs(self):
+        commands = list(checks.suggest({"tools/dev/campaign_paths.py", "tools/atlas/check_docs.py"}))
+        self.assertIn("python3 -B tools/dev/campaign_test.py", commands)
+        self.assertIn("node --test tools/dev/campaign_data.test.mjs", commands)
+        self.assertIn("python3 tools/atlas/check_docs.py", commands)
+
     def test_cross_package(self):
         files = {"mod/src/main/java/dev/bs2mc/" + name + ".java"
                  for name in ("entity/EnemyCombatGoal", "combat/AttackZone")}

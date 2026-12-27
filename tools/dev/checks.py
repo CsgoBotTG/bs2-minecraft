@@ -67,6 +67,12 @@ def suggest(paths):
             commands.add("python3 tools/dev/check-interface.py")
         elif p.endswith(".md") or p in {".cursorrules", ".github/copilot-instructions.md"}:
             commands.update(["python3 tools/dev/context.py --check", "python3 tools/atlas/check_docs.py"])
+        elif p == "tools/dev/check-tools.sh":
+            commands.add("bash tools/dev/check-tools.sh")
+        elif p.startswith("tools/dev/campaign_"):
+            commands.update(["python3 -B tools/dev/campaign_test.py", "node --test tools/dev/campaign_data.test.mjs"])
+        elif p == "tools/atlas/check_docs.py":
+            commands.add("python3 tools/atlas/check_docs.py")
         elif p in {"tools/dev/context.py", "tools/dev/test_context.py"}:
             commands.update(["python3 tools/dev/context.py --check", "python3 -B tools/dev/test_context.py"])
         elif p in {"tools/dev/checks.py", "tools/dev/test_checks.py"}:
@@ -122,7 +128,11 @@ def suggest(paths):
         commands.add("python3 tools/dev/context.py --locations")
     if topics:
         commands.add("python3 tools/dev/context.py --queue " + " ".join(sorted(topics)))
-    if "python3 -B -m unittest discover -s tools/dev" in commands:
+    if "bash tools/dev/check-tools.sh" in commands:
+        commands.difference_update({"bash tools/dev/start-session.sh", "python3 -B -m unittest discover -s tools/dev",
+                                    "python3 tools/atlas/check_docs.py", "python3 tools/dev/context.py --check",
+                                    "python3 -B tools/dev/campaign_test.py", "node --test tools/dev/campaign_data.test.mjs"})
+    if "python3 -B -m unittest discover -s tools/dev" in commands or "bash tools/dev/check-tools.sh" in commands:
         commands = {c for c in commands if not c.startswith("python3 -B tools/dev/test_")}
     yield from sorted(commands)
     if java:
