@@ -238,6 +238,8 @@ public final class TileModel implements DynamicBlockStateModel {
             VoxMap.Face f = look.face(d.ordinal());
             if (f == null) continue;
             List<BakedQuad> list = new ArrayList<>(f.layers().length);
+            int shade = cached.occluders == null || f.layers().length == 0 ? 0
+                    : SHADE[d.ordinal()].mask(cached.occluders, f.x(), f.y(), f.z());
             for (int l = 0; l < f.layers().length; l++) {
                 VoxMap.Layer layer = f.layers()[l];
                 ClientVox.Region s = layer.sprite() < sprites.length ? sprites[layer.sprite()] : null;
@@ -247,6 +249,7 @@ public final class TileModel implements DynamicBlockStateModel {
                         ? cached.ground.surface(f.x(), f.y(), f.z())
                         : cached.regionLight != null ? cached.regionLight.surface(f.x(), f.y(), f.z(), vs)
                         : cached.ward != null ? cached.ward.surface(f.x(), f.z(), vs, false) : BakedColors.DEFAULT;
+                tint = CornerShade.shade(tint, shade);
                 if (cached.lanterns != null) tint = cached.lanterns.surface(f.x(),f.y(),f.z(),vs,tint);
                 list.add(pixelQuad(vs, layer.uv(), s, v.spriteSize[layer.sprite()], d, false, tint,
                         v.mapId == 101 ? LibraryLight.landing(f) : 0));
@@ -318,9 +321,13 @@ public final class TileModel implements DynamicBlockStateModel {
     };
 
     // Lighting reads the coordinates. BakedQuad exposes them as read-only Vector3fc.
+    private static final CornerShade[] SHADE = new CornerShade[DIRECTIONS.length];
     private static final Vector3f[][] BASE = new Vector3f[DIRECTIONS.length][];
     static {
-        for (Direction d : DIRECTIONS) BASE[d.ordinal()] = corners(d, 0);
+        for (Direction d : DIRECTIONS) {
+            BASE[d.ordinal()] = corners(d, 0);
+            SHADE[d.ordinal()] = new CornerShade(CUBE[d.ordinal()]);
+        }
     }
 
     private static Vector3f[] corners(Direction d, float lift) {

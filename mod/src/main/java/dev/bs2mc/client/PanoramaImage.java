@@ -35,7 +35,22 @@ record PanoramaImage(int[] pixels, int fog) {
     }
 
     static PanoramaImage load(GameFiles files, int id) throws IOException {
+        return load(files, name(files, id));
+    }
+
+    // The same source picture can span several maps (e.g. Cave3 on 124 and 125).
+    // A match needs no image decode, projection, or texture upload.
+    record Selection(String name, PanoramaImage image) {}
+
+    static Selection select(GameFiles files, int id, String resident) throws IOException {
         String name = name(files, id);
+        if (name.isEmpty()) return null;
+        if (name.equals(resident)) return new Selection(name, null);
+        var image = load(files, name);
+        return image == null ? null : new Selection(name, image);
+    }
+
+    private static PanoramaImage load(GameFiles files, String name) throws IOException {
         if (name.isEmpty()) return null;
         String path = files.find("Graphics/Parallaxes", name, ".png", ".jpg", ".jpeg");
         if (path == null) return null;
@@ -68,7 +83,14 @@ record PanoramaImage(int[] pixels, int fog) {
         if (!loopX && repeats % 2 != 0) repeats += dome && repeats > 1 ? -1 : 1;
         double tileU = Math.TAU / repeats;
         double tileV = Math.max(tileU * aspect, dome && !loopY ? need : 0);
-        double horizon = name.toLowerCase(Locale.ROOT).contains("ocean") ? .56 : .5;
+        // Align the sea/sky boundary of the stock images with the horizontal camera ray.
+        // Preserve existing framing for other pictures and differently sized replacements.
+        double horizon = switch (name) {
+            case "Ocean1" -> src.width == 544 && src.height == 544 ? 244.0 / 544 : .56;
+            case "Ocean2" -> src.width == 544 && src.height == 544 ? 248.0 / 544 : .56;
+            case "Ocean3" -> src.width == 640 && src.height == 640 ? 283.0 / 640 : .56;
+            default -> name.toLowerCase(Locale.ROOT).contains("ocean") ? .56 : .5;
+        };
         int edge = Math.max(1, (int) Math.round(src.height * .03));
         int top = src.average(0, edge), bottom = src.average(src.height - edge, edge);
         int fog = dome ? src.average(0, src.height) : src.average((int) Math.round(src.height * horizon) - 2, 4);

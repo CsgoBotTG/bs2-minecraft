@@ -3,6 +3,20 @@ package dev.bs2mc.client;
 final class LightMath {
     private LightMath() {}
 
+    interface Solid {
+        boolean at(int x, int y, int z);
+    }
+
+    // Trace from a ceiling fitting to a shared floor corner at head height.
+    // The corner itself can belong to the wall that is being lit.
+    static boolean blocked(int x, int y, int z, int dx, int dz, Solid solid) {
+        int steps = 2*Math.max(Math.abs(dx),Math.abs(dz));
+        for (int n=1; n<steps; n++) {
+            if (solid.at(x+Math.floorDiv(dx*n,steps),y,z+Math.floorDiv(dz*n,steps))) return true;
+        }
+        return false;
+    }
+
     static float pool(float u, float v) {
         float t = Math.max(0, 1-u*u-v*v);
         return t*t;

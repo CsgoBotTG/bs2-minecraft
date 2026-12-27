@@ -137,6 +137,8 @@ final class WorldAtmosphere {
         } else if (region != null ? !Bs2ClientConfig.REGIONS.get()
                 : woods ? !Bs2ClientConfig.COTTAGE_WOODS.get()
                 : !CityBackdrop.city(m.mapId()) || !Bs2ClientConfig.DISTANT_ROOFS.get()) {
+            var ocean = RegionSky.basicOcean(m.mapId(), Bs2ClientConfig.MAP_PANORAMAS.get());
+            if (!ocean.isEmpty()) submit(event, m, ocean, true);
             WaterSurface.still(event, m, ROOFS);
             return;
         }
@@ -155,7 +157,7 @@ final class WorldAtmosphere {
             else panels = CityBackdrop.build(m.mapId(),w,h,night);
         }
         submit(event, m, panels, region != null);
-        if (!water && !landmarks.isEmpty()) submit(event, m, landmarks, false);
+        if ((!water || m.mapId() == 9) && !landmarks.isEmpty()) submit(event, m, landmarks, false);
     }
 
     private static void submit(SubmitCustomGeometryEvent event, MapLayout m, List<CityBackdrop.Panel> batch, boolean sky) {

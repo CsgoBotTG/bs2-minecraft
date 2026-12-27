@@ -9,8 +9,17 @@ final class Daylight {
     private final int[] samples;
     private final int[] colours = new int[256];
 
+    // Snowfields and castle streets still receive skylight without an animated cloud deck.
+    static boolean supports(int mapId, Region region) {
+        if (region == null || LanternLight.supports(mapId)) return false;
+        return switch (region) {
+            case GARDEN, SNOW, RIDGES, CASTLETOWN -> true;
+            default -> SkyWeather.at(region) != null;
+        };
+    }
+
     static Daylight create(VoxMap map, Region region, int tint) {
-        if (SkyWeather.at(region) == null || LanternLight.supports(map.mapId)) return null;
+        if (!supports(map.mapId,region)) return null;
         // The invisible river barriers keep the original collision but must not shade the boats.
         boolean[] deck = map.mapId==31 || map.mapId==108 ? new boolean[map.sx*map.sz] : null;
         if (deck != null) for (var face : map.faces)
@@ -33,6 +42,7 @@ final class Daylight {
             case KILN, SMOKE -> 0x834454;
             case NAMELESS, RIVER, HARBOUR -> 0x446678;
             case SPORES -> 0x735897;
+            case GARDEN, SNOW, RIDGES, CASTLETOWN -> 0x8399BC; // reflected light from snow
             default -> 0x59628b;
         };
         for (int i=0; i<256; i++) colours[i] = LightMath.mix(tint,shade,i/255F);

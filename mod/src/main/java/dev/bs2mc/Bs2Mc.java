@@ -4,7 +4,8 @@ import com.mojang.logging.LogUtils;
 import dev.bs2mc.block.BonfireBlock;
 import dev.bs2mc.combat.PlayerCombat;
 import dev.bs2mc.combat.TelegraphData;
-import dev.bs2mc.command.Bs2Commands;
+import dev.bs2mc.guide.world.GuideWorld;
+import dev.bs2mc.guide.yard.GuideYard;
 import dev.bs2mc.dev.DevShot;
 import dev.bs2mc.diagnostics.PerformanceLog;
 import dev.bs2mc.entity.Bs2Enemy;
@@ -120,6 +121,7 @@ public class Bs2Mc {
                     modContainer.getModInfo().getVersion().toString(), version.mcVersion(), version.neoForgeVersion());
         }
         modContainer.registerConfig(ModConfig.Type.COMMON, Bs2Config.SPEC);
+        GuideWorld.RULES.register(modEventBus);
         BLOCKS.register(modEventBus);
         ITEMS.register(modEventBus);
         TABS.register(modEventBus);
@@ -128,7 +130,7 @@ public class Bs2Mc {
         dev.bs2mc.rpg.HeldGear.register(modEventBus);
         modEventBus.addListener((EntityAttributeCreationEvent event) -> event.put(ENEMY.get(), Bs2Enemy.createAttributes().build()));
         // game events (not loading steps) arrive on NeoForge.EVENT_BUS
-        NeoForge.EVENT_BUS.addListener((RegisterCommandsEvent event) -> Bs2Commands.register(event.getDispatcher()));
+        NeoForge.EVENT_BUS.addListener((RegisterCommandsEvent event) -> GuideWorld.commands(event.getDispatcher()));
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.EntityTeleportEvent.TeleportCommand event) -> {
             if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer sp) dev.bs2mc.map.MapWorld.discontinuity(sp);
         });
@@ -142,6 +144,12 @@ public class Bs2Mc {
             if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer sp) {
                 dev.bs2mc.combat.PlayerStates.tick(sp);
                 PlayerCombat.tick(sp);
+                if (GuideWorld.active(sp)) {
+                    GuideYard.tick(sp);
+                    dev.bs2mc.rpg.Hero.tick(sp);
+                    dev.bs2mc.rpg.HeldGear.tick(sp);
+                    return;
+                }
                 dev.bs2mc.map.MapWorld.tick(sp);
                 dev.bs2mc.rpg.Hero.tick(sp);
                 dev.bs2mc.rpg.HeldGear.tick(sp);
@@ -154,6 +162,10 @@ public class Bs2Mc {
         NeoForge.EVENT_BUS.addListener(dev.bs2mc.map.MapWorld::protectStairs);
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedInEvent event) -> {
             if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer sp) {
+                if (GuideWorld.active(sp)) {
+                    GuideWorld.join(sp);
+                    return;
+                }
                 var before = sp.level();
                 boolean landed = dev.bs2mc.map.PartyPosition.join(sp);
                 // A cross-dimension teleport already sent the layout and effects via PlayerChangedDimensionEvent.
@@ -169,6 +181,10 @@ public class Bs2Mc {
             if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer sp) {
                 dev.bs2mc.combat.PlaytestMode.set(sp, false);
                 dev.bs2mc.map.PlayerTorch.leave(sp);
+                if (GuideWorld.active(sp)) {
+                    GuideYard.leave(sp);
+                    return;
+                }
                 dev.bs2mc.map.MapWorld.leave(sp);
                 dev.bs2mc.story.StoryRunner.leave(sp);
                 dev.bs2mc.rpg.Menus.leave(sp);
@@ -176,14 +192,20 @@ public class Bs2Mc {
         });
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerChangedDimensionEvent event) -> {
             if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer sp) {
+                if (GuideWorld.active(sp)) return;
                 dev.bs2mc.map.MapBuilder.send(sp);
                 dev.bs2mc.story.StoryRunner.effectsTo(sp);
             }
         });
+        // An operator can still place a campaign bonfire using vanilla commands.
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.player.PlayerInteractEvent.RightClickBlock event) -> {
+            if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer sp && GuideWorld.active(sp)
+                    && sp.level().getBlockState(event.getPos()).is(BONFIRE.get())) event.setCanceled(true);
+        });
         // co-op: holding use on an ally lying "при смерти" raises them (dev.bs2mc.story.PartyDeath)
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.player.PlayerInteractEvent.EntityInteract event) -> {
             if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer sp && event.getHand() == net.minecraft.world.InteractionHand.MAIN_HAND
-                    && dev.bs2mc.story.PartyDeath.use(sp, event.getTarget())) {
+                    && !GuideWorld.active(sp) && dev.bs2mc.story.PartyDeath.use(sp, event.getTarget())) {
                 event.setCanceled(true);
                 event.setCancellationResult(net.minecraft.world.InteractionResult.SUCCESS);
             }
@@ -191,6 +213,11 @@ public class Bs2Mc {
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.living.LivingDeathEvent event) -> {
             if (event.getEntity() instanceof net.minecraft.world.entity.player.Player p && !p.level().isClientSide())
                 dev.bs2mc.combat.PlayerStates.clear(p);
+            if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer pupil && GuideWorld.active(pupil)) {
+                event.setCanceled(true);
+                GuideYard.retry(pupil);
+                return;
+            }
             // in Wonderland: a ghost by the party, or the party's wipe (dev.bs2mc.story.PartyDeath), not the death screen
             if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer sp && dev.bs2mc.story.PartyDeath.died(sp))
                 event.setCanceled(true);
@@ -198,6 +225,7 @@ public class Bs2Mc {
         // the game's events: the one running goes on, autoruns start (dev.bs2mc.story)
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.tick.ServerTickEvent.Post event) ->
             {
+                if (GuideWorld.active(event.getServer())) return;
                 dev.bs2mc.story.StoryRunner.tick(event.getServer());
                 dev.bs2mc.story.MapEvents.tick(event.getServer());
                 dev.bs2mc.story.PartyDeath.tick(event.getServer());
@@ -206,6 +234,8 @@ public class Bs2Mc {
         // the maps: the first ones queued as the server starts, then built in the background (MapBuilder.tick)
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.server.ServerStartedEvent event) -> {
             dev.bs2mc.combat.Tune.load(event.getServer());
+            GuideWorld.start(event.getServer());
+            if (GuideWorld.active(event.getServer())) return;
             dev.bs2mc.map.MapBuilder.prebuild(event.getServer());
         });
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.server.ServerStoppedEvent event) ->
@@ -218,7 +248,9 @@ public class Bs2Mc {
                 dev.bs2mc.rpg.Menus.reset();
             });
         modEventBus.addListener(EvadePayload::register);
+        modEventBus.addListener(dev.bs2mc.net.GuidePayload::register);
         Bs2McGameTests.register(modEventBus);
+        dev.bs2mc.guide.yard.GuideGameTests.register(modEventBus);
         DevShot.register();                              // development only (-Dbs2mc.devShot=true)
         LOGGER.info("BS2 Minecraft loaded");
     }

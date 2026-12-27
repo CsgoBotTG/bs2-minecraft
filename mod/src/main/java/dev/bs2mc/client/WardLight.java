@@ -16,9 +16,7 @@ final class WardLight {
         return new WardLight(map.sx, map.sz, map.free, map::isSolid);
     }
 
-    interface Solid {
-        boolean at(int x, int y, int z);
-    }
+    interface Solid extends LightMath.Solid {}
 
     WardLight(int width, int length, Iterable<VoxMap.Free> props, Solid solid) {
         this.width = width;
@@ -37,15 +35,7 @@ final class WardLight {
                     float falloff = 1 - (float)(dx*dx + dz*dz) / (RADIUS*RADIUS);
                     int k = j*(width+1)+i;
                     if (falloff <= 0 || falloff*falloff <= light[k]) continue;
-                    int steps = 2*Math.max(Math.abs(dx),Math.abs(dz));
-                    boolean blocked = false;
-                    for (int n=1; n<steps; n++) {
-                        if (solid.at(x + Math.floorDiv(dx*n,steps), y, z + Math.floorDiv(dz*n,steps))) {
-                            blocked = true;
-                            break;
-                        }
-                    }
-                    if (!blocked) light[k] = falloff*falloff;
+                    if (!LightMath.blocked(x,y,z,dx,dz,solid)) light[k] = falloff*falloff;
                 }
             }
         }

@@ -46,7 +46,8 @@ final class MapPanorama {
 
     private static GameFiles source;
     private static int current, fog;
-    private static CompletableFuture<PanoramaImage> pending;
+    private static String resident;
+    private static CompletableFuture<PanoramaImage.Selection> pending;
 
     static void register(IEventBus bus) {
         bus.addListener((RegisterRenderPipelinesEvent event) -> event.registerPipeline(SKY));
@@ -62,10 +63,16 @@ final class MapPanorama {
         return map != null && PanoramaImage.MAPS.contains(map.mapId()) ? map.mapId() : 0;
     }
 
+    private static void release() {
+        if (resident != null) Minecraft.getInstance().getTextureManager().release(TEXTURE);
+        resident = null;
+        fog = 0;
+    }
+
     private static void clear() {
-        if (fog != 0) Minecraft.getInstance().getTextureManager().release(TEXTURE);
+        release();
         source = null;
-        current = fog = 0;
+        current = 0;
         pending = null;
     }
 
@@ -74,13 +81,14 @@ final class MapPanorama {
         if (id != current || files != source) {
             // Crossing an edge repeatedly must not queue several full-size pictures at once.
             if (pending != null && !pending.isDone()) return;
-            clear();
+            if (files == null || files != source) clear();
             current = id;
             source = files;
             if (files == null) return;
+            String previous = resident;
             pending = CompletableFuture.supplyAsync(() -> {
                 try {
-                    return PanoramaImage.load(files, id);
+                    return PanoramaImage.select(files, id, previous);
                 } catch (IOException | RuntimeException e) {
                     LogUtils.getLogger().warn("Could not load panorama for map {}", id, e);
                     return null;
@@ -89,20 +97,24 @@ final class MapPanorama {
         }
         // Only the active request can upload. Late results from a previous map are ordinary heap arrays.
         if (pending == null || !pending.isDone()) return;
-        var image = pending.join();
+        var selection = pending.join();
         pending = null;
-        if (image == null) return;
+        if (selection != null && selection.name().equals(resident)) return;
+        release();
+        if (selection == null) return;
+        var image = selection.image();
         var texture = new DynamicTexture("BS2 map panorama", PanoramaImage.WIDTH, PanoramaImage.HEIGHT, false);
         NativeImage pixels = texture.getPixels();
         for (int y = 0; y < PanoramaImage.HEIGHT; y++) for (int x = 0; x < PanoramaImage.WIDTH; x++)
             pixels.setPixel(x, y, image.pixels()[y * PanoramaImage.WIDTH + x]);
         texture.upload();
         Minecraft.getInstance().getTextureManager().register(TEXTURE, texture);
+        resident = selection.name();
         fog = image.fog();
     }
 
     private static void fog(ViewportEvent.RenderFog event) {
-        if (fog == 0 || !(event.getEnvironment() instanceof AtmosphericFogEnvironment)
+        if (fog == 0 || pending != null || !(event.getEnvironment() instanceof AtmosphericFogEnvironment)
                 || mapId(event.getCamera().blockPosition()) != current) return;
         var colour = event.getFogData().color;
         colour.set((fog >> 16 & 255) / 255F, (fog >> 8 & 255) / 255F, (fog & 255) / 255F, colour.w);
@@ -110,8 +122,11 @@ final class MapPanorama {
 
     private static void render(SubmitCustomGeometryEvent event) {
         var scene = event.getLevelRenderState().cameraRenderState;
-        select(mapId(scene.blockPos));
-        if (fog == 0 || scene.fogType != FogType.NONE && scene.fogType != FogType.ATMOSPHERIC) return;
+        int id = mapId(scene.blockPos);
+        select(id);
+        // A retained texture belongs to the previous map until its name has been checked.
+        if (id != current || pending != null || fog == 0) return;
+        if (scene.fogType != FogType.NONE && scene.fogType != FogType.ATMOSPHERIC) return;
         float radius = scene.depthFar * .92F;
         var stack = event.getPoseStack();
         stack.pushPose();

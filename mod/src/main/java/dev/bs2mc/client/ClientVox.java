@@ -44,6 +44,7 @@ public final class ClientVox {
 
     final VoxMap map;
     final ParkGround ground;
+    final LightMath.Solid occluders;
     final WardLight ward;
     final RegionLight regionLight;
     final LanternLight lanterns;
@@ -64,6 +65,7 @@ public final class ClientVox {
 
     private ClientVox(VoxMap map, Pictures pictures) {
         this.map = map;
+        occluders = Bs2ClientConfig.REGION_LIGHT.get() && CornerShade.applies(map.mapId) ? map::isSolid : null;
         ground = ParkGround.create(map);
         ward = WardLight.create(map);
         regionLight = RegionLight.create(map);

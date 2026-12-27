@@ -29,6 +29,31 @@ final class RegionSky {
         return List.copyOf(sky.panels);
     }
 
+    // The two exposed Winterbell crossings face open sea even with picture panoramas off.
+    static List<Panel> basicOcean(int map, boolean panoramas) {
+        return !panoramas && (map == 353 || map == 356) ? Ocean.PANELS : List.of();
+    }
+
+    private static final class Ocean {
+        static final List<Panel> PANELS = build();
+
+        private static List<Panel> build() {
+            var out = new ArrayList<Panel>();
+            int sky = 0xFF357CB5, water = 0xFF174568;
+            Point top = new Point(0,100,0,sky), bottom = new Point(0,-100,0,water);
+            for (int i=0; i<16; i++) {
+                float l = ROUND*i/16, r = ROUND*(i+1)/16;
+                Point a = at(l,100,100,sky), b = at(r,100,100,sky);
+                Point c = at(l,-100,100,water), d = at(r,-100,100,water);
+                out.add(new Panel(a,b,top,top));
+                out.add(new Panel(at(l,0,100,0xFFA5D1EB),at(r,0,100,0xFFA5D1EB),b,a));
+                out.add(new Panel(c,d,at(r,0,100,0xFF4A92B5),at(l,0,100,0xFF4A92B5)));
+                out.add(new Panel(c,d,bottom,bottom));
+            }
+            return List.copyOf(out);
+        }
+    }
+
     private static Point at(float arc, float height, float radius, int colour) {
         double angle = 2*Math.PI*(arc%ROUND)/ROUND;
         return new Point((float)Math.sin(angle)*radius, height*radius/100, -(float)Math.cos(angle)*radius, colour);
@@ -154,12 +179,19 @@ final class RegionSky {
     private void submerged() {
         // Shafts taper as they descend. The ocean has no stars or terrestrial horizon.
         int top = palette == Region.ABYSS ? 0xFF22547F : 0xFF33625A;
+        float fade = .78F;
+        int glow = LightMath.mix(palette.sky, top, fade);
         for (float x=0; x<ROUND; x+=24+random.nextInt(20)) {
             float base = 12+random.nextFloat()*26;
+            // Match the background bands at both ends, including the cap above the camera.
+            int foot = LightMath.mix(palette.rim, palette.sky, (base-8)/37);
+            float peak = base+(112-base)*fade;
             for (int i=0; i<2; i++) {
                 float l=x+10*i, w=i==0 ? 4 : 1;
-                panels.add(new Panel(at(l,base,97,palette.sky),at(l+w*2,base,97,palette.sky),
-                        at(l+w+10,110,97,top),at(l+10,110,97,top)));
+                float mid = l+10*fade;
+                Point left = at(mid,peak,97,glow), right = at(mid+w*(2-fade),peak,97,glow);
+                panels.add(new Panel(at(l,base,97,foot),at(l+w*2,base,97,foot),right,left));
+                panels.add(new Panel(left,right,at(l+w+10,112,97,palette.zenith),at(l+10,112,97,palette.zenith)));
             }
             // Drowned stone columns and broken lintels.
             float h = 7+random.nextFloat()*18;

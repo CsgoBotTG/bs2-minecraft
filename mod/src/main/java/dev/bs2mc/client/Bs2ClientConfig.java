@@ -31,7 +31,7 @@ public final class Bs2ClientConfig {
     static final ModConfigSpec.BooleanValue MAP_PANORAMAS = BUILDER
             .comment("Use original panoramas from the local game and RTP.").define("mapPanoramas", true);
     static final ModConfigSpec.BooleanValue REGION_LIGHT = BUILDER
-            .comment("Bake outdoor light and shadows under scenery.").define("regionLight", true);
+            .comment("Bake outdoor light, scenery shadows and shading at wall junctions.").define("regionLight", true);
     static final ModConfigSpec.BooleanValue REGIONS = BUILDER
             .comment("Show distant scenery and haze in outdoor regions.").define("regionScenery", true);
     static final ModConfigSpec.BooleanValue DISTANT_ROOFS = BUILDER

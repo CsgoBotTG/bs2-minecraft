@@ -20,7 +20,7 @@ final class WaterMesh {
         return switch (mapId) {
             case 26 -> BEACH;
             case 201 -> TIDAL;
-            case 31, 32, 107, 108, 130, 146, 304 -> RIVER;
+            case 9, 31, 32, 107, 108, 130, 146, 304 -> RIVER;
             case 109, 180 -> BANK;
             case 11, 13 -> HARBOUR;
             case 37, 64 -> TEARS;

@@ -15,21 +15,28 @@ final class RegionLight {
     private final Daylight daylight;
 
     private RegionLight(RoomCeiling room, VoxMap map) {
-        width = map.sx;
-        length = map.sz;
+        this(room,map.sx,map.sz,RoomCeiling.lamps(map.width,map.height,(x,z) -> map.top(x,z)==-1),map::isSolid);
+    }
+
+    RegionLight(RoomCeiling room, int width, int length, Iterable<RoomCeiling.Lamp> lamps, Solid solid) {
+        this.width = width;
+        this.length = length;
         shadow = null;
         daylight = null;
         hall = null;
         library = false;
         tint = room.material().shade;
         glow = new byte[(width+1)*(length+1)];
-        for (var lamp : RoomCeiling.lamps(map.width,map.height,(x,z) -> map.top(x,z)==-1)) {
+        for (var lamp : lamps) {
             int radius = 8;
             for (int z=Math.max(0,lamp.z()-radius); z<=Math.min(length,lamp.z()+radius); z++) {
                 for (int x=Math.max(0,lamp.x()-radius); x<=Math.min(width,lamp.x()+radius); x++) {
                     int dx=x-lamp.x(), dz=z-lamp.z(), key=z*(width+1)+x;
                     float weight = 1-(dx*dx+dz*dz)/(float)(radius*radius);
-                    if (weight>0) glow[key] = (byte)Math.max(glow[key]&255, Math.round(215*weight*weight));
+                    if (weight<=0) continue;
+                    int value = Math.round(215*weight*weight);
+                    if (value>(glow[key]&255) && !LightMath.blocked(lamp.x(),1,lamp.z(),dx,dz,solid))
+                        glow[key] = (byte)value;
                 }
             }
         }
@@ -77,9 +84,7 @@ final class RegionLight {
         return new RegionLight(region, map.sx, map.sz, map.free, map::isSolid, map);
     }
 
-    interface Solid {
-        boolean at(int x, int y, int z);
-    }
+    interface Solid extends LightMath.Solid {}
 
     RegionLight(Region region, int width, int length, Iterable<VoxMap.Free> props, Solid solid) {
         this(region,width,length,props,solid,null);
@@ -165,6 +170,11 @@ final class RegionLight {
         if ((cell>>8) != y || (cell&255)==0) return base;
         int light = 255-(cell&255);
         return 0xFF000000 | ((base>>16&255)*light/255)<<16 | ((base>>8&255)*light/255)<<8 | (base&255)*light/255;
+    }
+
+    boolean lightsFigures() {
+        // The library floor has a painted runner, not a magenta light source.
+        return lightsProps() || glow != null && !library;
     }
 
     boolean lightsProps() {

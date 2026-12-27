@@ -16,7 +16,7 @@ class WaterMeshTest {
         assertEquals(-8.9F, WaterMesh.riverLevel(3,tops,i -> i==3));
         assertEquals(-.9F, WaterMesh.riverLevel(3,tops,i -> false));
         assertEquals(-.9F, WaterMesh.riverLevel(2,new int[]{0,VoxMap.NO_TOP},i -> i==1));
-        for (int id : new int[]{31,32,107,108,130,146,304}) assertEquals(WaterMesh.RIVER, WaterMesh.material(id));
+        for (int id : new int[]{9,31,32,107,108,130,146,304}) assertEquals(WaterMesh.RIVER, WaterMesh.material(id));
         for (int id : new int[]{11,13}) assertEquals(WaterMesh.HARBOUR, WaterMesh.material(id));
         for (int id : new int[]{1,14,15,65,101,175}) assertEquals(0, WaterMesh.material(id));
     }

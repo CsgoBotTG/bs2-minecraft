@@ -21,6 +21,7 @@ public class Bs2McClient {
         WorldAtmosphere.register(modEventBus);
         modEventBus.addListener(Bs2McClient::registerRenderers);
         EvadeKey.register(modEventBus);
+        GuideClient.register(modEventBus);
         TalkKey.register(modEventBus);
         FlaskKey.register(modEventBus);
         AvatarHands.register(modEventBus);

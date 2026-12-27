@@ -10,9 +10,17 @@ final class SpriteLighting {
         var loaded = ClientVox.loaded(map.mapId());
         if (loaded == null) return -1;
         float x = (float)(worldX-map.ox()), y = (float)(worldY-map.oy()), z = (float)(worldZ-map.oz());
-        if (loaded.regionLight != null && loaded.regionLight.lightsProps())
+        if (loaded.ward != null) return tint(loaded.ward,x,z,face);
+        if (loaded.regionLight != null && loaded.regionLight.lightsFigures())
             return tint(loaded.regionLight,x,y,z,face);
         return loaded.lanterns == null ? -1 : tint(loaded.lanterns,x,y,z,face);
+    }
+
+    static int tint(WardLight field, float x, float z, boolean face) {
+        int i = (int)Math.floor(x), k = (int)Math.floor(z);
+        int a = LightMath.mix(field.colour(i,k),field.colour(i+1,k),x-i);
+        int b = LightMath.mix(field.colour(i,k+1),field.colour(i+1,k+1),x-i);
+        return LightMath.mix(LightMath.mix(a,b,z-k),-1,face ? .54F : .23F);
     }
 
     static int tint(RegionLight field, float x, float y, float z, boolean face) {

@@ -31,6 +31,7 @@ import { lunarSurface } from './lib/lunar.mjs';
 import { clockNest } from './lib/clock-nest.mjs';
 import { oxward } from './lib/oxward.mjs';
 import { regionFor } from './lib/regions/index.mjs';
+import { finishArt } from './lib/art/index.mjs';
 import { teaParty } from './lib/tea-party.mjs';
 import { clockHall } from './lib/clock-hall.mjs';
 import { clockwork } from './lib/clockwork.mjs';
@@ -243,6 +244,7 @@ export async function voxelizeMap(mapId, arrivals) {
   }
   const scenery = regionFor(mapId);
   if (scenery) quads = scenery(mapId, grid, quads, picture, prepare);
+  quads = finishArt(mapId, grid, quads, picture, prepare);
   // more atlases: [2] the events' pictures (never a face's layer: always free quads), [3] the parallax floor
   const nScene = quads.length;
   const living = [];
