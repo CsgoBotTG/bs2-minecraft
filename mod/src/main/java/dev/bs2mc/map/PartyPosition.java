@@ -133,7 +133,11 @@ public final class PartyPosition extends SavedData {
                 if (MapWorld.creditsCell(m, x, row))
                     return move(player, level, m, new Point(m.mapId(), x, row, player.getYRot()), false);
                 int landing = PlayerRoute.liftLanding(m.mapId(), x, row, StoryState.get(level.getServer()));
-                if (landing < 0) break;
+                if (landing < 0) {
+                    // Even a legacy save without party_position can resume a walk on its own floor.
+                    MapWorld.resumeWalking(player, m, x, row);
+                    break;
+                }
                 if (landing == row) {
                     MapWorld.arrived(player, m, x, row);
                     return true;

@@ -92,7 +92,7 @@ public final class MapBuilder {
     /** Maps to build in the background, the next ones first (see {@link #tick}). */
     private static final java.util.Deque<Integer> QUEUE = new java.util.ArrayDeque<>();
     private static final java.util.Set<Integer> QUEUED = new java.util.HashSet<>();
-    private static final java.util.Map<java.util.UUID, Integer> NEAR = new java.util.HashMap<>();
+    private static List<Integer> nearby = List.of();
     /** The map a new game starts on (the prologue). */
     private static final int START_MAP = 7;
 
@@ -113,7 +113,8 @@ public final class MapBuilder {
         loadingChunks.clear();
         QUEUE.clear();
         QUEUED.clear();
-        NEAR.clear();
+        nearby = List.of();
+        MapExits.clear();
     }
 
     /** Map {@code mapId} and the maps its exits lead to, to be built soon (before the ones queued so far). */
@@ -121,9 +122,15 @@ public final class MapBuilder {
         java.util.List<Integer> next = new java.util.ArrayList<>();
         next.add(mapId);
         for (MapExits.Exit e : MapExits.of(mapId)) if (!next.contains(e.toMap())) next.add(e.toMap());
+        prioritize(next);
+    }
+
+    private static void prioritize(List<Integer> next) {
+        if (nearby.equals(next)) return;
+        nearby = List.copyOf(next);
         for (int i = next.size() - 1; i >= 0; i--) {
             int id = next.get(i);
-            if (!Files.isRegularFile(voxOf(id))) continue;
+            if (id == loading || !Files.isRegularFile(voxOf(id))) continue;
             if (QUEUED.remove(id)) QUEUE.remove(id);
             QUEUE.addFirst(id);
             QUEUED.add(id);
@@ -136,15 +143,19 @@ public final class MapBuilder {
         ServerLevel level = server.getLevel(MapWorld.WONDERLAND);
         if (level == null) return;
         if (server.getTickCount() % 40 == 0) {
-            for (var p : server.getPlayerList().getPlayers()) {
-                if (p.level() != level) continue;
-                for (MapLayout m : MapPlacements.get(level).maps()) {
+            var distance = new java.util.LinkedHashMap<Integer, Integer>();
+            var layouts = MapPlacements.get(level).maps();
+            for (var p : level.players()) {
+                if (p.isSpectator()) continue;
+                for (MapLayout m : layouts) {
                     if (!m.covers(p.getBlockX(), p.getBlockZ())) continue;
-                    Integer was = NEAR.put(p.getUUID(), m.mapId());
-                    if (was == null || was != m.mapId()) near(m.mapId());
+                    MapExits.nearby(distance, dev.bs2mc.story.StoryState.get(server), m.mapId(),
+                            m.cellX(p.getBlockX()), m.cellY(p.getBlockZ()));
                     break;
                 }
             }
+            if (!distance.isEmpty()) prioritize(distance.keySet().stream()
+                    .sorted(java.util.Comparator.comparingInt(distance::get)).toList());
         }
         // Building the next street can stall this one for the entire 2/e87 flyover.
         var bird = dev.bs2mc.story.MapEvents.live(2, 87);

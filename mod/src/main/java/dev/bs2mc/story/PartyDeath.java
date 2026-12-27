@@ -136,14 +136,35 @@ public final class PartyDeath {
         for (ServerPlayer p : alive(server)) died(p);
     }
 
+    /** The second 175/e6 loss already dropped souls and revived the party for its 603 message.
+     * Queue the same CE11 as a wipe, but let 353 finish its own interpreter and outcome first. */
+    static void gameOverAfterLoss(MinecraftServer server) {
+        var death = StoryData.common(DEATH_EVENT);
+        if (death == null || death.list().isEmpty()) {
+            if (!toRest(server)) fallbackToRest(server);
+            return;
+        }
+        resetEncounters(server);
+        StoryRunner.screen(server, "fade", new int[] {0, 0}, "", false);
+        Rest.get(server).queued(death);
+        StoryRunner.resumeWipe();
+    }
+
+    private static void resetEncounters(MinecraftServer server) {
+        ServerLevel w = server.getLevel(MapWorld.WONDERLAND);
+        if (w != null) dev.bs2mc.entity.EnemyRoster.get(w).rest(w);
+        Symbols.comeBack(StoryState.get(server));
+        StoryBattle.abandonAll();
+    }
+
     /** Every server tick: the wipe's countdown, ghosts kept by the party. */
     public static void tick(MinecraftServer server) {
         // Do not consume the death event while there is nobody in the world to carry it.
         if (wipeIn >= 0 && server.getPlayerList().getPlayers().stream().anyMatch(p -> ghost(p) || !p.isSpectator())
                 && --wipeIn < 0) wipe(server);
         tickDowned(server);
-        if (server.getTickCount() % 10 != 0) return;
         Stains.tick(server);
+        if (server.getTickCount() % 10 != 0) return;
         List<ServerPlayer> alive = alive(server);
         for (ServerPlayer g : server.getPlayerList().getPlayers()) {
             if (!ghost(g)) continue;
@@ -183,6 +204,7 @@ public final class PartyDeath {
 
     /** A disconnect is not a revival. A rest or wipe that happened while offline still counts. */
     public static void loggedIn(ServerPlayer player, boolean landed) {
+        Stains.get(player.level().getServer()).updateName(player);
         Rest rest = Rest.get(player.level().getServer());
         if (rest.pendingWipe && wipeIn < 0) wipeIn = WIPE_TICKS;
         if (!rest.wipeFrames.isEmpty() && !StoryRunner.busy())
@@ -238,12 +260,13 @@ public final class PartyDeath {
         // sets what the story counts on a death. The souls are already in each player's stain (its own gold step finds 0).
         if (StoryData.common(DEATH_EVENT) != null) {
             for (ServerPlayer p : server.getPlayerList().getPlayers()) if (ghost(p)) revive(p);
-            ServerLevel w = server.getLevel(MapWorld.WONDERLAND);
-            if (w != null) dev.bs2mc.entity.EnemyRoster.get(w).rest(w);
-            Symbols.comeBack(StoryState.get(server));
-            StoryBattle.abandonAll();                   // (a fight the story does not let one lose is over: no boss left standing)
+            resetEncounters(server);
             if (StoryRunner.interruptForWipe(server, DEATH_EVENT)) return;
         }
+        fallbackToRest(server);
+    }
+
+    private static void fallbackToRest(MinecraftServer server) {
         Rest r = Rest.get(server);
         ServerLevel level = r.dimension == null ? null : server.getLevel(ResourceKey.create(Registries.DIMENSION, r.dimension));
         boolean moved = false, arrived = true;
@@ -545,14 +568,32 @@ public final class PartyDeath {
      * A new death burns the old one. Kept with the world (SavedData).
      */
     public static final class Stains extends SavedData {
-        record Stain(Identifier dimension, double x, double y, double z, int souls, boolean waitingForDeparture) {
+        record Stain(Identifier dimension, double x, double y, double z, int souls, boolean waitingForDeparture, String name) {
+            Stain(Identifier dimension, double x, double y, double z, int souls, boolean waitingForDeparture) {
+                this(dimension, x, y, z, souls, waitingForDeparture, "");
+            }
+
+            boolean near(Vec3 at) {
+                return at.distanceToSqr(x, y, z) <= REACH * REACH;
+            }
+
+            // Only contacts validated by MapWorld count. Never draw a straight line
+            // from the previous tick through a door, a wall or a teleport.
+            boolean reached(Vec3 feet, List<Vec3> crossed) {
+                if (waitingForDeparture) return false;
+                if (near(feet)) return true;
+                for (var cell : crossed) if (near(cell)) return true;
+                return false;
+            }
+
             static final Codec<Stain> CODEC = RecordCodecBuilder.create(i -> i.group(
                     Identifier.CODEC.fieldOf("dimension").forGetter(Stain::dimension),
                     Codec.DOUBLE.fieldOf("x").forGetter(Stain::x),
                     Codec.DOUBLE.fieldOf("y").forGetter(Stain::y),
                     Codec.DOUBLE.fieldOf("z").forGetter(Stain::z),
                     Codec.INT.fieldOf("souls").forGetter(Stain::souls),
-                    Codec.BOOL.optionalFieldOf("waitingForDeparture", false).forGetter(Stain::waitingForDeparture)
+                    Codec.BOOL.optionalFieldOf("waitingForDeparture", false).forGetter(Stain::waitingForDeparture),
+                    Codec.STRING.optionalFieldOf("name", "").forGetter(Stain::name)
             ).apply(i, Stain::new));
         }
 
@@ -564,6 +605,88 @@ public final class PartyDeath {
         static final double REACH = 1.8;
 
         private final Map<String, Stain> stains = new java.util.HashMap<>();
+
+        // The UUID still decides who may collect the souls. The saved name lets the
+        // group recognize the spot even after its owner has disconnected.
+        private final Map<String, Label> labels = new java.util.HashMap<>();
+
+        private void forget(String id) {
+            var label = labels.remove(id);
+            if (label != null) label.discard();
+            if (stains.remove(id) != null) setDirty();
+        }
+
+        private void updateName(ServerPlayer p) {
+            String id = p.getUUID().toString(), name = p.getGameProfile().name();
+            var st = stains.get(id);
+            if (st == null || name.equals(st.name())) return;
+            stains.put(id, new Stain(st.dimension(), st.x(), st.y(), st.z(), st.souls(), st.waitingForDeparture(), name));
+            setDirty();
+        }
+
+        private static int color(String id) {
+            return net.minecraft.util.Mth.hsvToRgb(Math.floorMod(id.hashCode(), 360) / 360f, 0.52f, 1f) & 0xffffff;
+        }
+
+        // Use the vanilla text renderer and tracking range. The display belongs to
+        // the loaded view, never to the chunk save. It has no hitbox or interaction.
+        static final class Label extends net.minecraft.world.entity.Display.TextDisplay {
+            final String name;
+
+            Label(ServerLevel level, String name, int color) {
+                super(net.minecraft.world.entity.EntityType.TEXT_DISPLAY, level);
+                this.name = name;
+                var data = net.minecraft.world.level.storage.TagValueOutput.createWithContext(
+                        net.minecraft.util.ProblemReporter.DISCARDING, level.registryAccess());
+                data.store(TAG_TEXT, net.minecraft.network.chat.ComponentSerialization.CODEC, Component.literal(name).withColor(color));
+                data.putString(TAG_BILLBOARD, "center");
+                data.putFloat(TAG_VIEW_RANGE, 0.3F);
+                data.putInt("background", 0x48070611);
+                data.putBoolean("shadow", true);
+                readAdditionalSaveData(net.minecraft.world.level.storage.TagValueInput.create(
+                        net.minecraft.util.ProblemReporter.DISCARDING, level.registryAccess(), data.buildResult()));
+            }
+
+            @Override public boolean shouldBeSaved() { return false; }
+        }
+
+        void show(MinecraftServer server) {
+            var players = server.getPlayerList().getPlayers();
+            for (var entry : stains.entrySet()) {
+                var id = entry.getKey();
+                var st = entry.getValue();
+                var level = server.getLevel(ResourceKey.create(Registries.DIMENSION, st.dimension()));
+                var label = labels.get(id);
+                boolean nearby = level != null && level.isLoaded(BlockPos.containing(st.x(), st.y(), st.z()))
+                        && level.players().stream().anyMatch(p -> p.distanceToSqr(st.x(), st.y(), st.z()) < 24 * 24);
+                boolean named = nearby && !st.name().isBlank() && (players.size() > 1
+                        || players.size() == 1 && !players.getFirst().getUUID().toString().equals(id));
+                if (label != null && (!named || label.isRemoved() || !label.name.equals(st.name()))) {
+                    label.discard();
+                    labels.remove(id);
+                    label = null;
+                }
+                if (level == null) continue;
+                level.sendParticles(net.minecraft.core.particles.ParticleTypes.SOUL_FIRE_FLAME,
+                        st.x(), st.y() + 0.3, st.z(), 4, 0.25, 0.3, 0.25, 0.01);
+                level.sendParticles(net.minecraft.core.particles.ParticleTypes.SOUL,
+                        st.x(), st.y() + 0.6, st.z(), 1, 0.2, 0.3, 0.2, 0.01);
+                if (!named) continue;
+                int tint = color(id);
+                level.sendParticles(new net.minecraft.core.particles.DustParticleOptions(tint, 0.8F),
+                        st.x(), st.y() + 0.5, st.z(), 3, 0.15, 0.18, 0.15, 0.01);
+                // Several players can die at the same spot. Keep the order stable across a reload.
+                double y = st.y() + 0.91;
+                for (var other : stains.entrySet()) if (other.getKey().compareTo(id) < 0
+                        && other.getValue().dimension().equals(st.dimension())
+                        && other.getValue().near(new Vec3(st.x(), st.y(), st.z()))) y += 0.33;
+                if (label == null) {
+                    label = new Label(level, st.name(), tint);
+                    label.setPos(st.x(), y, st.z());
+                    if (level.addFreshEntity(label)) labels.put(id, label);
+                } else if (label.getY() != y) label.setPos(st.x(), y, st.z());
+            }
+        }
 
         public Stains() {}
 
@@ -579,10 +702,10 @@ public final class PartyDeath {
         static int drop(ServerPlayer p) {
             int souls = dev.bs2mc.rpg.Hero.of(p).gold();
             Stains s = get(p.level().getServer());
-            if (s.stains.remove(p.getUUID().toString()) != null) s.setDirty();
+            s.forget(p.getUUID().toString());
             if (souls <= 0) return 0;
             dev.bs2mc.rpg.Hero.addGold(p, -souls);
-            s.stains.put(p.getUUID().toString(), new Stain(p.level().dimension().identifier(), p.getX(), p.getY(), p.getZ(), souls, true));
+            s.stains.put(p.getUUID().toString(), new Stain(p.level().dimension().identifier(), p.getX(), p.getY(), p.getZ(), souls, true, p.getGameProfile().name()));
             s.setDirty();
             return souls;
         }
@@ -590,28 +713,26 @@ public final class PartyDeath {
         static void tick(MinecraftServer server) {
             Stains s = get(server);
             if (s.stains.isEmpty()) return;
-            for (var it = s.stains.entrySet().iterator(); it.hasNext(); ) {
-                var e = it.next();
-                Stain st = e.getValue();
-                ServerLevel level = server.getLevel(ResourceKey.create(Registries.DIMENSION, st.dimension()));
-                if (level == null) continue;
-                level.sendParticles(net.minecraft.core.particles.ParticleTypes.SOUL_FIRE_FLAME, st.x(), st.y() + 0.3, st.z(), 4, 0.25, 0.3, 0.25, 0.01);
-                level.sendParticles(net.minecraft.core.particles.ParticleTypes.SOUL, st.x(), st.y() + 0.6, st.z(), 1, 0.2, 0.3, 0.2, 0.01);
-                ServerPlayer owner = server.getPlayerList().getPlayer(java.util.UUID.fromString(e.getKey()));
-                if (owner == null || owner.isSpectator() || ghost(owner)) continue;
-                boolean near = owner.level() == level && owner.distanceToSqr(st.x(), st.y(), st.z()) <= REACH * REACH;
+            if (server.getTickCount() % 10 == 0) s.show(server);
+            // A dash can cross the whole pickup radius between two bursts of flame.
+            for (var owner : server.getPlayerList().getPlayers()) {
+                if (owner.isSpectator() || ghost(owner)) continue;
+                String id = owner.getUUID().toString();
+                var st = s.stains.get(id);
+                if (st == null) continue;
+                var level = owner.level();
+                boolean same = level.dimension().identifier().equals(st.dimension());
                 // A wipe revives players on their stains before CE11's message and transfer.
                 // Require a living departure before pickup, even across a save during that message.
                 if (st.waitingForDeparture()) {
-                    if (!near) {
-                        e.setValue(new Stain(st.dimension(), st.x(), st.y(), st.z(), st.souls(), false));
+                    if (!same || !st.near(owner.position())) {
+                        s.stains.put(id, new Stain(st.dimension(), st.x(), st.y(), st.z(), st.souls(), false, st.name()));
                         s.setDirty();
                     }
                     continue;
                 }
-                if (!near) continue;
-                it.remove();
-                s.setDirty();
+                if (!same || !st.reached(owner.position(), MapWorld.crossed(owner))) continue;
+                s.forget(id);
                 dev.bs2mc.rpg.Hero.addGold(owner, st.souls());
                 owner.sendSystemMessage(Component.translatable("message.bs2mc.souls_back", st.souls()), true);
                 level.playSound(null, owner.blockPosition(), SoundEvents.SOUL_ESCAPE.value(), SoundSource.PLAYERS, 1.0F, 1.2F);

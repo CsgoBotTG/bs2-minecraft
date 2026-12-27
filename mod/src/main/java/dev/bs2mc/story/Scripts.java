@@ -20,6 +20,13 @@ final class Scripts {
         for (String line : code.split("\\n")) {
             if (line.trim().equals("$game_party.steps = 0")) {
                 s.resetSteps();
+                if (s.flag("stealth.reset") != null) s.setFlag("stealth.reset", null);
+                continue;
+            }
+            if (line.trim().equals("reset_stealth")) {
+                // This resets Game_Player's detection timer, not the story switch
+                // still used by CE49 and by alternate event pages.
+                if (s.sw(72) && s.flag("stealth.reset") == null) s.setFlag("stealth.reset", "1");
                 continue;
             }
             Matcher m = NAME_COPY.matcher(line);

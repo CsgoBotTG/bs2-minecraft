@@ -37,28 +37,35 @@ record BattleFooting(ServerLevel level, MapLayout map, int event, Vec3 origin) {
     }
 
     Vec3 find(Bs2Enemy enemy, Vec3 wanted, List<Bs2Enemy> troop, Predicate<Vec3> preferred) {
-        Vec3 at = nearby(enemy, wanted, 8, preferred);
-        if (at == null && !wanted.equals(origin)) at = nearby(enemy, origin, 4, preferred);
-        if (at != null) return at;
+        // Preserve every valid formation. Only search between its original grid points
+        // before the last resort of stacking a reinforcement on another living member.
+        for (int pass = 0; pass < 2; pass++) {
+            Vec3 at = nearby(enemy, wanted, 8, preferred, pass != 0);
+            if (at == null && !wanted.equals(origin)) at = nearby(enemy, origin, 4, preferred, pass != 0);
+            if (at != null) return at;
+        }
         // In a packed corridor prefer sharing a troop member's spot to dropping a member.
         // Recheck with the new body's dimensions: the first one may be smaller or in midair.
         for (var other : troop) {
             if (!other.isAlive()) continue;
-            at = check(enemy, other.getX(), other.getZ(), troop);
+            Vec3 at = check(enemy, other.getX(), other.getZ(), troop);
             if (at != null) return at;
         }
         return null;
     }
 
-    private Vec3 nearby(Bs2Enemy enemy, Vec3 center, int radius, Predicate<Vec3> preferred) {
-        Vec3 fallback = check(enemy, center.x, center.z, List.of());
+    private Vec3 nearby(Bs2Enemy enemy, Vec3 center, int radius, Predicate<Vec3> preferred, boolean gaps) {
+        Vec3 fallback = gaps ? null : check(enemy, center.x, center.z, List.of());
         if (fallback != null && preferred.test(fallback)) return fallback;
         // Wide bodies use block seams. Small ones also fit in a single block.
         var start = BlockPos.containing(center.add(0.5, 0, 0.5));
-        int offsets = enemy.getBbWidth() <= 1 ? 2 : 1;
+        int standard = enemy.getBbWidth() <= 1 ? 2 : 1;
         for (var p : BlockPos.withinManhattan(start, radius, 0, radius)) {
-            for (int i = 0; i < offsets; i++) {
-                Vec3 at = check(enemy, p.getX() + i * 0.5, p.getZ() + i * 0.5, List.of());
+            for (int i = gaps ? standard : 0; i < (gaps ? 4 : standard); i++) {
+                // A one-block aisle may only have room on a seam along its length.
+                double dx = i == 1 || i == 2 ? 0.5 : 0;
+                double dz = i == 1 || i == 3 ? 0.5 : 0;
+                Vec3 at = check(enemy, p.getX() + dx, p.getZ() + dz, List.of());
                 if (at == null) continue;
                 if (preferred.test(at)) return at;
                 if (fallback == null) fallback = at;

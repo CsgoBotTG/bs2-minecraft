@@ -137,6 +137,7 @@ public final class PartyWipeGameTest {
             storage.set(PartyDeath.Rest.TYPE, restCodec.parse(NbtOps.INSTANCE, saved).getOrThrow());
             var stainsCodec = PartyDeath.Stains.TYPE.codecFactory().create(level);
             var stains = stainsCodec.encodeStart(NbtOps.INSTANCE, PartyDeath.Stains.get(server)).getOrThrow();
+            SoulNamesGameTest.saved(helper, (CompoundTag) stains, leader, guest);
             storage.set(PartyDeath.Stains.TYPE, stainsCodec.parse(NbtOps.INSTANCE, stains).getOrThrow());
             PartyDeath.loggedIn(guest, false);
             PartyDeath.loggedIn(leader, false);
@@ -203,6 +204,7 @@ public final class PartyWipeGameTest {
                     && state.count('g', 0) == 37, "wrong CE11 effects or duplicate return");
             helper.assertTrue(!PartyDeath.Rest.get(server).awaitingFadeIn(null), "arrival stayed black");
             firstVisitAndScriptedLoss(helper, commands);
+            SoulNamesGameTest.show(helper, leader, guest, stain);
             for (var p : List.of(leader, guest))
                 helper.assertTrue(p.blockPosition().equals(rest) && p.getYRot() == 90 && !PartyDeath.ghost(p),
                         "player missed saved party rest");
@@ -212,7 +214,9 @@ public final class PartyWipeGameTest {
             PartyDeath.Stains.tick(server);
             PartyDeath.Stains.tick(server);
             helper.assertTrue(Hero.of(leader).gold() == 41 && Hero.of(guest).gold() == 0, "wrong owner or duplicate pickup");
+            SoulNamesGameTest.collect(helper, guest, stain);
             endingLoss(helper);
+            SecondLossGameTest.run(helper, leader, guest);
         } finally {
             PartyDeath.reset();
             StoryRunner.reset();

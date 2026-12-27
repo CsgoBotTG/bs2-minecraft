@@ -43,6 +43,8 @@ public final class BattleFootingTest {
                 previous.put(p.immutable(), helper.getBlockState(p));
                 if (!helper.getBlockState(p).isAir()) helper.setBlock(p, Blocks.AIR);
             }
+            player.snapTo(helper.absoluteVec(new Vec3(1, 3, 1)), 0, 0);
+            FormationGapGameTest.run(helper);
             stairs(helper, player);
             if (dev.bs2mc.data.Bs2Game.files() != null) archiveGate(helper, player);
             bridge(helper, player);

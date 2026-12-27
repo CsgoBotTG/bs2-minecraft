@@ -84,6 +84,18 @@ public final class CellPathGameTest {
             MapWorld.advance(p, ward);
             h.assertFalse(StoryRunner.busy(), "invented a touch during a short command teleport");
 
+            // 362 only permits the N/S loop at columns 17,19,21. Put the destination
+            // on this template's stone floor. The last packet overshoots the south edge.
+            var staircase = layout(362, 17, 0, start, 35, 90);
+            var south = start.add(0, 0, 178);
+            begin(p, staircase, south);
+            int steps = state.steps();
+            p.snapTo(south.add(0, 0, 1.2), 0, 0);
+            MapWorld.advance(p, staircase);
+            h.assertTrue(p.position().equals(start) && state.steps() == steps + 1, "missed the underground stair loop");
+            MapWorld.advance(p, staircase);
+            h.assertTrue(state.steps() == steps + 1, "double-counted the stair seam");
+
             thresholds(h, p, state, start.add(-1, 0, 0));
             patrolTurns(h, p, start.add(-1, 0, 0));
 
@@ -100,6 +112,7 @@ public final class CellPathGameTest {
             forestJump(h, p);
             sewerDrop(h, p);
             liftLogin(h, p, start);
+            dev.bs2mc.story.FireBarrierGameTest.run(h, p, layout(147, 40, 32, start.add(0, 0, -2)));
             CreditsLandingGameTest.run(h, p);
         } finally {
             StoryRunner.reset();

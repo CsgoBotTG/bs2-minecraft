@@ -231,4 +231,45 @@ class EndingRouteTest implements Interpreter.Host {
         assertTrue(state.sw(514) && state.sw(18) && state.sw(22));
         assertFalse(state.sw(ending) || state.sw(7));
     }
+
+    @ParameterizedTest @ValueSource(ints = {512, 513})
+    void creditsResetHiddenProgressAndOnlyGUnlocksTheNextRoute(int result) {
+        ending = result;
+        state.setSw(result, true);
+        state.setSw(514, true);
+        state.setSw(517, true);
+        state.setSw(523, true);
+        state.setVar(8, 3);
+        state.setVar(9, 10);
+        state.setVar(10, 6);
+        state.add('a', 131, 2);
+        destinations.add(121);
+        start(121, 1);
+        int prompts = 0;
+        boolean after = false;
+        for (int tick = 0; tick < 500 && event.running(); tick++) {
+            event.tick();
+            save();
+            if (event.awaiting()) {
+                reopen();
+                prompts++;
+                event.answer(0);
+                save();
+            } else if (!after && currentMap() == 101 && event.running()) {
+                reload();
+                after = true;
+            }
+        }
+        assertTrue(after);
+        assertEquals(2, prompts);
+        assertEquals(1, creditHeals);
+        assertFalse(event.running());
+        assertEquals(List.of(121, 101), destinations);
+        assertFalse(state.sw(514) || state.sw(517) || state.sw(523) || state.sw(result));
+        assertEquals(result == 513, state.sw(524));
+        assertEquals(1, state.var(8));
+        assertEquals(0, state.var(9));
+        assertEquals(0, state.var(10));
+        assertEquals(1, state.count('a', 131));
+    }
 }

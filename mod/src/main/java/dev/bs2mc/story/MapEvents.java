@@ -42,6 +42,7 @@ public final class MapEvents {
     record Place(int id, double x, double y, double z, int mode, float yaw, float scale) {}
 
     private static final Map<Integer, List<Place>> PLACES = new ConcurrentHashMap<>();
+    private static final Map<Integer, List<Place>> FIELD_PLACES = new HashMap<>();
     private static final Map<Long, MapEventEntity> LIVE = new HashMap<>();
     private static final java.util.regex.Pattern DOOR = java.util.regex.Pattern.compile("door|扉|ドア", java.util.regex.Pattern.CASE_INSENSITIVE);
 
@@ -52,6 +53,7 @@ public final class MapEvents {
 
     public static void reset() {
         PLACES.clear();
+        FIELD_PLACES.clear();
         for (MapEventEntity e : LIVE.values()) if (!e.isRemoved()) e.discard();     // (a new game: set up again)
         LIVE.clear();
         LIGHTS.clear();
@@ -94,7 +96,7 @@ public final class MapEvents {
             // Hide the cast before the first attack and restore it as soon as the fight ends.
             boolean boss = StoryBattle.bossOn(mapId);
             boolean changed = boss ? arenas.add(mapId) : arenas.remove(mapId);
-            for (Place pl : places(mapId)) {
+            for (Place pl : places(m)) {
                 StoryData.Event e = StoryData.event(mapId, pl.id());
                 if (e == null) continue;
                 if (mapId == 154 && e.id() == 10) pl = libraryPickup(m, pl, e);
@@ -113,8 +115,22 @@ public final class MapEvents {
                 if (!refresh && !changed && !st.appearanceDirty && !falling && !flying) {
                     if (ent == null || ent.isRemoved()) continue;
                     ent.opacity(st.transparent ? 0 : st.opacity);
+                    if (page != null && !ent.sheet().isEmpty() && ent.pattern() != st.pattern()) {
+                        int pattern = frame(ent, page, st);
+                        if (pattern != ent.pattern()) ent.show(ent.sheet(), ent.index(), ent.dir(), pattern, ent.solid());
+                    }
                     if (st.moving() || st.jumpPeak > 0 || st.cellX() != e.x() || st.cellY() != e.y()) moveTo(ent, m, pl, e, st);
                     continue;
+                }
+                if (m.vox() && mapId == 2 && townFire(e)) {
+                    // The burning blocks include roof cells without a walkable top. Use the
+                    // actual column, independent of any light blocks already above it.
+                    var at = net.minecraft.core.BlockPos.containing(m.ox() + pl.x(), m.oy(), m.oz() + pl.z());
+                    if (!level.isLoaded(at)) continue;
+                    int surface = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                            at.getX(), at.getZ());
+                    if (surface <= level.getMinY()) continue;
+                    pl = new Place(pl.id(), pl.x(), surface - m.oy(), pl.z(), pl.mode(), pl.yaw(), pl.scale());
                 }
                 if (ent == null || ent.isRemoved()) {
                     ent = Bs2Mc.MAP_EVENT.get().create(level, EntitySpawnReason.EVENT);
@@ -164,10 +180,11 @@ public final class MapEvents {
                         ent.look(page.priority(), st.through, true, true);
                         continue;
                     }
-                    boolean solid = !ledgePickup && blocksPassage(mapId, page, st.through, sheet, index)
+                    boolean solid = !ledgePickup && !candleSource(e) && !townFire(e) && !(mapId == 372 && libraryLamp(ent))
+                            && blocksPassage(mapId, page, st.through, sheet, index)
                             && (moving || !oysterWall(mapId,e.id(),mode,sheet,index));
-                    ent.show(sheet, index, st.dir, page.pattern(), solid);
-                    ent.look(page.priority(), st.through, moving, page.directionFix() && (!moving || drop != null) && st.graphic == null,
+                    ent.show(sheet, index, st.dir, frame(ent, page, st), solid);
+                    ent.look(page.priority(), st.through, moving, st.directionFix && (!moving || drop != null) && st.graphic == null,
                             body || !moving && (CORPSE_NAME.matcher(e.name()).find() || CORPSE_NAME.matcher(sheet).find()),
                             page.priority() == 0 && page.trigger() == 0 && NOTE_SHEET.matcher(sheet).find()
                                     && page.list().stream().anyMatch(c -> c.code() == 101));
@@ -176,6 +193,14 @@ public final class MapEvents {
             // A dodge takes just four ticks. Sample the current positions on every one of them.
             symbols(level, m, state);
         }
+    }
+
+    // PatrolWalk, the perched cat and floor footprints already own their frames.
+    // The flyover and the falling soldier take separate paths above.
+    private static int frame(MapEventEntity ent, StoryData.Page page, EventMotion.State st) {
+        if (ent.mode() == MapEventEntity.LYING || ent.patrolArt() > 0 || ent.isPickable()
+                || ent.mapId == 156 && ent.eventId == 45) return page.pattern();
+        return st.pattern();
     }
 
     // Use the first visible member of a known encounter. Do not roll a troop, reveal a hidden
@@ -232,7 +257,7 @@ public final class MapEvents {
                 && give.i(1) == 0 && give.i(2) == 0 && give.i(3) > 0;
     }
 
-    // Only the surveyed static drawings. Feeding scenes and the falling actor keep their own poses.
+    // Static drawings and the original search pages. Moving actors keep their own poses.
     static boolean floorBody(int map, int id, String sheet, int index, int mode) {
         if (mode == MapEventEntity.PLANE) return false;
         if (dev.bs2mc.entity.BodyFootprint.debris(map, id, sheet, index)) return true;
@@ -252,8 +277,30 @@ public final class MapEvents {
                     sheet.equals("Damage1") || sheet.equals("Damage2") || sheet.equals("Damage3")
                     || (index == 0 && sheet.equals("死体・血・サイン"))
                     || (index == 4 && sheet.equals("犬死体"));
-            default -> false;
+            default -> searchableBody(map, id, sheet, index);
         };
+    }
+
+    // CE54 marks a searchable body on both its untouched and searched page.
+    // Only use sheets with a low BodyFootprint, and leave cast changes and walls alone.
+    private static boolean searchableBody(int map, int id, String sheet, int index) {
+        if (map == 1 || map == 110 || !(sheet.equals("Damage1") || sheet.equals("Damage2")
+                || sheet.equals("Damage3") || sheet.equals("死体・血・サイン") && index == 0)) return false;
+        var e = StoryData.event(map, id);
+        if (e == null || e.pages().isEmpty() || e.pages().getFirst().characterName().isEmpty()) return false;
+        for (var p : e.pages()) {
+            if (p.characterName().isEmpty()) continue;
+            if (!p.characterName().equals(sheet) || p.characterIndex() != index
+                    || p.moveType() != 0 || p.stepAnime() || p.through() || p.priority() != 1 || p.trigger() != 0)
+                return false;
+            boolean search = false;
+            for (var c : p.list()) {
+                if (c.code() == 203 || c.code() == 205 || c.code() == 301) return false;
+                if (c.code() == 117 && c.i(0) == 54) search = true;
+            }
+            if (!search) return false;
+        }
+        return true;
     }
 
     /** A dead body by its event's name or its sheet's (死体 corpse, 遺体, 骸 bones, Damage sheets: the fallen). */
@@ -271,7 +318,7 @@ public final class MapEvents {
     }
 
     private static boolean libraryLamp(MapEventEntity ent) {
-        return ent.mapId == 101 && ent.eventId >= 21 && ent.eventId <= 30;
+        return (ent.mapId == 101 || ent.mapId == 372) && ent.eventId >= 21 && ent.eventId <= 30;
     }
 
     /** A light block (invisible, no collision) where a fire of the game burns; taken away when it goes out. */
@@ -361,19 +408,32 @@ public final class MapEvents {
         }
     }
 
-    private static final Map<Integer, List<StoryData.Event>> SYMBOL_EVENTS = new HashMap<>();
+    // The same self-switch contract used to bring patrols back at a bonfire.
+    // One-off encounters keep their original detection, even under CE31.
+    record Patrol(StoryData.Event event, boolean respawns) {
+        Patrol(StoryData.Event event) {
+            this(event, event.pages().stream().anyMatch(page -> Symbols.beaten(event, page)));
+        }
+
+        boolean concealed(int map, StoryState state) {
+            return respawns && map != 1 && map != 110 && state.sw(72) && state.steps() < 150
+                    && state.flag("stealth.reset") == null;
+        }
+    }
+
+    private static final Map<Integer, List<Patrol>> SYMBOL_EVENTS = new HashMap<>();
     private static final Map<Long, Notice> NOTICED = new HashMap<>();
     // Diagnostics only. One sample per visible contender per encounter, never a new notice.
     private static BattleCheckpoint blockedBy;
     private static final Set<Long> blockedSymbols = new HashSet<>();
 
     // Only the candidate list is stable. The active page can change on any tick.
-    private static List<StoryData.Event> symbolEvents(int map) {
-        return SYMBOL_EVENTS.computeIfAbsent(map, id -> {
-            List<StoryData.Event> events = new ArrayList<>();
-            for (Place place : places(id)) {
+    private static List<Patrol> symbolEvents(MapLayout map) {
+        return SYMBOL_EVENTS.computeIfAbsent(map.mapId(), id -> {
+            List<Patrol> events = new ArrayList<>();
+            for (Place place : places(map)) {
                 var e = StoryData.event(id, place.id());
-                if (e != null && e.pages().stream().anyMatch(p -> Symbols.symbolId(p) >= 0)) events.add(e);
+                if (e != null && e.pages().stream().anyMatch(p -> Symbols.symbolId(p) >= 0)) events.add(new Patrol(e));
             }
             return events;
         });
@@ -424,7 +484,8 @@ public final class MapEvents {
             blockedSymbols.clear();
         }
         long now = level.getGameTime();
-        for (StoryData.Event e : symbolEvents(mapId)) {
+        for (Patrol patrol : symbolEvents(m)) {
+            StoryData.Event e = patrol.event();
             long key = ((long) mapId << 32) | e.id();
             StoryData.Page page = state.page(mapId, e);
             EventMotion.State st = EventMotion.of(mapId, e, page);
@@ -437,6 +498,15 @@ public final class MapEvents {
                 continue;
             }
             Symbols.Setting set = Symbols.setting(id);
+            if (patrol.concealed(mapId, state)) {
+                if (NOTICED.remove(key) != null) {
+                    ent.setCustomName(null);
+                    EventMotion.unlock(mapId, e.id());
+                    st.appearanceDirty = true;
+                }
+                EventMotion.wander(mapId, e.id(), set.speedBefore(), set.idleMode() == 0 ? Math.max(1, set.freqBefore()) : 0);
+                continue;
+            }
             Notice n = NOTICED.get(key);
             if (n != null) {
                 ServerPlayer who = level.getServer().getPlayerList().getPlayer(n.player());
@@ -578,10 +648,17 @@ public final class MapEvents {
 
     /** Older exports skipped all bonfire graphics, including the ten progress lamps on this wall. */
     static void libraryTorches(List<Place> out) {
+        libraryTorches(101, out);
+    }
+
+    // The late library has the same wall but only the lit page. No V11 gate there.
+    static void libraryTorches(int map, List<Place> out) {
+        if (map != 101 && map != 372) return;
         for (int id = 21; id <= 30; id++) {
-            var e = StoryData.event(101, id);
-            if (e == null || e.x() != id - 4 || e.y() != 8 || e.pages().size() != 2
-                    || !e.pages().getFirst().characterName().equals("!_篝火")) continue;
+            var e = StoryData.event(map, id);
+            if (e == null || e.x() != id - 4 || e.y() != 8 || e.pages().size() != (map == 101 ? 2 : 1)
+                    || !e.pages().getFirst().characterName().equals("!_篝火")
+                    || e.pages().getFirst().characterIndex() != 0) continue;
             int torch = id;
             out.removeIf(place -> place.id() == torch);
             // Wall face at z=24. Keep the flames below the cornice and the holders clear of the shelves.
@@ -620,6 +697,96 @@ public final class MapEvents {
                 || !event.pages().getFirst().characterName().equals(TeaCat.SHEET)) return place;
         var fork = TeaCat.PERCH;
         return new Place(place.id(), fork.x, fork.y, fork.z, place.mode(), place.yaw(), place.scale());
+    }
+
+    // Legacy voxelizers discard the entire bonfire sheet. Slot 5 holds ordinary
+    // animated lights, not travel fires. Keep each original ID: a page change can
+    // replace a light with another drawing (34, 62) or a character (153).
+    static boolean candleSource(StoryData.Event e) {
+        if (e.pages().isEmpty()) return false;
+        var p = e.pages().getFirst();
+        return p.characterIndex() == 5 && p.characterName().equals("!_篝火") && p.tileId() == 0
+                && p.stepAnime() && p.moveType() == 0 && p.list().size() == 1 && p.list().getFirst().code() == 0;
+    }
+
+    // The last row of slot 4 is a blaze with no commands. The other rows
+    // include the interactive sword bonfire, which has a dedicated block.
+    static boolean townFire(StoryData.Event e) {
+        if (e.pages().size() != 1) return false;
+        var p = e.pages().getFirst();
+        return p.characterIndex() == 4 && p.direction() == 8 && p.characterName().equals("!_篝火")
+                && p.stepAnime() && p.moveType() == 0 && p.list().size() == 1 && p.list().getFirst().code() == 0;
+    }
+
+    static void townFires(MapLayout m, List<Place> out) {
+        if (!m.vox() || m.mapId() != 2) return;
+        for (var e : StoryData.events(m.mapId())) {
+            if (!townFire(e) || !m.inside(e.x(), e.y()) || out.stream().anyMatch(pl -> pl.id() == e.id())) continue;
+            out.add(new Place(e.id(), (e.x() + 0.5) * MapLayout.BLOCKS, 0, (e.y() + 0.5) * MapLayout.BLOCKS,
+                    MapEventEntity.BILLBOARD, 0, 1));
+        }
+    }
+
+    static void candles(MapLayout m, List<Place> out) {
+        if (!m.vox()) return;
+        Set<Integer> placed = new HashSet<>();
+        for (var pl : out) placed.add(pl.id());
+        for (var e : StoryData.events(m.mapId())) {
+            if (placed.contains(e.id()) || !candleSource(e) || Bonfires.is(e) || !m.inside(e.x(), e.y())) continue;
+            double x = (e.x() + 0.5) * MapLayout.BLOCKS, z = (e.y() + 0.5) * MapLayout.BLOCKS;
+            int t = m.top(e.x(), e.y());
+            if (t != MapLayout.NO_TOP) {
+                out.add(new Place(e.id(), x, t + 1.0 - m.oy(), z, MapEventEntity.BILLBOARD, 0, 1));
+                continue;
+            }
+            // A wall-mounted sprite needs an exposed face. Leave fully buried cells alone.
+            for (int dir : new int[] {2, 4, 6, 8}) {
+                int dx = dir == 4 ? -1 : dir == 6 ? 1 : 0;
+                int dz = dir == 2 ? 1 : dir == 8 ? -1 : 0;
+                int floor = m.top(e.x() + dx, e.y() + dz);
+                if (floor == MapLayout.NO_TOP) continue;
+                float yaw = switch (dir) { case 4 -> 90; case 6 -> -90; case 8 -> 180; default -> 0; };
+                double face = MapLayout.BLOCKS / 2.0 + 0.05;
+                out.add(new Place(e.id(), x + dx * face, floor + 1.0 - m.oy(), z + dz * face,
+                        MapEventEntity.PLANE, yaw, 1));
+                break;
+            }
+        }
+    }
+
+    // Some voxelized counters keep the original floor height in the event export.
+    // A lying drawing (52) or a sparkle (149) then sits inside a solid top block.
+    // Raise the entity itself so the visible frame and the examine ray agree.
+    static Place raisedDrawing(MapLayout m, Place pl, StoryData.Event e) {
+        if (!m.vox() || m.mapId() == 1 || m.mapId() == 110 || pl.mode() != MapEventEntity.BILLBOARD
+                || e == null || e.id() != pl.id() || e.pages().isEmpty()
+                || pl.x() != (e.x() + 0.5) * MapLayout.BLOCKS || pl.z() != (e.y() + 0.5) * MapLayout.BLOCKS) return pl;
+        int top = m.top(e.x(), e.y());
+        if (top == MapLayout.NO_TOP || pl.y() != top - m.oy()) return pl;
+        var first = e.pages().getFirst();
+        if (first.trigger() != 0 || first.priority() != 1 || first.through()) return pl;
+        boolean sparkle = first.characterName().equals("!Flame") && first.characterIndex() == 6 && loosePickup(first);
+        boolean remains = first.characterName().equals("死体・血・サイン") && first.characterIndex() <= 1
+                && first.moveType() == 0;
+        if (!sparkle && !remains) return pl;
+        for (var page : e.pages()) {
+            if (page.characterName().isEmpty()) continue;
+            if (!page.characterName().equals(first.characterName()) || page.characterIndex() != first.characterIndex()
+                    || page.moveType() != first.moveType()) return pl;
+        }
+        return new Place(pl.id(), pl.x(), pl.y() + 1.0, pl.z(), pl.mode(), pl.yaw(), pl.scale());
+    }
+
+    // Keep the original export available for the combat and prologue lookups.
+    private static List<Place> places(MapLayout m) {
+        return FIELD_PLACES.computeIfAbsent(m.mapId(), id -> {
+            var out = new ArrayList<>(places(id));
+            out.replaceAll(pl -> raisedDrawing(m, pl, StoryData.event(id, pl.id())));
+            candles(m, out);
+            townFires(m, out);
+            if (m.vox() && id == 372) libraryTorches(id, out);
+            return out;
+        });
     }
 
     /** Where map {@code mapId}'s living events stand (empty when it was voxelized before they were written). */

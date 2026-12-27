@@ -61,7 +61,7 @@ final class PatrolGroup {
     // even the ones not selected by this encounter.
     static boolean soloExit(int map, int event, StoryData.Page page) {
         var troops = EscapeDoor.soloTroops(map, event);
-        if (troops.isEmpty()) return wardExit(map, event, page);
+        if (troops.isEmpty()) return wardExit(map, event, page) || EscapeDoor.soloRoll(map, event, page);
         if (page == null || page.trigger() != 2 || page.priority() != 1 || page.through()
                 || !EscapeDoor.rolled(map, event, page.list())) return false;
         var cond = page.cond();

@@ -429,6 +429,21 @@ final class StoryBattle implements Interpreter.Battle, Interpreter.Troop {
         for (Bs2Enemy e : enemies) if (!e.isRemoved() && e.isNoAi() != on) e.setNoAi(on);
     }
 
+    /** 122, game data 4. CE50 reads current HP in the same units used by 331. */
+    @Override
+    public int enemyData(int member, int parameter) {
+        if (result >= 0 || member < 0 || member >= byMember.size()) return 0;
+        var enemy = byMember.get(member);
+        if (enemy == null || enemy.isRemoved()) return 0;
+        return switch (parameter) {
+            case 0 -> (int) Math.round(enemy.hp());
+            case 1 -> enemy.mp();
+            case 2 -> (int) Math.round(enemy.maxHp());
+            case 3, 4, 5, 6, 7, 8, 9 -> enemy.params()[parameter - 2];
+            default -> 0;
+        };
+    }
+
     /** Game_Interpreter 111/5: appearance means alive. An unrevealed member has no death state. */
     @Override
     public boolean enemyCondition(int member, int test, int state) {

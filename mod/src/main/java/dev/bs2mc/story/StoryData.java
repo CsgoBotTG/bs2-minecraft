@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
 
 /**
  * The game's events as the interpreter reads them: each map's events ({@code Data/MapNNN.rvdata2}: where they stand,
@@ -49,7 +50,14 @@ public final class StoryData {
      */
     public record Page(Cond cond, String characterName, int characterIndex, int direction, int pattern, int tileId,
                        int trigger, int priority, boolean through, boolean directionFix, int moveSpeed, int moveType, int moveFrequency,
-                       RObject moveRoute, List<Cmd> list) {}
+                       RObject moveRoute, List<Cmd> list, boolean walkAnime, boolean stepAnime) {
+        public Page(Cond cond, String characterName, int characterIndex, int direction, int pattern, int tileId,
+                    int trigger, int priority, boolean through, boolean directionFix, int moveSpeed, int moveType,
+                    int moveFrequency, RObject moveRoute, List<Cmd> list) {
+            this(cond, characterName, characterIndex, direction, pattern, tileId, trigger, priority, through,
+                    directionFix, moveSpeed, moveType, moveFrequency, moveRoute, list, true, false);
+        }
+    }
 
     public record Event(int id, String name, int x, int y, List<Page> pages) {}
 
@@ -74,14 +82,28 @@ public final class StoryData {
     public record TroopPage(boolean turnEnding, boolean turnValid, int turnA, int turnB, boolean enemyValid, int enemyIndex,
                             int enemyHp, boolean actorValid, int actorHp, boolean switchValid, int switchId, int span, List<Cmd> list) {}
 
-    private static final Map<Integer, List<Event>> MAPS = new ConcurrentHashMap<>();
-    private static final Map<Integer, java.util.Optional<Passage>> PASSAGE = new ConcurrentHashMap<>();
+    // The builder asks for events before the party enters. Keep the other map data
+    // from that same decode, so arriving needs no more archive reads or Marshal trees.
+    private record MapData(List<Event> events, Passage passage, Map<Integer, int[]> regions, RObject[] audio,
+                           boolean throughEvents) {}
+
+    private static final Map<Integer, MapData> MAPS = new ConcurrentHashMap<>();
+    private static final Pattern REGION = Pattern.compile("RCE:(\\d+),(\\d+),(\\d+)", Pattern.CASE_INSENSITIVE);
 
     /**
      * Where a character can step on a map, as the game's Game_Map#passable?: the tiles of its three layers (top first)
      * with the tileset's passage flags - a "star" tile (drawn over characters) says nothing, the first other one decides.
      */
-    public record Passage(int width, int height, RTable data, dev.bs2mc.data.TilesetData tileset) {
+    public record Passage(int width, int height, RTable data, dev.bs2mc.data.TilesetData tileset,
+                          int scrollType) {
+        public Passage(int width, int height, RTable data, dev.bs2mc.data.TilesetData tileset) {
+            this(width, height, data, tileset, 0);
+        }
+
+        int wrapX(int x) { return (scrollType & 2) == 0 ? x : Math.floorMod(x, width); }
+        int wrapY(int y) { return (scrollType & 1) == 0 ? y : Math.floorMod(y, height); }
+
+
         /** Whether one can leave/enter cell (x, y) by its side {@code dir} (2 down, 4 left, 6 right, 8 up). */
         public boolean passable(int x, int y, int dir) {
             if (x < 0 || y < 0 || x >= width || y >= height) return false;
@@ -102,20 +124,35 @@ public final class StoryData {
 
     /** Map {@code mapId}'s passage (null without the game, the map or its tileset). */
     public static Passage passage(int mapId) {
-        return PASSAGE.computeIfAbsent(mapId, id -> {
-            GameFiles files = Bs2Game.files();
-            if (files == null) return java.util.Optional.empty();
-            try {
-                if (!(files.loadData(String.format(Locale.ROOT, "Map%03d", id)) instanceof RObject map)) return java.util.Optional.empty();
-                RTable data = map.table("data");
-                dev.bs2mc.data.TilesetData ts = Bs2Game.tileset(map.i("tileset_id"));
-                if (data == null || ts == null) return java.util.Optional.empty();
-                return java.util.Optional.of(new Passage(map.i("width"), map.i("height"), data, ts));
-            } catch (Exception ex) {
-                return java.util.Optional.empty();
-            }
-        }).orElse(null);
+        return mapData(mapId).passage();
     }
+
+    private static MapData mapData(int mapId) {
+        return MAPS.computeIfAbsent(mapId, StoryData::loadMap);
+    }
+
+    private static MapData loadMap(int id) {
+        GameFiles files = Bs2Game.files();
+        try {
+            if (files != null && files.loadData(String.format(Locale.ROOT, "Map%03d", id)) instanceof RObject map) {
+                List<Event> events = new ArrayList<>();
+                for (Object o : map.map("events").values()) if (o instanceof RObject e) events.add(event(e));
+                events.sort((a, b) -> Integer.compare(a.id(), b.id()));
+                RTable data = map.table("data");
+                var tiles = data == null ? null : Bs2Game.tileset(map.i("tileset_id"));
+                Passage passage = tiles == null ? null
+                        : new Passage(map.i("width"), map.i("height"), data, tiles, map.i("scroll_type"));
+                RObject[] audio = {map.b("autoplay_bgm") ? map.o("bgm") : null,
+                        map.b("autoplay_bgs") ? map.o("bgs") : null};
+                String note = map.s("note");
+                return new MapData(List.copyOf(events), passage, parseRegions(note), audio, note.contains("<イベント通過>"));
+            }
+        } catch (Exception ex) {
+            com.mojang.logging.LogUtils.getLogger().warn("BS2: no data for map {}: {}", id, ex.toString());
+        }
+        return new MapData(List.of(), null, Map.of(), new RObject[2], false);
+    }
+
     private static volatile List<Common> commons;
     private static volatile List<String> actorNames;
     private static volatile List<Troop> troops;
@@ -125,10 +162,10 @@ public final class StoryData {
 
     public static void clear() {
         MAPS.clear();
-        PASSAGE.clear();
         Symbols.clear();
         dev.bs2mc.entity.SpriteScale.clear();
         GameScripts.clear();
+        speakers = null;
         dev.bs2mc.rpg.Synthesis.clear();
         Bonfires.clear();
         commons = null;
@@ -136,30 +173,23 @@ public final class StoryData {
         troops = null;
         battleBgm = null;
         SYSTEM_AUDIO.clear();
-        MAP_AUDIO.clear();
-        REGION_CALLS.clear();
     }
 
     /** The events of map {@code mapId} (empty without the game or the map). */
     public static List<Event> events(int mapId) {
-        return MAPS.computeIfAbsent(mapId, id -> {
-            GameFiles files = Bs2Game.files();
-            if (files == null) return List.of();
-            try {
-                if (!(files.loadData(String.format(Locale.ROOT, "Map%03d", id)) instanceof RObject map)) return List.of();
-                List<Event> out = new ArrayList<>();
-                for (Object o : map.map("events").values()) if (o instanceof RObject e) out.add(event(e));
-                out.sort((a, b) -> Integer.compare(a.id(), b.id()));
-                return List.copyOf(out);
-            } catch (Exception ex) {
-                com.mojang.logging.LogUtils.getLogger().warn("BS2: no events for map {}: {}", id, ex.toString());
-                return List.of();
-            }
-        });
+        return mapData(mapId).events();
     }
 
     public static Event event(int mapId, int eventId) {
-        for (Event e : events(mapId)) if (e.id() == eventId) return e;
+        var events = events(mapId);
+        int lo = 0, hi = events.size() - 1;
+        while (lo <= hi) {
+            int mid = (lo + hi) >>> 1;
+            Event e = events.get(mid);
+            if (e.id() == eventId) return e;
+            if (e.id() < eventId) lo = mid + 1;
+            else hi = mid - 1;
+        }
         return null;
     }
 
@@ -243,7 +273,6 @@ public final class StoryData {
     }
 
     private static final Map<String, java.util.Optional<RObject>> SYSTEM_AUDIO = new ConcurrentHashMap<>();
-    private static final Map<Integer, RObject[]> MAP_AUDIO = new ConcurrentHashMap<>();
 
     /** Where a new game begins (System.rvdata2): {map, x, y}, or null without the game. */
     public static int[] start() {
@@ -270,7 +299,18 @@ public final class StoryData {
         }).orElse(null);
     }
 
-    private static final Map<Integer, Map<Integer, int[]>> REGION_CALLS = new java.util.concurrent.ConcurrentHashMap<>();
+    private static Map<Integer, int[]> parseRegions(String note) {
+        Map<Integer, int[]> out = new java.util.HashMap<>();
+        var m = REGION.matcher(note);
+        while (m.find()) {
+            try {
+                out.put(Integer.parseInt(m.group(1)), new int[] {Integer.parseInt(m.group(2)), Integer.parseInt(m.group(3))});
+            } catch (NumberFormatException ignored) {
+                // A malformed region must not discard the other calls or the rest of the map.
+            }
+        }
+        return out;
+    }
 
     /**
      * The game's script リージョンイベント: lines "RCE:region,common event,type" in the map's note - stepping into that
@@ -278,19 +318,12 @@ public final class StoryData {
      * Region -> {common event, type}.
      */
     public static Map<Integer, int[]> regionCalls(int mapId) {
-        return REGION_CALLS.computeIfAbsent(mapId, id -> {
-            GameFiles files = Bs2Game.files();
-            Map<Integer, int[]> out = new java.util.HashMap<>();
-            try {
-                if (files != null && files.loadData(String.format(Locale.ROOT, "Map%03d", id)) instanceof RObject map) {
-                    var m = java.util.regex.Pattern.compile("RCE:(\\d+),(\\d+),(\\d+)", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(map.s("note"));
-                    while (m.find()) out.put(Integer.parseInt(m.group(1)), new int[] {Integer.parseInt(m.group(2)), Integer.parseInt(m.group(3))});
-                }
-            } catch (Exception ignored) {
-                // no map: no calls
-            }
-            return out;
-        });
+        return mapData(mapId).regions();
+    }
+
+    /** A1_EventPath: only normal-priority events block another event on tagged maps. */
+    static boolean throughEvents(int mapId) {
+        return mapData(mapId).throughEvents();
     }
 
     /** The region id of cell (x, y) of map {@code mapId} (0 without the map). */
@@ -301,16 +334,72 @@ public final class StoryData {
 
     /** The music and background sound map {@code mapId} plays when the party comes ({bgm, bgs}, null where it does not). */
     public static RObject[] mapAudio(int mapId) {
-        return MAP_AUDIO.computeIfAbsent(mapId, id -> {
-            GameFiles files = Bs2Game.files();
-            try {
-                if (files != null && files.loadData(String.format(Locale.ROOT, "Map%03d", id)) instanceof RObject map)
-                    return new RObject[] {map.b("autoplay_bgm") ? map.o("bgm") : null, map.b("autoplay_bgs") ? map.o("bgs") : null};
-            } catch (Exception ignored) {
-                // no such map: nothing plays
+        return mapData(mapId).audio();
+    }
+
+    // A1's portrait table is independent of the localized comment aliases in
+    // show_name_window. Read both from the current game, including masked names.
+    private record Speakers(Map<String, String> faces, Map<String, String> aliases) {
+        static Speakers load() {
+            var faces = new java.util.HashMap<String, String>();
+            var aliases = new java.util.HashMap<String, String>();
+            var table = Pattern.compile("NAME_LIST\\s*=\\s*\\{([^}]*)}");
+            var pair = Pattern.compile("\"([^\"]+)\"\\s*=>\\s*\"([^\"]*)\"");
+            var clause = Pattern.compile("(?:if|elsif)\\s+(name\\s*==[^\\r\\n]+)\\R\\s*name\\s*=\\s*\"([^\"]*)\"");
+            var key = Pattern.compile("name\\s*==\\s*\"([^\"]+)\"");
+            for (String script : GameScripts.sources()) {
+                if (!script.contains("NAME_LIST")) continue;
+                String src = GameScripts.withoutComments(script);
+                var block = table.matcher(src);
+                if (!block.find()) continue;
+                var pairs = pair.matcher(block.group(1));
+                while (pairs.find()) faces.put(pairs.group(1), pairs.group(2).strip());
+                var clauses = clause.matcher(src);
+                while (clauses.find()) {
+                    var keys = key.matcher(clauses.group(1));
+                    while (keys.find()) aliases.putIfAbsent(keys.group(1), clauses.group(2));
+                }
             }
-            return new RObject[2];
-        });
+            return new Speakers(Map.copyOf(faces), Map.copyOf(aliases));
+        }
+    }
+
+    private static volatile Speakers speakers;
+    private static final Pattern ACTOR = Pattern.compile("Actor\\[(\\d{1,9})]");
+
+    /** Resolve the label at 101 without consuming it. A restored question opens
+     * at the same command and must not borrow the previous message's name. */
+    static String speaker(StoryState state, List<Cmd> list, int index) {
+        if (index < 0 || index >= list.size() || list.get(index).code() != 101) return "";
+        var message = list.get(index);
+        int end = index - 1;
+        if (end >= 0 && list.get(end).code() == 213) end--; // 310/e14 shows a balloon first
+        int start = end;
+        while (start >= 0 && list.get(start).code() == 408) start--;
+        String direct = null;
+        if (start >= 0 && list.get(start).code() == 108 && list.get(start).indent() == message.indent()) {
+            String command = list.get(start).s(0);
+            if (command.strip().equalsIgnoreCase("ネームウィンドウ off")) return "";
+            if (command.startsWith("NW名前指定")) {
+                // A1 joins 408 continuations without separators (T197).
+                for (int i = start + 1; i <= end; i++) command += list.get(i).s(0);
+                direct = command.substring("NW名前指定".length()).strip();
+                if (direct.isEmpty()) return "";
+            }
+        }
+        String face = message.s(0);
+        if (direct == null && face.isBlank()) return "";
+        var names = speakers;
+        if (names == null) speakers = names = Speakers.load();
+        if (direct != null) return names.aliases.getOrDefault(direct, names.faces.getOrDefault(direct, direct));
+        String name = names.faces.getOrDefault(face + "_" + message.i(1), names.faces.getOrDefault(face, ""));
+        var actor = ACTOR.matcher(name);
+        if (actor.matches()) {
+            int id = Integer.parseInt(actor.group(1));
+            String given = state.name(id);
+            return given == null ? actorName(id) : given;
+        }
+        return name;
     }
 
     /** The name of actor {@code id} (for \N[n] in messages); "" when unknown. */
@@ -345,7 +434,8 @@ public final class StoryData {
             pages.add(new Page(cond, g == null ? "" : g.s("character_name"), g == null ? 0 : g.i("character_index"),
                     g == null ? 2 : g.i("direction"), g == null ? 0 : g.i("pattern"), g == null ? 0 : g.i("tile_id"),
                     p.i("trigger"), p.i("priority_type"), p.b("through"), p.b("direction_fix"), p.get("move_speed") == null ? 3 : p.i("move_speed"), p.i("move_type"),
-                    p.get("move_frequency") == null ? 3 : p.i("move_frequency"), p.o("move_route"), cmds(p.list("list"))));
+                    p.get("move_frequency") == null ? 3 : p.i("move_frequency"), p.o("move_route"), cmds(p.list("list")),
+                    p.get("walk_anime") == null || p.b("walk_anime"), p.b("step_anime")));
         }
         return new Event(e.i("id"), e.s("name"), e.i("x"), e.i("y"), List.copyOf(pages));
     }

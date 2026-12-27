@@ -242,6 +242,7 @@ public final class StoryRunner {
             closeTelescope(server, StoryState.get(server));
         }
         UUID id = player.getUUID();
+        if (travelFor == player) travelFor = null;
         lastCell.remove(id);
         streetViewers.remove(id);
         battleCell.remove(id);
@@ -457,7 +458,7 @@ public final class StoryRunner {
                 return Touch.STARTED;
             }
         }
-        if (current == null) regionCall(player, m.mapId(), x, y, was == null || was != cell);
+        if (current == null) regionCall(player, m, x, y, was);
         if (current != null || (was != null && was == cell)) return busy() ? Touch.STARTED : Touch.NONE;
         StoryState s = StoryState.get(player.level().getServer());
         for (StoryData.Event e : StoryData.events(m.mapId())) {
@@ -513,7 +514,9 @@ public final class StoryRunner {
     private static final Map<UUID, Integer> lastRegion = new HashMap<>();
 
     /** The map note's region calls (StoryData.regionCalls): a common event when one steps into (or stands in) a region. */
-    private static void regionCall(ServerPlayer player, int mapId, int x, int y, boolean moved) {
+    private static void regionCall(ServerPlayer player, MapLayout map, int x, int y, Long previous) {
+        int mapId = map.mapId();
+        boolean moved = previous == null || previous != cellKey(map, x, y);
         int region = DreamMeadow.northLip(mapId, x, y) ? 10 : StoryData.region(mapId, x, y);
         Integer was = lastRegion.put(player.getUUID(), mapId << 8 | region);
         int[] call = StoryData.regionCalls(mapId).get(region);
@@ -523,7 +526,13 @@ public final class StoryRunner {
         // A second player may enter after CE71 ends and before the collapse autorun changes the map.
         if (call[0] == 71 && (mapId == 97 || mapId == 98)
                 && StoryState.get(player.level().getServer()).var(55) >= mapId - 96) return;
-        if (!pendingCommons.region(call[0], player.getUUID())) return;
+        // Minecraft lets the camera turn independently of the step. A region's recoil
+        // needs the actual approach cell, even if the common event runs a tick later.
+        UUID who = player.getUUID();
+        var entry = previous != null && previous >>> 40 == mapId && moved
+                ? new PendingCommons.Entry(mapId, x, y, (int) (previous >>> 20 & 0xFFFFF), (int) (previous & 0xFFFFF), who)
+                : new PendingCommons.Entry(mapId, x, y, x, y, who);
+        if (!pendingCommons.region(call[0], who, entry)) return;
         LOGGER.info("BS2 story: map {} region {} runs common event {}", mapId, region, call[0]);
     }
 
@@ -600,6 +609,21 @@ public final class StoryRunner {
 
     private static final double EXAMINE_REACH = 3.6;
 
+    // VX checks the second cell in the same direction when the intervening tile is
+    // a counter. Keep the normal aim, occlusion, door and page checks in facing().
+    static double actionReach(int map, StoryData.Page page, int cx, int cy, int ex, int ey) {
+        if (page.trigger() != 0 || page.priority() != 1
+                || !(cx == ex && Math.abs(cy - ey) == 2 || cy == ey && Math.abs(cx - ex) == 2))
+            return EXAMINE_REACH;
+        var grid = StoryData.passage(map);
+        int x = (cx + ex) / 2, y = (cy + ey) / 2;
+        if (grid != null && grid.inside(x, y)) {
+            for (int z = 2; z >= 0; z--)
+                if ((grid.tileset().flag(grid.data().get(x, y, z)) & 0x80) != 0) return 4.5;
+        }
+        return EXAMINE_REACH;
+    }
+
     // Conversations on empty cells use the event that actually draws Cheshire.
     static int examineDrawing(int map, int event) {
         if (map == 51 && event == 95) return 59;
@@ -663,6 +687,28 @@ public final class StoryRunner {
         return m == null ? null : facing(player, m, player.getEyePosition(), player.getViewVector(1.0F));
     }
 
+    // Ignore a direction-only inscription when facing away. At 101 (22,26)
+    // its invisible hit box otherwise wins over the NPC directly ahead.
+    static boolean actionFacing(List<StoryData.Cmd> list, int direction) {
+        int first = 0;
+        while (first < list.size() && (list.get(first).code() == 108 || list.get(first).code() == 408)) first++;
+        if (first >= list.size()) return true;
+        var guard = list.get(first);
+        if (guard.code() != 111 || guard.indent() != 0 || guard.i(0) != 6 || guard.i(1) != -1
+                || guard.i(2) == direction) return true;
+        // Never suppress a real else branch or any code following the conditional.
+        for (int i = first + 1; i < list.size(); i++) {
+            var c = list.get(i);
+            if (c.indent() != 0) continue;
+            if (c.code() == 411 && i + 2 < list.size() && list.get(i + 1).code() == 0) {
+                c = list.get(i + 2);
+                i += 2;
+            }
+            return !(c.code() == 412 && c.indent() == 0 && i + 2 == list.size() && list.getLast().code() == 0);
+        }
+        return true;
+    }
+
     private static Found facing(ServerPlayer player, MapLayout m, Vec3 eye, Vec3 look) {
         StoryState s = StoryState.get(player.level().getServer());
         int cx = m.cellX(player.getBlockX()), cy = m.cellY(player.getBlockZ());
@@ -679,7 +725,7 @@ public final class StoryRunner {
             // event bumped into) - not one lying on the floor ahead (a pit, a fall: its touch is meant for the feet)
             boolean ok = p.trigger() == 0 || (!own && p.priority() == 1
                     && EventMotion.contact(m.mapId(), e, p) != EventMotion.Contact.NONE);
-            if (!ok) continue;
+            if (!ok || p.trigger() == 0 && !actionFacing(p.list(), PlayerRoute.dirOf(player.getYRot()))) continue;
             int drawing = examineDrawing(m.mapId(), e.id());
             var ent = MapEvents.live(m.mapId(), drawing);
             // Wall doors have below-player priority even while standing on their action cell.
@@ -743,7 +789,8 @@ public final class StoryRunner {
             }
             // nearest approach of the view ray to the box (sampled along the ray: short, a few dozen steps)
             double bestD = Double.MAX_VALUE, enter = -1;
-            for (double t = 0.3; t <= EXAMINE_REACH; t += 0.1) {
+            double reach = actionReach(m.mapId(), p, cx, cy, ex, ey);
+            for (double t = 0.3; t <= reach; t += 0.1) {
                 double px = eye.x + look.x * t, py = eye.y + look.y * t, pz = eye.z + look.z * t;
                 double hx = Math.max(0, Math.hypot(px - bx, pz - bz) - r);
                 double hy = py < y0 ? y0 - py : py > y1 ? py - y1 : 0;
@@ -753,7 +800,8 @@ public final class StoryRunner {
             }
             if (bestD > 0.3) continue;
             if (!clearView(player, eye, look, enter, ent)) continue;
-            double score = bestD * 4 + enter * 0.1;
+            // A distant counter must not steal the action of a nearer event.
+            double score = bestD * 4 + enter * 0.1 + (enter > EXAMINE_REACH ? 2 : 0);
             if (score < bestScore) { bestScore = score; best = new Found(m.mapId(), e, p); }
         }
         return best != null ? best : under;
@@ -873,9 +921,13 @@ public final class StoryRunner {
         LOGGER.info("BS2 story: map {} event {} ({}) starts", mapId, e == null ? "-" : e.id(), e == null ? "" : e.name());
     }
 
-    private static void startCommon(MinecraftServer server, ServerPlayer who, StoryData.Common ce, String key, boolean wipe) {
+    private static void startCommon(MinecraftServer server, ServerPlayer who, StoryData.Common ce, String key, boolean wipe,
+                                    PendingCommons.Entry entry) {
         int mapId = who == null ? 0 : partyMap(server);
-        current = new Interpreter(new ServerHost(server, ce.id(), wipe), mapId, 0, ce.list());
+        current = new Interpreter(new ServerHost(server, ce.id(), wipe, null, entry), mapId, 0, ce.list());
+        // I95 returns the stored loadout before CE288 clears the challenge switch.
+        // This common event is called from the bag, without an autorun key.
+        if (key != null || ce.id() == 288) StoryState.get(server).beginPrologue(current, ce.id());
         if (wipe) {
             runningWipe = PartyDeath.Rest.get(server);
             if (!runningWipe.restore(current)) {
@@ -935,7 +987,7 @@ public final class StoryRunner {
         java.util.Set<Long> on = new HashSet<>();
         if (mapId > 0) for (StoryData.Event e : StoryData.events(mapId)) {
             StoryData.Page p = s.page(mapId, e);
-            if (p == null || p.trigger() != 4 || empty(p) || Symbols.beaten(e, p)) continue;
+            if (p == null || p.trigger() != 4 || ownsDialogue(mapId, e, p) || empty(p) || Symbols.beaten(e, p)) continue;
             long key = ((long) mapId << 32) | e.id();
             on.add(key);
             Interpreter in = PARALLEL.get(key);
@@ -981,7 +1033,7 @@ public final class StoryRunner {
         var saved = story.battle();
         if (saved == null) return;
         boolean patrol = PatrolGroup.valid(story, saved);
-        if (!patrol && !StoryState.bossContinuation(saved)) return;
+        if (!patrol && !StoryState.bossContinuation(saved) && !story.resumeLoss(saved)) return;
         var loss = Interpreter.resumeBattle(new ServerHost(server, saved.source()), saved, saved.root());
         if (loss == null || !loss.resumeDefeat()) return;
         patrols.abandon(story);
@@ -1067,11 +1119,11 @@ public final class StoryRunner {
             story.checkpointPrologue(null);
             return false;
         }
-        currentEvent = ((long) saved.map() << 32) | saved.event();
+        currentEvent = saved.event() == 0 ? 0 : ((long) saved.map() << 32) | saved.event();
         owner = reader.getUUID();
         Menus.closeHeroes(server);
         versionAtStart = story.version();
-        autorunKey = null;
+        autorunKey = saved.event() == 0 && saved.page() != 288 ? "c" + saved.page() : null;
         shown = null;
         if (saved.inAbyssBlackout()) screen(server, "fade", new int[] {0, 0}, "", false);
         LOGGER.info("BS2 story: resuming {} at {}", scene, current.where());
@@ -1109,6 +1161,7 @@ public final class StoryRunner {
             if (current == null) return;
         }
         int map = partyMap(server);
+        story.visitMap(map);
         // Do not run down the route timeout, change floors or transfer an empty lift.
         if (map == 0 && PlayerRoute.riding()) return;
         StoryAudio.tick(server, map);
@@ -1142,8 +1195,9 @@ public final class StoryRunner {
                 ServerPlayer who = next.who() == null ? null : server.getPlayerList().getPlayer(next.who());
                 // Only interruptForWipe queues an ownerless CE11. A 603 branch runs inside the original story.
                 boolean wipe = next.who() == null && next.id() == PartyDeath.DEATH_EVENT;
-                startCommon(server, who != null && party.contains(who) ? who : party.getFirst(), common, null, wipe);
-                if (current != null) current.sourceItem(next.itemId());
+                if (Interpreter.personalUse(next.itemId(), next.id()) && (!canAnswer(who) || !party.contains(who))) return;
+                startCommon(server, who != null && party.contains(who) ? who : party.getFirst(), common, null, wipe, next.entry());
+                if (current != null) current.sourceItem(next.itemId(), next.id());
                 return;
             }
             autorun(server);
@@ -1151,6 +1205,7 @@ public final class StoryRunner {
         }
         // No transfer until there is a living party to move.
         if ((runningWipe != null || story.afterBattle() != null) && party(server).isEmpty()) return;
+        current.checkBuyer(canAnswer(ownerPlayer(server)));
         // the one who answers left: another of the party takes over (the window comes to them)
         if (current.awaiting() && !canAnswer(ownerPlayer(server))) {
             ServerPlayer previous = ownerPlayer(server);
@@ -1165,11 +1220,13 @@ public final class StoryRunner {
             }
         }
         patrols.tick();
+        // answer() checkpoints a submitted reply. An unchanged prompt cannot advance its frame.
+        boolean waiting = shown != null && current.awaiting() && !current.fighting();
         current.tick();
         if (current.running() && !patrols.restored(story) && !story.sw(6) && fieldEncounter(current.mapId))
             restorePatrols(server, story);
         story.checkpointOutcome(current);
-        story.checkpointPrologue(current);
+        if (!waiting || !current.awaiting()) story.checkpointPrologue(current);
         if (runningWipe != null) {
             runningWipe.checkpoint(current);
             if (!current.running()) runningWipe = null;
@@ -1211,6 +1268,7 @@ public final class StoryRunner {
     }
 
     private static void finishCurrent(MinecraftServer server, StoryState s) {
+        travelFor = null;
         windowOpen = false;
         if (!patrols.empty()) {
             EventMotion.unlock(current.mapId, current.eventId);
@@ -1231,6 +1289,12 @@ public final class StoryRunner {
         sendAll(server, StoryPayload.closed());
     }
 
+    // 261/e15 is the only parallel map page that asks direct questions. Give it
+    // the normal reader, handoff and save path after the transfer from 180 ends.
+    static boolean ownsDialogue(int map, StoryData.Event e, StoryData.Page p) {
+        return map == 261 && e.id() == 15 && p.trigger() == 4 && p == e.pages().getFirst();
+    }
+
     /** An autorun page on the party's map, or a common event whose switch is on, starts by itself. */
     private static void autorun(MinecraftServer server) {
         List<ServerPlayer> party = party(server);
@@ -1239,7 +1303,7 @@ public final class StoryRunner {
         StoryState s = StoryState.get(server);
         if (mapId > 0) for (StoryData.Event e : StoryData.events(mapId)) {
             StoryData.Page p = s.page(mapId, e);
-            if (p == null || p.trigger() != 3 || empty(p)) continue;
+            if (p == null || (p.trigger() != 3 && !ownsDialogue(mapId, e, p)) || empty(p)) continue;
             if (PrologueCheckpoint.abyss(mapId, e.id())) continue; // started by touch behind the tree
             String key = "e" + mapId + ":" + e.id() + ":" + e.pages().indexOf(p);
             if (spent.contains(key + "@" + s.version())) continue;
@@ -1250,7 +1314,7 @@ public final class StoryRunner {
             if (ce == null || ce.trigger() != 1 || !s.sw(ce.switchId()) || ce.list().size() <= 1) continue;
             String key = "c" + ce.id();
             if (spent.contains(key + "@" + s.version())) continue;
-            startCommon(server, party.getFirst(), ce, key, false);
+            startCommon(server, party.getFirst(), ce, key, false, null);
             return;
         }
     }
@@ -1310,6 +1374,11 @@ public final class StoryRunner {
     }
 
     // ---- animations (Show Animation 212): their sounds at their frames, their pictures (AnimEntity) on the target ----
+
+    private static void showBalloon(MinecraftServer server, int map, int event, int target, int icon) {
+        if (target < 0) screen(server, "balloon", new int[] {icon}, "", false);
+        else MapEvents.balloon(map, target == 0 ? event : target, icon);
+    }
 
     private static List<?> animations;
     private record AnimationSound(long tick, RObject se, AnimEntity effect) {}
@@ -1377,6 +1446,14 @@ public final class StoryRunner {
         // height of a person (1.6 m), its head or feet as the animation says (screen.js animAnchor)
         ServerLevel w = server.getLevel(MapWorld.WONDERLAND);
         ServerPlayer p = heroPlayer(server);
+        // The viewer can move and turn during 212. Use the same tracked anchor as
+        // skills, keeping screen effects and the two fixed stage columns in world space.
+        int life = animationLife(a, AnimEntity.NORMAL_RATE);
+        int id = target == 0 ? eventId : target;
+        Entity actor = target < 0 ? p : MapEvents.live(mapId, id);
+        if (w != null && actor != null && actor.level() == w && a.i("position") != 3
+                && (target < 0 || animationId != 57 && animationId != 65)
+                && animateSkill(actor, animationId, false)) return life;
         net.minecraft.world.phys.Vec3 at = null;
         float size = 1.0F;
         double h = 1.6 / 0.75;
@@ -1384,9 +1461,7 @@ public final class StoryRunner {
             at = p.getEyePosition().add(p.getViewVector(1.0F).scale(1.7)).add(0, -0.33, 0);
             size = 0.45F;
         } else if (w != null) {
-            int id = target == 0 ? eventId : target;
-            var live = MapEvents.live(mapId, id);
-            if (live != null) at = live.position();
+            if (actor != null) at = actor.position();
             else {
                 int[] c = EventMotion.cell(mapId, id);
                 StoryData.Event e = StoryData.event(mapId, id);
@@ -1400,7 +1475,6 @@ public final class StoryRunner {
             }
             if (at != null) at = at.add(0, h / 2 + (a.i("position") == 0 ? h / 2 : a.i("position") == 2 ? -h / 2 : 0), 0);
         }
-        int life = animationLife(a, AnimEntity.NORMAL_RATE);
         if (at != null && w != null && p != null && p.level() == w) {
             var anim = new dev.bs2mc.entity.AnimEntity(dev.bs2mc.Bs2Mc.ANIM.get(), w);
             anim.setPos(at.x, at.y, at.z);
@@ -1499,6 +1573,12 @@ public final class StoryRunner {
         return canKill ? health : Math.max(maxHealth / capacity, health);
     }
 
+    private static int equippedSlot(MinecraftServer server, int slot) {
+        if (slot < 0 || slot >= dev.bs2mc.rpg.Hero.SLOTS) return 0;
+        ServerPlayer player = heroPlayer(server);
+        return player == null ? 0 : dev.bs2mc.rpg.Hero.of(player).equip(slot);
+    }
+
     static void heroChange(ServerPlayer p, String what, int p0, int p1) {
         switch (what) {
             case "party" -> { if (p1 == 0 && p0 > 1) dev.bs2mc.rpg.Hero.becomeActor(p, p0); }   // (removing: nothing)
@@ -1544,8 +1624,7 @@ public final class StoryRunner {
                     if (m == null) return 0;
                     if (p2 == 0) return m.cellX(p.getBlockX());
                     if (p2 == 1) return m.cellY(p.getBlockZ());
-                    float yaw = net.minecraft.util.Mth.wrapDegrees(p.getYRot());
-                    return yaw >= -45 && yaw < 45 ? 2 : yaw >= 45 && yaw < 135 ? 4 : yaw >= -135 && yaw < -45 ? 6 : 8;
+                    return PlayerRoute.dirOf(p.getYRot());
                 }
                 int id = p1 == 0 ? eventId : p1;
                 int[] c = EventMotion.cell(mapId, id);
@@ -1620,8 +1699,17 @@ public final class StoryRunner {
         if (p.connection.hasChannel(StoryPayload.TYPE)) {
             if (base == shown && faceAlice) AliceView.turn(p, mapOf(p));
             else if (base == shown && !base.adult() && canAnswer(p)) SpeakerView.turn(p, current, base.face());
-            PacketDistributor.sendToPlayer(p, base.forReader(p.getUUID().equals(owner) && canAnswer(p), base.prompt()));
+            PacketDistributor.sendToPlayer(p, reader(base, p.getUUID().equals(owner) && canAnswer(p),
+                    () -> dev.bs2mc.rpg.Hero.of(p).gold()));
         }
+    }
+
+    // VX opens the gold window on \$. Keep the original prompt for a possible owner handoff.
+    static StoryPayload reader(StoryPayload base, boolean answer, java.util.function.IntSupplier balance) {
+        if (!answer || !base.text().contains("\\$")) return base.forReader(answer, base.prompt());
+        String text = base.text().replace("\\$", "") + "\n\\C[6]Души  " + balance.getAsInt() + "\\C[0]";
+        return new StoryPayload(base.face(), base.faceIndex(), base.position(), text, base.choices(),
+                base.cancelType(), !base.close(), base.close(), base.adult(), base.prompt());
     }
 
     private static void sendAll(MinecraftServer server, StoryPayload base) {
@@ -1631,7 +1719,7 @@ public final class StoryRunner {
     // ---- the bonfires: the game's bonfire event, the travel list --------------------------------------------------
 
     /** The travel list open (for the player who runs the event), null: none. */
-    private static UUID travelFor;
+    private static ServerPlayer travelFor; // the connection that opened the list, never a later login
     private static final PendingCommons pendingCommons = new PendingCommons();
 
     /** Reserve all event effects together, before the item is spent or any other effect is applied. */
@@ -1690,20 +1778,26 @@ public final class StoryRunner {
             LOGGER.info("BS2 story: no bonfire to travel to (lit ones: none, or the game's list not found)");
             return null;
         }
-        travelFor = who.getUUID();
+        travelFor = who;
         // (the message window would stand over the list)
         windowOpen = false;
         sendAll(server, StoryPayload.closed());
         PacketDistributor.sendToPlayer(who, new dev.bs2mc.net.TravelPayload(List.copyOf(entries)));
-        return () -> travelFor == null || server.getPlayerList().getPlayer(travelFor) == null;
+        return () -> {
+            if (travelFor != who) return true;
+            if (ownerPlayer(server) == who && canAnswer(who) && canUseBonfire(who)) return false;
+            travelFor = null;
+            return true;
+        };
     }
 
     /** The bonfire picked (-1: none): the whole party goes there (CLAUDE.md 9.4), its common events run after. */
     public static void pickTravel(ServerPlayer player, int index) {
-        if (travelFor == null || !travelFor.equals(player.getUUID())) return;
+        if (travelFor != player) return;
         travelFor = null;
-        if (index < 0) return;
+        if (index < 0 || current == null || current.fighting() || !canAnswer(player) || !canUseBonfire(player)) return;
         MinecraftServer server = player.level().getServer();
+        if (ownerPlayer(server) != player) return;
         StoryState s = StoryState.get(server);
         for (Bonfires.Bonfire b : Bonfires.all()) {
             if (b.index() != index || !b.shown(s) || !b.pickable(s)) continue;
@@ -1871,6 +1965,9 @@ public final class StoryRunner {
         }
 
         @Override
+        public int equipped(int slot) { return equippedSlot(server, slot); }
+
+        @Override
         public void hero(String what, int p0, int p1) {
             ServerPlayer p = heroPlayer(server);
             if (p != null) heroChange(p, what, p0, p1);
@@ -1903,6 +2000,16 @@ public final class StoryRunner {
         public void message(String face, int faceIndex, int position, String text, List<String> choices, int cancelType) {}
 
         @Override
+        public void invasion(String text) {
+            String line = text.replace("\\C[2]", "").replace("\\C[0]", "").replace('\n', ' ').strip();
+            var alert = net.minecraft.network.chat.Component.literal(line).withStyle(net.minecraft.ChatFormatting.RED);
+            for (var p : server.getPlayerList().getPlayers()) if (readsStory(p)) {
+                p.sendSystemMessage(alert, true);
+                p.sendSystemMessage(alert);
+            }
+        }
+
+        @Override
         public void transfer(int mapId, int x, int y, int dir) {
             new ServerHost(server).transfer(mapId, x, y, dir);
         }
@@ -1924,11 +2031,16 @@ public final class StoryRunner {
 
         @Override
         public void balloon(int target, int id, int mapId, int eventId) {
-            MapEvents.balloon(mapId, target == 0 ? eventId : target, id);
+            StoryRunner.showBalloon(server, mapId, eventId, target, id);
         }
     }
 
-    private record ServerHost(MinecraftServer server, int source, boolean wipe, MapEvents.Notice notice) implements Interpreter.Host {
+    private record ServerHost(MinecraftServer server, int source, boolean wipe, MapEvents.Notice notice,
+                              PendingCommons.Entry entry) implements Interpreter.Host {
+        ServerHost(MinecraftServer server, int source, boolean wipe, MapEvents.Notice notice) {
+            this(server, source, wipe, notice, null);
+        }
+
         ServerHost(MinecraftServer server, int source, boolean wipe) {
             this(server, source, wipe, null);
         }
@@ -1978,6 +2090,9 @@ public final class StoryRunner {
             ServerPlayer p = heroPlayer(server);
             if (p != null) dev.bs2mc.rpg.Hero.addGold(p, n);
         }
+
+        @Override
+        public int equipped(int slot) { return equippedSlot(server, slot); }
 
         @Override
         public void hero(String what, int p0, int p1) {
@@ -2134,6 +2249,11 @@ public final class StoryRunner {
         }
 
         @Override
+        public void gameOverAfterLoss() {
+            PartyDeath.gameOverAfterLoss(server);
+        }
+
+        @Override
         public boolean prologueFallDone() {
             int now = server.getTickCount();
             if (abyssFallStarted < 0) {
@@ -2245,13 +2365,7 @@ public final class StoryRunner {
 
         @Override
         public void balloon(int target, int id, int mapId, int eventId) {
-            if (target < 0) {                               // over the hero: on everyone's screen (the party is the hero)
-                var payload = new dev.bs2mc.net.ScreenPayload("balloon", List.of(id), "", false);
-                for (ServerPlayer p : server.getPlayerList().getPlayers())
-                    if (p.connection.hasChannel(dev.bs2mc.net.ScreenPayload.TYPE)) PacketDistributor.sendToPlayer(p, payload);
-                return;
-            }
-            MapEvents.balloon(mapId, target == 0 ? eventId : target, id);
+            StoryRunner.showBalloon(server, mapId, eventId, target, id);
         }
 
         @Override
@@ -2264,7 +2378,7 @@ public final class StoryRunner {
             int id = target == 0 ? eventId : target;
             if (target < 0) {                                        // the hero: the party steps together
                 int on = mapId > 0 ? mapId : partyMap(server);
-                return on > 0 ? PlayerRoute.start(server, on, route, eventId) : null;
+                return on > 0 ? PlayerRoute.start(server, on, route, eventId, entry) : null;
             }
             if (mapId <= 0) return null;
             StoryData.Event e = StoryData.event(mapId, id);

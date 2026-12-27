@@ -85,6 +85,20 @@ final class VoxColumns {
         return clearOld ? valid : (tiles|scenery|barriers)&valid;
     }
 
+    // MapWorld.supportCell places a 6x6 invisible floor around either credits entrance.
+    // An old layout can be rebuilt in the background after a reader has already logged in.
+    boolean creditsSupport(int x, int y, int z) {
+        if (map.mapId != 121 || y != -1 || map.top(x / MapLayout.BLOCKS, z / MapLayout.BLOCKS) != VoxMap.NO_TOP)
+            return false;
+        int dx = x - (14 * MapLayout.BLOCKS + 1);
+        if (dx < -3 || dx >= 3) return false;
+        for (int row = 12; row <= 13; row++) {
+            int dz = z - (row * MapLayout.BLOCKS + 1);
+            if (dz >= -3 && dz < 3 && map.top(14, row) == VoxMap.NO_TOP) return true;
+        }
+        return false;
+    }
+
     boolean lit(int x, int y, int z) {
         return !lamps.isEmpty() && lamps.contains(VoxMap.key(x,y,z));
     }

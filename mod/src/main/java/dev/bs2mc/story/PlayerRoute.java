@@ -35,7 +35,8 @@ public final class PlayerRoute {
     private static int ip, waitTicks, speed = 4, blocked, mapId;
     private static boolean repeat, skippable, through, directionFix;
     private static RegionJump regionJump;
-    private static boolean cathedral;
+    private static PendingCommons.Entry recoil;
+    private static boolean cathedral, walkingScene;
     /** A step under way: its cells, how far along (0-1), each player's start. */
     private static int dx, dy;
     private static double along = 1, stepLen, jumpH;
@@ -43,6 +44,11 @@ public final class PlayerRoute {
 
     /** Starts {@code r} on the party (on map {@code onMap}); the event waiting on it asks the supplier. */
     public static BooleanSupplier start(MinecraftServer server, int onMap, RObject r, int eventId) {
+        return start(server, onMap, r, eventId, null);
+    }
+
+    static BooleanSupplier start(MinecraftServer server, int onMap, RObject r, int eventId, PendingCommons.Entry entry) {
+        recoil = eventId == 0 && entry != null && entry.recoilRoute() == r ? entry : null;
         route = r.list("list");
         door = transferDoor(onMap, eventId, r);
         cathedral = onMap == 34 && eventId >= 85 && eventId <= 88;
@@ -50,6 +56,7 @@ public final class PlayerRoute {
         regionJump = strip != null && strip.route() == r ? strip : null;
         repeat = r.b("repeat");
         skippable = r.b("skippable");
+        walkingScene = door == null && recoil == null && lift == null && ordinaryWalk(onMap, r);
         ip = 0;
         waitTicks = 0;
         blocked = 0;
@@ -66,6 +73,16 @@ public final class PlayerRoute {
             }
         }
         return () -> !active();
+    }
+
+    // Cabin rides, falls (walk animation disabled), jumps and through-routes have their own staging.
+    static boolean ordinaryWalk(int map, RObject route) {
+        if (map == 1 || map == 110 || !route.b("wait")) return false;
+        for (Object o : route.list("list")) if (o instanceof RObject c) {
+            int code = c.i("code");
+            if (code == 14 || code == 32 || code == 37) return false;
+        }
+        return true;
     }
 
     // VX returns from T309 on the trigger (10,7). In a real-time fight the player can end up in
@@ -89,8 +106,9 @@ public final class PlayerRoute {
         lift = null;
         along = 1;
         speed = 4;
-        through = directionFix = cathedral = false;
+        through = directionFix = cathedral = walkingScene = false;
         regionJump = null;
+        recoil = null;
         FROM.clear();
     }
 
@@ -183,7 +201,10 @@ public final class PlayerRoute {
             hold(m, party);
         }
         if (waitTicks > 0) { waitTicks--; return; }
-        for (int guard = 0; guard < 64 && route != null && along >= 1 && waitTicks == 0; guard++) command(m, party);
+        for (int guard = 0; guard < 64 && route != null && along >= 1 && waitTicks == 0; guard++) {
+            command(m, party);
+            if (blocked > 0) break;
+        }
     }
 
     private static void command(MapLayout m, List<ServerPlayer> party) {
@@ -194,7 +215,7 @@ public final class PlayerRoute {
         }
         List<Object> p = c.list("parameters");
         int code = c.i("code");
-        int dir = party.isEmpty() ? 2 : dirOf(party.getFirst().getYRot());
+        int dir = party.isEmpty() ? 2 : dirOf(lead(party).getYRot());
         boolean ok = true;
         boolean force = blocked >= EventMotion.BLOCKED_TICKS;
         switch (code) {
@@ -210,7 +231,15 @@ public final class PlayerRoute {
                 if (door != null) doorStep(m, party);
                 else ok = step(m, party, dxOf(dir), dyOf(dir), dir, force);
             }
-            case 13 -> { ok = step(m, party, -dxOf(dir), -dyOf(dir), 0, force); }
+            case 13 -> {
+                if (recoil == null) ok = step(m, party, -dxOf(dir), -dyOf(dir), 0, force);
+                else for (var player : party) {
+                    var back = returnStep(recoil, m, player.getUUID(), m.cellX(player.getBlockX()), m.cellY(player.getBlockZ()));
+                    if (back == null) continue;
+                    begin(List.of(player), back.dx, back.dy, Math.hypot(back.dx, back.dy), 0);
+                    break;
+                }
+            }
             case 14 -> jump(m, party, num(p, 0), num(p, 1));
             case 15 -> waitTicks = Math.max(1, (num(p, 0) + 2) / 3);
             case 16 -> turn(party, 2);
@@ -229,7 +258,23 @@ public final class PlayerRoute {
             default -> { }                                  // animations, opacity, graphics: not of a player here
         }
         if (ok || skippable) { ip++; blocked = 0; }
-        else { waitTicks = 1; blocked++; }
+        else {
+            // One retry per tick gives ordinary scenes the same timeout as NPCs.
+            if (!walkingScene) waitTicks = 1;
+            blocked++;
+        }
+    }
+
+    record ReturnStep(int dx, int dy) {}
+
+    // Only the entrant can return to the adjacent tile they just left. A delayed CE
+    // must not move their replacement, or force a step into a wall based on camera yaw.
+    static ReturnStep returnStep(PendingCommons.Entry entry, MapLayout m, UUID who, int x, int y) {
+        if (entry.map() != m.mapId() || !who.equals(entry.who()) || x != entry.x() || y != entry.y()) return null;
+        int dx = entry.fromX() - x, dy = entry.fromY() - y;
+        if (Math.max(Math.abs(dx), Math.abs(dy)) != 1 || m.top(entry.fromX(), entry.fromY()) == MapLayout.NO_TOP)
+            return null;
+        return new ReturnStep(dx, dy);
     }
 
     private static void jump(MapLayout m, List<ServerPlayer> party, int sx, int sy) {
@@ -315,9 +360,30 @@ public final class PlayerRoute {
         int x = m.cellX((int) Math.floor(centre.x)), y = m.cellY((int) Math.floor(centre.z));
         int sx = dxOf(dir), sy = dyOf(dir);
         if (x + sx != door.x() || y + sy != door.y()) return false;
-        if (pass != null && (!pass.passable(x, y, dir) || !pass.passable(door.x(), door.y(), 10 - dir))) return false;
+        return companionStep(m, pass, sx, sy, body, empty);
+    }
+
+    private static ServerPlayer lead(List<ServerPlayer> party) {
+        if (walkingScene && party.size() > 1) {
+            var owner = StoryRunner.heroPlayer(party.getFirst().level().getServer());
+            if (owner != null && party.contains(owner)) return owner;
+        }
+        return party.getFirst();
+    }
+
+    // The speaker's route cannot make the floor under somebody else's next step safe.
+    // Check companions at their actual offsets and leave anyone blocked in place.
+    static boolean companionStep(MapLayout m, StoryData.Passage pass, int sx, int sy, AABB body,
+                                 Predicate<AABB> empty) {
+        var centre = body.getCenter();
+        int x = m.cellX((int) Math.floor(centre.x)), y = m.cellY((int) Math.floor(centre.z));
         int top = m.top(x, y);
-        if (top == MapLayout.NO_TOP || m.top(door.x(), door.y()) != top || Math.abs(body.minY - (top + 1.0)) > 1e-5) return false;
+        if (top == MapLayout.NO_TOP || m.top(x + sx, y + sy) != top || Math.abs(body.minY - top - 1) > 1e-5)
+            return false;
+        if (pass != null && (sx == 0 || sy == 0)) {
+            int d = sy > 0 ? 2 : sy < 0 ? 8 : sx < 0 ? 4 : 6;
+            if (!pass.passable(x, y, d) || !pass.passable(x + sx, y + sy, 10 - d)) return false;
+        }
         double bx = sx * MapLayout.BLOCKS, bz = sy * MapLayout.BLOCKS;
         return empty.test(body.expandTowards(bx, 0, bz)) && !empty.test(body.move(bx, -0.05, bz));
     }
@@ -326,15 +392,23 @@ public final class PlayerRoute {
     private static boolean step(MapLayout m, List<ServerPlayer> party, int sx, int sy, int face, boolean force) {
         if (face != 0) turn(party, face);
         if (party.isEmpty()) return true;
-        ServerPlayer lead = party.getFirst();
+        ServerPlayer lead = lead(party);
         int cx = m.cellX(lead.getBlockX()), cy = m.cellY(lead.getBlockZ());
+        if (walkingScene && !through && !m.inside(cx + sx, cy + sy)) return true;
         if (!through && !force) {
             StoryData.Passage pass = StoryData.passage(mapId);
             int d = sy > 0 ? 2 : sy < 0 ? 8 : sx < 0 ? 4 : 6;
             if (pass != null && (sx == 0 || sy == 0) && (!pass.passable(cx, cy, d) || !pass.passable(cx + sx, cy + sy, 10 - d))) return false;
             if (!m.inside(cx + sx, cy + sy) || m.top(cx + sx, cy + sy) == MapLayout.NO_TOP) return false;
         }
+        if (walkingScene && !through && m.top(cx + sx, cy + sy) == MapLayout.NO_TOP) return true;
         begin(party, sx, sy, Math.max(1.0, Math.hypot(sx, sy)), 0);
+        if (walkingScene && !through && party.size() > 1) {
+            var pass = StoryData.passage(mapId);
+            for (var p : party) if (p != lead && !companionStep(m, pass, sx, sy,
+                    p.getDimensions(Pose.STANDING).makeBoundingBox(p.position()), box -> p.level().noCollision(p, box)))
+                FROM.remove(p.getUUID());
+        }
         return true;
     }
 

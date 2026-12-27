@@ -70,6 +70,8 @@ public final class TroopReviveGameTest implements Interpreter.Host {
                 }
                 h.assertTrue(enemy.enemyId() == 184 && enemy.hpPercent() == 50 && enemy.immortal(),
                         "the 336/334 boundary was lost on step " + step);
+                h.assertTrue(battle.enemyData(0, 0) == Math.round(enemy.hp())
+                        && battle.enemyData(0, 4) == enemy.params()[2], "122 lost transformed HP or attack");
                 if (step == 1) {
                     battle.result();
                     h.assertTrue(enemy.hpPercent() == 100 && !enemy.immortal(), "the pending 334 did not execute");
@@ -155,6 +157,8 @@ public final class TroopReviveGameTest implements Interpreter.Host {
             h.assertTrue(battle != null, "T24 formation failed");
             try {
                 if (round == 0) {
+                    h.assertTrue(battle.enemyData(1, 0) == 0 && battle.enemyData(-1, 0) == 0,
+                            "122 read an absent enemy");
                     battle.command(334, recover);
                     h.assertTrue(!battle.enemyCondition(1, 0, 0), "334 revealed a hidden slot");
                 }

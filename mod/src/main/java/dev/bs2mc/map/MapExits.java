@@ -3,8 +3,11 @@ package dev.bs2mc.map;
 import dev.bs2mc.data.Bs2Game;
 import dev.bs2mc.data.GameFiles;
 import dev.bs2mc.data.RObject;
+import dev.bs2mc.story.StoryData;
+import dev.bs2mc.story.StoryState;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -21,6 +24,47 @@ public final class MapExits {
     private static final Map<Integer, List<Exit>> CACHE = new ConcurrentHashMap<>();
 
     private MapExits() {}
+
+    /** Background building only. Never turn an action door, conditional branch or region
+     * into a touch event. Rank each map by the closest active exit to any party member. */
+    static void nearby(Map<Integer, Integer> distance, StoryState story, int map, int x, int y) {
+        distance.put(map, -1);
+        for (var event : StoryData.events(map)) {
+            var page = story.page(map, event);
+            if (page == null || page.trigger() > 2) continue;
+            int steps = Math.abs(event.x() - x) + Math.abs(event.y() - y);
+            collect(distance, page.list(), map, steps);
+        }
+        // Region strips have no corresponding map event. Cache the strip cells once per world.
+        for (var exit : REGIONS.computeIfAbsent(map, MapExits::regionExits))
+            distance.merge(exit.toMap(), Math.abs(exit.x() - x) + Math.abs(exit.y() - y), Math::min);
+    }
+
+    private static void collect(Map<Integer, Integer> distance, List<StoryData.Cmd> commands, int map, int steps) {
+        for (var c : commands) if (c.code() == 201 && c.params().size() >= 5 && c.i(0) == 0
+                && c.i(1) > 0 && c.i(1) != map) distance.merge(c.i(1), steps, Math::min);
+    }
+
+    private static final Map<Integer, List<Exit>> REGIONS = new ConcurrentHashMap<>();
+    private static List<Exit> regionExits(int map) {
+        var destinations = new LinkedHashMap<Integer, StoryData.Cmd>();
+        for (var call : StoryData.regionCalls(map).entrySet()) {
+            if (call.getValue()[1] != 0) continue;
+            var common = StoryData.common(call.getValue()[0]);
+            if (common == null || common.trigger() != 0) continue;
+            for (var c : common.list()) if (c.code() == 201 && c.indent() == 0 && c.params().size() >= 5
+                    && c.i(0) == 0 && c.i(1) > 0 && c.i(1) != map) destinations.put(call.getKey(), c);
+        }
+        if (destinations.isEmpty()) return List.of();
+        var grid = StoryData.passage(map);
+        if (grid == null) return List.of();
+        var exits = new ArrayList<Exit>();
+        for (int y = 0; y < grid.height(); y++) for (int x = 0; x < grid.width(); x++) {
+            var c = destinations.get(StoryData.region(map, x, y));
+            if (c != null) exits.add(new Exit(x, y, c.i(1), c.i(2), c.i(3), c.i(4)));
+        }
+        return List.copyOf(exits);
+    }
 
     public static List<Exit> of(int mapId) {
         return CACHE.computeIfAbsent(mapId, id -> {
@@ -42,6 +86,7 @@ public final class MapExits {
 
     public static void clear() {
         CACHE.clear();
+        REGIONS.clear();
     }
 
     /** The exits of map {@code mapId} in {@code files} (no cache). */

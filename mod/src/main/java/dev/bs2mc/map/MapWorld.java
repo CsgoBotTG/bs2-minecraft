@@ -3,6 +3,7 @@ package dev.bs2mc.map;
 import dev.bs2mc.Bs2Mc;
 import dev.bs2mc.diagnostics.PerformanceLog;
 import dev.bs2mc.net.ScreenPayload;
+import dev.bs2mc.story.PartyDeath;
 import dev.bs2mc.story.RegionJump;
 import dev.bs2mc.story.StoryData;
 import dev.bs2mc.story.StoryRunner;
@@ -159,8 +160,10 @@ public final class MapWorld {
         var players = level.getServer().getPlayerList().getPlayers();
         long started = PerformanceLog.active() ? System.nanoTime() : 0;
         boolean all = !players.isEmpty();
+        var seats = partySeats(level, m, cx, cy, dir == 0 && all ? players.getFirst().getYRot() : yaw, players);
         for (ServerPlayer p : players) {
-            if (!moveOne(p, level, m, cx, cy, dir == 0 ? p.getYRot() : yaw, dir == 0 ? p.getXRot() : pitch, false)) all = false;
+            if (!moveOne(p, level, m, cx, cy, dir == 0 ? p.getYRot() : yaw, dir == 0 ? p.getXRot() : pitch,
+                    false, seats.get(p))) all = false;
         }
         if (all) PartyPosition.get(level.getServer()).remember(m, cx, cy, dir == 0 ? players.getFirst().getYRot() : yaw);
         if (started != 0) PerformanceLog.record("map_transfer", "map=%d players=%d success=%s elapsed_ms=%d",
@@ -168,14 +171,69 @@ public final class MapWorld {
         return all;
     }
 
+    // Keep a party on the one destination tile without spawning inside one another.
+    // A standard scaled player is 2/3 of a block wide. Even a diagonal seat stays
+    // less than half a block from the center used by the client's chunk wait.
+    static Map<ServerPlayer, Vec3> partySeats(ServerLevel level, MapLayout m, int x, int y, float yaw,
+                                               List<ServerPlayer> players) {
+        if (players.size() < 2 || DreamMeadow.isMeadow(m.mapId()) || m.top(x, y) == MapLayout.NO_TOP)
+            return Map.of();
+        var walkers = players.stream().filter(p -> p.isAlive() && !p.isSpectator()).toList();
+        if (walkers.size() < 2 || walkers.size() > 4) return Map.of();
+        var center = new Vec3(m.ox() + (x + 0.5) * MapLayout.BLOCKS, m.top(x, y) + 1.0,
+                m.oz() + (y + 0.5) * MapLayout.BLOCKS);
+        boolean eastWest = net.minecraft.core.Direction.fromYRot(yaw).getAxis() == net.minecraft.core.Direction.Axis.X;
+        Map<ServerPlayer, Vec3> seats = new java.util.HashMap<>();
+        for (int i = 0; i < walkers.size(); i++) {
+            var p = walkers.get(i);
+            if (p.getDimensions(Pose.STANDING).width() >= 0.7F) return Map.of();
+            double side = (i & 1) == 0 ? -0.35 : 0.35;
+            double depth = walkers.size() == 2 ? 0 : i < 2 ? -0.35 : 0.35;
+            var at = eastWest ? center.add(depth, 0, side) : center.add(side, 0, depth);
+            if (!hasStandingRoom(p, level, at)) return Map.of();
+            seats.put(p, at);
+        }
+        return seats;
+    }
+
     static boolean moveOne(ServerPlayer p, ServerLevel level, MapLayout m, int cx, int cy, float yaw, boolean requireLanding) {
-        return moveOne(p, level, m, cx, cy, yaw, 0, requireLanding);
+        // Both a late join and a recovered lift passenger can find the landing occupied.
+        // Keep those already there in place. Ghost returns still require their original checks.
+        Vec3 seat = null;
+        if (!p.isSpectator() && p.isAlive() && !PartyDeath.ghost(p) && !PartyDeath.downed(p)
+                && !DreamMeadow.isMeadow(m.mapId()) && m.top(cx, cy) != MapLayout.NO_TOP) {
+            var center = new Vec3(m.ox() + (cx + 0.5) * MapLayout.BLOCKS, m.top(cx, cy) + 1.0,
+                    m.oz() + (cy + 0.5) * MapLayout.BLOCKS);
+            if (occupied(p, level, center) || !hasStandingRoom(p, level, center)) {
+                boolean eastWest = net.minecraft.core.Direction.fromYRot(yaw).getAxis() == net.minecraft.core.Direction.Axis.X;
+                // Try the original sides first. A wall on a quarter of a tile can block
+                // its center and both axes, while leaving the other two corners free.
+                for (int i = 0; i < 8; i++) {
+                    double side = (i % 2 == 0 ? -1 : 1) * (i < 4 ? 0.67 : 0.35);
+                    double depth = i < 4 ? 0 : i < 6 ? -0.35 : 0.35;
+                    var candidate = i < 4 && eastWest == (i < 2) ? center.add(0, 0, side) : center.add(side, 0, depth);
+                    if (!occupied(p, level, candidate) && hasStandingRoom(p, level, candidate)) {
+                        seat = candidate;
+                        break;
+                    }
+                }
+            }
+        }
+        return moveOne(p, level, m, cx, cy, yaw, 0, requireLanding, seat);
+    }
+
+    private static boolean occupied(ServerPlayer p, ServerLevel level, Vec3 at) {
+        var box = p.getDimensions(Pose.STANDING).makeBoundingBox(at);
+        for (var other : level.players())
+            if (p != other && !other.isSpectator() && other.isAlive() && other.getBoundingBox().intersects(box)) return true;
+        return false;
     }
 
     private static boolean moveOne(ServerPlayer p, ServerLevel level, MapLayout m, int cx, int cy, float yaw,
-                                   float pitch, boolean requireLanding) {
+                                   float pitch, boolean requireLanding, Vec3 seat) {
         if (creditsCell(m, cx, cy)) supportCell(level, m, cx, cy);
-        Vec3 at = transferPoint(m, cx, cy, requireLanding, pos -> hasStandingRoom(p, level, pos));
+        Vec3 center = transferPoint(m, cx, cy, requireLanding, pos -> hasStandingRoom(p, level, pos));
+        Vec3 at = seat == null ? center : seat;
         if (at == null) return false;
         if (!p.teleportTo(level, at.x, at.y, at.z, Set.of(), yaw, pitch, true)) return false;
         p.resetFallDistance();
@@ -227,7 +285,7 @@ public final class MapWorld {
     private static void cancelDash(ServerPlayer p, Vec3 landing) {
         if (p.connection.hasChannel(ScreenPayload.TYPE))
             net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(p, new ScreenPayload("arrived",
-                    landing == null ? List.of() : List.of((int) landing.x, (int) landing.y, (int) landing.z), "", false));
+                    landing == null ? List.of() : List.of((int) Math.round(landing.x), (int) landing.y, (int) Math.round(landing.z)), "", false));
     }
 
     public static void arrived(ServerPlayer p, MapLayout m, int cx, int cy) {
@@ -238,6 +296,13 @@ public final class MapWorld {
         ARRIVED.put(p.getUUID(), key(m.mapId(), cx, cy));
         dev.bs2mc.story.StoryRunner.arrived(p, m, cx, cy);
         WALKED.put(p.getUUID(), key(m.mapId(), cx, cy));
+    }
+
+    // A returning walker may cross a boundary in the first movement packet. Seed the step
+    // counter without suppressing contacts as a transfer to this cell would.
+    static void resumeWalking(ServerPlayer player, MapLayout map, int x, int y) {
+        if (!player.isSpectator() && !player.getAbilities().flying && CellPath.nearFloor(player.getY(), map.top(x, y)))
+            WALKED.put(player.getUUID(), key(map.mapId(), x, y));
     }
 
     public static void leave(ServerPlayer player) {
@@ -380,7 +445,7 @@ public final class MapWorld {
         if (from != null && traceMovement(player, m, from, to, falling)) return;
         if (!m.inside(cx, cy)) {
             // R7 can be on either side of the loop. Check the departure edge before wrapping.
-            if (m.mapId() == 6 && crossParkEdge(player, (ServerLevel) player.level(), m)) {
+            if (crossLoopEdge(player, (ServerLevel) player.level(), m)) {
                 PREVIOUS.put(id, player.position());
                 visit(player, m, m.cellX(player.getBlockX()), m.cellY(player.getBlockZ()), player.position(), false, false);
                 return;
@@ -556,15 +621,17 @@ public final class MapWorld {
 
     // Map 6 scroll_type=2. The safe path around R7 crosses the west/east seam.
     // Keep normal touch processing at the destination, including CE67. Never move the party.
-    private static boolean crossParkEdge(ServerPlayer player, ServerLevel level, MapLayout m) {
+    private static boolean crossLoopEdge(ServerPlayer player, ServerLevel level, MapLayout m) {
         Vec3 last = SAFE.get(player.getUUID());
         if (last == null || player.isPassenger()) return false;
-        Vec3 at = parkLanding(m, last, player.position());
+        boolean park = m.mapId() == 6;
+        Vec3 at = park ? parkLanding(m, last, player.position()) : MapLoop.landing(m, last, player.position());
         if (at == null) return false;
-        if (!hasStandingRoom(player, level, at)) at = last;
+        if (!hasStandingRoom(player, level, at) || !park && !level.noCollision(player,
+                player.getDimensions(Pose.STANDING).makeBoundingBox(at))) at = last;
         correctPosition(player, at);
         player.resetFallDistance();
-        cancelDash(player);
+        cancelDash(player, park || at.equals(last) ? null : at);
         SAFE.put(player.getUUID(), at);
         return true;
     }
@@ -635,7 +702,9 @@ public final class MapWorld {
         if (from == to || (from >>> 40) != (to >>> 40)) return false;
         long dx = Math.abs(((from >>> 20) & 0xFFFFF) - ((to >>> 20) & 0xFFFFF));
         long dz = Math.abs((from & 0xFFFFF) - (to & 0xFFFFF));
-        return dz <= 1 && (dx <= 1 || ((from >>> 40) == 6 && dx == 74));
+        if (dx <= 1 && dz <= 1) return true;
+        int map = (int) (from >>> 40);
+        return map == 6 ? dz <= 1 && dx == 74 : MapLoop.adjacent(map, dx, dz);
     }
 
     static long key(int mapId, int x, int y) {

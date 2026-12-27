@@ -82,7 +82,10 @@ final class VoxPlacement {
                 } else want = closed ? barrier : air;
             }
             pos.set(bx,oy+y,bz);
-            if (old && level.getBlockState(pos)==want) continue;
+            if (old) {
+                var existing = level.getBlockState(pos);
+                if (existing == want || existing == barrier && want == air && columns.creditsSupport(x, y, z)) continue;
+            }
             level.setBlock(pos,want,Block.UPDATE_CLIENTS | Block.UPDATE_SKIP_ALL_SIDEEFFECTS);
             if (want!=air) placed++;
         }

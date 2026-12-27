@@ -36,6 +36,8 @@ public final class Interpreter {
          */
         void message(String face, int faceIndex, int position, String text, List<String> choices, int cancelType);
 
+        default void invasion(String text) {}
+
         /** The party to cell (x, y) of map {@code mapId}, facing {@code dir}. */
         void transfer(int mapId, int x, int y, int dir);
 
@@ -90,6 +92,7 @@ public final class Interpreter {
 
         /** Game Over (353): the party falls (a wipe to the party's bonfire). */
         default void gameOver() {}
+        default void gameOverAfterLoss() { gameOver(); }
 
         /** The full prologue's collapse gets a visible descent before the original blackout. */
         default boolean prologueFallDone() { return true; }
@@ -122,6 +125,7 @@ public final class Interpreter {
          * 1 remove, p1 state).
          */
         default void hero(String what, int p0, int p1) {}
+        default int equipped(int slot) { return 0; }
 
         default void actorEffect(int actor, String what, int p0, int p1) {
             hero(what, p0, p1);
@@ -189,6 +193,7 @@ public final class Interpreter {
     /** What a troop's battle event does to its enemies (331-340); null in events on the map. */
     public interface Troop {
         void command(int code, Cmd c);
+        default int enemyData(int member, int parameter) { return 0; }
         default boolean enemyCondition(int member, int test, int state) { return false; }
     }
 
@@ -251,7 +256,25 @@ public final class Interpreter {
 
     // Delayed item actions can be cancelled or refunded. Announce them on their success branch.
     private int sourceItem;
+    private int quotedCount = -1;
     void sourceItem(int id) { sourceItem = id; }
+
+    // These menu items are charged by their own common event only after the last reply.
+    // The number, SEN and level preview belong to the hero who opened it.
+    static boolean personalUse(int id, int common) {
+        return id > 0 && common >= 220 && common <= 233;
+    }
+
+    void sourceItem(int id, int common) {
+        sourceItem(id);
+        if (personalUse(id, common)) quotedCount = host.state().count('i', id);
+    }
+
+    void checkBuyer(boolean available) {
+        if (quotedCount < 0 || available && quotedCount > 0 && host.state().count('i', sourceItem) >= quotedCount) return;
+        awaiting = false;
+        stack.clear();
+    }
 
     private void usedTool() {
         host.itemUsed(sourceItem, 1);
@@ -315,6 +338,7 @@ public final class Interpreter {
     private static final int TRANSFER_FADE = 10, TRANSFER_HOLD = 5;
     private boolean awaiting;          // a message or choice on the players' screens
     private int choiceIndent = -1;     // the 102 that the awaited answer is for
+    private ItemStorage storage;
     private int nameActor, nameMax;    // the actor a name input (303) on screen names (0: none), most characters
     private int numberVar;             // the variable a number input (103) on screen fills (0: none)
     private int numberMin = 0, numberMax = -1;   // its range, as the game's script set_number_range sets it (-1: by digits)
@@ -339,9 +363,16 @@ public final class Interpreter {
         stack.push(new Frame(list, mapId, eventId));
     }
 
-    /** The street arrives after the transfer fade. Hold both the cry and the wing route until then. */
+    private boolean invasion;
+
     static Interpreter parallelPage(Host host, int mapId, int eventId, StoryData.Page page, boolean multiplayer) {
         var in = new Interpreter(host, mapId, eventId, page.list());
+        var list = page.list();
+        // Invasion pages switch themselves off immediately before their announcement.
+        // Do not yield to a reply: the following opacity route must start this tick.
+        in.invasion = page.trigger() == 4 && list.size() >= 9 && list.get(0).code() == 250
+                && list.get(1).code() == 224 && list.get(2).code() == 230
+                && list.get(3).code() == 121 && list.get(4).code() == 101;
         if (mapId == 2 && eventId == 88 && page.trigger() == 4 && page.list().size() > 1
                 && page.list().get(0).code() == 250 && page.list().get(1).code() == 205
                 && page.list().get(1).i(0) == 87)
@@ -369,8 +400,10 @@ public final class Interpreter {
                 while (at >= 0 && (f.list.get(at).code() == 401 || f.list.get(at).code() == 405)) at--;
                 if (at >= 0 && (f.list.get(at).code() == 101 || f.list.get(at).code() == 105)) index = at;
             }
+            // A troop page stores its delay in Round. A pending transfer replays 201 from the start.
+            int delay = f == stack.peek() && pendingTransfer == null && troop == null ? waitTicks : 0;
             frames.add(new BattleCheckpoint.Cursor(index, BattleCheckpoint.Cursor.layout(f.list),
-                    Map.copyOf(f.branch), Map.copyOf(f.jumps)));
+                    Map.copyOf(f.branch), Map.copyOf(f.jumps), delay));
         }
         return List.copyOf(frames);
     }
@@ -389,11 +422,15 @@ public final class Interpreter {
     static Interpreter resumeOutcome(Host host, BattleCheckpoint saved, List<Cmd> root) {
         Interpreter in = restore(host, saved, root);
         if (in == null) return null;
+        if (saved.chaosBossOutcome()) return in;
         // Use the recorded troop's own result. 175/e6 can nest a second battle inside the first victory.
         Frame caller = in.stack.getLast();
         for (int k = 0; k < caller.index; k++) {
             Cmd c = root.get(k);
-            if (c.code() != 301 || c.i(0) != 0 || c.i(1) != saved.troop()) continue;
+            if (c.code() != 301) continue;
+            // CE269 can change the variable that originally selected the troop.
+            if (c.i(0) == 1 && saved.chaosBattle() && caller.branch.getOrDefault(c.indent(), -1) == 2) return in;
+            if (c.i(0) != 0 || c.i(1) != saved.troop()) continue;
             int outcome = caller.branch.getOrDefault(c.indent(), -1);
             if (outcome == 0 || (outcome == 2 && c.b(3))) return in;
         }
@@ -419,17 +456,36 @@ public final class Interpreter {
     }
 
     /** Restore a fresh interpreter only. Callers discard it if its command lists have changed. */
+    int adultDepth() { return adultDepth; }
+    int adultIndent() { return adultDepth < 0 ? -1 : adultIndent; }
+
+    boolean restoreScene(int depth, int indent) {
+        if (depth == -1) return indent == -1;
+        if (depth < 1 || depth > stack.size() || indent < 0) return false;
+        adultDepth = depth;
+        adultIndent = indent;
+        return true;
+    }
+
+    static boolean validCursor(BattleCheckpoint.Cursor cursor, List<Cmd> list) {
+        if (cursor.index() < 0 || cursor.index() >= list.size()
+                || cursor.layout() != BattleCheckpoint.Cursor.layout(list)) return false;
+        for (int to : cursor.jumps().values()) if (to < 0 || to > list.size()) return false;
+        return true;
+    }
+
     boolean restoreStack(List<BattleCheckpoint.Cursor> frames) {
         if (frames.isEmpty() || frames.size() > 100) return false;
         for (BattleCheckpoint.Cursor cursor : frames) {
             Frame f = stack.peek();
-            if (cursor.index() < 0 || cursor.index() >= f.list.size()
-                    || cursor.layout() != BattleCheckpoint.Cursor.layout(f.list)) return false;
-            for (int to : cursor.jumps().values()) if (to < 0 || to > f.list.size()) return false;
+            if (!validCursor(cursor, f.list)) return false;
             f.index = cursor.index();
             f.branch.putAll(cursor.branches());
             f.jumps.putAll(cursor.jumps());
-            if (stack.size() == frames.size()) return true;
+            if (stack.size() == frames.size()) {
+                waitTicks = cursor.delay();
+                return true;
+            }
             if (f.index == 0 || f.list.get(f.index - 1).code() != 117) return false;
             StoryData.Common ce = StoryData.common(f.list.get(f.index - 1).i(0));
             if (ce == null) return false;
@@ -475,6 +531,11 @@ public final class Interpreter {
     public void answer(int choice) {
         if (!awaiting) {
             if (battle != null) battle.answer(choice);     // (a message of the battle's own events)
+            return;
+        }
+        if (storage != null) {
+            awaiting = storage.answer(choice);
+            if (!awaiting) storage = null;
             return;
         }
         awaiting = false;
@@ -613,6 +674,26 @@ public final class Interpreter {
                 && f.list.getLast().code() == 0;
     }
 
+    // The original Game Over expects a save reload. Our wipe goes to a bonfire instead.
+    // Keep the enclosing choice and SEN branches, but no defeated members or rewards from either fight.
+    private boolean saveEndingRetry(Frame f, StoryState state) {
+        var saved = state.afterBattle();
+        if (mapId != 175 || eventId != 6 || stack.size() != 1 || !state.sw(505) || saved == null
+                || saved.map() != mapId || saved.event() != eventId || saved.source() < 0 || saved.source() > 2
+                || saved.troop() != 310 + saved.source()) return false;
+        for (int i = f.index - 1; i > 0; i--) {
+            Cmd c = f.list.get(i);
+            if (c.code() == 604) return false;
+            if (c.code() != 301) continue;
+            if (c.i(0) != 0 || c.i(1) != saved.troop() || f.branch.getOrDefault(c.indent(), -1) != 2
+                    || f.list.get(i - 1).code() != 132) return false;
+            state.retryEnding(saved.source(), new BattleCheckpoint.Cursor(i - 1,
+                    BattleCheckpoint.Cursor.layout(f.list), Map.copyOf(f.branch), Map.copyOf(f.jumps)));
+            return true;
+        }
+        return false;
+    }
+
     private void step() {
         Frame f = stack.peek();
         if (f.index >= f.list.size()) {
@@ -729,7 +810,12 @@ public final class Interpreter {
                 int actor = c.i(0) == 0 ? c.i(1) : s.var(c.i(1));
                 if (actor <= 11) host.actorEffect(actor, "state", c.i(2), c.i(3));
             }
-            case 315 -> host.hero("exp", (c.i(2) == 0 ? 1 : -1) * operand(c.i(3), c.i(4), s), 0);
+            case 315 -> {
+                int actor = c.i(0) == 0 ? c.i(1) : s.var(c.i(1));
+                // 146/e5 records the entire payment in V37 immediately before 315 for Humpty.
+                // Only the protagonist's EXP belongs in the player's Hero data.
+                if (actor <= 11) host.hero("exp", (c.i(2) == 0 ? 1 : -1) * operand(c.i(3), c.i(4), s), 0);
+            }
             case 316 -> host.hero("level", (c.i(2) == 0 ? 1 : -1) * operand(c.i(3), c.i(4), s), 0);
             case 319 -> host.hero("equip", c.i(1), c.i(2));
             case 126, 127, 128 -> {
@@ -853,7 +939,19 @@ public final class Interpreter {
                 int actor = c.i(0) == 0 ? c.i(1) : s.var(c.i(1));
                 if (actor <= 11) host.recover(actor);
             }
-            case 353 -> { host.gameOver(); stack.clear(); return; }
+            case 354 -> {                                   // Return to Title, terminal even inside a common event
+                s.reachTitle(mapId, eventId);
+                host.screen("tone", new int[] {0, 0, 0, 0, 10}, "");
+                host.screen("fade", new int[] {255, 10}, "");
+                stack.clear();
+                return;
+            }
+            case 353 -> {
+                if (saveEndingRetry(f, s)) host.gameOverAfterLoss();
+                else host.gameOver();
+                stack.clear();
+                return;
+            }
             case 231, 232 -> {                              // show / move picture
                 boolean move = c.code() == 232;
                 int x = c.i(3) == 0 ? c.i(4) : s.var(c.i(4)), y = c.i(3) == 0 ? c.i(5) : s.var(c.i(5));
@@ -872,6 +970,11 @@ public final class Interpreter {
             case 355 -> {
                 StringBuilder code = new StringBuilder(c.s(0));
                 for (int k = f.index + 1; k < f.list.size() && f.list.get(k).code() == 655; k++) code.append('\n').append(f.list.get(k).s(0));
+                if (code.toString().strip().equals("call_keep")) {
+                    storage = new ItemStorage(host);
+                    awaiting = true;
+                    break;
+                }
                 // the lines the mod's little Ruby runs (variables, parameters, items...); the rest as before
                 StringBuilder rest = new StringBuilder();
                 Ruby.run(code.toString(), world(), line -> rest.append(rest.isEmpty() ? "" : "\n").append(line));
@@ -973,7 +1076,10 @@ public final class Interpreter {
             case 318 -> host.actorEffect(c.i(0) == 0 ? c.i(1) : s.var(c.i(1)), c.i(2) == 0 ? "learn" : "forget", c.i(3), 0);   // change skills: [kind, actor, op, skill]
             case 604 -> {
                 // A concurrent patrol or CE11 can overwrite V4. Never enter another roll after the result.
-                if (indent == 1 && EscapeDoor.rolled(f.mapId, f.eventId, f.list)) f.index = f.list.size() - 1;
+                if (indent == 1) {
+                    int after = EscapeDoor.afterRoll(f.mapId, f.eventId, f.list);
+                    if (after >= 0) f.index = after - 1;
+                }
             }
             case 352, 206, 283, 284, 281, 138, 211, 216, 261 -> {}   // save screen, vehicles, battle end, battle
                                                             // background, parallax, map name, window colour, transparency,
@@ -1018,14 +1124,28 @@ public final class Interpreter {
                 int before = st.count('i', id);
                 st.add('i', id, n);
                 int spent = before - st.count('i', id);
-                if (spent > 0) host.itemUsed(id, spent);
+                if (spent > 0) {
+                    if (id == sourceItem) quotedCount = -1;
+                    host.itemUsed(id, spent);
+                }
             }
             public int actor(int id, int what) {
                 if (what == -2) return host.actorMaxLevel(id);
                 return host.gameData(3, id, what == -1 ? 0 : 4 + what, mapId, eventId);
             }
             public void addParam(int actorId, int k, int v) { host.hero("param", k, v); }
-            public void changeEquip(int actorId, int slot, int itemId) { host.hero("equip", slot, itemId); }
+            public void changeEquip(int actorId, int slot, int itemId) {
+                if (!host.actorCondition(actorId, 0, 0)) return;
+                // CE266 enumerates every actor before counting the bag. Scripted removal
+                // trades the worn item back just like the menu, including its stack limit.
+                if (itemId == 0) {
+                    int worn = host.equipped(slot);
+                    char kind = slot == 0 ? 'w' : 'a';
+                    if (worn <= 0 || st.count(kind, worn) >= 99) return;
+                    st.add(kind, worn, 1);
+                }
+                host.hero("equip", slot, itemId);
+            }
             public String name(int actorId) { return actorName(st, actorId); }
             public void setName(int actorId, String name) { st.setName(actorId, name); }
             public void numberRange(int min, int max) { numberMin = min; numberMax = max; }
@@ -1049,6 +1169,11 @@ public final class Interpreter {
             k++;
         }
         String t = expand(text.toString(), host.state());
+        if (invasion && f.index == 4 && k < f.list.size() && f.list.get(k).code() == 205) {
+            f.index = k;
+            host.invasion(t);
+            return;
+        }
         // The S6 notification goes straight into CE50. Keep the damage and animation on the original page.
         if (troop != null && host.state().sw(6) && k < f.list.size()
                 && f.list.get(k).code() == 117 && f.list.get(k).i(0) == 50) {
@@ -1060,6 +1185,13 @@ public final class Interpreter {
         if (k == f.index + 2 && k < f.list.size() && c.s(0).isEmpty()
                 && timedNotice(f.index, f.list.get(k).code()) && !t.contains("\\") && !t.startsWith("\""))
             t += "\\|\\|\\^";
+        // Keep the exact text used by timed cards, credits and the opening. The story
+        // screen styles each line separately, so the name cannot recolour the reply.
+        if (f.mapId != 7 && f.mapId != 99 && f.mapId != 110 && f.mapId != 121
+                && !t.isBlank() && !t.contains("\\^")) {
+            String speaker = StoryData.speaker(host.state(), f.list, f.index);
+            if (!speaker.isBlank()) t = "\\C[6]" + speaker + "\\C[0]\n" + t;
+        }
         awaiting = true;
         if (k < f.list.size() && f.list.get(k).code() == 102) {
             Cmd ch = f.list.get(k);
@@ -1238,6 +1370,14 @@ public final class Interpreter {
         };
     }
 
+    // Actor 62 starts at level 1 and has no EXP source other than donations. CE201
+    // resets both the actor and V37, so old worlds need no additional saved counter.
+    private static int humptyLevel(int paid) {
+        int level = 1;
+        while (level < 99 && dev.bs2mc.rpg.Hero.expFor(62, level + 1) <= paid) level++;
+        return level;
+    }
+
     private void variables(Frame f, Cmd c, StoryState s) {
         int value = switch (c.i(3)) {
             case 0 -> c.i(4);
@@ -1252,7 +1392,10 @@ public final class Interpreter {
                     case 3 -> s.steps();
                     default -> host.gameData(7, c.i(5), c.i(6), f.mapId, f.eventId);
                 };
-                case 3, 5 -> host.gameData(c.i(4), c.i(5), c.i(6), f.mapId, f.eventId);
+                case 4 -> troop == null ? 0 : troop.enemyData(c.i(5), c.i(6));
+                case 3 -> c.i(5) == 62 && c.i(6) == 0 ? humptyLevel(s.var(37))
+                        : host.gameData(3, c.i(5), c.i(6), f.mapId, f.eventId);
+                case 5 -> host.gameData(5, c.i(5), c.i(6), f.mapId, f.eventId);
                 default -> { skip("var 3/" + c.i(4)); yield 0; }
             };
             case 4 -> Ruby.toInt(Ruby.eval(c.s(4), world()));   // a script's value

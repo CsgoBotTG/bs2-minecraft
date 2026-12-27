@@ -14,10 +14,9 @@ import net.minecraft.world.phys.Vec3;
 
 /** Rejoin a floorless credits map, then join the same party after 121/e1 returned it to 101. */
 final class CreditsLandingGameTest {
-    @SuppressWarnings("removal")
     static void run(GameTestHelper h, ServerPlayer reader) {
         var level = h.getLevel();
-        var guest = h.makeMockServerPlayerInLevel();
+        var guest = PartyRejoinGameTest.guest(h);
         var old = new HashMap<BlockPos, BlockState>();
         try {
             var feet = h.absolutePos(new BlockPos(3, 3, 4));
@@ -48,6 +47,25 @@ final class CreditsLandingGameTest {
             party.remember(library, 0, 0, 0);
             h.assertTrue(party.restore(guest, level, maps, 0) && guest.position().equals(at.add(0, 0, 2)),
                     "the old credits landing overrode the return to 101");
+            var pair = List.of(reader, guest);
+            var center = guest.position();
+            var seats = MapWorld.partySeats(level, library, 0, 0, 0, pair);
+            h.assertTrue(seats.size() == 2 && seats.get(reader).x < center.x && seats.get(guest).x > center.x
+                    && seats.get(reader).distanceTo(seats.get(guest)) > 2.0 / 3, "overlapping party at a doorway");
+            seats = MapWorld.partySeats(level, library, 0, 0, 90, pair);
+            h.assertTrue(seats.size() == 2 && seats.get(reader).z < center.z && seats.get(guest).z > center.z,
+                    "sideways pair faces into each other");
+            for (var pos : seats.values()) h.assertTrue(pos.distanceToSqr(center) < 0.25
+                    && library.cellX((int) Math.floor(pos.x)) == 0 && library.cellY((int) Math.floor(pos.z)) == 0,
+                    "spawned outside the destination or client landing radius");
+            h.assertTrue(MapWorld.partySeats(level, credits, 14, 13, 0, pair).isEmpty(), "split an empty landing");
+            var edge = feet.offset(-1, -1, 2);
+            level.setBlock(edge, Blocks.AIR.defaultBlockState(), 2);
+            level.setBlock(edge.north(), Blocks.AIR.defaultBlockState(), 2);
+            h.assertTrue(MapWorld.partySeats(level, library, 0, 0, 0, pair).isEmpty(), "split onto a missing half tile");
+            level.setBlock(edge, floor, 2);
+            level.setBlock(edge.north(), floor, 2);
+            PartyRejoinGameTest.run(h, reader, guest, credits, party);
         } finally {
             MapWorld.leave(guest);
             level.getServer().getPlayerList().remove(guest);
