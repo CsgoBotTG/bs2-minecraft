@@ -22,15 +22,50 @@ export function roads(id, grid, quads, picture, prepare) {
   if (id === 344 && grid.map.tileset_id === 131 && grid.w === 30 && grid.h === 23)
     return battlefield(grid,quads,workshop(quads,picture,prepare));
   if (id === 342 && grid.map.tileset_id === 127 && grid.w === 40 && grid.h === 90)
-    return bridge(grid, quads, workshop(quads, picture, prepare));
+    return bridge(grid, quads, workshop(quads, picture, prepare),prepare);
   if (id === 339 && grid.map.tileset_id === 129 && grid.w === 35 && grid.h === 20)
     return gate(grid, quads, workshop(quads, picture, prepare));
   return quads;
 }
 
+// The source board tiles include four pixels of moving water on each
+// edge. A solid deck at water level baked that water into the walking
+// surface. Lift the span by two one-block steps at each end and carry
+// the water underneath a single course of timber.
+function raiseDeck(qs,prepare) {
+  const boards=qs.filter(q=>q.solid && q.atlas===1 && q.c[1]===0 &&
+    q.c[0]>=41 && q.c[0]<=49 && q.c[2]>=29 && q.c[2]<=149 && q.n?.[1]===1);
+  const water=qs.find(q=>q.solid && q.atlas===1 && q.c[0]===39 && q.c[2]===89 && q.c[1]===-.12);
+  if (boards.length!==305 || !water) return 0;
+  for (const q of boards) {
+    const [x,,z]=q.c;
+    const h=z===29 || z===149 ? 1 : 2;
+    const [u,v]=q.uv[0];
+    const plank=(p,n,t,b)=>prepare({p,n,solid:true,both:false,atlas:1,
+      uv:[[u,v+t],[u,v+b],[u+32,v+b],[u+32,v+t]]});
+    const top=q.p.map(([a,,b])=>[a,h,b]);
+    Object.assign(q,plank(top,[0,1,0],4,28));
+    if (h===2) {
+      qs.push(plank(top.slice().reverse().map(([a,,b])=>[a,1,b]),[0,-1,0],6,25));
+      qs.push(prepare({...water,p:top.map(([a,,b])=>[a,-.12,b])}));
+    }
+    if (x===41 || x===49) {
+      const s=x===41 ? -1 : 1, a=x+s;
+      qs.push(plank([[a,h,z+s],[a,h-1,z+s],[a,h-1,z-s],[a,h,z-s]],[s,0,0],23,28));
+    }
+    for (const s of [-1,1]) {
+      // The abutment also faces inward below the suspended boards.
+      if (h===2 && z+s!==30 && z+s!==148) continue;
+      const b=z+s;
+      qs.push(plank([[x-s,h,b],[x-s,h-1,b],[x+s,h-1,b],[x+s,h,b]],[0,0,s],23,28));
+    }
+  }
+  return 2;
+}
+
 // The side tiles of the long span become rows of isolated, upright boards
 // floating in pairs over the water. Keep both painted landings and the deck.
-function bridge(grid, quads, {beam, post, paint}) {
+function bridge(grid, quads, {beam, post, paint},prepare) {
   const sides = new Map();
   for (const q of quads) {
     const [x,h,z] = q.c;
@@ -48,20 +83,24 @@ function bridge(grid, quads, {beam, post, paint}) {
   if (!snow) return quads;
   const wood = sample(sides.get('50.02,111'),13,0,19,32);
   const remove = new Set(sides.values());
+  const lift=raiseDeck(quads,prepare);
   for (const x of [39.55,50.45]) {
     const anchors = [28,68,108,150];
     for (const z of anchors) {
-      post(x,z,-.1,5.8,.7,.7,wood);
-      post(x,z,5.8,6,.8,.8,snow);
+      post(x,z,-.1,lift+5.8,.7,.7,wood);
+      post(x,z,lift+5.8,lift+6,.8,.8,snow);
     }
     for (let i=1; i<anchors.length; i++) {
       const start = anchors[i-1], length = anchors[i]-start;
-      const cable = t => [x,2.1+13*(t-.5)**2,start+length*t];
+      const cable = t => [x,lift+2.1+13*(t-.5)**2,start+length*t];
       for (let j=0; j<8; j++) {
         const a = cable(j/8), b = cable((j+1)/8);
         beam(a,b,.22,.22,wood);
-        beam([x,1.26,a[2]],[x,1.26,b[2]],.2,.2,wood);
-        if (j) post(x,a[2],0,a[1],.11,.11,wood);
+        beam([x,lift+1.26,a[2]],[x,lift+1.26,b[2]],.2,.2,wood);
+        if (j) {
+          post(x,a[2],lift*.5,a[1],.11,.11,wood);
+          if (lift) beam([x,1.19,a[2]],[x+(x<45 ? .55 : -.55),1.19,a[2]],.23,.29,wood);
+        }
       }
     }
   }

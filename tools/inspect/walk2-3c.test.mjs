@@ -1,0 +1,73 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { palace } from '../lib/regions/crown/palace.mjs';
+import { roads } from '../lib/regions/hero/roads.mjs';
+
+const uv=[[0,0],[0,32],[32,32],[32,0]];
+function prepare(q) {
+  q.c=[0,1,2].map(i=>q.p.reduce((v,p)=>v+p[i]/4,0));
+  return q;
+}
+function picture(base,right,up,n,w,h) {
+  const corner=(s,t)=>base.map((v,i)=>v+s*w*right[i]+t*h*up[i]);
+  return {p:[corner(-.5,1),corner(-.5,0),corner(.5,0),corner(.5,1)],n};
+}
+const floor=(x,h,z,atlas=0)=>prepare({solid:true,atlas,uv,n:[0,1,0],
+  p:[[x-1,h,z-1],[x-1,h,z+1],[x+1,h,z+1],[x+1,h,z-1]]});
+
+test('356 the four lanes descend together by single blocks with closed risers',()=>{
+  const grid={w:80,h:25,map:{tileset_id:133},anyPassable:()=>true,
+    tile:(x,y)=>y===7 ? 6472 : [1544,1545,1545,1546][x-19]+8*(y-11)};
+  const qs=[[37,15,6],[67,12,3],[139,6,19],[51,4,15],[57,7,23]].map(a=>floor(...a));
+  for (const x of [38,46]) qs.push(prepare({solid:true,atlas:0,uv,n:[(42-x)/4,0,0],
+    p:[[x,15.5,20],[x,14.5,20],[x,14.5,22],[x,15.5,22]]}));
+  for (const x of [39,41,43,45]) for (const [i,h] of [14.5,14.5,12.375,8.125,6].entries())
+    qs.push(floor(x,h,19+i*2));
+  const draw=src=>palace(356,grid,src,picture,prepare).filter(q=>q.solid);
+  const partial=structuredClone(qs.slice(0,-1));
+  assert.deepEqual(draw(structuredClone(partial)),partial);
+  const out=draw(qs);
+  for (const x of [39,41,43,45]) {
+    const lane=out.filter(q=>q.c[0]===x).sort((a,b)=>a.c[2]-b.c[2]);
+    const steps=lane.filter(q=>q.n[1]===1);
+    assert.deepEqual(steps.map(q=>q.c[1]),[15,14,13,12,11,10,9,8,7,6]);
+    for (const [i,q] of steps.entries()) {
+      assert.deepEqual(q.p.map(p=>p[2]),[18+i,19+i,19+i,18+i]);
+      if (i<9) assert.ok(lane.some(f=>f.n[2]===1 && f.c[2]===19+i &&
+        f.p[0][1]===15-i && f.p[1][1]===14-i));
+    }
+  }
+});
+
+test('353 both sides of the short flight below e70 follow the same six treads',()=>{
+  const grid={w:60,h:110,map:{tileset_id:133},anyPassable:()=>true,
+    tile:(x,y)=>y===108 ? 801 : y===42 ? 1552+x-42 : 2816};
+  const qs=[[90,41,27],[95,34,33],[77,38,85],[99,8,13],[95,4,15]].map(a=>floor(...a));
+  for (const x of [85,87,89]) for (const [i,h] of [27,24.25,21.5].entries())
+    qs.push(floor(x,h,83+i*2));
+  const out=palace(353,grid,qs,picture,prepare).filter(q=>q.solid && q.n[1]===1);
+  for (const x of [85,87,89]) {
+    const lane=out.filter(q=>q.c[0]===x).sort((a,b)=>a.c[2]-b.c[2]);
+    assert.deepEqual(lane.map(q=>q.c[1]),[27,26,25,24,23,22]);
+  }
+});
+
+test('342 five full lanes, plank ends, water under the span and one-block approaches',()=>{
+  const grid={w:40,h:90,map:{tileset_id:127},tile:x=>57+x-19,anyPassable:x=>x>19 && x<25};
+  const qs=[floor(1,0,1),floor(39,-.12,89,1)];
+  for (let z=29;z<=149;z+=2) {
+    for (const x of [38.02,39.98,50.02,51.98])
+      qs.push({c:[x,1,z],n:[1,0,0],uv,atlas:0});
+    for (let x=41;x<=49;x+=2) qs.push(floor(x,0,z,1));
+  }
+  const out=roads(342,grid,qs,picture,prepare).filter(q=>q.solid && q.c[0]>=40);
+  for (let x=41;x<=49;x+=2) for (let z=29;z<=149;z+=2) {
+    const section=out.filter(q=>q.c[0]===x && q.c[2]===z && q.n[1]);
+    const low=z===29 || z===149;
+    assert.deepEqual(section.map(q=>q.c[1]),low ? [1] : [2,1,-.12]);
+    assert.deepEqual(section.map(q=>q.n[1]),low ? [1] : [1,-1,1]);
+    assert.ok(section[0].uv.every(([,v])=>v>=4 && v<=28));
+  }
+  assert.equal(out.filter(q=>q.n[0]).length,122);
+  assert.equal(out.filter(q=>q.n[2]).length,30);
+});
