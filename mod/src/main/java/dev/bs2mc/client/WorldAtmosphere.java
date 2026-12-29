@@ -212,8 +212,13 @@ final class WorldAtmosphere {
             return;
         }
         if (map.mapId() != 6 || !Bs2ClientConfig.PARK_MIST.get()) return;
-        fog.environmentalStart = Math.min(fog.environmentalStart, 7);
-        fog.environmentalEnd = Math.min(fog.environmentalEnd, 49);
+        // Wonderland inherits FOG_START_DISTANCE = 0. Taking min(0, 18) would
+        // leave all three RichFog layers stacked over haze right at the eye.
+        // Leave shorter visibility effects alone and fade before the loop replica ends.
+        float far = ParkGround.DEPTH - 1;
+        fog.environmentalStart = ScreenFx.richFogActive() && fog.environmentalEnd >= far
+                ? 18 : Math.min(fog.environmentalStart, 7);
+        fog.environmentalEnd = Math.min(fog.environmentalEnd, far);
         fog.color.set(0.135F, 0.175F, 0.178F, fog.color.w);
     }
 }
