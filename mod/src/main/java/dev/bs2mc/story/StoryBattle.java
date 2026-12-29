@@ -267,7 +267,7 @@ final class StoryBattle implements Interpreter.Battle, Interpreter.Troop {
         }
         Vec3 side = new Vec3(-ahead.z, 0, ahead.x);       // to the player's right... as seen by them: left to right
         e.setEnemy(form, true);
-        if (footing.map().mapId() == 175) e.fitDinahInPassage();
+        footing.fitDinah(e, anchor);
         e.setBoss(boss);
         e.matchFieldHeight(dev.bs2mc.entity.SpriteScale.battleHeight(form, fieldHeight));
         // In a narrow lane fill ranks back from the patrol before using space behind the hero.
@@ -506,7 +506,7 @@ final class StoryBattle implements Interpreter.Battle, Interpreter.Troop {
                 case 334 -> e.recoverAll();
                 case 336 -> {
                     e.transform(c.i(1));
-                    if (footing.map().mapId() == 175) e.fitDinahInPassage();
+                    footing.fitDinah(e, e.position());
                 }
                 case 337 -> {
                     if (e.isAlive() && StoryRunner.animateSkill(e, c.i(1), sound)) sound = false;

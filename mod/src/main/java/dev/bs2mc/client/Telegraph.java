@@ -6,6 +6,7 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
 import dev.bs2mc.Bs2Mc;
 import dev.bs2mc.combat.TelegraphData;
+import dev.bs2mc.map.MapLayout;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.texture.DynamicTexture;
@@ -76,7 +77,7 @@ final class Telegraph {
     }
 
     /**
-     * One quad per attack part. Keep the floor coordinates relative to the committed origin even
+     * One quad per flat attack part. Keep the floor coordinates relative to the committed origin even
      * as the actor moves. The shader measures the true distance to the arc, sides and moving front
      * instead of interpolating across a polygonal fan. A narrow thrust needs only a thin rectangle.
      */
@@ -103,8 +104,12 @@ final class Telegraph {
         int color = edge(t.color).ordinal() << 24 | t.color;
         stack.pushPose();
         stack.translate(ox, y, oz);
-        stack.mulPose(Axis.YP.rotation(-(float) t.aim));
+        double x = t.x, z = t.z, floor = t.y - .1;
+        MapLayout map = t.shape == 2 ? ClientMaps.at((int) Math.floor(x), (int) Math.floor(z)) : null;
+        if (map == null) stack.mulPose(Axis.YP.rotation(-(float) t.aim));
         collector.submitCustomGeometry(stack, CombatLight.warning, (pose, buffer) -> {
+            if (map != null && map.tops().length > 0 && r <= 24
+                    && steppedCircle(map, x, floor, z, r, buffer, pose, color, radius, extent, shape, progress)) return;
             vertex(buffer, pose, start, side, color, radius, extent, shape, progress);
             vertex(buffer, pose, r, side, color, radius, extent, shape, progress);
             vertex(buffer, pose, r, -side, color, radius, extent, shape, progress);
@@ -113,9 +118,49 @@ final class Telegraph {
         stack.popPose();
     }
 
+    /** Preserve world-space UVs so the shader draws one continuous circle across the stairs.
+     * Merge each level run and keep a single quad on flat ground. */
+    private static boolean steppedCircle(MapLayout map, double x, double floor, double z, float r,
+                                         VertexConsumer buffer, PoseStack.Pose pose, int color, int radius,
+                                         int extent, int shape, int progress) {
+        int x0 = map.cellX((int) Math.floor(x - r)), x1 = map.cellX((int) Math.floor(x + r));
+        int z0 = map.cellY((int) Math.floor(z - r)), z1 = map.cellY((int) Math.floor(z + r));
+        boolean flat = true;
+        for (int j = z0; j <= z1 && flat; j++) for (int i = x0; i <= x1; i++) {
+            if (rise(map.top(i, j), floor) != 0) { flat = false; break; }
+        }
+        if (flat) return false;
+        int cell = MapLayout.BLOCKS;
+        for (int j = z0; j <= z1; j++) {
+            float near = Math.max(-r, (float) (map.oz() + j * cell - z));
+            float far = Math.min(r, (float) (map.oz() + (j + 1) * cell - z));
+            for (int i = x0; i <= x1;) {
+                float dy = rise(map.top(i, j), floor);
+                float left = Math.max(-r, (float) (map.ox() + i * cell - x));
+                while (++i <= x1 && rise(map.top(i, j), floor) == dy) { }
+                float right = Math.min(r, (float) (map.ox() + i * cell - x));
+                vertex(buffer, pose, left, far, color, radius, extent, shape, progress, dy);
+                vertex(buffer, pose, right, far, color, radius, extent, shape, progress, dy);
+                vertex(buffer, pose, right, near, color, radius, extent, shape, progress, dy);
+                vertex(buffer, pose, left, near, color, radius, extent, shape, progress, dy);
+            }
+        }
+        return true;
+    }
+
+    static float rise(int top, double floor) {
+        double dy = top + 1.0 - floor;
+        return Math.abs(dy) <= 2.01 && Math.abs(dy) > .01 ? (float) dy : 0;
+    }
+
     private static void vertex(VertexConsumer b, PoseStack.Pose pose, float x, float z, int color, int radius,
                                int extent, int shape, int progress) {
-        b.addVertex(pose, x, 0, z).setColor(color).setUv(x, z).setUv1(radius, extent).setUv2(shape, progress)
+        vertex(b, pose, x, z, color, radius, extent, shape, progress, 0);
+    }
+
+    private static void vertex(VertexConsumer b, PoseStack.Pose pose, float x, float z, int color, int radius,
+                               int extent, int shape, int progress, float dy) {
+        b.addVertex(pose, x, dy, z).setColor(color).setUv(x, z).setUv1(radius, extent).setUv2(shape, progress)
                 .setNormal(pose, 0, 1, 0);
     }
 }

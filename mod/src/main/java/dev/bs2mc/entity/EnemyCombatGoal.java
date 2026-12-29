@@ -34,6 +34,7 @@ import dev.bs2mc.combat.pressure.EnemyFlask;
 import dev.bs2mc.combat.pressure.FlankPath;
 import dev.bs2mc.combat.pressure.EscapeStep;
 import dev.bs2mc.combat.pressure.GroupApproach;
+import dev.bs2mc.combat.pressure.OrbitCut;
 import dev.bs2mc.combat.pressure.PatrolActions;
 import dev.bs2mc.combat.pressure.PatrolSeries;
 import dev.bs2mc.combat.pressure.PatrolVolley;
@@ -94,6 +95,8 @@ public class EnemyCombatGoal extends Goal {
     private static final boolean COVER = Boolean.parseBoolean(System.getProperty("bs2mc.shotCover", "true"));
     private static final boolean GROUPS = Boolean.parseBoolean(System.getProperty("bs2mc.groupApproach", "true"));
     private final FlankPath flank = new FlankPath();
+    private final FlankPath intercept = new FlankPath();
+    private final OrbitCut orbit = new OrbitCut();
     private final GroupApproach.Pursuit pursuit = new GroupApproach.Pursuit();
     private int steppingForm = -1;
     private int signatureForm = -1;
@@ -105,6 +108,7 @@ public class EnemyCombatGoal extends Goal {
     private int comboTarget;
     private boolean canStepBack, steppingBack, fleeing;
     private double initialAim;
+    private boolean bossOpener;
     private double targetFloor;
     private static final boolean FOLLOW = Boolean.parseBoolean(System.getProperty("bs2mc.bossFollow", "true"));
     private boolean following;
@@ -159,6 +163,8 @@ public class EnemyCombatGoal extends Goal {
     public void stop() {
         canStepBack = steppingBack = fleeing = false;
         flank.clear(enemy);
+        intercept.clear(enemy);
+        orbit.reset();
         pursuit.reset();
         lastSeen = null;
         repath = chaseTicks = searchTicks = pursued = blockedShotTicks = 0;
@@ -385,6 +391,22 @@ public class EnemyCombatGoal extends Goal {
         }
         if (spread && !shouldChase(dist, reach, visible)) {
             stop();
+            return;
+        }
+        // The lead pursuer can cut across an orbit. Formation slots and firing lanes take priority.
+        // Bosses keep their own movement speed and only cut when closing for a close-range attack.
+        boolean closeBoss = ARENA && enemy.isBoss() && visible && !enemy.dinah() && enemy.onGround()
+                && Math.abs(target.getY() - enemy.getY()) < .5 && (closingForDisc || preferred == 0
+                || enemy.pending != null && Moves.style(enemy.pending) == Moves.Style.MELEE);
+        if (closeBoss && enemy.arenaRadius() > 0 && dist > 6) {
+            double base = enemy.getAttribute(Attributes.MOVEMENT_SPEED).getBaseValue() / dev.bs2mc.combat.Tune.get("enemySpeed");
+            speed = Moves.closingSpeed(enemy.enemyId(), dist, base, 1 + MapWorld.PACE_UP);
+        }
+        var slot = (patrol && melee || closeBoss) ? orbit.observe(level.getGameTime(), target.getId(),
+                target.getX(), target.getZ(), target.getX() - enemy.getX(), target.getZ() - enemy.getZ()) : null;
+        if (intercept.intercept(level, enemy, target, reach, speed,
+                p -> PatrolNavigation.nodeAt(p, enemy.getBbWidth()), slot)) {
+            repath = 0;
             return;
         }
         navigation.setSpeedModifier(speed);
@@ -681,7 +703,12 @@ public class EnemyCombatGoal extends Goal {
         for (var other : level.getEntitiesOfClass(Bs2Enemy.class, target.getBoundingBox().inflate(32),
                 e -> e != enemy && e.isAlive() && !e.isBoss() && e.phase() == Bs2Enemy.Phase.WINDUP
                         && e.plan != null && e.windupTarget == target.getId())) {
-            long end = PairedTempo.impact(enemy.comboStep, enemy.windupStart, enemy.windupEnd,
+            long end;
+            if (enemy.comboStep == 0) {
+                if (!other.patrol() || other.comboStep != 0 || other.plan.certain()) continue;
+                end = PairedTempo.opening(enemy.windupEnd, other.windupEnd,
+                        PlayerCombat.IFRAME_TICKS, PlayerCombat.EVADE_COOLDOWN);
+            } else end = PairedTempo.impact(enemy.comboStep, enemy.windupStart, enemy.windupEnd,
                     other.windupEnd, PlayerCombat.EVADE_COOLDOWN);
             if (end != enemy.windupEnd) {
                 enemy.windupEnd = end;
@@ -724,6 +751,7 @@ public class EnemyCombatGoal extends Goal {
         enemy.windupAge = 0;
         enemy.aim = Math.atan2(target.getZ() - enemy.getZ(), target.getX() - enemy.getX());
         initialAim = enemy.aim;
+        bossOpener = ARENA && enemy.isBoss() && !following && !spacedSequence && enemy.plan != counterPlan;
         if (enemy.comboStep == 0) comboTarget = target.getId();
         enemy.windupTarget = target.getId();
         enemy.zone = prepared != null ? prepared : zone(level, target);
@@ -732,7 +760,8 @@ public class EnemyCombatGoal extends Goal {
         // The server used to round the warning down but wait one more tick for the strike.
         enemy.windupEnd = enemy.windupStart + (long) Math.ceil(enemy.timer0 * 20);
         if (PRESSURE && !enemy.isBoss() && enemy.plan != null) spaceImpact(level, target);
-        else if (PAIRED && !enemy.isBoss() && enemy.comboStep > 0 && target.getId() == comboTarget)
+        else if (PAIRED && !enemy.isBoss() && target.getId() == comboTarget
+                && (enemy.comboStep > 0 || enemy.patrol() && enemy.plan != null && !enemy.plan.certain()))
             pairedImpact(level, target);
         enemy.setPhase(Bs2Enemy.Phase.WINDUP);
         enemy.showCombo();
@@ -842,7 +871,9 @@ public class EnemyCombatGoal extends Goal {
             publish(false);
         } else if (tracking && enemy.style == Moves.Style.MELEE) {
             double bearing = Math.atan2(target.getZ() - enemy.getZ(), target.getX() - enemy.getX());
-            double next = Moves.openingAim(p, enemy.isBoss(), enemy.comboStep, enemy.timer, initialAim, enemy.aim, bearing);
+            double next = bossOpener
+                    ? Moves.bossOpeningAim(p, enemy.enemyId(), enemy.comboStep, enemy.timer, initialAim, enemy.aim, bearing)
+                    : Moves.openingAim(p, enemy.isBoss(), enemy.comboStep, enemy.timer, initialAim, enemy.aim, bearing);
             if (Math.abs(next - enemy.aim) > 0.001 && enemy.getSensing().hasLineOfSight(target)) {
                 enemy.aim = next;
                 enemy.zone = zone(level, target);
@@ -1313,8 +1344,7 @@ public class EnemyCombatGoal extends Goal {
                         (x, z) -> standable(level, x * M, target.getY(), z * M), ARENA ? enemy.bossPhase() : 0);
         if (AIM && ARENA && selected && !special && sequence == null && delay == null && !Moves.executes(s))
             plan = BossAim.align(plan, enemy.bossPhase(), ex, ez, tx, tz, target.getBbWidth() / (2.0 * M), run,
-                    (x, z) -> standable(level, x * M, target.getY(), z * M)
-                            && clearStep(level, target.getEyePosition(), new Vec3(x * M, target.getY() + 1, z * M)));
+                    (x, z) -> canSidestep(level, target, x * M, z * M));
         if (ARENA && selected && plan.motion() == BossMoves.Motion.BLINK)
             plan = BlinkStrike.arrange(plan, s.id(), enemy.bossPhase(), body, tx, tz,
                     (x, z) -> fits(level, x * M, target.getY() + .1, z * M)
@@ -1418,6 +1448,19 @@ public class EnemyCombatGoal extends Goal {
         level.playSound(null, enemy.getX(), enemy.getY(), enemy.getZ(), execution ? SoundEvents.WITHER_AMBIENT : plan.heavy() ? SoundEvents.RAVAGER_ROAR : SoundEvents.EVOKER_PREPARE_ATTACK,
                 SoundSource.HOSTILE, 1.0F, 0.9F);
         return true;
+    }
+
+    /** A lattice or volley may close a gap only if the target can actually walk out.
+     * Test the whole body at each sample, including low ceilings, other fighters and the fog. */
+    private boolean canSidestep(ServerLevel level, LivingEntity target, double x, double z) {
+        Vec3 center = enemy.arenaCenter();
+        if (enemy.arenaRadius() > 0 && Math.hypot(x - center.x, z - center.z) >= enemy.arenaRadius() - Bs2Enemy.FOG_INSET)
+            return false;
+        Vec3 feet = new Vec3(x, target.getY(), z);
+        var box = target.getDimensions(target.getPose()).makeBoundingBox(feet);
+        return level.noCollision(target, box) && !level.noBlockCollision(target, box.deflate(.01, 0, .01).move(0, -.05, 0))
+                && level.getEntitiesOfClass(LivingEntity.class, box, e -> e != target && e.isAlive() && !e.isSpectator()).isEmpty()
+                && clearStep(level, target.getEyePosition(), feet.add(0, 1, 0));
     }
 
     /** Can one stand at (x, z) near height {@code y}: floor under it, room above it. */

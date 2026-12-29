@@ -54,6 +54,16 @@ record BattleFooting(ServerLevel level, MapLayout map, int event, Vec3 origin) {
         return null;
     }
 
+    /** A full-sized Dinah needs floor and headroom for the entire rotating painting.
+     * Check the actual deck instead of assuming a particular revision of map 175. */
+    void fitDinah(Bs2Enemy enemy, Vec3 at) {
+        if (map.mapId() != 175) return;
+        var room = AABB.ofSize(at.add(0, enemy.pictureHeight() / 2, 0),
+                enemy.pictureWidth(), enemy.pictureHeight(), enemy.pictureWidth());
+        enemy.fitDinahInPassage(supported(room, (int) Math.floor(at.y - .05))
+                && level.noBlockCollision(enemy, room));
+    }
+
     private Vec3 nearby(Bs2Enemy enemy, Vec3 center, int radius, Predicate<Vec3> preferred, boolean gaps) {
         Vec3 fallback = gaps ? null : check(enemy, center.x, center.z, List.of());
         if (fallback != null && preferred.test(fallback)) return fallback;
