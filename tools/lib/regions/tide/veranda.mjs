@@ -40,6 +40,7 @@ export function veranda(grid, quads, picture, prepare, parts) {
       patch([x,h,16],[1,0,0],[0,1,0],[0,0,1],2,2,materials.bark);
   }
   build({...parts,...materials});
+  gable(quads,prepare,{...parts,...materials});
   return quads.filter(q=>!cut.has(q));
 }
 
@@ -96,4 +97,29 @@ function build({face,limb,beam,post,plank,edge,timber,bark,window,trim,shade,dar
   beam([20,9.06,7.21],[40,9.06,7.21],.34,.37,timber);
   for (const z of [8,10,12,14,16])
     beam([20,9.02,z],[26,8.01,z],.26,2,roof);
+}
+
+// From the turn to e7 the four-block wall ended well below the roof.
+// Cut the top of each board to the pitch of the eastern eave. The open
+// strip between this corner and the trees (x=40..42) leads to the pickup.
+function gable(quads,prepare,{face,beam,post,plank,edge,timber,dark}) {
+  const peak=z=>4.21+(14.78-z)*1.6/2.52;
+  const [l,t,r,b]=plank;
+  for (let i=0;i<7;i++) {
+    const z=7.21+i, end=z+1;
+    const p=[[39.92,peak(end),end],[39.92,3.98,end],[39.92,3.98,z],[39.92,peak(z),z]];
+    quads.push(prepare({p,n:[1,0,0],uv:[[l,t],[l,b],[r,b],[r,t]],atlas:0,
+      solid:false,both:false,detail:true,decal:true,lampGain:1}));
+  }
+  beam([39.96,4.05,7.21],[39.96,4.05,14.23],.2,.25,edge);
+  beam([39.96,8.94,7.21],[39.96,4.13,14.78],.21,.26,timber);
+  for (const z of [7.28,9.86,12.44]) post(39.96,z,3.97,peak(z),.18,.18,timber);
+  // Return the lining across the rear and up to the higher western roof.
+  for (let x=27;x<40;x+=2)
+    face([x,3.98,7.22],[-1,0,0],[0,1,0],[0,0,-1],2,5.03,dark);
+  for (let x=21;x<26;x+=2)
+    face([x,3.98,7.22],[-1,0,0],[0,1,0],[0,0,-1],2,4.04,dark);
+  beam([20,8.52,7.22],[26,8.52,7.22],1.02,.16,timber);
+  for (const z of [8,10,12,14])
+    face([25.98,3.98,z],[0,0,-1],[0,1,0],[1,0,0],2,4.04,dark);
 }

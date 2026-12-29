@@ -875,8 +875,23 @@ function circus(grid,quads,picture,prepare) {
   for (const [a,b] of [[10,14],[18,32],[36,42]]) {
     beam([a,.33,16],[b,.33,16],.15,.13,gold);
     beam([a,1.29,16],[b,1.29,16],.14,.18,gold);
-    for (let x=a+1; x<b; x+=2)
-      face([x,.62,16.04],[1,0,0],[0,1,0],[0,0,1],.22,.22,fire,true);
+    // Tile 336 closes the lip between the ramps from both directions.
+    // Give the footlights sockets and link the stair rails on stage.
+    let closed=true;
+    for (let x=a+1; x<b; x+=2) {
+      const col=(x-1)/2;
+      if (grid.tile(col,7,2)!==336 || grid.anyPassable(col,7)) closed=false;
+      post(x,16.06,.38,1.24,.44,.17,purple);
+      post(x,16.12,.57,.89,.33,.15,gold);
+      face([x,.62,16.2],[1,0,0],[0,1,0],[0,0,1],.22,.22,fire,true);
+    }
+    if (!closed) continue;
+    beam([a+.15,2.52,14.18],[b-.15,2.52,14.18],.11,.14,gold);
+    for (let x=a+.19;x<b;x+=2) {
+      post(x,14.18,1,2.54,.12,.12,purple);
+      post(x,14.18,1.43,1.54,.19,.19,gold);
+    }
+    post(b-.19,14.18,1,2.54,.12,.12,purple);
   }
   for (let x=10; x<42; x+=4)
     valance(quads,prepare,x,10.36,11.31,4,1.96,purple,gold);
