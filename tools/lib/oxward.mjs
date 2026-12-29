@@ -315,13 +315,18 @@ function hall(grid,quads,picture,prepare) {
   }
   for (const x of [54,62,70,78,86,94,102,106])
     beam([x,12.67,44],[x,12.67,70],.32,.42,bronze);
-  for (const z of [44.3,50,56,62,69.75]) {
+  // The last bay is two blocks longer. Span the actual wall edges,
+  // independent of the inset end posts, so neither corner sees the sky.
+  const bays = [44,50,56,62,70];
+  for (let i=0;i<bays.length;i++) {
+    const z = i===0 ? 44.3 : i===bays.length-1 ? 69.75 : bays[i];
     beam([54,12.4,z],[106,12.4,z],.7,.54,bronze);
     beam([54,12.01,z],[106,12.01,z],.08,.32,ivory);
     for (const s of [-1,1]) {
       const x=80+s*26;
-      if (z>=50) {
-        face([x,6,z-3],[0,0,s],[0,1,0],[-s,0,0],6.1,6.8,stone);
+      if (i>0) {
+        const a=bays[i-1], b=bays[i];
+        face([x,6,(a+b)/2],[0,0,s],[0,1,0],[-s,0,0],b-a,6.8,stone);
       }
       post(x,z,5.9,12.5,.87,.82,bronze);
       beam([x,8.5,z],[x-s*4,12.41,z],.45,.51,bronze);
@@ -348,8 +353,11 @@ function shaft(grid,quads,picture,prepare) {
   const copper=paint(65,3,154,9,2,25,30);
   const light=paint(53,0,177,6,6,13,12);
   if (!wood || !iron || !copper || !light) return;
+  // Use one continuous grade for the hanging frame and rails. Snapping
+  // posts separately left the longitudinal beams short at z=58 and 122.
+  const level = z => (154-z)*136/134;
   for (const z of [26,42,58,74,90,106,122,138,150]) {
-    const floor = Math.round((154-z)*136/134);
+    const floor = level(z);
     const y = floor+9;
     for (const s of [-1,1]) {
       const x=67+s*4.74;
@@ -362,8 +370,8 @@ function shaft(grid,quads,picture,prepare) {
         lamp(x-s*.92,floor+3.1,z,iron,light);
       }
       if (z<150) {
-        const run=Math.min(16,150-z);
-        beam([x,y,z],[x,y-run*136/134,z+run],.42,.38,wood);
+        const end=Math.min(z+16,150);
+        beam([x,y,z],[x,level(end)+9,end],.42,.38,wood);
       }
     }
     beam([62.15,y,z],[71.85,y,z],.62,.68,wood);
@@ -372,8 +380,8 @@ function shaft(grid,quads,picture,prepare) {
   }
   // Twin rails run back into the stone at both ends.
   for (const x of [62.62,71.38]) for (let z=22;z<150;z+=8) {
-    const y=1.6+(154-z)*136/134;
-    beam([x,y,z],[x,y-8*136/134,z+8],.20,.23,iron);
+    const y=1.6+level(z);
+    beam([x,y,z],[x,1.6+level(z+8),z+8],.20,.23,iron);
     post(x,z,y-.28,y+.28,.27,.39,copper);
   }
 }

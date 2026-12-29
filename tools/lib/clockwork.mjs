@@ -1,3 +1,4 @@
+import { clockTreads } from './clock-treads.mjs';
 import { clockStairs, flights } from './clock-tower.mjs';
 import { workshop } from './workshop.mjs';
 import { dial } from './clock-face.mjs';
@@ -13,6 +14,7 @@ export function clockwork(grid, quads, picture, prepare, rims = new Map()) {
     bronze:paint(83,69,23,0,9,21,17), filigree:paint(77,Math.fround(70.7),13),
   };
   if (Object.values(p).some(v=>!v)) return;
+  clockTreads(quads, prepare, flights, 3);
   let y=0;
   for (const [left,first,last] of flights) {
     // Each row rises two blocks. Follow the established ramp exactly.

@@ -1,3 +1,4 @@
+import { clockTreads } from './clock-treads.mjs';
 import { clockStairs } from './clock-tower.mjs';
 import { workshop } from './workshop.mjs';
 
@@ -15,6 +16,7 @@ export function portraitHall(grid, quads, picture, prepare) {
     ivory:paint(71,32,1,1,2,7,9), brick:paint(29,5,42),
   };
   if (Object.values(p).some(v=>!v)) return;
+  clockTreads(quads, prepare, [[36,0,13]], 1);
   gallery(shop,p);
   passages(shop,p);
   stair(shop,p);
