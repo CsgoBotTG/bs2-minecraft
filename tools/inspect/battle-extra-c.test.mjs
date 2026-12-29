@@ -245,3 +245,13 @@ test('283 clustered ice starts on the raised shelf and survives centre culling',
     c[1]>1 && p.some(([,h])=>h<1));
   assert.equal(feet.length,24);
 });
+
+test('405 the north rail and the helm meet the hull on each side of the ladder', () => {
+  const quads=room(405,140,110,12,[[133,8,175],[135,3,172],[128,7,171],[143,8,179]]);
+  for (const [x,z,height] of [[105,168,2],[111,168,6],[117,168,2],[119,166,2],[157,166,2],[161,168,2]]) {
+    assert.ok(quads.some(({c,p,n})=>n[2]===1 && c[0]===x && c[2]<z && c[2]>z-.1 &&
+      p.some(([,y])=>y<=height) && p.some(([,y])=>y>=height+1)));
+  }
+  for (let x=59;x<=78;x++) clear(quads,x,83,1);
+  for (let x=52;x<=61;x++) clear(quads,x,84,1);
+});

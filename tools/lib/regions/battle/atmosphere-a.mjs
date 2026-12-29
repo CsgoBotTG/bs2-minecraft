@@ -163,7 +163,25 @@ function dreams({post,rope,drop,frame,skin,glass,beam,bay,turned},quads) {
 
 // Moon suspended above the flooded room. Two cranes are seated in the
 // outer walls, and the smaller crescent marks the far end of the basin.
-function tide({bay,post,rope,turned,drop,frame,skin,glass,beam,limb}) {
+function tide({bay,post,rope,turned,drop,frame,skin,glass,beam,limb,face}) {
+  // The flooded switch was lost against the featureless north bank.
+  // Mount a tide gauge on the wall behind it. The two sides have
+  // different water marks, clear of the event even from the east.
+  for (const s of [-1,1]) {
+    const x=11+s*1.95;
+    post(x,4.04,.02,5.48,.46,.39,skin);
+    post(x,4.18,.19,.57,.72,.48,frame);
+    beam([x,4.64,4.11],[11,6.14,4.11],.27,.41,skin);
+    for (let i=0;i<6;i++) {
+      const w=i%3===0 ? .42 : .22;
+      face([x,1+i*.58+(s>0?.29:0),4.245],[1,0,0],[0,1,0],[0,0,1],w,.095,glass,true);
+    }
+    beam([x,4.62,4.12],[x,4.62,4.94],.16,.19,frame);
+    drop(x,4.62,4.88,.65,.31);
+  }
+  beam([8.78,4.33,4.11],[13.22,4.33,4.11],.22,.38,frame);
+  post(11,4.11,4.31,6.24,.22,.33,glass);
+
   // The long black embankments carry a second, lateral rhythm. White ribs
   // dip towards the water like the tails of the floating clouds. Use the
   // dark joints between the sails to connect the two overhead cranes.

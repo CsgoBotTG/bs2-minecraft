@@ -81,3 +81,14 @@ test('wall plate overlaps the two mounting rails but stays behind the live event
     assert.ok(front>.085/2 && front<.05);
   }
 });
+
+test('207 the two tide scales follow the bank behind the switch, above water',()=>{
+  const parts=room(207,[19,10,2048],[[4,3,7],[39,1,4],[3,12,11]]);
+  for (const x of [9.05,12.95]) {
+    const marks=parts.filter(q=>q.lit && q.p.every(([u,h,z])=>Math.abs(u-x)<.25 &&
+      h>0 && h<4.4 && Math.abs(z-4.245)<.001));
+    assert.equal(marks.length,6);
+    assert.ok(parts.some(q=>q.p.every(([u])=>Math.abs(u-x)<.25) &&
+      Math.min(...bounds(q,2))<4 && Math.max(...bounds(q,1))>5));
+  }
+});

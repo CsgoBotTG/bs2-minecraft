@@ -32,13 +32,28 @@ function treasury(grid, quads, picture, prepare) {
 // Each blank action event jumps over exactly one water cell. Tiny pairs of
 // wings trace the arc in both directions without laying a false bridge.
 function marsh(grid, quads, picture, prepare) {
-  const glow=workshop(quads,picture,prepare).paint(27,0,19,18,10,22,14);
+  const {paint}=workshop(quads,picture,prepare);
+  const glow=paint(27,0,19,18,10,22,14);
+  const rush=paint(21,0,9,4,4,28,28);
   if (!glow) return;
   const sites=[[25,11],[25,13],[16,21],[16,23],[16,25],[17,26],[19,26],
     [16,11],[14,11],[12,11],[10,11],[13,12],[13,10],[13,8]];
   for (const [x,z] of sites) {
     const east=z===26 || z===11 && x!==25;
     if (grid.tile(x,z,0)!==(east ? 2080 : 2081)) continue;
+    // Mark the two lips, not the middle of the water. Fan the reeds out
+    // towards the corners, leaving the central view of the landing clear.
+    if (rush) for (const bank of [-1,1]) for (const side of [-1,1]) {
+      const at=(u,v)=>[2*x+1+(east ? u : v),0,2*z+1+(east ? v : u)];
+      for (const [lean,height,gain] of [[-.27,.27,.68],[.14,.46,.91],[.41,.2,.52]]) {
+        const base=at(bank*(.89+lean*.12),side*(.77+lean*.19));
+        const up=east ? [0,1,lean*side] : [lean*side,1,0];
+        const right=east ? [0,0,1] : [1,0,0];
+        const n=east ? [1,0,0] : [0,0,1];
+        quads.push(prepare({...picture(base,right,up,n,.084,height,rush,0),
+          detail:true,decal:true,both:true,lampGain:gain}));
+      }
+    }
     for (const d of [-.74,0,.74]) {
       const base=[2*x+1+(east ? d : 0),d ? .23 : .52,2*z+1+(east ? 0 : d)];
       for (const side of [-1,1]) {
@@ -72,8 +87,24 @@ function thicket(grid, quads, picture, prepare) {
 // On the west stair to e15 all six block centres fall exactly on half heights.
 // The normalized plane equation at z=42.5 gives 3.4999999999999996, leaving
 // a two-block rise. Bias this flight towards the upper tread before rounding.
-function westStair(grid, quads, prepare) {
+function westStair(grid, quads, picture, prepare) {
   if (![20,21,22].every(z=>grid.tile(9,z,2)===236)) return quads;
+  // The continuous sloping skin exposes triangular gaps in the stepped
+  // cheek walls on descent. Line both sides just inside the original jambs
+  // and face the bare block at the foot without touching collision sampling.
+  const {paint,face,beam}=workshop(quads,picture,prepare);
+  const brick=paint(7,1,10,1,1,31,31), coping=paint(23,0,13,4,4,28,28);
+  if (brick && coping) {
+    for (const s of [-1,1]) {
+      const x=19+s*.979;
+      for (const z of [41,43,45]) for (let y=0;y<6;y+=2) {
+        if (y+2<45-z) continue;
+        face([x,y,z],[0,0,s],[0,1,0],[-s,0,0],2,2,brick);
+      }
+      beam([x,6.21,40],[x,.21,46],.12,.24,coping);
+    }
+    face([19,0,46.018],[1,0,0],[0,1,0],[0,0,1],2,1,brick);
+  }
   return quads.map(q=>{
     if (!q.ramp || q.c[0]!==19 || ![41,43,45].includes(q.c[2]) ||
         !q.p.every(([x,y,z])=>(x===18 || x===20) && y+z===46)) return q;
@@ -86,6 +117,6 @@ export function roomsB(mapId, grid, quads, picture, prepare) {
   if (mapId===254) marsh(grid,quads,picture,prepare);
   if (mapId===257) thicket(grid,quads,picture,prepare);
   if (mapId===278) treasury(grid,quads,picture,prepare);
-  if (mapId===282) return westStair(grid,quads,prepare);
+  if (mapId===282) return westStair(grid,quads,picture,prepare);
   return quads;
 }

@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { roomsB } from '../lib/regions/battle/rooms-b.mjs';
 import { atmosphereB } from '../lib/regions/battle/atmosphere-b.mjs';
 
 function picture(base,right,up,n,w,h,[l,t,r,b],atlas) {
@@ -100,4 +101,39 @@ test('the south mushroom and northeast tree start on the bank, clear of the lane
   const grove=details(253,23,30,[44,3,15],[11,0,13]);
   assert.ok(grove.some(({p})=>p.every(([x,,z])=>Math.abs(x-43)<1 && Math.abs(z-11)<2)
     && p.some(([,y])=>y<=8) && p.some(([,y])=>y>=11)));
+});
+
+
+function fittings(id,tile,samples) {
+  const quads=samples.map(c=>({c,solid:true,atlas:0,uv:[[0,0],[0,32],[32,32],[32,0]]}));
+  return roomsB(id,{tile},quads,picture,q=>q).slice(samples.length);
+}
+
+test('254 marks the banks on both jump axes and keeps the centre above water open',()=>{
+  const tile=(x,z)=>x===13 && z===12 ? 2081 : x===14 && z===11 ? 2080 : 0;
+  const reeds=fittings(254,tile,[[27,0,19],[21,0,9]]).filter(q=>!q.lit);
+  assert.equal(reeds.length,24);
+  const corners=new Set();
+  for (const q of reeds) {
+    assert.ok(q.detail && q.decal && q.both && !q.solid);
+    assert.equal(Math.min(...q.p.map(p=>p[1])),0);
+    for (const [x,y,z] of q.p) {
+      const east=x>28, u=east ? x-29 : z-25, v=east ? z-23 : x-27;
+      assert.ok(Math.abs(u)>.8 && Math.abs(u)<1 && Math.abs(v)>.59 && Math.abs(v)<1 && y<.5);
+      corners.add([east,Math.sign(u),Math.sign(v)].join());
+    }
+  }
+  assert.equal(corners.size,8);
+});
+
+test('282 lines both cheeks down to the ramp with a visible first riser',()=>{
+  const tile=(x,z,i)=>x===9 && z>=20 && z<=22 && i===2 ? 236 : 0;
+  const q=fittings(282,tile,[[7,1,10],[23,0,13]]);
+  assert.ok(q.every(f=>f.detail && f.decal && !f.solid));
+  assert.ok(q.some(f=>f.n[2]===1 && f.p.every(([,y,z])=>z>46 && z<46.04 && y<=1)));
+  for (const sign of [-1,1]) for (let z=40.5;z<46;z++) {
+    const covers=(p,i,v)=>Math.min(...p.map(a=>a[i]))<=v && Math.max(...p.map(a=>a[i]))>=v;
+    assert.ok(q.some(f=>f.n[0]===-sign && f.p.every(([x])=>(x-19)*sign>.96) &&
+      covers(f.p,2,z) && covers(f.p,1,46-z)));
+  }
 });

@@ -288,6 +288,13 @@ function ship(shop) {
     post(x,z,h+.14,h+.33,.18,5.67,accent);
     for (const dz of [-2.5,2.5]) lamp(x,h+.4,z+dz,body,light);
   }
+  // On the north side a one-block gap separates the rim from the
+  // planks below. Recess the strake inside the existing wall footprint.
+  // Stop either side of the ladder at x=114..116, including at the helm.
+  for (const [left,right,z,y] of [[104,108,167,2],[108,114,167,6],[116,118,167,2],
+      [118,158,165,2],[158,162,167,2]]) {
+    for (let x=left+1;x<right;x+=2) post(x,z+.34,y-.04,y+1.04,2,1.28,body);
+  }
   // e9 is projected two blocks forward of the wall, over the open
   // recess between the deckhouses. Tie the back of its plate into
   // both jambs without filling the walkable cell below the fitting.
