@@ -12,7 +12,7 @@ export function roads(id, grid, quads, picture, prepare) {
   if (id === 338 && grid.map.tileset_id === 125 && grid.w === 25 && grid.h === 20)
     return cavern(grid,quads,workshop(quads,picture,prepare));
   if (id === 336 && grid.map.tileset_id === 127 && grid.w === 100 && grid.h === 500)
-    return snowfield(grid,quads,workshop(quads,picture,prepare));
+    return snowfield(grid,quads,workshop(quads,picture,prepare),prepare);
   if (id === 340 && grid.map.tileset_id === 130 && grid.w === 120 && grid.h === 110)
     return ridge(grid,quads,workshop(quads,picture,prepare));
   if (id === 341 && grid.map.tileset_id === 1 && grid.w === 21 && grid.h === 19)
@@ -297,7 +297,7 @@ function cavern(grid,quads,{paint,post,beam,turned}) {
 
 // Sparse ruins across a 500-row plain. Use only surviving masonry for
 // the high silhouettes; on open snow leave broken trails of shallow prints.
-function snowfield(grid,quads,{paint,post,beam,face,lamp}) {
+function snowfield(grid,quads,{paint,post,beam,face,lamp,turned},prepare) {
   if (grid.tile(34,199,2)!==324 || grid.tile(50,0,2)!==905) return quads;
   const ice = paint(1,0,1), snow = paint(1,0,7), stone = paint(43,5,310);
   const slate = paint(1,3,2);
@@ -371,7 +371,41 @@ function snowfield(grid,quads,{paint,post,beam,face,lamp}) {
   tracks(34,194,29,169);
   tracks(29,169,30,157);
   tracks(30,157,50,2);
-  return quads;
+  return iceHole(grid,quads,prepare,turned,ice,snow);
+}
+
+// The one dark opening on the southern trail is a complete 2x2
+// overhead painting. The same picture had been repeated up all four
+// sides of a cube. Recess it one block so the normal five-block collision
+// of these four blocked cells reaches the same height as the old cube.
+function iceHole(grid,qs,prepare,turned,ice,snow) {
+  for (let x=60;x<=61;x++) for (let y=291;y<=292;y++)
+    if (grid.tile(x,y,0)!==1619+x-60+8*(y-291) || grid.anyPassable(x,y)) return qs;
+  const top=[], sides=new Set();
+  for (const q of qs) {
+    const [x,h,z]=q.c;
+    if (!q.solid || x<120 || x>124 || z<582 || z>586 || h<=0 || h>4) continue;
+    if (h===4 && q.n[1]===1) top.push(q);
+    if (!q.n[1] && (x===120 || x===124 || z===582 || z===586)) sides.add(q);
+  }
+  if (top.length!==4 || sides.size!==16) return qs;
+  for (const q of top) {
+    q.p=q.p.map(([x,,z])=>[x,-1,z]);
+    prepare(q);
+  }
+  const [u,v,r,b]=ice;
+  for (const s of [-1,1]) for (const d of [-1,1]) {
+    const x=122-2*s, z=584-2*s, a=122+d, c=584+d;
+    const edge=(p,n)=>qs.push(prepare({solid:true,atlas:0,n,p,
+      uv:[[u,v],[u,(v+b)/2],[r,(v+b)/2],[r,v]]}));
+    edge([[x,0,c+s],[x,-1,c+s],[x,-1,c-s],[x,0,c-s]],[s,0,0]);
+    edge([[a-s,0,z],[a-s,-1,z],[a+s,-1,z],[a+s,0,z]],[0,0,s]);
+  }
+  // Broken ice lips, entirely inside the original footprint.
+  for (const [x,z,r,h] of [[120.6,585.35,.48,.28],[121.3,585.62,.31,.16],
+    [120.42,584.74,.34,.43],[123.37,582.78,.53,.52],[123.61,583.43,.32,.3]])
+    turned(x,z,-1,r,[[h*.8,r*.81,ice],[h,r*.62,snow]],snow);
+  return qs.filter(q=>!sides.has(q));
 }
 
 // Two very different views of the ridge: a winding slot between dark

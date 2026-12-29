@@ -115,3 +115,21 @@ test('353 straight iron grilles lose only their transverse image, keeping the st
   assert.deepEqual(panels.map(q=>q.n[0]),[0,0,1,0,1]);
   assert.ok(panels[0].decal);
 });
+
+test('336 the isolated ice opening keeps its four blocked tiles and has a recessed floor',()=>{
+  const grid={w:100,h:500,map:{tileset_id:127,events:new Map()},
+    anyPassable:(x,y)=>x<60 || x>61 || y<291 || y>292,
+    tile:(x,y,l)=>l===0 ? 1619+x-60+8*(y-291) : x===34 && y===199 ? 324 : x===50 && y===0 ? 905 : 0};
+  const source=[[1,0,1],[1,0,7],[43,5,310],[1,3,2]].map(a=>floor(...a));
+  for (const x of [121,123]) for (const z of [583,585]) source.push(floor(x,4,z));
+  for (const h of [1,3]) for (const s of [-1,1]) for (const i of [-1,1]) {
+    source.push({solid:true,c:[122+s*2,h,584+i],n:[s,0,0]});
+    source.push({solid:true,c:[122+i,h,584+s*2],n:[0,0,s]});
+  }
+  const draw=()=>roads(336,grid,structuredClone(source),picture,prepare).filter(q=>q.solid);
+  const hole=draw().slice(4);
+  assert.deepEqual(hole.filter(q=>q.n[1]).map(q=>q.c),[[121,-1,583],[121,-1,585],[123,-1,583],[123,-1,585]]);
+  assert.equal(hole.filter(q=>!q.n[1] && q.c[1]===-.5).length,8);
+  grid.anyPassable=()=>true;
+  assert.deepEqual(draw(),source);
+});
