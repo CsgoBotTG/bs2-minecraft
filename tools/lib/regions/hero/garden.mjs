@@ -187,10 +187,29 @@ export function foundry(grid, quads, picture, prepare) {
   rail(false,17,32,8,3,2);
   rail(true,10,28,62,2,7);
   rail(false,49,30,26,4,3);
-  rail(true,46,60,58,2,7);
   rail(false,115,10,18,2,3);
   rail(false,145,34,30,2,4);
   rail(true,142,66,32,2,4);
+  // The boiler at (52–53,27) hides the one-tile turn until the last
+  // stride. Run the crane into the end wall and around its north return.
+  // The diagonal braces point along the slot, never across its mouth.
+  const returnBay=grid.tile(52,27,2)===146 && grid.tile(53,27,2)===147 &&
+      [26,27,28].every(z=>grid.tile(54,z,0)===1567 && grid.anyPassable(54,z)) &&
+      [27,28,29,30].every(z=>grid.tile(55,z,0)===6832);
+  rail(true,46,60,returnBay ? 64 : 58,2,returnBay ? 8 : 7);
+  if (returnBay) {
+    beam([109.8,1.54,52],[109.8,1.54,58.4],.41,.4,iron);
+    beam([109.92,-2.97,52],[109.92,-2.97,62],.17,.23,red);
+    for (const z of [57.7,59.15,60.6]) {
+      for (const s of [-1,1]) {
+        // Stagger the meeting ends so their outer faces never coincide.
+        const x=109.9+s*.015;
+        beam([x,-1.89,z-.57],[x,-1.89+s*.78,z+.51],.23,.22,tin);
+      }
+    }
+    beam([108,.6,55],[110,.6,55],.35,.46,iron);
+    beam([108.04,.59,55],[108.04,1.54,58.45],.22,.24,red);
+  }
   // The door at the end of the narrow spur has a moving leaf (e7).
   // Set a recessed metal frame on its wall, behind the leaf at z=10.05.
   if (grid.tile(57,4,0)===6616 && grid.tile(57,5,0)===1567 &&

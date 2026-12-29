@@ -210,7 +210,25 @@ export function interiors(id,grid,quads,picture,prepare) {
   if (id===316) for (const x of [25,86,100,114,126]) window(x,18,4.6,3.29,1.87,4);
   if (id===318) for (const x of [23,98,106]) window(x,20,3.45,2.55,2.8,4);
   if (id===319) for (const x of [48,61,68,80,92,105,116]) window(x,18,4.28,2.5,2.88,3);
-  if (id===321) for (const x of [17,65,98]) window(x,20,3.65,1.68,3.5,5);
+  // Match the barred transom on both sides of the isolation entrance.
+  // Leave the two-block moving leaf and the return lane entirely clear.
+  function transom(x,z,sign) {
+    for (const side of [-1,1]) {
+      const u=x+side*1.23;
+      post(u,z+sign*.16,1.65,5.48,.35,.34,iron);
+      post(u,z+sign*.36,1.65,5.48,.13,.09,plaster);
+    }
+    for (const y of [4.15,5.51])
+      beam([x-1.48,y,z+sign*.21],[x+1.48,y,z+sign*.21],.22,.47,iron);
+    face([x,4.24,z+sign*.04],[sign,0,0],[0,1,0],[0,0,sign],2.14,1.18,glass);
+    for (const dx of [-.54,0,.54])
+      post(x+dx,z+sign*.24,4.23,5.41,.1,.15,iron);
+  }
+  if (id===321) {
+    for (const x of [17,65,98]) window(x,20,3.65,1.68,3.5,5);
+    if ([50,51,52].every(x=>grid.tile(x,9,0)===6616) && grid.tile(51,10,0)===1625)
+      transom(103,20,1);
+  }
 
   if (id===320) {
     // A timber music gallery. Dark and light slats repeat the spacing of
@@ -257,7 +275,14 @@ export function interiors(id,grid,quads,picture,prepare) {
     // Ten inspection bays on the left side of a long, high isolation ward.
     window(35,6,8,2.05,1.87,7);
     face([35,4,6],[1,0,0],[0,1,0],[0,0,1],14,2.84,plaster);
-    ceiling(33,78,6.84,6,4,plaster);
+    // The south wall stops at four blocks. Return the high wall above
+    // it and step the ceiling down inside the one-tile passage to e13.
+    if (grid.tile(15,37,0)===6261 && grid.tile(17,37,0)===6259 &&
+        [37,38,39].every(z=>grid.tile(16,z,0)===1561)) {
+      face([35,4,74],[-1,0,0],[0,1,0],[0,0,-1],14,2.84,plaster);
+      ceiling(33,77,4,2,6,plaster);
+      transom(33,74,-1);
+    } else ceiling(33,78,6.84,6,4,plaster);
     for (let i=0;i<10;i++) {
       const z=9.5+i*7;
       ceiling(35,z,6.84,14,7,plaster);
