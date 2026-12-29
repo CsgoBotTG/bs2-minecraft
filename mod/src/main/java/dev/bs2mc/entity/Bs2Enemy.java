@@ -227,6 +227,9 @@ public class Bs2Enemy extends Monster {
      * fallen (then the boss goes home healed). Until maps stand in the world the circle stands in for the map's room.
      */
     public static final double ARENA_RADIUS = 20.0;
+    /** Inner face of the fog, measured from the nominal radius to a fighter's centre. */
+    public static final double FOG_INSET = .6;
+    private final java.util.Map<java.util.UUID, Vec3> arenaFeet = new java.util.HashMap<>();
     /** The fight starts when a player it fights comes this close (blocks). */
     public static final double ARENA_START = 12.0;
     /** The players inside the fog (server). */
@@ -368,10 +371,11 @@ public class Bs2Enemy extends Monster {
 
     /** A hidden player keeps aggro unless a visible party member can actually be acquired. */
     private boolean visibleAlternative() {
-        if (!patrol() || phase() != Phase.CHASE || !(level() instanceof ServerLevel level)
+        if ((!patrol() && arenaRadius() <= 0) || phase() != Phase.CHASE || !(level() instanceof ServerLevel level)
                 || level.players().size() < 2 || !(getTarget() instanceof Player target)
                 || getSensing().hasLineOfSight(target)) return false;
-        var conditions = TargetingConditions.forCombat().range(getAttributeValue(Attributes.FOLLOW_RANGE));
+        double range = getAttributeValue(Attributes.FOLLOW_RANGE);
+        var conditions = TargetingConditions.forCombat().range(arenaRadius() > 0 ? pursuitRange(range) : range);
         return level.getNearestPlayer(conditions, this, getX(), getEyeY(), getZ()) != null;
     }
 
@@ -379,7 +383,8 @@ public class Bs2Enemy extends Monster {
     public boolean canAttack(LivingEntity target) {
         // HurtByTargetGoal remembers the attacker even after PartyDeath clears the mob's target.
         return super.canAttack(target) && !(target instanceof Player p
-                && (dev.bs2mc.story.PartyDeath.downed(p) || PlayerCombat.loading(p)));
+                && (dev.bs2mc.story.PartyDeath.downed(p) || PlayerCombat.loading(p)
+                || arenaRadius() > 0 && !inBattle(p)));
     }
 
     @Override
@@ -392,8 +397,11 @@ public class Bs2Enemy extends Monster {
     }
 
     private double pursuitRange(double normal) {
-        // Allow one dash beyond the old escape radius while the encounter checks
-        // sustained separation. Never extend the initial search or an arena.
+        // Opposite edges of a closed ring can be 38 blocks apart. Only enrolled
+        // fighters qualify, and acquisition still requires a clear view.
+        if (arenaRadius() > 0) return Math.max(normal, arenaRadius() * 2);
+        // Allow one dash beyond the old escape radius during sustained separation.
+        // Never extend a patrol's initial search.
         return patrol() && getTarget() != null ? Math.max(normal, 32.0) : normal;
     }
 
@@ -479,8 +487,8 @@ public class Bs2Enemy extends Monster {
 
     /** Both 480×300 paintings span six blocks at normal scale. Keep the face and claws
      * inside the two-block lane and the aim point on the visible body in both forms. */
-    public void fitDinahInPassage() {
-        if (!dinah() || pictureWidth() <= 1.8F) return;
+    public void fitDinahInPassage(boolean spacious) {
+        if (!dinah() || spacious || pictureWidth() <= 1.8F) return;
         float height = pictureHeight() * 1.8F / pictureWidth();
         entityData.set(PICTURE_W, 1.8F);
         entityData.set(PICTURE_H, height);
@@ -887,7 +895,7 @@ public class Bs2Enemy extends Monster {
         releasedBlow();
         if (arenaRadius() > 0) {
             this.entityData.set(ARENA_R, 0.0F);
-            inArena.clear();
+            clearFighters();
         }
         party = 1;
         bossPhase = 0;
@@ -976,7 +984,7 @@ public class Bs2Enemy extends Monster {
             Vec3 c = arenaCenter();
             level.playSound(null, c.x, c.y, c.z, SoundEvents.BEACON_DEACTIVATE, SoundSource.HOSTILE, 1.0F, 0.7F);
             this.entityData.set(ARENA_R, 0.0F);
-            inArena.clear();
+            clearFighters();
         }
         if (this.level() instanceof ServerLevel level) {
             EnemyRoster roster = EnemyRoster.get(level);
@@ -1659,11 +1667,13 @@ public class Bs2Enemy extends Monster {
         this.entityData.set(ARENA_Y, (float) center.y);
         this.entityData.set(ARENA_Z, (float) center.z);
         this.entityData.set(ARENA_R, (float) radius);
-        inArena.clear();
+        clearFighters();
         arenaEmpty = 0;
         for (ServerPlayer p : level.players()) {
             if (!fighter(p) || Math.hypot(p.getX() - center.x, p.getZ() - center.z) >= radius) continue;
             inArena.add(p.getUUID());
+            if (p.onGround() && Math.hypot(p.getX() - center.x, p.getZ() - center.z) < radius - FOG_INSET)
+                arenaFeet.put(p.getUUID(), p.position());
             p.sendSystemMessage(Component.translatable("message.bs2mc.arena_closed"), true);
         }
         level.playSound(null, center.x, center.y, center.z, SoundEvents.ELDER_GUARDIAN_CURSE, SoundSource.HOSTILE, 0.6F, 0.5F);
@@ -1673,7 +1683,7 @@ public class Bs2Enemy extends Monster {
     public void endArena(ServerLevel level, boolean lost) {
         if (arenaRadius() <= 0) return;
         this.entityData.set(ARENA_R, 0.0F);
-        inArena.clear();
+        clearFighters();
         if (lost && this.isAlive()) {
             EnemyRoster.Entry home = EnemyRoster.get(level).entry(this.getUUID());
             if (home != null) backHome(home.home(), home.yaw());
@@ -1683,6 +1693,38 @@ public class Bs2Enemy extends Monster {
             }
             groggyRefill();
         }
+    }
+
+    private void clearFighters() {
+        inArena.clear();
+        arenaFeet.clear();
+    }
+
+    /** Prefer the actual last step inside the ring, even on a different stair. A new
+     * obstruction can invalidate it. Never project a falling player's Y into a wall. */
+    private void returnInside(ServerLevel level, LivingEntity actor, Vec3 c, double limit) {
+        Vec3 at = arenaFeet.get(actor.getUUID());
+        if (at == null || !safeInside(level, actor, at)) {
+            Vec3 inward = new Vec3(c.x - actor.getX(), 0, c.z - actor.getZ()).normalize();
+            at = null;
+            for (double offset = .4; offset <= 3 && at == null; offset += .5) {
+                Vec3 edge = c.subtract(inward.scale(limit - offset));
+                for (int dy : new int[]{0, 1, -1, -2}) {
+                    Vec3 candidate = new Vec3(edge.x, Math.floor(actor.getY()) + dy, edge.z);
+                    if (safeInside(level, actor, candidate)) { at = candidate; break; }
+                }
+            }
+        }
+        if (at != null) {
+            actor.teleportTo(at.x, at.y, at.z);
+            actor.resetFallDistance();
+        }
+        actor.setDeltaMovement(0, at == null ? Math.min(0, actor.getDeltaMovement().y) : 0, 0);
+    }
+
+    private boolean safeInside(ServerLevel level, LivingEntity actor, Vec3 feet) {
+        var box = actor.getDimensions(actor.getPose()).makeBoundingBox(feet);
+        return level.noCollision(actor, box) && !level.noBlockCollision(actor, box.deflate(.01, 0, .01).move(0, -.05, 0));
     }
 
     /** Each server tick of a boss: start the fight, keep the ones inside in, end it when no one is left inside. */
@@ -1695,28 +1737,27 @@ public class Bs2Enemy extends Monster {
         Vec3 c = arenaCenter();
         for (ServerPlayer p : level.players()) {
             java.util.UUID id = p.getUUID();
-            if (!fighter(p) || p.level() != level) { inArena.remove(id); continue; }
+            if (!fighter(p) || p.level() != level) { inArena.remove(id); arenaFeet.remove(id); continue; }
             double dx = p.getX() - c.x, dz = p.getZ() - c.z, d = Math.hypot(dx, dz);
-            if (d < r - 0.6) {
+            if (d < r - FOG_INSET) {
+                if (d < r - 1 && p.onGround()) arenaFeet.put(id, p.position());
                 if (inArena.add(id)) p.sendSystemMessage(Component.translatable("message.bs2mc.arena_closed"), true);
             } else if (inArena.contains(id)) {
                 // walking into the fog: it does not let them through
-                double k = (r - 1.0) / Math.max(d, 1e-3);
-                p.teleportTo(c.x + dx * k, p.getY(), c.z + dz * k);
-                p.setDeltaMovement(Vec3.ZERO);
+                returnInside(level, p, c, r - FOG_INSET);
                 level.sendParticles(ParticleTypes.CLOUD, c.x + dx / d * r, p.getY() + 1, c.z + dz / d * r, 8, 0.3, 0.6, 0.3, 0.01);
                 if (this.tickCount % 10 == 0) level.playSound(null, p.getX(), p.getY(), p.getZ(), SoundEvents.SOUL_ESCAPE.value(), SoundSource.HOSTILE, 0.8F, 0.6F);
             }
         }
         // (gone from the level - logged out, moved away: no longer inside)
         inArena.removeIf(id -> !(level.getPlayerByUUID(id) instanceof ServerPlayer p) || !fighter(p));
+        arenaFeet.keySet().removeIf(id -> !id.equals(getUUID()) && !inArena.contains(id));
         // the boss keeps to its arena as well
         double bx = this.getX() - c.x, bz = this.getZ() - c.z, bd = Math.hypot(bx, bz);
         if (bd > r - 1.5) {
-            double k = (r - 2.0) / bd;
             this.getNavigation().stop();
-            this.teleportTo(c.x + bx * k, this.getY(), c.z + bz * k);
-        }
+            returnInside(level, this, c, r - 1.5);
+        } else if (bd < r - 2 && onGround()) arenaFeet.put(getUUID(), position());
         // no one left inside (fallen, or gone another way): the fight is lost
         if (inArena.isEmpty()) {
             if (++arenaEmpty > 40) endArena(level, true);

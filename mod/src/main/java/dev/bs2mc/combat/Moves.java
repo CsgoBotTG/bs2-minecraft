@@ -136,6 +136,37 @@ public final class Moves {
         double step = Math.clamp(AttackZone.angleDiff(bearing, aim), -0.10, 0.10);
         return initial + Math.clamp(AttackZone.angleDiff(aim + step, initial), -0.65, 0.65);
     }
+
+    /** A visible melee pursuit across a large arena. Fade back to the original speed
+     * before striking range. Preserve the world tuning and stay below the hero's walk. */
+    public static double closingSpeed(int enemy, double blocks, double baseSpeed, double pace) {
+        double cap = switch (enemy) {
+            case 184, 185 -> 1.4;
+            case 194, 195, 198, 199 -> 1.2;
+            default -> 1;
+        };
+        if (cap == 1 || blocks <= 6 || baseSpeed <= 0) return 1;
+        double top = Math.min(cap, Math.sqrt(.098 * pace * .85) / baseSpeed);
+        return 1 + Math.max(0, top - 1) * Math.clamp((blocks - 6) / 5, 0, 1);
+    }
+
+    /** Only the first ordinary sweep of the rabbit, Edith and the chess boss. Give the first boss a
+     * smaller turn and all three a longer committed interval than a street pursuer. */
+    public static double bossOpeningAim(Plan plan, int enemy, int step, double remaining,
+                                        double initial, double aim, double bearing) {
+        if (step != 0 || remaining <= SHOT_LOCK || plan == null || plan.heavy() || plan.certain()
+                || plan.shape() != AttackZone.Shape.SECTOR || plan.hits() != 1) return aim;
+        double limit = switch (enemy) {
+            case 184, 185 -> .32;
+            case 194, 195 -> .5;
+            case 489 -> .4;
+            default -> 0;
+        };
+        if (limit == 0) return aim;
+        double turn = Math.clamp(AttackZone.angleDiff(bearing, aim), -.075, .075);
+        return initial + Math.clamp(AttackZone.angleDiff(aim + turn, initial), -limit, limit);
+    }
+
     /** After a blow it stands open this long (s): a plain one, a heavy (pink) one, a sure heavy (crimson) one. */
     public static final double RECOVER_PLAIN = 0.8, RECOVER_HEAVY = 1.5, RECOVER_CRIMSON = 2.0;
     /** A "wait and see" (Cackle and the like): a gift of an opening, as long as a crimson one's. */

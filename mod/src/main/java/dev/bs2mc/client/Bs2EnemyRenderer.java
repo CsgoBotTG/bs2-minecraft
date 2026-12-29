@@ -119,7 +119,8 @@ public class Bs2EnemyRenderer extends EntityRenderer<Bs2Enemy, Bs2EnemyRenderSta
     public void submit(Bs2EnemyRenderState state, PoseStack poseStack, SubmitNodeCollector collector, CameraRenderState camera) {
         Telegraph.submit(state.telegraph, state.x, state.y, state.z, poseStack, collector);
         for (Telegraph.State part : state.parts) Telegraph.submit(part, state.x, state.y, state.z, poseStack, collector);
-        if (state.arenaR > 0) FogWall.submit((float) (state.arenaX - state.x), (float) (state.arenaY - state.y),
+        if (state.arenaR > 0) FogWall.submit(state.arenaX, state.arenaY, state.arenaZ,
+                (float) (state.arenaX - state.x), (float) (state.arenaY - state.y),
                 (float) (state.arenaZ - state.z), state.arenaR, state.time, poseStack, collector);
         Telegraph.State warning = nextWarning(state);
         var patrol = state.art.patrol();

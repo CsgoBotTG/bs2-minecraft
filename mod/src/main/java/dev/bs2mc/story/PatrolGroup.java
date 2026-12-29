@@ -141,7 +141,11 @@ final class PatrolGroup {
 
     boolean canEscape(StoryState state) {
         if (!restored(state)) return false;
-        for (var event : others.values()) if (event.fieldBattle() == null) return false;
+        var lead = state.battle();
+        for (var event : others.values()) {
+            if (lead == null || event.mapId != lead.map() || event.eventId == lead.event()
+                    || event.fieldBattle() == null || !valid(state, state.battleFor(event.mapId, event.eventId))) return false;
+        }
         return true;
     }
 

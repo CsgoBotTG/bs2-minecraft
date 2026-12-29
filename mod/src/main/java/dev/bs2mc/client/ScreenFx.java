@@ -70,6 +70,12 @@ public final class ScreenFx {
 
     private ScreenFx() {}
 
+    private static boolean staged;
+    static boolean hideHands() {
+        return staged || pan != null || viewingTelescope() || falling() || flyover.active()
+                || Minecraft.getInstance().screen instanceof StoryScreen;
+    }
+
     static boolean viewingTelescope() { return telescope != 0; }
     static boolean viewingPortrait() { return portrait; }
 
@@ -119,6 +125,8 @@ public final class ScreenFx {
     }
 
     private static void clear() {
+        staged = false;
+        EvadeKey.scene(false);
         EvadeKey.releaseMirror();
         pan = null;
         endAbyssFall();
@@ -138,6 +146,12 @@ public final class ScreenFx {
         pictures.clear();
     }
 
+    // Only VX 224 uses the flash ramp. Preserve black cuts and the independent 223 tint.
+    static int flashOpacity(int rgb, int alpha, boolean gentle) {
+        int peak = Math.max(rgb >> 16 & 255, Math.max(rgb >> 8 & 255, rgb & 255));
+        return gentle ? Math.round(alpha * (1 - 0.9f * peak / 255)) : alpha;
+    }
+
     static void apply(ScreenPayload p) {
         switch (p.op()) {
             case "flyover_ready" -> flyover.prepare(p.arg(0));
@@ -149,6 +163,10 @@ public final class ScreenFx {
             case "abyss_fall" -> {
                 endAbyssFall();
                 abyssFall = PrologueFallView.begin(p.arg(0), p.arg(1));
+            }
+            case "scene" -> {
+                staged = p.arg(0) != 0;
+                EvadeKey.scene(p.arg(0) == 2);
             }
             case "mirror_entry" -> EvadeKey.enterMirror();
             case "scroll" -> {
@@ -176,7 +194,7 @@ public final class ScreenFx {
             case "flash" -> {
                 ClientDiagnostics.rabbitFlash();
                 flashColor = (p.arg(0) & 0xFF) << 16 | (p.arg(1) & 0xFF) << 8 | (p.arg(2) & 0xFF);
-                flash.now = p.arg(3);
+                flash.now = flashOpacity(flashColor, p.arg(3), Minecraft.getInstance().options.hideLightningFlash().get());
                 flash.go(0, p.arg(4));
             }
             case "telescope_end" -> {
@@ -238,6 +256,7 @@ public final class ScreenFx {
     // the game's screen effects (ろかん's scripts): the drifting mist - three sheets of System/RichFog, each fading out
     // as the other two come in, drifting a pixel every 5 frames; the film noise; the flash of noise
     private static boolean fogOn, noiseOn;
+    static boolean richFogActive() { return fogOn; }
     private static int brainLeft, fogStage;
     private static final float[] fogA = {100, 50, 0};
     private static final float[] fogX = new float[3], fogY = new float[3];

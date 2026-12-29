@@ -1,8 +1,16 @@
 package dev.bs2mc.combat.pressure;
 
-/** Only a continuation against the same player who faces another committed attack. */
+/** New warnings against a player who already faces a committed attack. */
 public final class PairedTempo {
     private PairedTempo() {}
+
+    /** For two dodgeable patrol openers, avoid the dead time between the end of one
+     * evade and the next legal press. Delay only the new warning. Never split a shared parry. */
+    public static long opening(long proposed, long other, int protectedTicks, int cooldown) {
+        long gap = Math.abs(proposed - other);
+        if (gap < protectedTicks || gap >= cooldown) return proposed;
+        return proposed < other ? other : other + cooldown;
+    }
 
     public static long impact(int step, long now, long proposed, long other, int cooldown) {
         if (step <= 0 || other < now || cooldown <= 0) return proposed;

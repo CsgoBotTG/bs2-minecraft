@@ -3,6 +3,7 @@ package dev.bs2mc.map;
 import dev.bs2mc.Bs2Mc;
 import dev.bs2mc.diagnostics.PerformanceLog;
 import dev.bs2mc.net.ScreenPayload;
+import dev.bs2mc.story.EventMotion;
 import dev.bs2mc.story.PartyDeath;
 import dev.bs2mc.story.RegionJump;
 import dev.bs2mc.story.StoryData;
@@ -454,7 +455,8 @@ public final class MapWorld {
             rescue(player);
             return;
         }
-        if (player.onGround() && (CellPath.nearFloor(to.y, m.top(cx, cy)) || CellPath.lowTread(m, to))) {
+        if (player.onGround() && !player.getAbilities().flying
+                && (CellPath.nearFloor(to.y, m.top(cx, cy)) && supported(player) || lowerStep(player, m, cx, cy, to))) {
             // A movement packet may already set onGround one tick before
             // vanilla charges the fall. Check the original takeoff before
             // replacing it with a point on the very same landing.
@@ -512,6 +514,41 @@ public final class MapWorld {
                 player)).getType() == net.minecraft.world.phys.HitResult.Type.MISS;
     }
 
+    // tops[] stores the higher tread of a 2x2 cell. Require a real lower support,
+    // a clear body and a neighbouring high tread in this same cell, not a basement.
+    private static boolean lowerStep(ServerPlayer player, MapLayout m, int x, int y, Vec3 at) {
+        int top = m.top(x, y);
+        if (!m.vox() || top == MapLayout.NO_TOP || Math.abs(at.y - top) > .05) return false;
+        ServerLevel level = (ServerLevel) player.level();
+        if (!hasStandingRoom(player, level, at)) return false;
+        int bx = (int) Math.floor(at.x), bz = (int) Math.floor(at.z);
+        int otherX = m.ox() + ((bx - m.ox()) ^ 1);
+        int otherZ = m.oz() + ((bz - m.oz()) ^ 1);
+        return highStep(level, otherX, top, bz) || highStep(level, bx, top, otherZ);
+    }
+
+    private static boolean highStep(ServerLevel level, int x, int top, int z) {
+        var pos = new BlockPos(x, top, z);
+        var state = level.getBlockState(pos);
+        return !state.is(Bs2Mc.SHUT.get()) && state.isCollisionShapeFullBlock(level, pos)
+                && level.getBlockState(pos.above()).getCollisionShape(level, pos.above()).isEmpty();
+    }
+
+    // Only a live touch transfer spans the riser. Do not project a floor trigger
+    // onto the lower half or turn a locked/action page into a walk-through exit.
+    private static boolean stepExit(ServerLevel level, MapLayout m, int x, int y) {
+        for (var event : StoryData.events(m.mapId())) {
+            if (event.x() != x || event.y() != y) continue;
+            int[] now = EventMotion.cell(m.mapId(), event.id());
+            if (now != null && (now[0] != x || now[1] != y)) continue;
+            var page = StoryState.get(level.getServer()).page(m.mapId(), event);
+            if (page == null || page.trigger() != 1 && page.trigger() != 2) continue;
+            for (var cmd : page.list())
+                if (cmd.indent() == 0 && cmd.code() == 201 && cmd.params().size() >= 5 && cmd.i(0) == 0) return true;
+        }
+        return false;
+    }
+
     private static boolean supported(ServerPlayer player) {
         var box = player.getBoundingBox();
         var feet = new net.minecraft.world.phys.AABB(box.minX, box.minY - 0.001, box.minZ, box.maxX, box.minY, box.maxZ);
@@ -543,7 +580,8 @@ public final class MapWorld {
             }
         } else {
             PIT_ENTRY.remove(id);
-            if (!threshold && !CellPath.nearFloor(at.y, top)) {
+            if (!threshold && !CellPath.nearFloor(at.y, top)
+                    && !(lowerStep(player, m, x, y, at) && stepExit(level, m, x, y))) {
                 Vec3 landing = new Vec3(at.x, top + 1.0, at.z);
                 if (player.onGround() && !crossed || !CellPath.stairs(m, SAFE.get(id), at)
                         || !hasStandingRoom(player, level, landing)
@@ -684,7 +722,7 @@ public final class MapWorld {
         var safe = SAFE.get(player.getUUID());
         if (safe == null || player.getY() > safe.y - FALL_OFF) return false;
         // (a fall event of the story takes them itself; far below the map, though, nothing will)
-        if (dev.bs2mc.story.StoryRunner.busy() && player.getY() > safe.y - FALL_OFF * 4) return false;
+        if (StoryRunner.scriptedFall(player) && player.getY() > safe.y - FALL_OFF * 4) return false;
         if (player.getY() > safe.y - FALL_OFF * 2 && player.getDeltaMovement().y > -0.1) return false;
         player.resetFallDistance();
         player.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);

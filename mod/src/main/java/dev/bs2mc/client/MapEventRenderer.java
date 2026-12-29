@@ -30,6 +30,7 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
     public static class State extends EntityRenderState {
         Identifier texture;
         boolean patrol, perched;
+        EventRelief relief;
         float u0, v0, u1, v1, w, h, yaw;
         int mode, dir, index, pattern, opacity;
         boolean single, rowsFixed, corpse, note;
@@ -158,6 +159,27 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
             s.footTint = SpriteLighting.tint(s.x, s.y, s.z, false);
         }
         s.yaw = e.getYRot();
+        s.relief = !s.patrol && !e.moving() && !s.note && !s.corpse && s.mode != MapEventEntity.LYING
+                ? EventRelief.match(sheet, ci, size[0], size[1]) : null;
+        if (s.relief == EventRelief.GATE) {
+            var map = ClientMaps.at(e.getBlockX(), e.getBlockZ());
+            if (s.mode != MapEventEntity.PLANE || map == null || !map.vox()
+                    || !s.relief.fitsGate(map.mapId(), s.x-map.ox(), s.z-map.oz())) s.relief = null;
+        }
+        // Retain the per-frame floor offset of free-standing objects, and the original
+        // yaw and anchor of wall-mounted ones. Never rotate a mirror with the observer.
+        if (s.relief != null && s.mode == MapEventEntity.BILLBOARD) {
+            s.mode = MapEventEntity.PLANE;
+            s.yaw = 0;
+        }
+        if (s.relief == EventRelief.MIRROR) {
+            var map = ClientMaps.at(e.getBlockX(), e.getBlockZ());
+            if (map != null && map.vox() && s.relief.recessed(map.mapId(), s.x-map.ox(), s.z-map.oz())) {
+                s.z += 1.04;
+                var probe = net.minecraft.core.BlockPos.containing(s.x, s.y + s.h/2, s.z);
+                s.lightCoords = net.minecraft.util.LightCoordsUtil.pack(getBlockLightLevel(e, probe), getSkyLightLevel(e, probe));
+            }
+        }
         s.balloon = e.balloonId();
         // the game's balloon: 8 frames of 8 (at 60 a second), the last held
         s.balloonFrame = Math.min(7, (int) ((e.tickCount - e.balloonStart + partialTicks) * 3 / 8));
@@ -239,6 +261,10 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
         float bottom = top != v0 ? v1 - 0.125F / s.rows : v1;
         if (s.libraryTorch && Bs2ClientConfig.TORCH_GLOW.get()) LibraryLight.glow(poseStack, collector);
         poseStack.scale(s.w, s.h, 1.0F);
+        if (s.relief != null && s.opacity == 255 && s.relief.submit(poseStack, collector, s, col, row)) {
+            poseStack.popPose();
+            return;
+        }
         if (s.mode == MapEventEntity.LYING) poseStack.translate(0.0F, -0.5F, 0.0F);   // (lying: centred on its spot)
         int light = s.note || s.libraryTorch ? 0xF000F0 : s.lightCoords;    // (writing to read: never lost in the dark)
         if (s.note) {

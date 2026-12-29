@@ -31,6 +31,12 @@ final class AvatarHands extends AvatarRenderStateModifier {
     @Override public <T extends Avatar & ClientAvatarEntity> void accept(T avatar, AvatarRenderState state) {
         if (!(avatar instanceof Player p) || p.level().dimension() != MapWorld.WONDERLAND
                 || p.isSpectator() || p.isInvisible() || p.isScoping()) return;
+        if (ScreenFx.hideHands()) {
+            state.rightHandItemState.clear();
+            state.leftHandItemState.clear();
+            state.rightArmPose = state.leftArmPose = ArmPose.EMPTY;
+            return;
+        }
         var main = state.getMainHandItemStack();
         boolean sword = main.getItem() instanceof KnightSwordItem;
         if (!main.isEmpty() && !sword) return;

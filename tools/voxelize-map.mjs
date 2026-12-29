@@ -18,6 +18,7 @@
 import { clockGears, hiddenWalk, rampHeight } from './lib/clock-tower.mjs';
 import { sewer } from './lib/sewer.mjs';
 import { riverBoat, riverEdges } from './lib/water.mjs';
+import { clockTreads, panelDoor, standingProps, tableware } from './lib/standing-props.mjs';
 import { movesOnPage } from './lib/event-route.mjs';
 import { underBridge } from './lib/bridge131.mjs';
 import { isolation } from './lib/isolation.mjs';
@@ -109,8 +110,8 @@ function sceneQuads(M) {
         const c = [buf.center[12 * q], buf.center[12 * q + 1], buf.center[12 * q + 2]];
         const ew = p.map(v => [c[0] + v[0], v[1], c[2]]);
         const ns = p.map(v => [c[0], v[1], c[2] - v[0]]);
-        quads.push({ p: ew.map(scale), uv, n: [0, 0, 1], atlas, solid: false, both: true });
-        quads.push({ p: ns.map(scale), uv, n: [1, 0, 0], atlas, solid: false, both: true });
+        quads.push({ p: ew.map(scale), standee: true, uv, n: [0, 0, 1], atlas, solid: false, both: true });
+        quads.push({ p: ns.map(scale), standee: true, uv, n: [1, 0, 0], atlas, solid: false, both: true });
         continue;
       }
       quads.push({ p: p.map(scale), uv, n, atlas, solid, both: true });
@@ -248,7 +249,7 @@ export async function voxelizeMap(mapId, arrivals) {
   // more atlases: [2] the events' pictures (never a face's layer: always free quads), [3] the parallax floor
   const nScene = quads.length;
   const living = [];
-  const { atlas: evAtlas, originalTop } = await eventPictures(map, view, quads, living, M);
+  const { atlas: evAtlas, originalTop, panels, settings } = await eventPictures(map, view, quads, living, M);
   for (let k = nScene; k < quads.length; k++) prepare(quads[k]).decal = true;
   if (mapId === 157) clockwork(grid, quads, picture, prepare, clockGears(grid, living, view));
   if (mapId === 56) quads = sewer(grid, quads, prepare);
@@ -416,6 +417,10 @@ export async function voxelizeMap(mapId, arrivals) {
       faces.push({ x, y, z, d, layers });
     }
   }
+
+  const treads = clockTreads(grid, tileset.tileset_names[4], quads, picture, prepare, isSolid);
+  const props = standingProps(grid, tileset.tileset_names, quads, picture, prepare, isSolid)
+    + tableware(grid, settings, quads, picture, prepare, isSolid);
 
   // ---- free quads: what no face showed, unless it lies hidden inside the solids
   const free = [];
@@ -598,7 +603,7 @@ export async function voxelizeMap(mapId, arrivals) {
   fs.writeFileSync(base + '.vox', bin);
   const nSolid = solid.reduce((n, v) => n + v, 0);
   return { mapId, name: mapName(mapId), size: [sx, sy, sz], y0, solid: nSolid, faces: faces.length, bare, ramped, free: free.length,
-    quads: quads.length, unused: quads.filter(q => !q.used).length, bytes: bin.length, sprites: sprites.length, offSlot, living: living.length };
+    props, panels, treads, quads: quads.length, unused: quads.filter(q => !q.used).length, bytes: bin.length, sprites: sprites.length, offSlot, living: living.length };
 }
 
 // ---------------------------------------------------------------------------
@@ -618,8 +623,8 @@ const FACING = {           // a side of a block: normal, and right as one looks 
 // else upright as a cross. Still pictures: they do not move or change yet (that is the event interpreter's work).
 // Adds them to quads as atlas 2; returns that atlas and the height of any replaced wall picture.
 async function eventPictures(map, view, quads, living, M) {
-  const frames = [];
-  let originalTop = -Infinity;
+  const frames = [], settings = [];
+  let originalTop = -Infinity, panels = 0;
   const conditional = c => c.switch1_valid || c.switch2_valid || c.self_switch_valid || c.item_valid || c.actor_valid
     || (c.variable_valid && c.variable_value > 0);
   // events a move route gives a picture (Set Move Route 205 with Change Graphic 41 - the beast out of Lutwidge's mirror,
@@ -698,14 +703,24 @@ async function eventPictures(map, view, quads, living, M) {
     const door = /door|ドア|扉|門|gate/i.test(f.g.character_name);
     const add = q => quads.push(q);
     const X = ev.x, Y = ev.y;
+    const panel = (base, right=[1,0,0], normal=[0,0,1]) => {
+      if (!door || !panelDoor(f,base,right,normal,picture,quads)) return false;
+      panels++;
+      return true;
+    };
     if ((view.onSideWall(X, Y) || view.isSolid(X, Y)) && !(door && !view.isSolid(X, Y))) {
       const s = eventSpot(view, X, Y, page);
       if (s && FACING[s.side]) {
         const [n, r] = FACING[s.side];
-        add(picture([s.x * 2 + n[0] * 0.03, s.y * 2, s.z * 2 + n[2] * 0.03], r, [0, 1, 0], n, w, h, px, 2));
+        const at = [s.x * 2 + n[0] * 0.03, s.y * 2, s.z * 2 + n[2] * 0.03];
+        if (panel(at,r,n)) continue;
+        add(picture(at, r, [0, 1, 0], n, w, h, px, 2));
         continue;
       }
       if (s) {                                          // on top of the block
+        if (panel([s.x*2,s.y*2+.02,s.z*2])) continue;
+        if (map.__id === 21 && f.g.character_name === '!Other3')
+          settings.push({frame:f, first:quads.length});
         add(picture([s.x * 2, s.y * 2 + 0.02, s.z * 2], [1, 0, 0], [0, 1, 0], [0, 0, 1], w, h, px, 2));
         add(picture([s.x * 2, s.y * 2 + 0.02, s.z * 2], [0, 0, -1], [0, 1, 0], [1, 0, 0], w, h, px, 2));
         continue;
@@ -714,7 +729,9 @@ async function eventPictures(map, view, quads, living, M) {
     const f0 = view.floorAt(X, Y);
     const base = (Number.isFinite(f0) ? f0 : 0) * 2;
     if (door) {                                         // against the wall to its north, or over the front of its doorway
-      add(picture([X * 2 + 1, base, doorZ(view, X, Y)], [1, 0, 0], [0, 1, 0], [0, 0, 1], w, h, px, 2));
+      const at = [X * 2 + 1, base, doorZ(view, X, Y)];
+      if (panel(at)) continue;
+      add(picture(at, [1, 0, 0], [0, 1, 0], [0, 0, 1], w, h, px, 2));
     } else if (page.priority_type === 0) {              // below the player: lying on the floor, its top to the north
       add(picture([X * 2 + 1, base + 0.03, Y * 2 + 1 + h / 2], [1, 0, 0], [0, 0, -1], [0, 1, 0], w, h, px, 2));
     } else {                                            // in the way, or above: upright, a cross
@@ -723,7 +740,7 @@ async function eventPictures(map, view, quads, living, M) {
       add(picture([X * 2 + 1, base + lift, Y * 2 + 1], [0, 0, -1], [0, 1, 0], [1, 0, 0], w, h, px, 2));
     }
   }
-  return { atlas:c, originalTop };
+  return { atlas:c, originalTop, panels, settings };
 }
 
 // A light attached to a rotating standee has a pivot (about), not an x/z pair.
@@ -846,7 +863,7 @@ async function main() {
     try {
       await exportMap(id, arrivals, { png2d: false, bonfires });     // (MapNNN.json too: entrances, exits, bonfires)
       const r = await voxelizeMap(id, arrivals);
-      console.log(`Map${String(id).padStart(3, '0')} ${r.size.join('x')} y0=${r.y0} solid=${r.solid} faces=${r.faces} (bare ${r.bare}) ramped=${r.ramped} free=${r.free} quads=${r.quads} unused=${r.unused} sprites=${r.sprites} living=${r.living}${r.offSlot ? ' OFF-SLOT=' + r.offSlot : ''} ${(r.bytes / 1024).toFixed(0)} KB (${Date.now() - t0} ms) ${r.name}`);
+      console.log(`Map${String(id).padStart(3, '0')} ${r.size.join('x')} y0=${r.y0} solid=${r.solid} faces=${r.faces} (bare ${r.bare}) ramped=${r.ramped} free=${r.free} quads=${r.quads} unused=${r.unused} sprites=${r.sprites} living=${r.living} props=${r.props} panels=${r.panels} treads=${r.treads}${r.offSlot ? ' OFF-SLOT=' + r.offSlot : ''} ${(r.bytes / 1024).toFixed(0)} KB (${Date.now() - t0} ms) ${r.name}`);
     } catch (e) {
       console.error(`Map${String(id).padStart(3, '0')} FAILED: ${e.stack || e}`);
       failed.push(id);

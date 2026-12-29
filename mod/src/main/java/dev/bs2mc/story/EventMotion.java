@@ -179,6 +179,12 @@ public final class EventMotion {
     /** A route can remove a barrier without a page change (52/e22, CE40). */
     static Contact contact(int mapId, StoryData.Event e, StoryData.Page page) {
         if (page == null || (page.trigger() != 1 && page.trigger() != 2)) return Contact.NONE;
+        // The door is within examine reach from the near side of the mist.
+        // CE40 first fades the event, then turns it transparent and finally passable.
+        if (mapId == 172 && e.id() == 45) {
+            var mist = STATES.get(key(172, 46));
+            if (mist == null || !mist.transparent || !mist.through) return Contact.NONE;
+        }
         if (page.priority() != 1) return Contact.STEP;
         State s = of(mapId, e, page);
         if (!s.through) return Contact.BUMP;

@@ -53,6 +53,27 @@ public final class FlankPath {
         return false;
     }
 
+    /** Separate from formation slots. A reversal invalidates the path immediately, even during the retry delay. */
+    public boolean intercept(ServerLevel level, Bs2Enemy enemy, LivingEntity target, double reach, double speed,
+                             Function<Vec3, BlockPos> nodeAt, GroupApproach.Slot slot) {
+        var nav = enemy.getNavigation();
+        long now = level.getGameTime();
+        if (slot == null) {
+            clear(enemy);
+            return false;
+        }
+        if (now < nextCheck && targetId == target.getId()) {
+            if (path == null || nav.getPath() != path || nav.isDone()) return false;
+            nav.setSpeedModifier(speed);
+            return true;
+        }
+        clear(enemy);
+        center = target.position();
+        targetId = target.getId();
+        nextCheck = now + 5;
+        return tryPath(level, enemy, target, reach, speed, nodeAt, slot);
+    }
+
     public boolean move(ServerLevel level, Bs2Enemy enemy, LivingEntity target, double reach, double speed, boolean blockedShot,
                         Function<Vec3, BlockPos> nodeAt) {
         var nav = enemy.getNavigation();
