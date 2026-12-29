@@ -3,6 +3,8 @@ import { pond } from './pond.mjs';
 
 export function cathedral(mapId, grid, quads, picture, prepare) {
   if (mapId === 61 || mapId === 63) quads = stoneCores(mapId,grid,quads,prepare);
+  if (mapId === 34 && grid.w === 60 && grid.h === 70 && grid.map.tileset_id === 30)
+    quads = parapet(grid,quads,prepare);
   quads = pond(mapId, grid, quads, picture, prepare);
   const shop = workshop(quads, picture, prepare);
   // Only replace upright static pictures. The exporter adds event sprites later.
@@ -23,6 +25,27 @@ export function cathedral(mapId, grid, quads, picture, prepare) {
     gallery(grid, art, shop);
   }
   return remove.size ? quads.filter(q => !remove.has(q)) : quads;
+}
+
+// Two low courses on the west end of the nave wall can be auto-stepped
+// from the gallery. The source forbids entering either cap from the north.
+// Continue the neighbouring masonry above them, clear of the lower aisle.
+function parapet(grid,quads,prepare) {
+  if (grid.tile(13,20,0)!==5970 || grid.tile(14,20,0)!==5956 ||
+      ![13,14].every(x=>grid.tile(x,19,0)===1605 && !grid.passable(x,20,8))) return quads;
+  const at=(x,y,z)=>quads.find(q=>q.solid && q.atlas===0 && !q.detail &&
+    q.c[0]===x && q.c[1]===y && q.c[2]===z);
+  const front=at(31,21,40), side=at(26,17,41), caps=[at(27,19,41),at(29,19,41)];
+  if (front?.n[2]!==-1 || side?.n[0]!==-1 || !caps.every(q=>q?.n[1]===1)) return quads;
+  const course=[];
+  for (const q of caps) {
+    const x=q.c[0];
+    course.push(prepare({...q,p:q.p.map(([u,,v])=>[u,21,v])}));
+    course.push(prepare({...front,p:front.p.map(([u,h])=>[u-31+x,h-1,40])}));
+    course.push(prepare({...front,n:[0,0,1],p:front.p.map(([u,h])=>[31-u+x,h-1,42])}));
+  }
+  course.push(prepare({...side,p:side.p.map(([u,h,v])=>[u,h+3,v])}));
+  return quads.concat(course);
 }
 
 // The yuka parallax adds a second floor at zero, even inside masonry.

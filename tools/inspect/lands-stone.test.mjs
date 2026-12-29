@@ -24,3 +24,21 @@ for (const [id,w,h,tileset,parallax,tile] of [
   map.parallax_name='';
   assert.deepEqual(run(),input);
 });
+
+test('34 continues the stone wall at the two north-blocked caps beside the nave',()=>{
+  const grid={w:60,h:70,map:{tileset_id:30},
+    tile:(x,y)=>y===19?1605:x===13?5970:5956,passable:()=>false};
+  const face=(c,n,p)=>({c,n,p,solid:true,atlas:0,uv:[[0,0],[0,32],[32,32],[32,0]]});
+  const input=[
+    face([31,21,40],[0,0,-1],[[32,22,40],[32,20,40],[30,20,40],[30,22,40]]),
+    face([26,17,41],[-1,0,0],[[26,18,40],[26,16,40],[26,16,42],[26,18,42]]),
+    ...[27,29].map(x=>face([x,19,41],[0,1,0],[[x-1,19,40],[x-1,19,42],[x+1,19,42],[x+1,19,40]])),
+  ];
+  const run=()=>cathedral(34,grid,input,null,q=>q);
+  const added=run().slice(input.length);
+  assert.equal(added.length,7);
+  assert.equal(added.filter(q=>q.n[1]===1 && q.p.every(p=>p[1]===21)).length,2);
+  assert.ok(added.every(q=>q.solid && q.p.every(([x,h,z])=>x>=26 && x<=30 && z>=40 && z<=42 && h>=19 && h<=21)));
+  grid.passable=(x,y,d)=>x===14 && y===20 && d===8;
+  assert.deepEqual(run(),input);
+});
