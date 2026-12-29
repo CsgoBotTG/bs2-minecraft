@@ -62,3 +62,14 @@ test('269 four lamp stems meet the sloped rails between the three rafters',()=>{
     assert.ok(top>4.5 && top<5.5);
   }
 });
+
+test('270 the five shrouds on either side reach the inner wall of the wreck',()=>{
+  const parts=gallery(270,[[37,0,15],[35,8,57],[34,1,15]]);
+  for (const side of [-1,1]) for (let k=0;k<5;k++) {
+    const z=69.4+k*1.42;
+    const tips=parts.filter(({p})=>p.every(([x,h,v])=>side*(x-37)>4.8 &&
+      Math.abs(h-1.1)<.06 && Math.abs(v-z)<.06));
+    assert.equal(tips.length,1);
+    assert.ok(tips[0].p.every(([x])=>side*(x-37)>=5));
+  }
+});

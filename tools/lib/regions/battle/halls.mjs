@@ -277,7 +277,7 @@ export function hallsOfChaos(id,grid,quads,picture,prepare) {
         }
         if (id===270) for (let k=0;k<5;k++) {
           const Z=at+1.8+k*1.42;
-          rod([[X(2.77),5.18,at+1],[X(4.88),1.1,Z+3]],.046,gold);
+          rod([[X(2.77),5.18,at+1],[X(5.06),1.1,Z+3]],.046,gold);
         }
         if (id===269) {
           // Carry the four lamps between the rafters. The near frame is
