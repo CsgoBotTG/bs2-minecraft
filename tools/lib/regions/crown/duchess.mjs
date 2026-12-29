@@ -41,8 +41,11 @@ const cloud = [373,629];
 function verge(grid, {paint,beam,turned}, id) {
   const east = id===38;
   const bark = east ? paint(34,1,5,12,2,20,26) : paint(7,0,1,6,0,18,30);
-  const leaves = east ? paint(1,4,1,4,3,28,26) : paint(9,0,1,4,3,28,26);
-  if (!bark || !leaves) return;
+  // The border at (1,4,1) is nearly solid black. Use the flecked
+  // violet and shaded moss from the clearing for the two leaf layers.
+  const leaves = east ? paint(73,0,9,4,3,28,26) : paint(9,0,1,4,3,28,26);
+  const shade = east ? paint(129,0,27,4,3,28,26) : leaves;
+  if (!bark || !leaves || !shade) return;
   // Approach, fire, fork, then the northern road. Keep the low branch
   // on the bank side and stagger the crowns on opposite sides of a path.
   const trees = east ? [
@@ -69,7 +72,7 @@ function verge(grid, {paint,beam,turned}, id) {
       const X=x+a*dx, Z=z+a*dz;
       beam([x,3.54,z],[X,y+.41,Z],.37,.41,bark);
       const r=side===1 ? 2.26 : 1.72;
-      turned(X,Z,y,.29,[[y+.61,r,leaves],[y+1.42,r*.84,leaves],
+      turned(X,Z,y,.29,[[y+.61,r,shade],[y+1.42,r*.84,leaves],
         [y+2.01,r*.37,leaves]],leaves);
     }
   }

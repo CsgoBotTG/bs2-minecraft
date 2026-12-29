@@ -15,11 +15,17 @@ function scene(id,i,j,tile,passable=false) {
   return quads=>duchess(id,grid,quads,picture,q=>q);
 }
 
-for (const [id,i,j,sources] of [[38,60,37,[[34,1,5],[1,4,1]]],[71,18,37,[[7,0,1],[9,0,1]]]]) {
+for (const [id,i,j,sources] of [[38,60,37,[[34,1,5],[73,0,9],[129,0,27]]],[71,18,37,[[7,0,1],[9,0,1]]]]) {
   test('road verge '+id+' keeps all low wood inside the blocked tile',()=>{
-    const terrain=sources.map(c=>({c,atlas:0,solid:true,uv:[[0,0]]}));
+    const terrain=sources.map((c,k)=>({c,atlas:0,solid:true,uv:[[48*k,0]]}));
     const trees=scene(id,i,j,0)([...terrain]).slice(terrain.length);
     assert.ok(trees.length);
+    if (id===38) {
+      // Both leaf layers must come from the clearing, never the black rim.
+      const leaves=trees.filter(q=>q.p.every(([,y])=>y>4) && Array.isArray(q.uv[0]));
+      assert.ok(leaves.some(q=>q.uv[0][0]===52));
+      assert.ok(leaves.some(q=>q.uv[0][0]===100));
+    }
     const points=trees.flatMap(q=>q.p);
     assert.ok(points.some(([,y])=>y<=1));
     assert.ok(points.some(([x,y])=>y>4 && Math.abs(x-2*i-1)>2));
