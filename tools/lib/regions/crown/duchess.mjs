@@ -888,15 +888,15 @@ function pumpkin(grid, {paint,post,beam,turned,lamp}, art, remove, id) {
       beam([23+s*1.42,2.54,22.09],[23+s*.56,3.49,22.09],.35,.41,wood);
       lamp(23+s*2.35,1.72,22.12,leaf,glow);
     }
-    // The outdoor pendants used to stop in midair. Run the vines from
-    // the facade to the two four-block walls either side of the entrance.
+    // RoomCeiling renders timber at 4 and its seams at 3.94. Fix the
+    // brackets to the inner faces of the gate walls below those seams.
     for (const x of [20,26]) {
-      post(x,36.47,3.96,4.86,.34,.36,wood);
-      beam([x,4.63,36.47],[x,4.63,34.81],.27,.26,wood);
-      beam([x,4.04,36.41],[x,4.62,35.6],.15,.18,wood);
-      beam([x,4.65,35],[23,3.93,35],.14,.14,leaf);
-      beam([x,4.65,35],[x,3.93,27],.14,.14,leaf);
-      beam([x,3.93,27],[x,5.23,21.94],.14,.14,leaf);
+      post(x,35.92,3.02,3.92,.34,.24,wood);
+      beam([x,3.81,36.04],[x,3.81,34.83],.2,.24,wood);
+      beam([x,3.13,35.9],[x,3.81,35.11],.15,.18,wood);
+      beam([x,3.84,35],[23,3.76,35],.14,.14,leaf);
+      beam([x,3.84,35],[x,3.76,27],.14,.14,leaf);
+      beam([x,3.76,27],[x,3.84,21.94],.14,.14,leaf);
     }
     post(23,22.09,3.31,3.62,1.26,.41,wood);
     beam([23,12.1,16],[24.13,13.43,16],.9,1.24,leaf);
@@ -904,7 +904,7 @@ function pumpkin(grid, {paint,post,beam,turned,lamp}, art, remove, id) {
   // Pumpkin pendant lights at the front of the inn, well above the
   // approach to e13, the knight seated at (12,22) in the warm room.
   for (const [x,z] of outside ? [[20,27],[26,27],[23,35]] : [[21,48],[27,48],[35,52],[43,49]]) {
-    post(x,z,3.52,3.99,.16,.17,leaf);
+    post(x,z,3.52,outside ? 3.8 : 3.99,.16,.17,leaf);
     turned(x,z,2.73,.42,[[3,.64,rind],[3.44,.61,rind],[3.65,.32,glow]],leaf);
     for (const s of [-1,1])
       turned(x+s*.36,z,2.81,.17,[[3.07,.38,glow],[3.39,.38,glow],[3.59,.18,rind]],leaf);

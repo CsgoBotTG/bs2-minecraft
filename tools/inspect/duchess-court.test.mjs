@@ -18,13 +18,13 @@ test('the three cottage pendants hang from the facade and gate walls',()=>{
   const faces=scene(115,grid,[[18,11,13],[23,0,23],[21,1,22],[25,10,15]]);
   const points=faces.flatMap(q=>q.p);
   for (const [x,z] of [[20,27],[26,27],[23,35]]) {
-    assert.ok(points.some(([a,h,b])=>Math.abs(a-x)<.12 && Math.abs(b-z)<.12 && h>3.84 && h<3.99));
+    assert.ok(points.some(([a,h,b])=>Math.abs(a-x)<.12 && Math.abs(b-z)<.12 && h>3.76 && h<3.84));
   }
   for (const x of [20,26]) {
     assert.ok(points.some(([a,h,b])=>Math.abs(a-x)<.2 && h<4 && b>36));
-    assert.ok(points.some(([a,h,b])=>Math.abs(a-x)<.2 && h>5 && b<22));
+    assert.ok(points.some(([a,h,b])=>Math.abs(a-x)<.2 && h>3.7 && h<3.94 && b<22));
   }
-  assert.ok(points.every(([,h,z])=>z<25 || h>2.6));
+  assert.ok(points.every(([,h,z])=>z<25 || (h>2.6 && h<3.94)));
 });
 
 test('east fence has a lid and stays clear of the three-tile manor gate',()=>{
