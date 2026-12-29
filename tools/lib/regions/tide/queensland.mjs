@@ -533,6 +533,28 @@ function clockTower(grid,quads,picture,prepare) {
   return out;
 }
 
+// The four carpet tiles below the locked gate on 170 continue down
+// twelve more on 60. Count back from the join to keep the lamps in phase.
+function stairwell({face,post,beam,lamp},cx,start,top,rows,iron,gold,stone) {
+  const length=Math.sqrt(5);
+  for (let i=0; i<rows; i++) {
+    const z=start+2*i, y=top-i-.5;
+    face([cx,y+3.96,z],[1,0,0],[0,-1/length,2/length],[0,-2/length,-1/length],6,length,stone);
+    for (const x of [cx-2.87,cx+2.87]) {
+      post(x,z+1,y-.45,y+1.29,.17,.19,iron);
+      post(x,z+1,y+1.09,y+1.34,.22,.21,gold);
+      if ((top-i)%3===0) {
+        // The base plate starts .08 below the glass. Seat it on the newel.
+        post(x,z+1,y+1.32,y+1.65,.14,.14,iron);
+        lamp(x<cx?cx-2.95:cx+2.95,y+1.71,z+1,iron,gold);
+      }
+    }
+    if (i%2===0) beam([cx-3,y+3.28,z+1],[cx+3,y+3.28,z+1],.25,.41,iron);
+  }
+  for (const x of [cx-2.87,cx+2.87]) for (const h of [.46,1.24])
+    beam([x,top+h-.1,start+.2],[x,top-rows+h+.1,start+2*rows-.2],.18,.15,h>1?gold:iron);
+}
+
 // The fairy prison. The centre door (event 9) disappears on its own page.
 // Only replace the crossed copies of the four fixed sections beside it.
 function prison(grid,quads,picture,prepare) {
@@ -549,7 +571,8 @@ function prison(grid,quads,picture,prepare) {
   const low=rails.find(q=>q.n[2]===1 && q.c[1]===1);
   if (!low || !top || rails.length!==16) return quads;
   const out=quads.filter(q=>!rails.includes(q));
-  const {paint,post,beam,face,lamp}=workshop(out,picture,prepare);
+  const shop=workshop(out,picture,prepare);
+  const {paint,post,beam,face}=shop;
   const silver=sample(top,5,1,29,5), iron=sample(low,3,24,28,26);
   const gold=paint(41,11.5,1,25,23,29,28), green=paint(36,11,3);
   if (!gold || !green) return quads;
@@ -567,21 +590,7 @@ function prison(grid,quads,picture,prepare) {
       post(x+s*1.83,25,y,y+.23,.31,.4,silver);
   }
 
-  // The carpet falls one block every two. Keep all three top transfers
-  // open, with the rails tucked into the edges of the green masonry.
-  const length=Math.sqrt(5);
-  for (let z=0; z<24; z+=2) {
-    face([39,15.46-z/2,z],[1,0,0],[0,-1/length,2/length],[0,-2/length,-1/length],6,length,green);
-    const y=11.5-z/2;
-    for (const x of [36.13,41.87]) {
-      post(x,z+1,y-.45,y+1.29,.17,.19,iron);
-      post(x,z+1,y+1.09,y+1.34,.22,.21,gold);
-      if (z%6===0) lamp(x<39?36.05:41.95,y+1.71,z+1,iron,gold);
-    }
-    if (z%4===0) beam([36,y+3.28,z+1],[42,y+3.28,z+1],.25,.41,iron);
-  }
-  for (const x of [36.13,41.87]) for (const h of [.46,1.24])
-    beam([x,12+h-.1,.2],[x,h+.1,23.8],.18,.15,h>1?gold:iron);
+  stairwell(shop,39,0,12,12,iron,gold,green);
   for (let z=24; z<30; z+=2) {
     face([39,3.46,z],[1,0,0],[0,0,1],[0,-1,0],6,2,green);
     if (z===28) continue;
@@ -1188,6 +1197,16 @@ function throneRoom(grid,quads,picture,prepare) {
   const out=quads.filter(q=>!old.includes(q));
   const shop=workshop(out,picture,prepare);
   const {beam,post,face,cutout,turned}=shop;
+  // Keep the key check at (35,13) and all three exits at row 17 clear.
+  // Only cover the flight if all twelve red carpet panels are still ramps.
+  const steps=out.filter(q=>q.solid && q.atlas===0 && q.n[1]===1 &&
+    q.c[0]>=69 && q.c[0]<=73 && q.c[2]>=29 && q.c[2]<=35);
+  const gold=paint(73,-.5,29,25,23,29,28);
+  if (gold && steps.length===12 && steps.every(q=>{
+    const x=(q.c[0]-1)/2, z=(q.c[2]-1)/2;
+    return grid.tile(x,z,0)===1616+x-34 && grid.anyPassable(x,z) &&
+      q.p.every(([,h,v])=>Math.abs(h+v/2-14)<.001);
+  })) stairwell(shop,71,28,0,4,dark,gold,velvet);
   // Raise the crest to the top of the backrest. The cushion remains a
   // walkable part of the floor between the two blocked arms.
   for (let i=0; i<3; i++)
