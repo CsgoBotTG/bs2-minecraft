@@ -269,7 +269,12 @@ function stonePassages(id,grid,shop) {
     const row=2*y+1;
     // Spring from the four-block masonry and follow the existing ribs.
     vault(face,[[row-3.4,4],[row-2.36,6.01],[row,6.79],
-      [row+2.36,6.01],[row+3.4,4]],y===39 ? 22 : 14,y===39 ? 102 : 114,stone,true);
+      [row+2.36,6.01],[row+3.4,4]],y===39 ? 22 : 14,y===39 ? 104 : 114,stone,true);
+    // The last gallery ends at masonry on both sides, unlike the two
+    // through passages. Close the sky above the four-block end walls.
+    if (y===39) for (const [x,sign] of [[22,1],[104,-1]])
+      for (const dz of [-1.7,1.7])
+        face([x,4,row+dz],[0,0,-sign],[0,1,0],[sign,0,0],3.4,2.79,stone);
     for (let i=1; i<bays.length; i++)
       beam([2*bays[i-1]+1,6.56,row],[2*bays[i]+1,6.56,row],.24,.35,dark);
     for (const x of bays) {

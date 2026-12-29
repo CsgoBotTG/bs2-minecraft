@@ -68,3 +68,19 @@ test('371 skips incomplete or ambiguous sets and closed doors',()=>{
   for (const g of [{...grid,anyPassable:()=>false},{...grid,map:{tileset_id:2}}])
     assert.deepEqual(run(g,source),source);
 });
+
+test('371 closes the south gallery above both end walls without lowering the vault',()=>{
+  const {grid}=cell(11);
+  const surface=[[60,1,65],[59,4,63],[12,3,23]].map(c=>({
+    c,atlas:0,solid:true,uv:[[0,0],[0,32],[32,32],[32,0]],
+  }));
+  const detail=run(grid,surface).filter(q=>q.detail);
+  for (const [x,sign] of [[22,1],[104,-1]]) {
+    const end=detail.filter(q=>q.n[0]===sign && q.p.every(p=>p[0]===x && p[1]>=4));
+    for (const z of [75.6,79,82.4]) {
+      assert.ok(end.some(q=>q.p.some(p=>p[2]<=z+.001) && q.p.some(p=>p[2]>=z-.001)));
+      assert.ok(detail.some(q=>q.n[1]<0 && q.p.some(([u,h,v])=>
+        u===x && Math.abs(v-z)<.001 && Math.abs(h-(z===79 ? 6.79 : 4))<.001)));
+    }
+  }
+});
