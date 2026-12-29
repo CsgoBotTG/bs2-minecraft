@@ -3,6 +3,7 @@ package dev.bs2mc.client;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import dev.bs2mc.entity.DoorFrame;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -19,9 +20,10 @@ import net.minecraft.client.renderer.texture.OverlayTexture;
 enum EventRelief {
     LIBRARY(32,32,25,15,31,21), BRASS(32,64,24,39,28,44),
     PANEL(32,64,2,37,5,42), LUTWIDGE(96,96,55,39,62,47),
-    MIRROR(32,64), LEVER(32,64), GATE(32,64,21,43,25,48);
+    FRAMED(96,96), MIRROR(32,64), LEVER(32,64), GATE(32,64,21,43,25,48);
 
     private final int w, h, left, top, right, bottom;
+    private final List<Edge> handleEdges;
 
     EventRelief(int w, int h) { this(w,h,0,0,0,0); }
 
@@ -32,6 +34,9 @@ enum EventRelief {
         this.top = top;
         this.right = right;
         this.bottom = bottom;
+        handleEdges = right<=left ? List.of() : List.of(
+                new Edge(left,top,right,top,0,-1), new Edge(left,bottom,right,bottom,0,1),
+                new Edge(left,top,left,bottom,-1,0), new Edge(right,top,right,bottom,1,0));
     }
 
     static EventRelief match(String sheet, int index, int width, int height) {
@@ -40,7 +45,7 @@ enum EventRelief {
             case "!Doorhoh1" -> index == 4 ? BRASS : null;
             case "!Doorh4" -> index == 7 ? GATE : null;
             case "!Door3" -> index == 4 ? PANEL : null;
-            case "!_doors" -> index == 3 ? LUTWIDGE : null;
+            case "!_doors" -> index == 3 ? LUTWIDGE : DoorFrame.of(sheet,index) != null ? FRAMED : null;
             case "!_switches" -> index == 1 ? LEVER : null;
             case "!$Shadow-Mirror(Ace)", "!$Shadow-Mirror-Parts1(Ace)" -> index == 0 ? MIRROR : null;
             default -> null;
@@ -67,7 +72,7 @@ enum EventRelief {
     }
 
     // One cache per texture lifetime, no extra disk reads or retained pixel buffers.
-    private final Map<NativeImage, Map<Integer,List<Edge>>> rims = new WeakHashMap<>();
+    private final Map<NativeImage, Map<Integer,List<Section>>> rims = new WeakHashMap<>();
 
     record Edge(int x, int y, int endX, int endY, int nx, int ny) {}
 
@@ -98,51 +103,88 @@ enum EventRelief {
         return List.copyOf(edges);
     }
 
+    record Section(int top, int bottom, float back, float front, List<Edge> edges) {}
+
+    // All four poses share the same socket. Trim the shaft at the end of
+    // the grip in this row, including when the handle is in mid travel.
+    List<Section> sections(int row, IntBinaryOperator pixel) {
+        if (this != LEVER) return List.of(new Section(0,h,0,2,outline(pixel)));
+        int grip = switch (row) {
+            case 0 -> 35;
+            case 1 -> 33;
+            case 2 -> 34;
+            default -> 38;
+        };
+        return List.of(section(0,grip,1,6,pixel), section(grip,46,2.5F,4.5F,pixel),
+                section(46,h,0,7,pixel));
+    }
+
+    private Section section(int top, int bottom, float back, float front, IntBinaryOperator pixel) {
+        return new Section(top,bottom,back,front,
+                outline((x,y) -> y>=top && y<bottom ? pixel.applyAsInt(x,y) : 0));
+    }
+
+    // All three closed frames have opaque metal within this crop. Preserve
+    // the relief depth and close the sides instead of stacking floating copies.
+    List<Edge> handle(int row) {
+        return row%4==0 ? handleEdges : List.of();
+    }
+
     boolean submit(PoseStack stack, SubmitNodeCollector collector, MapEventRenderer.State state, int col, int row) {
         if (!(Minecraft.getInstance().getTextureManager().getTexture(state.texture) instanceof DynamicTexture texture))
             return false;
         var image = texture.getPixels();
         if (image == null) return false;
-        var edges = rims.computeIfAbsent(image, key -> new HashMap<>()).computeIfAbsent(row*12+col,
-                key -> outline((x,y) -> image.getPixel(col*w+x,row*h+y)));
-        if (edges.isEmpty()) return true;
+        var parts = rims.computeIfAbsent(image, key -> new HashMap<>()).computeIfAbsent(row*12+col,
+                key -> sections(row,(x,y) -> image.getPixel(col*w+x,row*h+y)));
         int light = state.lightCoords;
-        float depth = state.w / w * (this == LEVER ? 5 : 2);
+        float unit = state.w / w;
         int width = image.getWidth(), height = image.getHeight();
         stack.scale(1F/visibleWidth(),1F/visibleHeight(),1);
         stack.translate(-visibleWidth()*.5F,h,0);
         collector.submitCustomGeometry(stack, RenderTypes.entityCutout(state.texture), (pose,buffer) -> {
             var mesh = new Mesh(pose,buffer,col*w,row*h,width,height,light);
-            mesh.face(0,0,w,h,0,0xFF827769);
-            mesh.face(0,0,w,h,depth,this == LIBRARY ? 0xFFCFC5B0 : -1);
-            for (var edge : edges) mesh.edge(edge,depth);
+            for (var part : parts) {
+                if (part.edges.isEmpty()) continue;
+                float back = unit*part.back, front = unit*part.front;
+                mesh.face(0,part.top,w,part.bottom,back,0xFF827769,true);
+                mesh.face(0,part.top,w,part.bottom,front,this == LIBRARY ? 0xFFCFC5B0 : -1,false);
+                for (var edge : part.edges) mesh.edge(edge,back,front);
+            }
             // The ring moves in the opening poses. Only the closed pose uses this crop.
-            if (right>left && row%4==0) {
-                for (int i=1;i<=3;i++) mesh.face(left,top,right,bottom,depth*(1+i*.25F),i==3 ? -1 : 0xFFA38A64);
+            var rim = handle(row);
+            if (!rim.isEmpty()) {
+                mesh.face(left,top,right,bottom,3.5F*unit,-1,false);
+                for (var edge : rim) mesh.edge(edge,2*unit,3.5F*unit);
             }
         });
         return true;
     }
 
     private record Mesh(PoseStack.Pose pose, VertexConsumer out, int u, int v, int width, int height, int light) {
-        void face(int x,int y,int r,int b,float z,int tint) {
-            point(x,b,z,tint,0,0);
-            point(r,b,z,tint,0,0);
-            point(r,y,z,tint,0,0);
-            point(x,y,z,tint,0,0);
+        void face(int x,int y,int r,int b,float z,int tint,boolean back) {
+            int side = back ? -1 : 1;
+            if (back) { int left=x; x=r; r=left; }
+            point(x,b,z,tint,0,0,side);
+            point(r,b,z,tint,0,0,side);
+            point(r,y,z,tint,0,0,side);
+            point(x,y,z,tint,0,0,side);
         }
-        void edge(Edge e,float depth) {
+        void edge(Edge e,float back,float front) {
             int tint = e.ny<0 ? 0xFFE0D9C9 : 0xFF927E6B;
-            point(e.x,e.y,0,tint,e.nx,e.ny);
-            point(e.endX,e.endY,0,tint,e.nx,e.ny);
-            point(e.endX,e.endY,depth,tint,e.nx,e.ny);
-            point(e.x,e.y,depth,tint,e.nx,e.ny);
+            // The outline walks left to right and down. Reverse the top
+            // and east strips so winding agrees with their outward normal.
+            if (e.ny<0 || e.nx>0) { float z=front; front=back; back=z; }
+            point(e.x,e.y,back,tint,e.nx,e.ny,0);
+            point(e.endX,e.endY,back,tint,e.nx,e.ny,0);
+            point(e.endX,e.endY,front,tint,e.nx,e.ny,0);
+            point(e.x,e.y,front,tint,e.nx,e.ny,0);
         }
-        void point(int x,int y,float z,int tint,int nx,int ny) {
+        void point(int x,int y,float z,int tint,int nx,int ny,int nz) {
             out.addVertex(pose,x,-y,z).setColor(tint)
                     .setUv((u+x-.5F*nx)/width,(v+y-.5F*ny)/height)
                     .setOverlay(OverlayTexture.NO_OVERLAY).setLight(light)
-                    .setNormal(pose,nx,-ny,nx==0 && ny==0 ? (z==0 ? -1 : 1) : 0);
+                    .setNormal(pose,nx,-ny,nz);
         }
     }
 }
