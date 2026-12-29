@@ -1799,13 +1799,23 @@ public final class StoryRunner {
         }, itemId);
     }
 
+    // A wipe skips 274/e4's shared return tail. Drop its transient selection
+    // and overlays without awarding a viewing or changing the death fade.
+    static void interruptCinema(Interpreter.Host host, int mapId, int eventId) {
+        if (mapId != 274 || eventId != 4) return;
+        var state = host.state();
+        if (state.flag("noise") != null) host.script("end_noise", mapId, eventId);
+        for (int n = 1; n <= 4; n++) host.screen("erase", new int[]{n}, "");
+        host.screen("tone", new int[5], "");
+        for (int sw = 646; sw <= 648; sw++) state.setSw(sw, false);
+    }
+
     /** Only the game's party wipe can interrupt the current event. */
     static boolean interruptForWipe(MinecraftServer server, int id) {
         StoryData.Common ce = StoryData.common(id);
         if (ce == null || ce.list().isEmpty()) return false;
         StoryBattle.abandonAll();
-        if (current != null && current.mapId == 274 && current.eventId == 4 && StoryState.get(server).flag("noise") != null)
-            effects(server, "end_noise");
+        if (current != null) interruptCinema(new ParallelHost(server), current.mapId, current.eventId);
         scene(server, 0);
         patrols.abandon(StoryState.get(server));
         StoryState.get(server).setBattle(null);
