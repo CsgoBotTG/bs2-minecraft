@@ -14,7 +14,7 @@ test('garden crowns and roots stay clear of e45, e65 and the central path',()=>{
   const other=[{atlas:0,c:[94,1,49],solid:true},{atlas:1,c:[56,3,147]},
     {atlas:0,c:[40,1,151],detail:true}];
   const crowns=[],roots=[];
-  gardenTrees([...trees,...other],{
+  const kept= gardenTrees([...trees,...other],{
     post(x,z){roots.push([x,z]);},
     beam(a,b){for(const [x,,z] of [a,b]) assert.ok(z<51 ? x<96 : x<58 && (z<148 || z>=150));},
     turned(x,z,y,r,bands){
@@ -27,16 +27,16 @@ test('garden crowns and roots stay clear of e45, e65 and the central path',()=>{
   });
   assert.equal(roots.length,3);
   assert.ok(crowns.some(h=>h>3.5));
-  assert.ok(trees.every(q=>q.used));
+  assert.deepEqual(kept,other);
   assert.ok(other.every(q=>!q.used));
 });
 
 test('missing bark or incomplete cards retain the original sprite',()=>{
   const fir=cards(32,147);
-  gardenTrees(fir,{});
+  assert.equal(gardenTrees(fir,{}),fir);
   assert.ok(fir.every(q=>!q.used));
   const partial=cards(94,49).slice(0,7);
-  gardenTrees(partial,{});
+  assert.deepEqual(gardenTrees(partial,{}),partial);
   assert.ok(partial.every(q=>!q.used));
 });
 

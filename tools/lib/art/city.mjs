@@ -751,8 +751,8 @@ export function city(id, grid, quads, picture, prepare) {
     [30,56,3,4,4,4,1],[33,56,3,4,6,3],[39,56,5,6,4,4,-2],
   ]);
   if (id===51) jarRacks(quads,shop,art[1]);
-  if (id===53) gardenTrees(quads,shop);
   if (id===51 || id===52 || id===53) warren(build,art,id);
+  if (id===53) return gardenTrees(quads,shop);
   if (id===101) stacks(build,art);
   if (id===166) tavern(build,art);
   return quads;

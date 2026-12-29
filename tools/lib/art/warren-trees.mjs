@@ -3,6 +3,7 @@ import { sample } from '../workshop.mjs';
 // Each tree occupies two cells. The donor draws either crossed cards or
 // a hollow box with a repeated half-tree down both narrow ends.
 export function gardenTrees(quads, {beam,post,turned}) {
+  const removed = new Set();
   const trees = [[10,133],[22,143],[40,151],[88,147],
     [32,147,true],[56,147,true],[64,151,true],[78,147,true],
     [94,49,false,true],[106,53,false,true]];
@@ -10,22 +11,24 @@ export function gardenTrees(quads, {beam,post,turned}) {
     Math.abs(q.c[0]-x)<2.01 && Math.abs(q.c[2]-z)<1.01 && q.c[1]>.8 && q.c[1]<=3);
   const front = (group,x,top) => group.find(q=>q.n[2]===1 && q.c[0]<x && (q.c[1]>2)===top);
   const trunk = front(cards(94,49),94,false);
-  if (!trunk) return;
+  if (!trunk) return quads;
   const bark = sample(trunk,28,5,31,16);
-  for (const [x,z,fir,bare] of trees) {
-    const group=cards(x,z), top=front(group,x,true), foot=front(group,x,false);
+  for (const [x,row,fir,bare] of trees) {
+    const group=cards(x,row), top=front(group,x,true), foot=front(group,x,false);
     if (!top || !foot || ![8,12].includes(group.length)) continue;
-    for (const q of group) q.used=true;
+    // Removing the cards also keeps their back faces off the wall texture.
+    for (const q of group) removed.add(q);
+    const z=bare ? row+(x===94?-.63:.63) : row;
     const h=3.45+(x%7)*.095;
     post(x,z,0,bare?2.54:2.99,.43,.45,bark);
     for (const s of [-1,1]) {
       beam([x,0.63,z],[x+s*.74,.08,z],.24,.32,bark);
-      beam([x,1.22,z],[x+s*.95,2.14,z],.2,.22,bark);
+      if (!fir) beam([x,1.22,z],[x+s*.95,2.14,z],.2,.22,bark);
       if (bare) {
         beam([x+s*.91,2.08,z],[x+s*1.72,2.34,z],.13,.14,bark);
         beam([x+s*.91,2.08,z],[x+s*.81,3.01,z],.14,.16,bark);
-        beam([x,2.48,z],[x,3.27,z+s*.66],.18,.16,bark);
-        beam([x,3.19,z+s*.61],[x,3.86,z+s*.52],.1,.12,bark);
+        beam([x,2.48,z],[x,3.27,z+s*.31],.18,.16,bark);
+        beam([x,3.19,z+s*.28],[x,3.86,z+s*.24],.1,.12,bark);
       }
     }
     if (bare) continue;
@@ -44,6 +47,7 @@ export function gardenTrees(quads, {beam,post,turned}) {
       }
     }
   }
+  return quads.filter(q=>!removed.has(q));
 }
 
 // On 51 the three tiles of a vertical stack are all jars. The original
