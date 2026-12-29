@@ -1,3 +1,5 @@
+import { takeCross } from './ward-props.mjs';
+
 // Map 20. The VR wall generator borrows the cottage plaster for the surrounding trees.
 // Use the four canopy tiles already present in the map's atlas, leaving all solids intact.
 export function cottage(grid, quads, prepare) {
@@ -12,15 +14,25 @@ export function cottage(grid, quads, prepare) {
     if (leaves.has(tile) && grid.tile(x>>1,z>>1,0) === 2816) crown.set(tile,q.uv);
   }
   if (crown.size !== 4) return false;
+  // The cut edge of the forest uses the *upper* tree quarters as
+  // well. Their transparent corners expose black wedges or house plaster.
+  const border = new Set([...leaves,38,39,46,47]);
   for (const q of quads) {
     if (!q.solid || q.n[1] !== 0 || q.atlas !== 0) continue;
     const [x,y,z] = q.c;
     const i = (x-q.n[0])>>1, j = (z-q.n[2])>>1;
-    if (!leaves.has(grid.tile(i,j,2))) continue;
+    if (!border.has(grid.tile(i,j,2))) continue;
     const column = q.n[2] ? i : j;
     q.uv = crown.get(54+(column&1)+8*((y>>1)&1));
   }
 
+  // The two lower ends of the gable were also erected at ground level
+  // in the back garden. Reuse those tiles only in the roof projection.
+  const intact = quads.slice();
+  const rear = [[15,352],[19,356]].every(([i,tile]) =>
+    grid.tile(i,14,2)===tile && grid.tile(i,13,2)===tile-8 &&
+    takeCross(intact,2*i+1,0,29,[1,3]));
+  if (rear) quads.splice(0,quads.length,...intact);
   // Show the painted gable and tiled lean-to from the approach below the eaves.
   // The upper courses retain the original roof silhouette and weather vane.
   for (let x=15; x<27; x++) for (let z=x < 20 ? 12 : 15; z<18; z++) {
@@ -30,6 +42,14 @@ export function cottage(grid, quads, prepare) {
     const bottom = 12+(17-z)*lift, top = bottom+lift;
     const depth = x < 20 ? .52 : .6;
     const back = 50.03-(18-z)*depth, front = back+depth;
+    if (rear && x<20) {
+      // Mirror the same gable at the north end, sloping up from the
+      // eave towards the ridge. Its lower edge is flush with the wall.
+      const a=78-back, b=78-front;
+      quads.push(prepare({p:[[right,top,a],[right,bottom,b],[left,bottom,b],[left,top,a]],
+        n:[0,depth,-lift], uv:[[0,0],[0,32],[32,32],[32,0]], cell:[34-x,z],
+        solid:false,both:true,atlas:0,detail:true,decal:true}));
+    }
     quads.push(prepare({ p:[[left,top,back],[left,bottom,front],[right,bottom,front],[right,top,back]],
       n:[0,depth,lift], uv:[[0,0],[0,32],[32,32],[32,0]], cell:[x,z],
       solid:false, both:true, atlas:0, detail:true, decal:true }));
