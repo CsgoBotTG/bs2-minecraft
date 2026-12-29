@@ -33,7 +33,7 @@ for (const [id,i,j,sources] of [[38,60,37,[[34,1,5],[1,4,1]]],[71,18,37,[[7,0,1]
   });
 }
 
-for (const [tile,y] of [[701,1.7],[955,.9375]]) {
+for (const [tile,y] of [[701,1.7],[955,.9375],[838,.9375],[972,1]]) {
   test('spores '+tile+' require a matching static cross and preserve other layers',()=>{
     const apply=scene(38,19,6,tile);
     const front={c:[39,y,13],n:[0,0,1],atlas:0,uv:[[21,39]]};

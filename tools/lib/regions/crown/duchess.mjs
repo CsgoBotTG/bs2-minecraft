@@ -75,26 +75,36 @@ function verge(grid, {paint,beam,turned}, id) {
   }
 }
 
-// Replace only matching crossed planes. The two green spore clusters
+// Replace only matching crossed planes. The red and green clusters
 // have different silhouettes and may stand on either side of a step.
 function spores(grid,{beam,turned},art,remove) {
   for (const q of art) {
     const [x,y,z]=q.c, i=(x-1)/2, j=(z-1)/2;
     if (q.n[2]!==1 || !Number.isInteger(i) || !Number.isInteger(j) || y>1.71) continue;
     const tile=grid.tile(i,j,2);
-    if ((tile!==701 && tile!==955) || grid.anyPassable(i,j)) continue;
+    if (![701,838,955,972].includes(tile) || grid.anyPassable(i,j)) continue;
     const side=art.find(a=>a.n[0]===1 && a.c[0]===x && a.c[1]===y && a.c[2]===z &&
       a.uv[0][0]===q.uv[0][0] && a.uv[0][1]===q.uv[0][1]);
     if (!side) continue;
     const base=Math.round(y-1), large=tile===701;
-    const green=large ? sample(q,6,6,14,15) : sample(q,19,6,27,15);
-    const shade=large ? sample(q,8,14,14,19) : sample(q,20,13,26,18);
     remove.add(q); remove.add(side);
+    if (tile===972) {
+      // The scarlet cap at the first turn has two upturned lobes.
+      const foot=sample(q,12,24,19,29), rim=sample(q,6,15,21,18);
+      const red=sample(q,10,7,21,15), spots=sample(q,12,3,18,8);
+      turned(x,z,base,.26,[[base+.4,.31,foot],[base+.79,.18,foot],
+        [base+.98,.74,rim],[base+1.33,.63,red],[base+1.92,.1,spots]],spots);
+      for (const sign of [-1,1])
+        turned(x+sign*.56,z,base+.86,.08,[[base+1.2,.31,red],[base+1.48,.13,spots]],spots);
+      continue;
+    }
+    const skin=large ? sample(q,6,6,14,15) : sample(q,19,6,27,15);
+    const shade=large ? sample(q,8,14,14,19) : sample(q,20,13,26,18);
     for (const [dx,dz,h,r] of large ? [[-.34,0,1.28,.49],[.46,0,.96,.29]] :
       [[.31,0,1.24,.47],[-.5,0,.83,.26],[0,.49,.5,.21]]) {
       const X=x+dx, Z=z+dz, Y=base+h;
       beam([x,base,z],[X,Y,Z],.1,.12,shade);
-      turned(X,Z,Y-r,.09,[[Y,r,shade],[Y+r*.66,r*.82,green],[Y+r,.13,green]],green);
+      turned(X,Z,Y-r,.09,[[Y,r,shade],[Y+r*.66,r*.82,skin],[Y+r,.13,skin]],skin);
     }
   }
 }
