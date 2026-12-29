@@ -14,6 +14,7 @@ import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.protocol.game.ClientboundSetHeldSlotPacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.entity.EntitySpawnReason;
 import java.util.ArrayList;
 import java.util.List;
@@ -39,8 +40,8 @@ public final class Sparring {
         this.lesson = lesson;
         mp = Hero.mp(p);
         if (lesson >= 7) waitingForSword = !selectSword(p);
-        spawn(p,0);
-        if (lesson == 13 || lesson == 19 && practice == 2) spawn(p,3);
+        spawn(p,false);
+        if (lesson == 13 || lesson == 19 && practice == 2) spawn(p,true);
     }
 
     // Hero.tick supplies the physical guard item. Equipping a hero weapon does not select
@@ -63,12 +64,20 @@ public final class Sparring {
         return lesson == 11 ? 14 : 13;
     }
 
-    private void spawn(ServerPlayer p, int side) {
+    // Every sparring start faces west. North is the pupil's right, but
+    // directly north lies the key bench. Keep both foes three blocks away.
+    static Vec3 offset(boolean flank) {
+        return flank ? new Vec3(-2.4,0,-1.8) : new Vec3(-3,0,0);
+    }
+
+    private void spawn(ServerPlayer p, boolean flank) {
         var level = (ServerLevel) p.level();
         var enemy = Bs2Mc.ENEMY.get().create(level, EntitySpawnReason.EVENT);
         if (enemy == null) return;
         boolean dummy = lesson < 11 || lesson == 18 || mannequin;
-        enemy.snapTo(p.position().add(side == 0 ? -3 : 0,0,side),lesson == 12 ? 90 : -90,0);
+        Vec3 delta = offset(flank);
+        float facing = (float) Math.toDegrees(Math.atan2(delta.x, -delta.z));
+        enemy.snapTo(p.position().add(delta),lesson == 12 ? 90 : facing,0);
         enemy.setEnemy(opponent(lesson),true);
         // A lethal interrupt normally clears STAGGER on death before the next player tick.
         if (lesson == 11) enemy.eventState(10,true);
