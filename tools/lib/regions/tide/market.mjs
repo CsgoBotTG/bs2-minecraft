@@ -939,6 +939,31 @@ function pipework({ beam, post, face }, [copper,iron,valve,glass], axis, from, t
   }
 }
 
+// The three transfers to 103 end against a plain rust wall. Set a
+// lit steel portal against that wall, behind the centres of e7–9.
+function galleryExit({grid,post,beam,face},[copper,iron,valve,glass]) {
+  for (let x=26;x<=28;x++)
+    if (grid.tile(x,16,0)!==6161 || grid.tile(x,17,0)!==1609+x-26 ||
+        !grid.anyPassable(x,17)) return;
+  for (const side of [-1,1]) {
+    const x=55+side*2.83;
+    post(x,34.17,0,3.8,.33,.32,iron);
+    post(x,34.21,0,.35,.34,.39,copper);
+    beam([x,2.52,34.22],[55+side*1.94,3.58,34.22],.22,.28,copper);
+    for (const y of [.65,2.42]) post(x,34.2,y,y+.15,.34,.39,valve);
+  }
+  beam([52,3.71,34.19],[58,3.71,34.19],.41,.36,iron);
+  // A pair of narrow, recessed leaves with a centre seam and kick plates.
+  for (const side of [-1,1]) {
+    const x=55+side*1.33;
+    face([x,0,34.025],[1,0,0],[0,1,0],[0,0,1],2.63,3.52,iron);
+    beam([x-1.29,.29,34.06],[x+1.29,.29,34.06],.34,.06,copper);
+    post(55+side*.19,34.1,1.3,1.97,.1,.14,valve);
+  }
+  post(55,34.39,3.34,3.78,1.87,.26,copper);
+  face([55,3.42,34.53],[1,0,0],[0,1,0],[0,0,1],1.61,.26,glass,true);
+}
+
 function works(id, scene) {
   const { grid, paint, beam, turned }=scene;
   const parts=id===30 ? [
@@ -973,6 +998,7 @@ function works(id, scene) {
     }
   }
   if (id===95 && grid.tile(3,3,0)===1538) {
+    galleryExit(scene,parts);
     run('z',.61,14.4,6,4);
     run('x',8.25,41.96,22,4,true);
     run('x',11,76.68,50,4);

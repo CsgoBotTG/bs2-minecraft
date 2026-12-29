@@ -165,3 +165,16 @@ test('86 ties the four stall braces into the same ridge as the folded rafters',(
     }
   }
 });
+
+test('95 marks the three 103 exits against the terminal wall, behind every trigger',()=>{
+  const grid={w:50,h:32,tile:(x,z)=>z===16 ? 6161 : z===17 ? 1609+x-26 : 1538,
+    anyPassable:()=>true};
+  const source=[[15,3,50],[11,3,50],[13,3,50],[31,3,20]].map(p=>tile(...p));
+  const portal=g=>details(market,95,g,source).filter(q=>q.p.every(([, ,z])=>z>=34 && z<35));
+  const q=portal(grid);
+  assert.ok(q.some(face=>face.lit && face.n[2]===1));
+  assert.ok(q.flatMap(face=>face.p).every(([x,y,z])=>x>=52 && x<=58 && y>=0 && y<4 && z<34.6));
+  for (const x of [52.17,57.83]) assert.ok(joins(q,1,.001,3.79,[x,0,34.33]));
+  assert.equal(portal({...grid,tile:(x,z)=>z===16 ? 0 : grid.tile(x,z)}).length,0);
+  assert.equal(portal({...grid,anyPassable:(x,z)=>z===17 && x!==28}).length,0);
+});
