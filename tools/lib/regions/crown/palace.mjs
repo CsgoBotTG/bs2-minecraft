@@ -197,6 +197,7 @@ function winterFlight(g,qs,prepare,marble,left,width,row,levels) {
       edge(21,12);
     }
   }
+  if (left===19) side(46,26,6,1);
   if (left===42) side(90,86,22,1);
   if (left===45) {
     for (const z of [59,60]) for (const h of [32,33]) side(96,z,h,-1);
@@ -219,6 +220,37 @@ function terraces(id,g,qs,{paint,post,beam,face,turned,lamp},prepare) {
   const pearl=town ? paint(99,8,13) : paint(51,4,15);
   const trim=town ? paint(95,4,15) : paint(57,7,23,9,8,23,24);
   if (!marble || !stone || !blue || !pearl || !trim) return qs;
+  const remove=new Set();
+  // Only tile 390 is the straight iron grille. Match the bottom pair
+  // against the actual floor and the swatch at (2,27), never the foliage
+  // stacked above the rail or a corner panel on the adjoining street.
+  if (town && g.tile(2,27,2)===390) {
+    const grille=qs.find(q=>q.standee && q.c[0]===5 && q.c[1]===39 && q.c[2]===55);
+    if (grille) {
+      const pairs=new Map();
+      for (const q of qs) {
+        if (!q.standee || !q.uv.every(([u,v],i)=>u===grille.uv[i][0] && v===grille.uv[i][1])) continue;
+        const key=q.c.join(',');
+        if (!pairs.has(key)) pairs.set(key,[]);
+        pairs.get(key).push(q);
+      }
+      const [u,v]=grille.uv[0];
+      for (const pair of pairs.values()) {
+        const panel=pair.find(q=>q.n[2]===1), cross=pair.find(q=>q.n[0]===1);
+        if (!panel || !cross || pair.length!==2) continue;
+        const [x,y,z]=panel.c;
+        // The west boundary also uses its cross for the outside wall.
+        if (x===1 || g.tile((x-1)/2,(z-1)/2,2)!==390 ||
+            !qs.some(q=>q.solid && q.n[1]===1 && q.c[0]===x && q.c[1]===y-1 && q.c[2]===z)) continue;
+        remove.add(cross);
+        const h=Math.round(y-1);
+        panel.decal=panel.detail=true;
+        panel.p=panel.p.map(([a,b,c])=>[a,b+h-y+1,c]);
+        prepare(panel);
+        beam([x-1,h+1.11,z],[x+1,h+1.11,z],.13,.14,[u,v+14,u+32,v+16]);
+      }
+    }
+  }
   function cupola(x,z,base,r,h) {
     const y=base+h;
     turned(x,z,base-.2,r,[[y-.66,r,marble],[y-.45,r+.18,stone],[y,r+.29,pearl],
@@ -283,6 +315,17 @@ function terraces(id,g,qs,{paint,post,beam,face,turned,lamp},prepare) {
     // Keep the paired doors and both wake-up positions clear. The two
     // stair cheeks are on blocked tiles to either side of the ascent.
     const stepped=winterFlight(g,qs,prepare,marble,19,4,9,[14.5,14.5,12.375,8.125,6]);
+    // Tile 388 is a corner at the foot of the stairs. Neither axis
+    // of its billboard should be sampled as a solid riser or a cheek.
+    if (stepped && g.tile(22,13,2)===388) {
+      const pair=qs.filter(q=>q.standee && q.c[0]===45 && q.c[1]===7 && q.c[2]===27);
+      if (pair.length===2 && pair.some(q=>q.n[0]) && pair.some(q=>q.n[2])) {
+        for (const q of pair) remove.add(q);
+        post(45.89,27.15,6,7.36,.18,.18,blue);
+        post(45.89,27.15,7.36,7.51,.22,.22,pearl);
+        beam([45.89,7.16,27.15],[45.89,7.16,28],.12,.14,blue);
+      }
+    }
     arch(42,15.81,14.5,4.58,7.1);
     for (const s of [-1,1]) {
       const x=42+s*5.2;
@@ -309,7 +352,7 @@ function terraces(id,g,qs,{paint,post,beam,face,turned,lamp},prepare) {
       post(42,11.15,26.42+.56*i,26.98+.56*i,10.88-i*1.34,9.74,marble);
     turned(42,16.23,25.81,.86,[[26.16,.86,stone],[26.89,.46,blue],[27.35,.1,trim]],trim);
   }
-  return qs;
+  return remove.size ? qs.filter(q=>!remove.has(q)) : qs;
 }
 
 // The side rooms share the southern threshold but have different ceiling

@@ -17,16 +17,20 @@ const floor=(x,h,z,atlas=0)=>prepare({solid:true,atlas,uv,n:[0,1,0],
 
 test('356 the four lanes descend together by single blocks with closed risers',()=>{
   const grid={w:80,h:25,map:{tileset_id:133},anyPassable:()=>true,
-    tile:(x,y)=>y===7 ? 6472 : [1544,1545,1545,1546][x-19]+8*(y-11)};
+    tile:(x,y)=>y===7 ? 6472 : y===13 && x===22 ? 388 : [1544,1545,1545,1546][x-19]+8*(y-11)};
   const qs=[[37,15,6],[67,12,3],[139,6,19],[51,4,15],[57,7,23]].map(a=>floor(...a));
   for (const x of [38,46]) qs.push(prepare({solid:true,atlas:0,uv,n:[(42-x)/4,0,0],
     p:[[x,15.5,20],[x,14.5,20],[x,14.5,22],[x,15.5,22]]}));
   for (const x of [39,41,43,45]) for (const [i,h] of [14.5,14.5,12.375,8.125,6].entries())
     qs.push(floor(x,h,19+i*2));
+  const corner=[[1,0,0],[0,0,1]].map(n=>({standee:true,c:[45,7,27],n}));
   const draw=src=>palace(356,grid,src,picture,prepare).filter(q=>q.solid);
   const partial=structuredClone(qs.slice(0,-1));
   assert.deepEqual(draw(structuredClone(partial)),partial);
-  const out=draw(qs);
+  const fixed=palace(356,grid,[...qs,...corner],picture,prepare);
+  assert.ok(!fixed.some(q=>q.standee));
+  const out=fixed.filter(q=>q.solid);
+  assert.ok(out.some(q=>q.n[0]===1 && q.c[0]===46 && q.c[1]===6.5 && q.c[2]===26.5));
   for (const x of [39,41,43,45]) {
     const lane=out.filter(q=>q.c[0]===x).sort((a,b)=>a.c[2]-b.c[2]);
     const steps=lane.filter(q=>q.n[1]===1);
@@ -96,4 +100,18 @@ test('336 tracks turn west of three obstacles and never double stamp a bend',()=
     }
     prev=[x,y];
   }
+});
+
+test('353 straight iron grilles lose only their transverse image, keeping the stack above',()=>{
+  const grid={w:60,h:110,map:{tileset_id:133},anyPassable:()=>true,
+    tile:(x,y)=>y===108 ? 801 : y===27 && x===2 ? 390 : 0};
+  const qs=[[90,41,27],[95,34,33],[77,38,85],[99,8,13],[95,4,15],
+    [5,38,55],[7,38,55]].map(a=>floor(...a));
+  for (const [x,y] of [[5,39],[5,41],[7,39]]) for (const n of [[0,0,1],[1,0,0]]) {
+    const right=n[0] ? [0,0,-1] : [1,0,0];
+    qs.push(prepare({...picture([x,y-1,55],right,[0,1,0],n,2,2),uv,standee:true}));
+  }
+  const panels=palace(353,grid,qs,picture,prepare).filter(q=>q.standee);
+  assert.deepEqual(panels.map(q=>q.n[0]),[0,0,1,0,1]);
+  assert.ok(panels[0].decal);
 });
