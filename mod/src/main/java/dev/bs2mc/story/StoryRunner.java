@@ -100,6 +100,11 @@ public final class StoryRunner {
     static int sceneMode(int map, int event, List<StoryData.Cmd> list) {
         if (map == 21 && event == 6 && !list.isEmpty() && list.getFirst().code() == 213
                 && list.getFirst().i(0) == 3 && list.getFirst().i(1) == 1) return 2;
+        // Silent introductions. Check the live page so cleared arenas keep the player's hands.
+        if (map == 130 && event == 7 && list.size() > 4 && list.get(2).code() == 213
+                && list.get(2).i(0) == -1 && list.get(4).code() == 221) return 1;
+        if ((map == 85 && event == 9 || map == 158 && event == 10)
+                && list.stream().anyMatch(c -> c.code() == 301 && c.i(1) == (map == 85 ? 181 : 187))) return 1;
         boolean dialogue = false, staged = false, animation = false;
         for (var c : list) {
             if (c.code() == 204 || c.code() == 261) return 1;

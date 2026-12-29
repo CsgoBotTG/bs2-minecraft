@@ -104,6 +104,17 @@ class WalkSceneTest implements Interpreter.Host {
         }
     }
 
+    @Test void silentIntroductionsHideHandsWithoutTakingOverMovement() {
+        for (int[] pair : new int[][] {{85,9}, {158,10}}) {
+            var pages = StoryData.event(pair[0], pair[1]).pages();
+            assertEquals(1, StoryRunner.sceneMode(pair[0], pair[1], pages.getFirst().list()));
+            assertEquals(0, StoryRunner.sceneMode(pair[0], pair[1], pages.getLast().list()));
+        }
+        assertEquals(1, StoryRunner.sceneMode(130, 7, page(130, 7)));
+        for (int[] pair : new int[][] {{130,8}, {85,2}, {158,9}, {51,15}, {5,82}})
+            assertEquals(0, StoryRunner.sceneMode(pair[0], pair[1], page(pair[0], pair[1])));
+    }
+
     @Test void dorothyTakesOverAtTheBalloonAndKeepsBothChoices() {
         var list = page(21, 6);
         assertEquals(2, StoryRunner.sceneMode(21, 6, list));
