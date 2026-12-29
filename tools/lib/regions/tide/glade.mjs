@@ -97,3 +97,74 @@ export function runners({limb,crown,paint},bark,leaf) {
     }
   }
 }
+
+// Sunflowers below the orchard. The upper tile of each tall plant is
+// passable, so its entire stem and flower must stay in the lower cell.
+export function sunflowers(grid,quads,{limb},prepare) {
+  const plots=new Map();
+  for (const q of quads) {
+    const [x,y,z]=q.c;
+    if (x<115 || x>145 || z<243 || z>267 || q.atlas!==0 || q.detail ||
+        !Number.isInteger((x-1)/2) || !Number.isInteger((z-1)/2)) continue;
+    const key=z*280+x;
+    if (!plots.has(key)) plots.set(key,{x,z,base:[],heads:[]});
+    const plot=plots.get(key);
+    if (q.solid && y===-2 && q.n[1]===1 && !q.ramp) plot.floor=true;
+    if (!q.standee || !q.both || q.ss!==4 || q.tt!==4) continue;
+    if (y===-1) plot.base.push(q);
+    if (y===1) plot.heads.push(q);
+  }
+  const pair=pieces=>{
+    if (pieces.length!==2) return;
+    const front=pieces.find(q=>q.n[2]===1), side=pieces.find(q=>q.n[0]===1);
+    if (front && side && front.uv.every(([u,v],k)=>side.uv[k][0]===u && side.uv[k][1]===v))
+      return front;
+  };
+  const removed=new Set();
+  for (const {x,z,base,heads,floor} of plots.values()) {
+    const i=(x-1)/2,j=(z-1)/2,tile=grid.tile(i,j,2);
+    if (!floor || ![838,846,854].includes(tile) || grid.anyPassable(i,j)) continue;
+    const tall=tile===838, root=pair(base), flower=tall?pair(heads):root;
+    if (!root || !flower || (tall ? grid.tile(i,j-1,2)!==830 : heads.length)) continue;
+    for (const piece of [...base,...heads]) removed.add(piece);
+    const green=tall?sample(root,20,4,27,10):sample(root,10,20,14,24);
+    const yellow=tall?sample(flower,8,3,19,7):tile===846?
+      sample(flower,15,3,21,6):sample(flower,9,4,15,7);
+    const brown=tall?sample(flower,10,8,17,14):tile===846?
+      sample(flower,17,7,21,12):sample(flower,11,8,15,12);
+    // e27 glints from ground level. Put the small shoot in the far corner,
+    // leaving the view from each adjacent cell clear even on its lowest frame.
+    const pickup=i===63 && j===125;
+    const angle=(i-62)*.29+(j%3-1)*.52+Math.PI;
+    const a=Math.sin(angle), b=Math.cos(angle);
+    const h=pickup ? .94 : tall ? 2.36+((i+2*j)%5)*.24 : 1.04+(i%3)*.2;
+    const radius=pickup ? .38 : tall ? .59 : .4;
+    const scale=pickup ? .36 : 1;
+    const offset=pickup ? .68 : 0;
+    const at=(u,v,d,r)=>[x+offset+scale*(b*u+a*d),-2+scale*v,
+      z-offset+scale*(-a*u+b*d),scale*r];
+    limb([at(0,0,0,.115),at(.1,h*.52,-.09,.092),at(0,h,.17,.078)],green);
+    for (const s of [-1,1]) {
+      const y=h*(.45+s*.12);
+      limb([at(.09,y,-.07,.06),at(s*.39,y+.13,.04,.22),
+        at(s*.77,y-.03,-.06,.025)],green);
+    }
+    // One thin, scalloped corolla. The petals share the valleys between
+    // their tips. Their inner ends meet inside the seed disk and stem.
+    const [l,t,r,v]=yellow;
+    const ring=(k,length,depth)=>{
+      const theta=k*Math.PI/12+angle;
+      return at(Math.cos(theta)*radius*length,h+Math.sin(theta)*radius*length,depth,0).slice(0,3);
+    };
+    const centre=ring(0,0,.17);
+    const valleys=Array.from({length:12},(_,k)=>ring(k*2-1,.72,.22));
+    for (let k=0;k<12;k++) {
+      const tip=ring(2*k,k%2 ? .95 : 1.07,k%2 ? .17 : .31);
+      const p=[centre,valleys[k],tip,valleys[(k+1)%12]];
+      quads.push(prepare({p,n:[a,0,b],uv:[[l,t],[l,v],[r,v],[r,t]],atlas:0,
+        solid:false,both:true,detail:true,decal:true,lampGain:1}));
+    }
+    limb([at(0,h,.13,radius*.54),at(0,h,.36,radius*.43)],brown,6);
+  }
+  return removed.size?quads.filter(q=>!removed.has(q)):quads;
+}
