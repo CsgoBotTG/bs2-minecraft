@@ -93,7 +93,7 @@ if (process.env.BS2_PROP_SCAN === '1') test('live relief candidates by map, even
   const root=fileURLToPath(new URL('../../',import.meta.url));
   const out=process.env.BS2_OUT_DIR || join(root,'out/maps');
   const game=process.env.BS2_GAME_DIR || join(root,'gamedata');
-  const art=new Set(['!door:2','!Doorhoh1:4','!Door3:4','!_doors:3','!_switches:1',
+  const art=new Set(['!Doorh4:7','!door:2','!Doorhoh1:4','!Door3:4','!_doors:3','!_switches:1',
     '!$Shadow-Mirror(Ace):0','!$Shadow-Mirror-Parts1(Ace):0']);
   const files=readdirSync(out).filter(f=>/^Map\d+_events\.json$/.test(f)).sort();
   assert.ok(files.length,'no exported _events.json');
@@ -105,6 +105,7 @@ if (process.env.BS2_PROP_SCAN === '1') test('live relief candidates by map, even
       const event=source.events.get(id);
       for (const [i,page] of event.pages.entries()) {
         const key=bytesToString(page.graphic.character_name)+':'+page.graphic.character_index;
+        if (key==='!Doorh4:7' && (mapId!==51 || id!==3)) continue;
         if (!page.move_type && art.has(key))
           console.log(`relief ${mapId}/e${id}p${i} (${event.x},${event.y}) ${key}`);
       }

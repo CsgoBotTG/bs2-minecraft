@@ -19,7 +19,7 @@ import net.minecraft.client.renderer.texture.OverlayTexture;
 enum EventRelief {
     LIBRARY(32,32,25,15,31,21), BRASS(32,64,24,39,28,44),
     PANEL(32,64,2,37,5,42), LUTWIDGE(96,96,55,39,62,47),
-    MIRROR(32,64), LEVER(32,64);
+    MIRROR(32,64), LEVER(32,64), GATE(32,64,21,43,25,48);
 
     private final int w, h, left, top, right, bottom;
 
@@ -38,6 +38,7 @@ enum EventRelief {
         EventRelief kind = switch (sheet) {
             case "!door" -> index == 2 ? LIBRARY : null;
             case "!Doorhoh1" -> index == 4 ? BRASS : null;
+            case "!Doorh4" -> index == 7 ? GATE : null;
             case "!Door3" -> index == 4 ? PANEL : null;
             case "!_doors" -> index == 3 ? LUTWIDGE : null;
             case "!_switches" -> index == 1 ? LEVER : null;
@@ -47,6 +48,23 @@ enum EventRelief {
         if (kind == null) return null;
         int sets = kind == MIRROR ? 1 : 4;
         return width == kind.w * 3 * sets && height == kind.h * (sets == 1 ? 4 : 8) ? kind : null;
+    }
+
+    // 51/e3 has a two-by-four opening. The same sheet also decorates other
+    // maps (including the repeated gates of 408) with different clearances.
+    boolean fitsGate(int map, double x, double z) {
+        return this == GATE && map == 51 && Math.abs(x-47) < .001 && Math.abs(z-118.02) < .01;
+    }
+
+    // Seven transparent rows over the lintel and one empty column to its
+    // right are common to all twelve poses. Keep the sill and centre fixed.
+    int visibleHeight() { return this == GATE ? 57 : h; }
+    int visibleWidth() { return this == GATE ? 31 : w; }
+
+    // 65/e2 is centred *inside* the south wall. Its four stacked quads end at
+    // local z=199.98. Only the artwork on this socket belongs in the aisle.
+    boolean recessed(int map, double x, double z) {
+        return this == MIRROR && map == 65 && Math.abs(x-7) < .001 && Math.abs(z-199) < .001;
     }
 
     // One cache per texture lifetime, no extra disk reads or retained pixel buffers.
@@ -92,8 +110,8 @@ enum EventRelief {
         int light = state.lightCoords;
         float depth = state.w / w * (this == LEVER ? 5 : 2);
         int width = image.getWidth(), height = image.getHeight();
-        stack.scale(1F/w,1F/h,1);
-        stack.translate(-w*.5F,h,0);
+        stack.scale(1F/visibleWidth(),1F/visibleHeight(),1);
+        stack.translate(-visibleWidth()*.5F,h,0);
         collector.submitCustomGeometry(stack, RenderTypes.entityCutout(state.texture), (pose,buffer) -> {
             var mesh = new Mesh(pose,buffer,col*w,row*h,width,height,light);
             mesh.face(0,0,w,h,0,0xFF827769);

@@ -161,11 +161,24 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
         s.yaw = e.getYRot();
         s.relief = !s.patrol && !e.moving() && !s.note && !s.corpse && s.mode != MapEventEntity.LYING
                 ? EventRelief.match(sheet, ci, size[0], size[1]) : null;
+        if (s.relief == EventRelief.GATE) {
+            var map = ClientMaps.at(e.getBlockX(), e.getBlockZ());
+            if (s.mode != MapEventEntity.PLANE || map == null || !map.vox()
+                    || !s.relief.fitsGate(map.mapId(), s.x-map.ox(), s.z-map.oz())) s.relief = null;
+        }
         // Retain the per-frame floor offset of free-standing objects, and the original
         // yaw and anchor of wall-mounted ones. Never rotate a mirror with the observer.
         if (s.relief != null && s.mode == MapEventEntity.BILLBOARD) {
             s.mode = MapEventEntity.PLANE;
             s.yaw = 0;
+        }
+        if (s.relief == EventRelief.MIRROR) {
+            var map = ClientMaps.at(e.getBlockX(), e.getBlockZ());
+            if (map != null && map.vox() && s.relief.recessed(map.mapId(), s.x-map.ox(), s.z-map.oz())) {
+                s.z += 1.04;
+                var probe = net.minecraft.core.BlockPos.containing(s.x, s.y + s.h/2, s.z);
+                s.lightCoords = net.minecraft.util.LightCoordsUtil.pack(getBlockLightLevel(e, probe), getSkyLightLevel(e, probe));
+            }
         }
         s.balloon = e.balloonId();
         // the game's balloon: 8 frames of 8 (at 60 a second), the last held
