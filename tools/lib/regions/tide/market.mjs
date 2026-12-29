@@ -511,7 +511,42 @@ function produce({ grid, quads, remove, post, beam, cutout }) {
   beam([94,7.02,101.89],[94,7.02,108.44],.17,.18,light);
 }
 
+// The skiff beside the western freezer entrance was a thin picture hanging
+// above the yard. Keep the gunwales below e57 and within the six blocked cells.
+function skiff({grid, quads, remove, prepare, beam, post}) {
+  if (grid.tile(31,16,2)!==897) return;
+  for (let z=16;z<=17;z++) for (let x=31;x<=33;x++)
+    if (grid.tile(x,z,2)!==897+x-31+8*(z-16) || grid.anyPassable(x,z)) return;
+  const old=quads.filter(q=>!q.solid && !q.detail && q.atlas===0 &&
+    q.c[0]>=62 && q.c[0]<=68 && Math.abs(q.c[2]-35)<.06 && Math.abs(q.c[1]-1.81)<.02);
+  const plank=old.find(q=>q.c[0]===65 && q.n[2]===1);
+  if (!plank || old.length!==6 || ![63,65,67].every(x=>[-1,1].every(d=>
+    old.some(q=>q.c[0]===x && q.n[2]===d)))) return;
+  old.forEach(q=>remove.add(q));
+  const oak=sample(plank,2,9,13,22), rail=sample(plank,1,1,26,5), keel=sample(plank,5,24,16,28);
+  const stations=[[62.1,.07],[63,.95],[64,1.31],[66,1.31],[67.42,1.03],[67.85,.78]];
+  const outline=stations.concat(stations.map(([x,d])=>[x,-d]).reverse());
+  function band(y0,r0,y1,r1,[l,t,r,b]) {
+    const point=([x,d],y,s)=>[65+s*(x-65),y,34+s*d];
+    for (const [i,a] of outline.entries()) {
+      const c=outline[(i+1)%outline.length];
+      quads.push(prepare({p:[point(a,y1,r1),point(a,y0,r0),point(c,y0,r0),point(c,y1,r1)],
+        uv:[[l,t],[l,b],[r,b],[r,t]],n:y0===y1 ? [0,1,0] : [a[1]-c[1],0,c[0]-a[0]],atlas:0,
+        solid:false,detail:true,decal:true,both:true,lampGain:1}));
+    }
+  }
+  band(0,.71,.18,.79,keel);
+  band(.18,.79,.86,1,oak);
+  band(.86,1,1.03,1,rail);
+  band(1.03,1,1.03,.94,rail);
+  band(1.03,.94,.18,.77,keel);
+  for (const [x,w] of [[63.5,1.24],[64.5,1.96],[65.5,1.96],[66.5,1.64]])
+    post(x,34,.14,.23,.99,w,oak);
+  for (const x of [63.94,66.06]) beam([x,.72,32.86],[x,.72,35.14],.48,.13,rail);
+}
+
 function marketRows(scene) {
+  skiff(scene);
   awning(scene,50,14,7);
   awning(scene,51,54,9);
   produce(scene);

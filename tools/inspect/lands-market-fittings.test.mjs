@@ -107,3 +107,19 @@ test('129 marks the two flush wall tops without touching the deck, shaft or chan
   assert.ok(changed.flatMap(face=>face.p).every(([x,y])=>x<94 || y>138.6));
   assert.ok(changed.every(face=>face.p.every(([, ,z])=>z>20)));
 });
+
+test('86 grounds the skiff at e5 without obscuring e57 or touching either aisle',()=>{
+  const grid={w:70,h:88,tile:(x,z,l)=>l===2 && x>=31 && x<=33 && (z===16 || z===17) ?
+    897+x-31+8*(z-16) : 0,anyPassable:()=>false};
+  const source=[63,65,67].flatMap(x=>[-1,1].map(d=>({
+    ...tile(x,1.81,35+.05*d),n:[0,0,d],solid:false
+  })));
+  const apply=(g,input)=>market(86,g,[...input],picture,q=>q);
+  const added=apply(grid,source);
+  assert.ok(added.length>6 && added.every(q=>q.detail && !q.solid && q.decal));
+  const vertices=added.flatMap(q=>q.p);
+  assert.ok(vertices.some(([,y])=>y===0));
+  assert.ok(vertices.every(([x,y,z])=>x>62 && x<68 && z>32 && z<36 && y>=0 && y<1.1));
+  assert.deepEqual(apply({...grid,anyPassable:x=>x===32},source),source);
+  assert.deepEqual(apply(grid,source.slice(1)),source.slice(1));
+});
