@@ -867,9 +867,12 @@ function circus(grid,quads,picture,prepare) {
   // Suspend the centre lamp from the single radial tent in QueenslandStage.
   post(25,22,10.05,21.6,.18,.18,gold);
   turned(25,22,9.24,.21,[[10.1,1.53,purple],[10.23,1.66,gold]],gold);
+  // From the stage at (11,6), leave the foot of the flame at (12,11)
+  // visible over the rail. Both stairheads meet it at the same height.
+  const rail=2.28;
   for (const x of [13.81,18.19,31.81,36.19]) {
-    beam([x,2.52,14.18],[x,1.69,15.83],.16,.13,gold);
-    for (const [z,y] of [[14.18,2.52],[15.83,1.69]])
+    beam([x,rail,14.18],[x,1.69,15.83],.16,.13,gold);
+    for (const [z,y] of [[14.18,rail],[15.83,1.69]])
       post(x,z,1.37,y+.13,.21,.21,gold);
   }
   for (const [a,b] of [[10,14],[18,32],[36,42]]) {
@@ -886,12 +889,12 @@ function circus(grid,quads,picture,prepare) {
       face([x,.62,16.2],[1,0,0],[0,1,0],[0,0,1],.22,.22,fire,true);
     }
     if (!closed) continue;
-    beam([a+.15,2.52,14.18],[b-.15,2.52,14.18],.11,.14,gold);
+    beam([a+.15,rail,14.18],[b-.15,rail,14.18],.11,.14,gold);
     for (let x=a+.19;x<b;x+=2) {
-      post(x,14.18,1,2.54,.12,.12,purple);
+      post(x,14.18,1,rail+.02,.12,.12,purple);
       post(x,14.18,1.43,1.54,.19,.19,gold);
     }
-    post(b-.19,14.18,1,2.54,.12,.12,purple);
+    post(b-.19,14.18,1,rail+.02,.12,.12,purple);
   }
   for (let x=10; x<42; x+=4)
     valance(quads,prepare,x,10.36,11.31,4,1.96,purple,gold);

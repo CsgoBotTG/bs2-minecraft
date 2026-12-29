@@ -45,10 +45,20 @@ test('174 frames only the three closed sections, leaving both stairs open',()=>{
   const grid={w:25,h:22,map:{tileset_id:1,parallax_name:'yukaparallaxes_14'},
     tile:(x,z,k)=>k===2 && z===7 && closed.has(x)?336:0,anyPassable:(x,z)=>z!==7 || !closed.has(x)};
   const build=()=>queensland(174,grid,[[23,11,32],[24,11,33],[24,1,33]].map(c=>source(c)),picture,prepare);
-  const rails=qs=>qs.filter(q=>q.detail && q.c[2]===14.18 && q.p.every(v=>v[1]>2.4) &&
+  const rails=qs=>qs.filter(q=>q.detail && q.c[2]===14.18 && q.p.every(v=>v[1]>2.1) &&
     Math.max(...q.p.map(v=>v[0]))-Math.min(...q.p.map(v=>v[0]))>3);
   const result=build();
   assert.equal(rails(result).length,6);
+  // From the eye position on stage to the foot of the fire.
+  for (const q of result) {
+    if (!q.detail || q.c[2]<14 || q.c[2]>16.3 ||
+        q.p.every(([x])=>x<22) || q.p.every(([x])=>x>26)) continue;
+    for (const [,y,z] of q.p) assert.ok(y<2.8*(23-z)/10);
+  }
+  for (const x of [13.81,18.19,31.81,36.19]) {
+    const slope=result.filter(q=>Math.abs(q.c[0]-x)<.01 && q.c[2]>14.8 && q.c[2]<15.2);
+    assert.ok(slope.some(q=>q.p.some(([,y,z])=>Math.abs(y-2.28)<.1 && Math.abs(z-14.18)<.1)));
+  }
   assert.equal(result.filter(q=>q.lit).length,closed.size);
   for (const q of result.filter(q=>q.detail && q.c[2]>=14 && q.c[2]<=16.3)) {
     assert.ok(!q.solid && q.decal);
