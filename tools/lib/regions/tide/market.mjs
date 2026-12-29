@@ -556,7 +556,7 @@ function dryingLine({ grid, quads, remove, post, beam, cutout }, x, z) {
 // The freezer threshold is a real slope. VR drapes the lower half of
 // the doorway over it and crosses the lintel on the next cell. Restore
 // the picture at the first riser, keeping both original collision planes.
-function freezerEntrance({ grid, quads, remove, prepare, beam, post }) {
+function freezerEntrance({ grid, quads, remove, prepare, beam, post, face }) {
   if (grid.tile(11,5,2)!==375 || grid.tile(11,6,2)!==383 ||
       grid.anyPassable(11,5) || !grid.anyPassable(11,6)) return;
   const at=(y,z)=>quads.filter(q=>q.atlas===0 && q.c[0]===23 && q.c[1]===y && q.c[2]===z);
@@ -575,6 +575,20 @@ function freezerEntrance({ grid, quads, remove, prepare, beam, post }) {
   const oak=sample(front,1,7,30,11);
   for (const x of [22.05,23.95]) post(x,13.09,-3,.68,.13,.2,oak);
   beam([22,.65,13.1],[24,.65,13.1],.17,.23,oak);
+
+  // The ten low courses stop at y=1, three blocks below Billingsgate's
+  // north wall and truss feet. Close the slit behind the doorway and
+  // over the drying racks without bringing the wall into the aisle.
+  for (let x=11;x<=20;x++) {
+    if (grid.tile(x,4,0)!==6257 || grid.tile(x,6,0)!==6616) return;
+  }
+  const brick=sample(stair);
+  for (let x=23;x<42;x+=2) {
+    for (const y of [.96,2.5])
+      face([x,y,12.76],[1,0,0],[0,1,0],[0,0,1],2,1.54,brick);
+  }
+  beam([22,3.94,12.52],[42,3.94,12.52],.22,.62,oak);
+  beam([22,.88,12.89],[24,.88,12.89],.36,.3,oak);
 }
 
 // Behind the market the ice lies two stories below the landing. The five
