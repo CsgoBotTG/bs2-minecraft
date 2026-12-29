@@ -1,3 +1,5 @@
+import { takeCross } from './ward-props.mjs';
+
 // Swing doors on the far lip of a touch exit. The whole approach and
 // the arrival tile stay clear. Each ward supplies its own trim and plaster.
 export function wardExit(face,trim,plaster,[x,y,z],height,nx=0,nz=-1) {
@@ -147,6 +149,8 @@ export function treatmentRooms(grid, quads, prepare) {
   const face = (p,n,uv = wood) => quads.push(prepare({ p,n,uv,atlas:0,solid:false,both:false,detail:true,decal:true }));
   const underside = (l,r,a,b,h,uv) => face([[l,h,b],[l,h,a],[r,h,a],[r,h,b]], [0,-1,0], uv);
 
+  filingCabinets(grid,quads,face);
+
   // The VR mass behind the six screen tiles otherwise looks like a plaster wall.
   // Mirror the same cloth on the reverse and wrap the exposed end in its metal trim.
   if (grid.tile(49,14,2) === 355 && grid.tile(54,14,2) === 356) {
@@ -197,5 +201,32 @@ export function treatmentRooms(grid, quads, prepare) {
       underside(Math.min(edge,x-s),Math.max(edge,x-s),a,b,h-0.48);
       face([[edge,h,z+s],[edge,h-0.48,z+s],[edge,h-0.48,z-s],[edge,h,z-s]], [s,0,0]);
     }
+  }
+}
+
+
+// 67, lower landing by Dorothy's case notes. The drawer fronts and top
+// are painted in perspective on two tiles. Fold the top back and use the
+// unpainted metal for the sides and rear, including the freestanding unit.
+function filingCabinets(grid,quads,face) {
+  for (const [i,j] of [[142,16],[144,16],[143,19]]) {
+    if (grid.tile(i,j,2)!==827 || grid.tile(i,j-1,2)!==819) continue;
+    const x=2*i+1, z=2*j+1;
+    const fronts=takeCross(quads,x,-12,z,[-11,-9]);
+    if (!fronts) continue;
+    const [lower,upper]=fronts;
+    const [u,v]=upper.uv[0];
+    const crop=(l,t,r,b)=>[[u+l,v+t],[u+l,v+b],[u+r,v+b],[u+r,v+t]];
+    const metal=crop(4,3,28,13);
+    // Stand back from e81 at (142,16). e90 occupies the gap between
+    // cabinets, so even the projecting lip stays in the source tile.
+    const a=z-(j===16 ? .98 : .65), b=i===142?z-.23:z+.65;
+    const l=x-.95, r=x+.95;
+    face([[l,-10,b],[l,-12,b],[r,-12,b],[r,-10,b]], [0,0,1],lower.uv);
+    face([[l,-9,b],[l,-10,b],[r,-10,b],[r,-9,b]], [0,0,1],crop(0,16,32,32));
+    face([[l,-9,a],[l,-9,b],[r,-9,b],[r,-9,a]], [0,1,0],crop(0,0,32,16));
+    face([[r,-9,a],[r,-12,a],[l,-12,a],[l,-9,a]], [0,0,-1],metal);
+    face([[l,-9,a],[l,-12,a],[l,-12,b],[l,-9,b]], [-1,0,0],metal);
+    face([[r,-9,b],[r,-12,b],[r,-12,a],[r,-9,a]], [1,0,0],metal);
   }
 }

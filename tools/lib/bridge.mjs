@@ -50,6 +50,16 @@ export function bridge(grid, input, picture, prepare) {
     pier(63, 89, 4.02, 4.42, 2.1, 2.1, trim);
     pier(63, 89, 4.42, 6.42, 2, 2, rock);
     pier(63, 89, 6.42, 6.73, 2.2, 2.21, trim);
+    // The chase runs through a two-block-wide slot. Tie the tall walls
+    // above the actors, keeping the view from e58 to Holmes (e20) open.
+    for (const [z, spring] of [[57, 6.3], [65, 5.2], [79, 5.2], [85, 6.3]]) {
+      for (const side of [-1, 1]) {
+        const x = 63 + side;
+        pier(x, z, spring - .43, spring, .46, .74, trim);
+        beam([x, spring - .05, z], [63, spring + .84, z], .36, .62, rock);
+      }
+      pier(63, z, spring + .52, spring + 1.16, .43, .71, trim);
+    }
   }
   return quads;
 }
@@ -300,13 +310,21 @@ export function streetDetails(grid, input, picture, prepare) {
   return input.filter(q => !removed.has(q)).concat(quads);
 }
 
-// Map 130. The south stay ends at y=1.21 above a one-block parapet.
+// Map 130. The south stay ends inside the cap above a one-block parapet.
 // Socket both stays into the existing abutments and tie the two short
 // stretches of railing back to the towers, outside all five deck cells.
 export function bridgeAnchors({beam, post}, x, stone, trim, iron) {
   post(x, 62, .94, 1.48, .67, .86, stone);
-  post(x, 62, 1.42, 1.88, .81, .97, trim);
+  const west = x < 23;
+  post(west ? x - .24 : x, 62, 1.42, 1.88, west ? 1.12 : .81, .97, trim);
   post(x, 10.1, 6.17, 6.93, .69, .36, iron);
   for (const [from, to] of [[10, 17], [55, 62]])
     beam([x, 1.75, from], [x, 1.75, to], .19, .23, stone);
+}
+
+// On the west parapet e2 stands between the rail and the road. Pin the
+// stay to the outside of the cap so it clears the actor at (8,30).
+export function bridgeStay(beam, x, iron) {
+  const pin = x < 23 ? x - .66 : x;
+  beam([pin, 10, 54], [pin, 1.61, 62], .26, .26, iron);
 }

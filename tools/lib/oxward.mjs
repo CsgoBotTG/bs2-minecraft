@@ -1,4 +1,4 @@
-import { workshop } from './workshop.mjs';
+import { sample, workshop } from './workshop.mjs';
 
 // Behind the transfer at e11, a second, purely decorative grille used to
 // cover the entire path out. Raise the original ironwork on both sides.
@@ -147,8 +147,54 @@ function gatehouse({paint,post,beam,face,turned},stone,brick,iron,glass) {
   }
 }
 
+// Fixed TileD_exterior1 props on the telescope approach and in the court.
+// Only consume complete crossed pictures above a matching flat foundation.
+function court(grid,quads,picture,prepare) {
+  if (grid.w!==55 || grid.h!==90 || grid.map?.tileset_id!==82) return;
+  const {turned}=workshop(quads,picture,prepare);
+  const props = new Map(), floors = new Set();
+  for (const q of quads) {
+    if (q.atlas!==0 || q.detail || q.used) continue;
+    const [x,y,z]=q.c;
+    if (q.solid && y===0 && q.n[1]===1 && q.p.every(v=>v[1]===0))
+      floors.add([x,z].join());
+    if (!q.standee || !q.both || q.ss!==4 || q.tt!==4) continue;
+    const key=[x,z].join();
+    if (!props.has(key)) props.set(key,[]);
+    props.get(key).push(q);
+  }
+  for (const [key,parts] of props) {
+    const [x,,z]=parts[0].c, i=(x-1)/2, j=(z-1)/2;
+    if (!Number.isInteger(i) || !Number.isInteger(j) || !floors.has(key) || grid.anyPassable(i,j)) continue;
+    const id=grid.tile(i,j,2);
+    const pillar=id===931 && j>=51 && j<=54 && grid.tile(i,j-1,2)===923;
+    if (!pillar && !((id===894 || id===895) && (j===69 || j===71))) continue;
+    const rows=pillar ? [1,3] : [1];
+    if (parts.length!==2*rows.length) continue;
+    const front=rows.map(y=>parts.find(q=>q.n[2]===1 && q.c[1]===y));
+    if (front.some(q=>!q || !parts.some(r=>r.n[0]===1 && r.c[1]===q.c[1] &&
+        r.uv.every(([u,v],k)=>u===q.uv[k][0] && v===q.uv[k][1])))) continue;
+    for (const q of parts) q.used=q.decal=true;
+    const base=front[0];
+    if (pillar) {
+      const shaft=sample(front[1],7,8,25,31), cap=sample(front[1],8,3,23,8);
+      turned(x,z,0,.78,[[.82,.78,sample(base,6,16,24,24)],
+        [1.01,.66,sample(base,7,10,23,16)],[3.62,.59,shaft],[3.75,.71,cap],[3.96,.52,cap]],cap);
+    } else {
+      const pot=sample(base,8,26,23,30), rim=sample(base,9,23,21,26);
+      const leaves=sample(base,7,12,24,20), flowers=sample(base,9,8,22,17);
+      const h=id===894 ? 1.83 : 1.48;
+      turned(x,z,0,.51,[[.59,.88,pot],[.73,.91,rim],[1.13,.77,leaves],
+        [h,.42,flowers]],flowers);
+    }
+  }
+}
+
 export function oxward(id, grid, quads, picture, prepare) {
-  if (id === 9) gate(grid,quads,picture,prepare);
+  if (id === 9) {
+    gate(grid,quads,picture,prepare);
+    court(grid,quads,picture,prepare);
+  }
   if (id === 23) shaft(grid,quads,picture,prepare);
   if (id === 153) upperStreet(grid,quads,picture,prepare);
   if (id === 154) library(grid,quads,picture,prepare);

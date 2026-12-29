@@ -1,3 +1,4 @@
+import { wallLanterns } from '../lutwidge.mjs';
 import { gardenTrees, jarRacks } from './warren-trees.mjs';
 import { grove, groveSamples } from './spores.mjs';
 import { workshop } from '../workshop.mjs';
@@ -51,7 +52,7 @@ function terrace({beam,box,taper}, [tile,wood,stone], rows) {
 
 // The corridors in the warren change height and width. Run the ribs into
 // the masonry at either end of each span. No uprights inside the door cells.
-function warren({beam,box,panel}, [stone,trim], id) {
+function warren({beam,box,panel}, [stone,trim], id, events) {
   const rib = (x,z,r,h,side=false) => {
     const p = (u,v) => side ? [x,v,z+u] : [x+u,v,z];
     const spring = h-Math.min(r*.42, 1.5);
@@ -117,7 +118,11 @@ function warren({beam,box,panel}, [stone,trim], id) {
     // leave a gap at the crossing instead of running a rib into midair.
     rib(23,146,4,3.96,true);
     rib(31,148,2,3.96,true);
-    for (const x of [39,45,53,61,69,77]) rib(x,149,3,3.96,true);
+    // e65 appears only at low SEN. Keep the two springers on masonry
+    // even while the door is hidden. The middle of its frame is X=61.
+    const door=events?.get(65);
+    const bays=door?.x===30 && door.y===73 ? [59,63] : [61];
+    for (const x of [39,45,53,...bays,69,77]) rib(x,149,3,3.96,true);
     rib(83,148,4,3.96,true);
     box(54,3.74,146,52,.24,.3,trim);
     box(62,3.74,152,52,.24,.3,trim);
@@ -169,7 +174,21 @@ function warren({beam,box,panel}, [stone,trim], id) {
   }
 }
 
-function stacks({box,beam,panel}, [books,wood,edge]) {
+function stacks({box,beam,panel}, [books,wood,edge], door) {
+  // The door opens into a one-cell recess. Keep the inner two blocks
+  // free for the turning leaf and handle. SpriteScale stretches !door
+  // to three blocks above the Y=4 landing.
+  if (door?.x===21 && door.y===11) {
+    for (const side of [-1,1]) {
+      const x=43+side*1.14;
+      box(x,4,24.07,.24,3.1,.34,wood);
+      box(x,4,24.11,.27,.25,.42,edge);
+      box(x,6.91,24.09,.27,.18,.4,edge);
+      beam([x,7.1,24.09],[43,7.57,24.09],.18,.32,wood);
+    }
+    box(43,7.05,24.06,2.66,.15,.46,edge);
+    box(43,7.34,24.11,.31,.34,.39,edge);
+  }
   // Second tier of the six lateral stacks, 10 blocks below the clerestory.
   for (const x of [28,60]) for (const z of [43,55,67]) {
     for (const sign of [-1,1]) {
@@ -751,9 +770,10 @@ export function city(id, grid, quads, picture, prepare) {
     [30,56,3,4,4,4,1],[33,56,3,4,6,3],[39,56,5,6,4,4,-2],
   ]);
   if (id===51) jarRacks(quads,shop,art[1]);
-  if (id===51 || id===52 || id===53) warren(build,art,id);
+  if (id===51 || id===52 || id===53) warren(build,art,id,grid.map.events);
   if (id===53) return gardenTrees(quads,shop);
-  if (id===101) stacks(build,art);
+  if (id===101) stacks(build,art,grid.map.events?.get(6));
   if (id===166) tavern(build,art);
+  if (id===8) return wallLanterns(grid,quads,shop);
   return quads;
 }

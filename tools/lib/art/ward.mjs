@@ -1,4 +1,5 @@
-import { bridgeAnchors } from '../bridge.mjs';
+import { bridgeAnchors, bridgeStay } from '../bridge.mjs';
+import { rubble, takeCross, wardDolls } from '../ward-props.mjs';
 import { sideMaps, sideRoom } from './ward-side.mjs';
 import { workshop, sample } from '../workshop.mjs';
 
@@ -119,6 +120,18 @@ function house(grid,quads,{paint,beam,post,turned}) {
         turned(x+s*dx,z+dz,y-1.42,.04,[[y,r,leaf],[y+1.31,r*.84,leaf],[y+2.6,r*.35,leaf]],leaf);
     }
   }
+  // Rear bay visible on the way back from e7. Carry the overhang
+  // past both returns, above the walk around the north end.
+  if (quads.some(q=>q.cell?.[0]===17 && q.cell[1]===12 && q.n[2]<0)) {
+    beam([29.86,12,27.87],[40.14,12,27.87],.33,.46,oak);
+    beam([32,5.86,27.95],[38,5.86,27.95],.27,.28,oak);
+    for (const s of [-1,1]) {
+      const x=35+s*2.88;
+      post(x,27.98,0,12,.27,.25,oak);
+      beam([x,9.95,27.92],[35+s*4.8,11.92,27.92],.2,.25,pale);
+      beam([x,6.03,27.92],[35,9.33,27.92],.2,.25,pale);
+    }
+  }
   for (const x of [30.2,39.9,45,53.8]) {
     post(x,50.1,0,12,.32,.38,oak);
     for (const s of [-1,1]) if (x+s*2>30 && x+s*2<54)
@@ -187,10 +200,36 @@ function hearth(grid,quads,{paint,beam,post,lamp,face}) {
     if (event?.x!==i || event.y!==20 || art?.character_name!=='!Other3' ||
         art.character_index!==1 || grid.tile(i,20,1)!==tile) continue;
     const x=2*i+1, top=1.02+17/16;
+    // standing-props.tableware seats the models directly on the solid
+    // counter. Only the original padded sprite needs a pedestal.
+    const counter=quads.filter(q=>q.solid && q.n[1]===1 &&
+      q.c[0]===x && q.c[2]===41 && q.c[1]>=1 && q.c[1]<=3);
+    if (event.pages.length===1 && art.direction===2 && !art.tile_id && !event.pages[0].step_anime &&
+        counter.length===1 && counter[0].c[1]===1 && counter[0].p?.every(([u,y,v])=>
+          y===1 && Math.abs(u-x)===1 && Math.abs(v-41)===1)) continue;
     post(x,41,1,1.14,1.33,1.33,oak);
     post(x,41,1.14,top-.24,.51,.51,oak);
     post(x,41,top-.24,top-.17,.79,.79,brass);
     post(x,41,top-.17,top,1.56,1.56,oak);
+  }
+  // Each end of the bench was split into two crossed half-pictures.
+  // Leave the middle tile open for e3 and the matching opposite seat.
+  for (const [i,side] of [[7,-1],[15,1]]) {
+    for (const j of [19,21]) {
+      if (grid.tile(i,j,2)!==620+(side>0?1:0)+(j-19)*8 || grid.anyPassable(i,j)) continue;
+      const x=2*i+1, z=2*j+1;
+      const panes=takeCross(quads,x,0,z,[1]);
+      if (!panes) continue;
+      const velvet=sample(panes[0],8,j===19?25:1,24,j===19?31:8);
+      const back=x+side*.68;
+      post(x,z,.43,.69,1.56,1.58,velvet);
+      post(back,z,.69,1.74,.22,1.58,velvet);
+      post(back,z,1.74,1.84,.26,1.63,brass);
+      for (const s of [-1,1]) {
+        post(back,z+s*.67,0,.43,.17,.17,oak);
+        post(x-side*.65,z+s*.67,0,.43,.17,.17,oak);
+      }
+    }
   }
   for (const z of [54.1,59.86]) {
     for (const x of [18.08,19.92]) post(x,z,0,4,.16,.26,oak);
@@ -280,8 +319,14 @@ export function ward(id,grid,quads,picture,prepare) {
   if (id===21) return hearth(grid,quads,shop) ?? quads;
   if (id===22) return twins(grid,quads,shop);
   if (id===23) landing(grid,shop);
-  if (id===70) ruins(grid,shop);
-  if (id===85) theatre(grid,shop);
+  if (id===70) {
+    ruins(grid,shop);
+    rubble(grid,quads,prepare);
+  }
+  if (id===85) {
+    theatre(grid,shop);
+    wardDolls(grid,quads,prepare);
+  }
   if (id===130) tenniel(grid,shop);
   if (id===149) dean(grid,shop);
   if (id===150) dome(grid,quads,prepare);
@@ -352,7 +397,7 @@ function tenniel(grid,{paint,post,beam,turned,lamp}) {
       }
     }
     beam([x,1.75,19],[x,1.75,53],.19,.23,ash);
-    beam([x,10,54],[x,1.21,62],.26,.26,iron);
+    bridgeStay(beam,x,iron);
     beam([x,10,18],[x,6.6,10],.26,.26,iron);
     bridgeAnchors({beam, post}, x, stone, trim, iron);
     // A pointed arch above the far bank, with the original door below.
@@ -438,14 +483,20 @@ function moon(grid,quads,prepare) {
     const h=Math.max(rim[Math.min(i,19)].c[1],rim[Math.max(i-1,0)].c[1]);
     const side=Math.abs(i-10)/10;
     const rough=Math.sin(i*7.31+k*3.76)**2;
-    return [2*i,[.02,h+.85+rough,h+2+side*4+rough*3,h+1.5+side*6+rough*5][k],
+    // Keep a low saddle in the lip above e6, between the two patrols.
+    const heights=i===10 || i===11 ? [0,h+.9,6.2,6.6] :
+      [0,h+.85+rough,Math.max(8,h+2+side*4+rough*3),Math.max(8,h+1.5+side*6+rough*5)];
+    return [2*i,heights[k],
       [12.24,12.04,5.1+rough,0][k]];
   };
+  // Continue the floor image at z=12.24 (12 pixels per block), then
+  // share each row of UVs across the entire scree instead of re-cutting it.
+  const v=[550-.24*12,456,358,269];
   for (let i=0;i<20;i++) for (let k=0;k<3;k++) {
     const p=[ridge(i,k+1),ridge(i,k),ridge(i+1,k),ridge(i+1,k+1)];
-    const u=30+i*32,v=309+(i*27+k*53)%118;
+    const u=30+i*32;
     const n=[(p[0][1]-p[3][1])/2,1,(p[0][1]-p[1][1])/(p[1][2]-p[0][2])];
-    quads.push(prepare({p,n,atlas:3,uv:[[u,v],[u,v+48],[u+32,v+48],[u+32,v]],
+    quads.push(prepare({p,n,atlas:3,uv:[[u,v[k+1]],[u,v[k]],[u+32,v[k]],[u+32,v[k+1]]],
       detail:true,decal:true,both:false,solid:false}));
   }
 }
