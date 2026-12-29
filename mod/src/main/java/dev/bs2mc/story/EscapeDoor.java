@@ -507,6 +507,24 @@ final class EscapeDoor {
         return target(list.get(11));
     }
 
+    // Pond e29 is a local descent. Never replace a running battle interpreter with
+    // an arbitrary move route, even one whose first commands look like the slide.
+    static RObject pondSlide(int map, int event, StoryData.Page page) {
+        if (map != 37 || event != 29 || page == null || page.trigger() != 1
+                || page.priority() != 1 || page.through() || page.moveType() != 0) return null;
+        var list = page.list();
+        if (list.size() != 11 || !list.getLast().equals(END) || list.getFirst().code() != 205
+                || list.getFirst().indent() != 0 || !route(list.getFirst(), -1, 37, 32, 1, 1, 1, 1, 1, 38, 31, 0))
+            return null;
+        var slide = (RObject) list.getFirst().params().get(1);
+        if (slide.b("skippable")) return null;
+        for (int i = 1; i < 10; i++) {
+            var line = list.get(i);
+            if (line.code() != 505 || line.indent() != 0) return null;
+        }
+        return slide;
+    }
+
     private static boolean route(StoryData.Cmd cmd, int target, int... codes) {
         if (cmd.params().size() != 2 || cmd.i(0) != target || !(cmd.params().get(1) instanceof RObject route)
                 || route.b("repeat") || !route.b("wait")) return false;

@@ -37,6 +37,7 @@ public final class PlayerRoute {
     private static RegionJump regionJump;
     private static PendingCommons.Entry recoil;
     private static boolean cathedral, walkingScene;
+    private static Set<UUID> sliding;
     /** A step under way: its cells, how far along (0-1), each player's start. */
     private static int dx, dy;
     private static double along = 1, stepLen, jumpH;
@@ -63,6 +64,14 @@ public final class PlayerRoute {
         along = 1;
         if (mapId != onMap) directionFix = false;
         mapId = onMap;
+        sliding = null;
+        if (onMap == 37 && eventId == 29) {
+            var level = server.getLevel(MapWorld.WONDERLAND);
+            var pond = level == null ? null : layout(level);
+            sliding = new java.util.HashSet<>();
+            if (pond != null) for (var p : party(level, pond))
+                if (pondApproach(pond, p.position())) sliding.add(p.getUUID());
+        }
         var approach = dinahApproach(onMap, eventId, r);
         if (approach != null) {
             var level = server.getLevel(MapWorld.WONDERLAND);
@@ -107,6 +116,7 @@ public final class PlayerRoute {
         along = 1;
         speed = 4;
         through = directionFix = cathedral = walkingScene = false;
+        sliding = null;
         regionJump = null;
         recoil = null;
         FROM.clear();
@@ -163,10 +173,20 @@ public final class PlayerRoute {
         tick(level, m, party(level, m));
     }
 
+    // Take the riders at launch only. A distant companion must not move five cells
+    // south through whatever wall or pit happens to be in front of them.
+    static boolean pondApproach(MapLayout m, Vec3 pos) {
+        if (m == null || m.mapId() != 37 || m.cellX((int) Math.floor(pos.x)) != 46) return false;
+        int y = m.cellY((int) Math.floor(pos.z));
+        return (y == 33 || y == 34) && m.top(46, y + 5) != MapLayout.NO_TOP
+                && Math.abs(pos.y - m.top(46, y) - 1.0) <= 2.1;
+    }
+
     static void tick(ServerLevel level, MapLayout m, List<ServerPlayer> party) {
         if (lift != null && party.isEmpty()) return;
         if (lift != null && along >= 1) hold(m, party);
         if (!active()) return;
+        if (sliding != null) party = party.stream().filter(p -> sliding.contains(p.getUUID())).toList();
         if (along < 1) {
             along = Math.min(1, along + 3.0 * Math.pow(2, speed) / 256.0 / Math.max(stepLen, 1e-3));
             for (ServerPlayer p : party) {
@@ -179,7 +199,7 @@ public final class PlayerRoute {
                     int cx = m.cellX((int) Math.floor(x));
                     int top = m.top(cx, m.cellY((int) Math.floor(z)));
                     // The rear riders' feet can still overlap the previous stair on the way down.
-                    if (lift != null && dy > 0)
+                    if ((lift != null || sliding != null) && dy > 0)
                         top = Math.max(top, m.top(cx, m.cellY((int) Math.floor(z - p.getBbWidth() / 2))));
                     y = top == MapLayout.NO_TOP ? p.getY() : top + 1.0;
                 }
@@ -190,7 +210,7 @@ public final class PlayerRoute {
                 if (!p.teleportTo(level, x, y, z, Set.of(), p.getYRot(), p.getXRot(), true)) continue;
                 p.resetFallDistance();
                 // Track the new support during steep descents. Only re-entering a landing may start the return.
-                if (along == 1 && (lift != null || cathedral))
+                if (along == 1 && (lift != null || cathedral || sliding != null))
                     MapWorld.arrived(p, m, m.cellX(p.getBlockX()), m.cellY(p.getBlockZ()));
             }
             if (along < 1 || lift == null) return;

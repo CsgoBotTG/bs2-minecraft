@@ -319,6 +319,16 @@ public final class StoryRunner {
 
     private static boolean escapeThrough(ServerPlayer who, Found door) {
         if (!canAnswer(who) || !fieldEncounter(door.map) || PlayerRoute.active()) return false;
+        var slide = EscapeDoor.pondSlide(door.map, door.event.id(), door.page);
+        if (slide != null) {
+            var map = mapOf(who);
+            if (map == null || !PlayerRoute.pondApproach(map, who.position())
+                    || !ordinaryEncounter(StoryState.get(who.level().getServer()), door.map)) return false;
+            // Like a region jump, this does not resolve 301 or set escape/victory switches.
+            PlayerRoute.start(who.level().getServer(), door.map, slide, door.event.id());
+            LOGGER.info("BS2 story: map 37 event 29 slides during pursuit of event {}", current.eventId);
+            return true;
+        }
         int dest = EscapeDoor.exit(door.map, door.event.id(), door.page, who.getDirection() == net.minecraft.core.Direction.NORTH);
         if (dest == 0 || dest == door.map) return false;
         return leaveEncounter(who, door.map, () -> prepareDoor(who, door.page, dest), source -> {
@@ -1427,7 +1437,9 @@ public final class StoryRunner {
                         && patrols.canEscape(state)) {
                     int dest = EscapeDoor.exit(target.map, target.event.id(), target.page,
                             player.getDirection() == net.minecraft.core.Direction.NORTH);
-                    show = dest > 0 && dest != target.map || PickupGlow.matches(MapEvents.live(target.map, target.event.id()))
+                    show = EscapeDoor.pondSlide(target.map, target.event.id(), target.page) != null
+                            && PlayerRoute.pondApproach(mapOf(player), player.position())
+                            || dest > 0 && dest != target.map || PickupGlow.matches(MapEvents.live(target.map, target.event.id()))
                             && FieldPickup.available(state, target.map, target.event, target.page);
                 }
             }
