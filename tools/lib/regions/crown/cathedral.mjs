@@ -2,6 +2,7 @@ import { sample, workshop } from '../../workshop.mjs';
 import { pond } from './pond.mjs';
 
 export function cathedral(mapId, grid, quads, picture, prepare) {
+  if (mapId === 61 || mapId === 63) quads = stoneCores(mapId,grid,quads,prepare);
   quads = pond(mapId, grid, quads, picture, prepare);
   const shop = workshop(quads, picture, prepare);
   // Only replace upright static pictures. The exporter adds event sprites later.
@@ -17,9 +18,38 @@ export function cathedral(mapId, grid, quads, picture, prepare) {
     altar(grid, art, remove, shop);
   if (mapId === 37 && grid.w === 65 && grid.h === 65 && grid.map.tileset_id === 34)
     dodo(grid, shop);
-  if (mapId === 65 && grid.w === 45 && grid.h === 110 && grid.map.tileset_id === 34)
+  if (mapId === 65 && grid.w === 45 && grid.h === 110 && grid.map.tileset_id === 34) {
+    mirrorNiche(grid,art,remove,shop);
     gallery(grid, art, shop);
+  }
   return remove.size ? quads.filter(q => !remove.has(q)) : quads;
+}
+
+// The yuka parallax adds a second floor at zero, even inside masonry.
+// Without a middle course the exporter treats a wall four blocks high
+// as a bridge with three blocks of headroom under the visible stone.
+// Match only the unreachable A4 caps of these two maps. Leave side tiles
+// (including 63/e23–24), flat paths, events and galleries alone.
+function stoneCores(id,grid,quads,prepare) {
+  const crypt=id===61;
+  if (crypt ? grid.w!==45 || grid.h!==60 || grid.map.tileset_id!==31 ||
+      grid.map.parallax_name!=='yuka232_Sand&Stone' :
+      grid.w!==55 || grid.h!==55 || grid.map.tileset_id!==137 ||
+      grid.map.parallax_name!=='yuka252_Stone_Road') return quads;
+  const events=new Set(Array.from(grid.map.events.values(),e=>e.x+e.y*grid.w));
+  const cores=[];
+  for (const q of quads) {
+    if (!q.solid || q.detail || q.atlas!==0 || q.n[1]!==1) continue;
+    const [x,h,z]=q.c;
+    if (h!==4 && !(crypt && h===6)) continue;
+    const i=(x-1)/2, j=(z-1)/2;
+    if (!Number.isInteger(i) || !Number.isInteger(j) || events.has(i+j*grid.w)) continue;
+    const family=Math.floor(grid.tile(i,j,0)/48);
+    if (crypt ? family!==126 && family!==127 : family!==157) continue;
+    if (!grid.anyPassable(i,j) || !q.p.every(([u,y,v])=>y===h && Math.abs(u-x)===1 && Math.abs(v-z)===1)) continue;
+    cores.push(prepare({...q,p:q.p.map(([u,,v])=>[u,h/2,v])}));
+  }
+  return cores.length ? quads.concat(cores) : quads;
 }
 
 // VX TileC stones have the same curved top above different inscriptions and
@@ -597,6 +627,28 @@ function altar(grid,art,remove,shop) {
   }
   for (const s of [-1,1])
     for (const z of [18,34,50]) post(49+s*4.77,z,3.18,3.53,.39,16,trim);
+}
+
+// Both pages of e2 stand at z=199. The south skin of the gallery runs
+// across the glass at 199.98. Recess just the lower two courses, keeping
+// the north face, event position and the original blocked tile intact.
+function mirrorNiche(grid,art,remove,{post,cutout}) {
+  if (grid.tile(3,99,2)!==457 || grid.anyPassable(3,99) || !grid.anyPassable(3,100)) return;
+  const wall=art.filter(q=>q.n[2]===1 && q.c[0]===7 && Math.abs(q.c[2]-199.98)<.01)
+    .sort((a,b)=>a.c[1]-b.c[1]);
+  if (wall.length!==4 || !wall.every((q,i)=>q.c[1]===2*i+1)) return;
+  const stone=sample(wall[1],6,2,24,30), rim=sample(wall[2],0,0,31,16);
+  for (const q of wall.slice(0,2)) {
+    remove.add(q);
+    cutout([7,q.c[1]-1,198.12],[1,0,0],[0,1,0],[0,0,1],2,2,sample(q));
+  }
+  for (const side of [-1,1]) {
+    const x=7+side*1.12;
+    post(x,199.07,0,4,.24,1.94,stone);
+    post(x,199.97,0,4,.22,.21,rim);
+    for (const h of [0,3.72]) post(x,199.96,h,h+.28,.24,.31,stone);
+  }
+  post(7,199.08,4,4.14,2,1.94,stone);
 }
 
 function gallery(grid,art,shop) {
