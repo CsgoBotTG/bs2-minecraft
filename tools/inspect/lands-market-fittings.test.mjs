@@ -46,11 +46,18 @@ test('96 and 103 support both steam lines across the span and leave the transfer
     const grid={w,h,map:{tileset_id:50},tile:()=>517};
     const q=details(crossings,id,grid,[tile(x,1,z)]);
     for (const offset of [1.18,1.93]) {
-      assert.ok(q.some(face=>face.p.some(p=>p[0]===start) && face.p.some(p=>p[0]===end)
-        && face.p.every(p=>Math.abs(p[2]-z-offset)<.25)));
+      for (let a=start; a<end; a+=16)
+        assert.ok(q.some(face=>face.p.some(p=>p[0]===a) && face.p.some(p=>p[0]===Math.min(a+16,end))
+          && face.p.every(p=>Math.abs(p[2]-z-offset)<.25)));
     }
     for (let u=start+.5;u<end;u+=16)
       assert.ok(joins(q,1,4.35,5.7,[u,0,z+1.93]));
+    const gallery=details(market,id,{...grid,tile:(u,v)=>v===z/2 ? 525 : 517},[tile(x,1,z)]);
+    for (const face of [...q,...gallery]) {
+      const xs=face.p.map(p=>p[0]);
+      if (Math.max(...xs)-Math.min(...xs)>7)
+        assert.equal(Math.floor(Math.min(...xs)/16),Math.ceil(Math.max(...xs)/16)-1);
+    }
     for (const [u,y,v] of q.flatMap(face=>face.p)) {
       if (y<2.6) assert.ok(id===103 && v>48 && [55,137].every(c=>Math.abs(u-c)>2.5));
     }

@@ -46,7 +46,10 @@ function foundry(id,grid,{paint,beam,post,face}) {
   for (const [offset,r] of [[1.18,.44],[1.93,.23]]) {
     // Seat both ends in the masonry. The last clamp alone stops half a
     // block short of each wall (at the west transfer on 96, the map edge).
-    beam([start-.5,4.9,z+offset],[end+.5,4.9,z+offset],r,r,rust);
+    // A free quad belongs to its centre block. Crossing a chunk boundary
+    // would drop the whole pipe behind the camera, leaving bare clamps.
+    for (let a=start-.5; a<end+.5; a+=16)
+      beam([a,4.9,z+offset],[Math.min(a+16,end+.5),4.9,z+offset],r,r,rust);
     beam([end+.16,4.9,z+offset],[end+.48,4.9,z+offset],r+.17,r+.17,iron);
     for (let a=start; a<end; a+=8) {
       beam([a,4.9,z+offset],[a+.35,4.9,z+offset],r+.17,r+.17,iron);

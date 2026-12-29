@@ -865,8 +865,12 @@ function gallery(id,{ grid, paint, beam, post, face }) {
   const start=2*x+.07, end=2*(x+count)-.07;
   for (let i=x; i<x+count; i++)
     if (grid.tile(i,z,2)===517) face([2*i+1,1.35,wall+.017],[1,0,0],[0,1,0],[0,0,1],2,1.62,bars);
-  for (const y of [.15,1.38,3.39]) beam([start,y,wall],[end,y,wall],.135,.19,rail);
-  if (long) beam([start,4.14,wall+5.88],[end,4.14,wall+5.88],.37,.46,iron);
+  // Keep the handrails and the lintel in the chunk of each span too.
+  for (let a=2*x; a<end; a+=16) {
+    const l=Math.max(a,start), r=Math.min(a+16,end);
+    for (const y of [.15,1.38,3.39]) beam([l,y,wall],[r,y,wall],.135,.19,rail);
+    if (long) beam([l,4.14,wall+5.88],[r,4.14,wall+5.88],.37,.46,iron);
+  }
   for (let u=start+.4; u<end; u+=8) {
     post(u,wall,.01,4.22,.39,.2,iron);
     for (const h of [1.32,3.31]) post(u,wall,h,h+.21,.47,.21,rail);
