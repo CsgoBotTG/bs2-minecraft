@@ -247,7 +247,10 @@ function loft({ grid, paint, beam, post, lamp }) {
   for (const [row,z] of [[6,13.76],[10,20.24]]) {
     if (Array.from({length:8},(_,i)=>40+i).some(x=>
       grid.anyPassable(x,row) || grid.tile(x,row,1)!==(x===47 ? 3101 : 3089))) continue;
-    for (const x of [80.22,84,88,92,95.78]) {
+    // The last south cell already drops three blocks into the shaft.
+    // Carry the short overhang off the last flat course instead.
+    if (row===10) beam([93.75,138.16,z],[95.8,139.26,z],.13,.14,iron);
+    for (const x of [80.22,84,88,91.4,row===10 ? 93.75 : 95.78]) {
       post(x,z,138,139.43,.23,.25,iron);
       post(x,z,138,138.16,.38,.38,oak);
       post(x,z,139.36,139.51,.31,.31,brass);

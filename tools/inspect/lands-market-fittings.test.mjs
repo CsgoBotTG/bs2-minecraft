@@ -94,6 +94,7 @@ test('129 marks the two flush wall tops without touching the deck, shaft or chan
     x>=80 && x<96 && y>=138 && y<139.6 && (z<14 || z>20))));
   for (const z of [13.76,20.24]) assert.ok(joins(q,0,80,95.78,[0,139.29,z]));
   const changed=rails({...grid,anyPassable:(x,z)=>x===45 && z===6});
-  assert.equal(changed.length*2,q.length);
+  assert.ok(changed.length && changed.length<q.length);
+  assert.ok(changed.flatMap(face=>face.p).every(([x,y])=>x<94 || y>138.6));
   assert.ok(changed.every(face=>face.p.every(([, ,z])=>z>20)));
 });
