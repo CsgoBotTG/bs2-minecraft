@@ -70,7 +70,8 @@ export function wallWalk(grid, quads, prepare) {
       face([[l,6,a],[l,4,a],[r,4,a],[r,6,a]], [0,0,1], plaster);
       for (let j=a; j<b; j+=2) ceiling(l,r,j,j+2,6,plaster);
       rib(l,r,a,a+0.3,4.2,0.22,trim);
-      if (x === 10 || x === 40) rib(l-0.3,r+0.3,a+0.02,a+0.54,6,0.44,trim);
+      // e7 returns to 69 one tile west of the upper corridor's e3.
+      if (x === (row === 9 ? 10 : 9) || x === 40) rib(l-0.3,r+0.3,a+0.02,a+0.54,6,0.44,trim);
     }
     for (let j=a; j<b; j+=2) {
       face([[16,6,j+2],[16,4,j+2],[16,4,j],[16,6,j]], [1,0,0], plaster);

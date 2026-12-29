@@ -1,3 +1,5 @@
+import { wardExit } from './ward.mjs';
+
 // Both rooms use tileset 43. Sample the plaster and skirting in the twins' room,
 // the fastened metal and edge strip in the approach to Edith.
 function room(id, grid) {
@@ -43,6 +45,7 @@ export function isolation(id, grid, quads, prepare) {
     if (h >= height || !inside((x-1)/2,row)) continue;
     const l=x-1, r=x+1, a=z-1, b=z+1, t=height;
     face([[l,t,b],[l,t,a],[r,t,a],[r,t,b]], [0,-1,0], panel);
+    if (id === 85 && x === 25 && row === 118 && h === 0) wardExit(face,trim,panel,q.c,height);
     if (!ribs.includes(row)) continue;
     const back=a+0.06, front=a+0.55, bottom=t-0.36;
     face([[l,bottom,front],[l,bottom,back],[r,bottom,back],[r,bottom,front]], [0,-1,0], trim);
