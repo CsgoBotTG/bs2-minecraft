@@ -622,6 +622,9 @@ function freezerEntrance({ grid, quads, remove, prepare, beam, post, face }) {
     for (const y of [.96,2.5])
       face([x,y,12.76],[1,0,0],[0,1,0],[0,0,1],2,1.54,brick);
   }
+  // At the west end the neighbouring course steps back to Z=12
+  // above Y=2. Return the brick skin to that face, visible from e4.
+  face([22,2,12.38],[0,0,1],[0,1,0],[-1,0,0],.76,2,brick);
   beam([22,3.94,12.52],[42,3.94,12.52],.22,.62,oak);
   beam([22,.88,12.89],[24,.88,12.89],.36,.3,oak);
 }

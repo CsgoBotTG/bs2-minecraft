@@ -78,7 +78,11 @@ test('91/e6 has a single upright doorway and keeps both slopes under it',()=>{
   assert.deepEqual(door.map(q=>q.p[1]),[[22,-3,13],[22,-1,13]]);
   assert.ok(door.every(q=>q.detail && !q.solid && q.n[2]===1 && q.p.every(p=>p[2]===13)));
   const bay={...grid,tile:(x,z,l)=>l===0 ? ({4:6257,6:6616})[z] : grid.tile(x,z)};
-  const panels=apply(bay,source).filter(q=>q.p?.every(p=>p[2]===12.76));
+  const lined=apply(bay,source);
+  const end=lined.find(q=>q.n[0]===-1 && q.p?.every(([x,y])=>x===22 && y>=2));
+  assert.ok(end?.detail && !end.solid);
+  assert.deepEqual(end.p.map(p=>p.map(v=>Math.round(v*100)/100)),[[22,4,12],[22,2,12],[22,2,12.76],[22,4,12.76]]);
+  const panels=lined.filter(q=>q.p?.every(p=>p[2]===12.76));
   assert.equal(panels.length,20);
   for (let x=22;x<42;x+=2) {
     const stack=panels.filter(q=>q.p[1][0]===x && q.p[2][0]===x+2);
