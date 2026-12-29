@@ -24,17 +24,18 @@ const props = new Map([
     [158, [[158], cask]],
     [167, [[167], catchBarrel]],
   ])],
-  ['FW_Horror_Tile-C',new Map([[244, [[244], doll]]])],
+  ['FW_Horror_Tile-C',new Map([[207, [[207], blade]], [244, [[244], doll]]])],
   ['名無しの森 (3)',new Map([[70, [[70,62], sunflower]]])],
   ['do8',new Map([[195, [[195], mushrooms]]])],
-  ['名無しの森',new Map([[213, [[213], mushrooms]]])],
+  ['名無しの森',new Map([[213, [[213], rafflesia]]])],
 ]);
 
 // Run after terrain and faces. A decal already taken by regional art, a piece
 // used on a block, a floating crown or a gap under one quarter rejects the set.
 export function standingProps(grid, sheets, quads, picture, prepare, solid) {
   const families = [5,6,7,8].map(slot => props.get(sheets[slot]));
-  if (!families.some(Boolean)) return 0;
+  const clouds=sheets[5]==='World_B';
+  if (!clouds && !families.some(Boolean)) return 0;
   const byPosition = new Map(), removed = new Set(), added = [];
   // !Flame[6] is also the examine target. A closed barrel at the same
   // pivot can swallow every frame. Include pages revealed later, keeping
@@ -58,9 +59,15 @@ export function standingProps(grid, sheets, quads, picture, prepare, solid) {
     const [X,Y,Z] = front.c, x=(X-1)/2, z=(Z-1)/2;
     if (!Number.isInteger(x) || !Number.isInteger(z) || x<0 || z<0 || x>=grid.w || z>=grid.h) continue;
     const id=grid.tile(x,z,2), slot=id>>8, offset=slot*256;
+    if (clouds && id===246 && cloudBank(grid,byPosition,removed,added,prepare,X,Y,Z,solid)) {
+      count++;
+      continue;
+    }
     const shape=families[slot]?.get(id-offset);
     if (!shape || (sheets[5+slot]==='VXTileB' && slot!==0) ||
         (sheets[5+slot]==='VXTileD' && slot!==2)) continue;
+    // A blade set into the floor. The same picture appears on wall tiles.
+    if (shape.at(-1)===blade && (grid.tile(x,z,0)!==1607 || grid.tile(x,z,1)!==0)) continue;
     const columns=shape.slice(0,-1), y=Math.round(Y-1);
     if (Math.abs(Y-1-y)>.26 || x+columns.length>grid.w ||
         columns.some((c,i) => grid.anyPassable(x+i,z) ||
@@ -88,6 +95,55 @@ export function standingProps(grid, sheets, quads, picture, prepare, solid) {
   for (const q of removed) q.used=true;
   for (const q of added) quads.push(q);
   return count;
+}
+
+// Some walkable 2×2 cloud banks over water are split into two separate
+// billboards: the eastern half is one tile higher AND one row farther south.
+// Reunite only this exact layout. Never consume a merged or taller stack.
+function cloudBank(grid,byPosition,removed,added,prepare,X,Y,Z,solid) {
+  const x=(X-1)/2,z=(Z-1)/2;
+  if (x+1>=grid.w || z<1 || z+1>=grid.h || !Number.isInteger(Y)) return false;
+  const tiles=[];
+  for (const i of [0,1]) {
+    const a=X+2*i, b=Z+2*i, h=Y+2*i;
+    if (byPosition.has([0,a,h-2,b].join()) || byPosition.has([0,a,h+4,b].join())) return false;
+    for (const j of [0,1]) {
+      if (!grid.anyPassable(x+i,z-j) || grid.tile(x+i,z-j,0)!==2048 ||
+          grid.tile(x+i,z-j,1)!==2096 || grid.tile(x+i,z-j,2)!==246+i-8*j) return false;
+      const front=byPosition.get([0,a,h+2*j,b].join()),side=byPosition.get([1,a,h+2*j,b].join());
+      if (!front || !side || removed.has(front) || removed.has(side) ||
+          front.uv.some(([u,v],k)=>side.uv[k][0]!==u || side.uv[k][1]!==v)) return false;
+      tiles.push([front,side]);
+    }
+  }
+  for (let a=X-1;a<=X+2;a++) for (let b=Z-1;b<=Z+2;b++)
+    for (let y=Y+1;y<=Y+4;y++) if (solid(a,y,b)) return false;
+
+  // Share the four original UV quadrants across the upper and lower folds.
+  // Leave headroom under the lowest fold. All eight faces stay inside the
+  // combined height range and footprint of the source pair of stacks.
+  const seed=x*17+z*31, height=Y+2.55+(seed%7)*.14;
+  for (const sign of [-1,1]) {
+    const point=(u,v)=>[X+1+1.98*u,height+sign*(1-Math.max(Math.abs(u),Math.abs(v)))*1.03,
+      Z+1+1.76*v];
+    for (const i of [0,1]) for (const j of [0,1]) {
+      const [front,side]=tiles[2*i+j];
+      const p=[point(i-1,-j),point(i-1,1-j),point(i,1-j),point(i,-j)];
+      const uv=front.uv.slice();
+      if (sign<0) { p.reverse(); uv.reverse(); }
+      // Both triangles must include the raised centre. Put it on the
+      // 0–2 diagonal, otherwise top and bottom share a flat triangle.
+      if (p[1][1]!==height || p[3][1]!==height) {
+        p.push(p.shift());
+        uv.push(uv.shift());
+      }
+      const n=[(i-.5)*.57,sign,(.5-j)*.64];
+      added.push(prepare({p,n,uv,atlas:0,solid:false,both:false,detail:true,decal:true}));
+      removed.add(front);
+      removed.add(side);
+    }
+  }
+  return true;
 }
 
 // Low-sided, tapered sections. Successive rings may drift off axis. Keeping
@@ -165,6 +221,21 @@ function fir({rings},x,y,z,tex,seed) {
     [2.36,.63,tex(1,6,11,25,27)],[3.31,.1,tip]],tip,seed);
 }
 
+function rafflesia({rings},x,y,z,tex,seed) {
+  // Five spotted lobes meet at a raised golden centre. Each leans
+  // out from the foot, leaving the notches between neighbouring tips.
+  const vein=tex(0,8,17,14,24), pollen=tex(0,13,12,19,16);
+  for (let i=0;i<5;i++) {
+    const a=seed*.61+i*Math.PI*2/5, dx=Math.sin(a), dz=Math.cos(a);
+    const skin=i%2 ? tex(0,3,9,10,16) : tex(0,21,16,28,23);
+    const h=.68+.12*Math.cos(2*a);
+    rings(x+.34*dx,y,z+.34*dz,4,1,.21,[
+      [h*.64,.435,vein,.15*dx,.15*dz],
+      [h,.295,skin,.19*dx,.19*dz]],skin,a+Math.PI/4);
+  }
+  rings(x,y,z,4,1,.36,[[.92,.235,pollen]],pollen,Math.PI/4);
+}
+
 function mushrooms({rings},x,y,z,tex,seed) {
   const stem=tex(0,10,20,16,24),cap=tex(0,8,7,18,14);
   for (const s of [-1,1]) {
@@ -221,6 +292,18 @@ function catchBarrel(shop,x,y,z,tex) {
 function fishBasket({rings},x,y,z,tex) {
   rings(x,y,z,8,.79,.69,[[.77,.91,tex(0,6,21,25,27)],
     [.88,.95,tex(0,6,18,24,21)]],tex(0,6,8,26,17));
+}
+
+function blade({rings,beam,cutout},x,y,z,tex,seed) {
+  // A short narrow point, a thicker crossguard and the grip share
+  // a tilted axis. Only the drops from the source lie on the floor.
+  const sign=seed%2 ? 1 : -1;
+  const steel=tex(0,13,13,17,16), grip=tex(0,18,10,21,13);
+  cutout([x-.08,y+.016,z+.36],[1,0,0],[0,0,-1],[0,1,0],.83,.56,tex(0,5,18,17,26));
+  rings(x-.32*sign,y,z,4,.43,.062,[
+    [.25,.15,tex(0,11,17,15,19),.16*sign],[.46,.17,steel,.31*sign]],steel,Math.PI/2);
+  beam([x-.29,y+.46+sign*.18,z],[x+.29,y+.46-sign*.18,z],.085,.15,steel);
+  beam([x,y+.46,z],[x+.31*sign,y+.92,z],.142,.14,grip);
 }
 
 function doll({rings,cutout},x,y,z,tex) {
