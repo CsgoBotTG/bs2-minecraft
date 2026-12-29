@@ -28,10 +28,22 @@ for (const id of [19,81]) {
   });
 }
 
-test('the shaft and five southern slopes each drop one block per tread',()=>{
+test('the return to 81 keeps the original landing on the entire touch tile',()=>{
+  const grid={w:40,h:37,map:{tileset_id:46},tile:()=>540,anyPassable:()=>true};
+  const exit=prepare({solid:true,atlas:0,ramp:true,n:[0,1,0],
+    p:[[24,48,0],[24,46,2],[26,46,2],[26,48,0]]});
+  const original=structuredClone(exit);
+  duchess(82,grid,[exit],null,prepare);
+  assert.deepEqual(exit,original);
+  const n=4/Math.hypot(0,-4,-4);
+  const tread=[.5,1.5].map(dz=>Math.round((exit.p[0][1]*n-dz*n)/n));
+  assert.deepEqual(tread,[47,47]);
+});
+
+test('below the landing the shaft and five southern slopes drop one block per tread',()=>{
   const grid={w:40,h:37,map:{tileset_id:46},tile:()=>540,anyPassable:()=>true};
   for (const x of [25,11,19,31,45,59]) {
-    const start=x===25?0:32, end=x===25?28:52, top=x===25?48:52;
+    const start=x===25?2:32, end=x===25?28:52, top=x===25?48:52;
     const quads=[];
     for (let z=start;z<end;z+=2) {
       const h=top-z;

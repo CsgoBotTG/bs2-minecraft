@@ -601,7 +601,9 @@ function descentSteps(grid,quads,prepare) {
   for (const q of quads) {
     if (!q.solid || !q.ramp || q.atlas!==0) continue;
     const [x,,z]=q.c;
-    const shaft=x===25 && z>=1 && z<=27;
+    // Keep e3 at (12,0) level. Its original two rows both end at 47.
+    // Raising the north row makes CellPath.nearFloor reject the south row.
+    const shaft=x===25 && z>=3 && z<=27;
     if (!shaft && !([11,19,31,45,59].includes(x) && z>=33 && z<=51)) continue;
     if (!q.p.every(([,h,v])=>h+v===(shaft ? 48 : 52))) continue;
     q.p=q.p.map(([u,h,v])=>[u,h+1e-9,v]);
