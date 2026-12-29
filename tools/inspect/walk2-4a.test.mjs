@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { atmosphereB } from '../lib/regions/battle/atmosphere-b.mjs';
 
 function street(id,w,h,anchors) {
-  const quads=anchors.map(c=>({c,solid:true,atlas:0,uv:[[0,0],[0,32],[32,32],[32,0]]}));
+  const quads=anchors.map((c,i)=>({c,solid:true,atlas:0,uv:[[0,0],[0,32],[32,32],[32,0]].map(([u,v])=>[u+48*i,v])}));
   function picture(base,right,up,n,width,height,[l,t,r,b],atlas) {
     const at=(u,v)=>base.map((a,i)=>a+right[i]*u*width+up[i]*v*height);
     return {p:[at(-.5,1),at(-.5,0),at(.5,0),at(.5,1)],n,atlas,
@@ -38,4 +38,15 @@ test('234 spans the two stepped roofs south of the street, leaving row 17 open',
 test('256 north arch reaches the high roof beyond the recessed eaves',()=>{
   const parts=street(256,92,35,[[33,6,7],[35,0,17]]);
   for (const x of [113,169]) bearing(parts,x,15,10,10);
+});
+
+test('234 and 256 sample plain bond instead of repeating windows on the ribs',()=>{
+  for (const args of [
+    [234,44,38,[[18,5,13],[35,0,15],[9,3,10]]],
+    [256,92,35,[[33,6,7],[35,0,17],[32,5,7]]],
+  ]) {
+    const parts=street(...args);
+    assert.ok(parts.some(q=>q.uv.every(([u])=>u>=100)));
+    assert.ok(parts.every(q=>q.uv.every(([u])=>u>=48)));
+  }
 });
