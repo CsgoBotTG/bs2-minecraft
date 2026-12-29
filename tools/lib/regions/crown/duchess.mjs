@@ -376,6 +376,16 @@ function manor(grid, {paint,beam,post,cutout,lamp}, art, remove) {
     post(gate,49,5.38,5.57,1.03,1.06,stone);
     lamp(gate,5.64,49,oak,silk);
   }
+  // Unlike the stone west fence, the east run is a hollow sprite box.
+  // Close the open top between its faces and carry the lantern to ground.
+  if (grid.tile(17,24,2)===476 && grid.tile(25,24,2)===458 &&
+      Array.from({length:9},(_,i)=>17+i).every(i=>!grid.anyPassable(i,24))) {
+    post(43,49,3.87,4.08,17.92,1.98,oak);
+    for (const x of [35,51]) {
+      post(x,49,0,3.94,.83,.88,oak);
+      post(x,49,0,.49,1.12,1.14,stone);
+    }
+  }
   post(31,43,9.05,9.33,.58,5,roof);
   post(31,43,5.78,6.14,14.4,.51,oak);
   for (let x=25;x<=37;x+=2)
@@ -842,6 +852,16 @@ function pumpkin(grid, {paint,post,beam,turned,lamp}, art, remove, id) {
       post(23+s*1.42,22.09,0,2.67,.31,.38,wood);
       beam([23+s*1.42,2.54,22.09],[23+s*.56,3.49,22.09],.35,.41,wood);
       lamp(23+s*2.35,1.72,22.12,leaf,glow);
+    }
+    // The outdoor pendants used to stop in midair. Run the vines from
+    // the facade to the two four-block walls either side of the entrance.
+    for (const x of [20,26]) {
+      post(x,36.47,3.96,4.86,.34,.36,wood);
+      beam([x,4.63,36.47],[x,4.63,34.81],.27,.26,wood);
+      beam([x,4.04,36.41],[x,4.62,35.6],.15,.18,wood);
+      beam([x,4.65,35],[23,3.93,35],.14,.14,leaf);
+      beam([x,4.65,35],[x,3.93,27],.14,.14,leaf);
+      beam([x,3.93,27],[x,5.23,21.94],.14,.14,leaf);
     }
     post(23,22.09,3.31,3.62,1.26,.41,wood);
     beam([23,12.1,16],[24.13,13.43,16],.9,1.24,leaf);
