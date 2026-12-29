@@ -2,12 +2,14 @@
 
 Фанатский порт BLACK SOULS II для **Minecraft Java 26.1.2 · NeoForge 26.1.2.130 · Java 25**. Рабочая ветка `codex/opening-runtime`. Игра 18+, нужна своя копия. Полная сборка приватная.
 
+[Сборки на GitHub](https://github.com/CsgoBotTG/bs2-minecraft/actions?query=branch%3Acodex%2Fopening-runtime+event%3Apush) · [Установка и обновление](docs/play/run-guide.md) · [Команды](#команды) · [Состояние проекта](PROGRESS.md)
+
 ## Быстрый старт
 
 | Что у тебя есть | С чего начать |
 |---|---|
 | ZIP с модом и картами | [Распаковать в профиль](docs/play/run-guide.md#готовый-zip) · [Legacy Launcher](docs/play/run-guide.md#установка-через-legacy-launcher) |
-| Только JAR из GitHub Actions | [Добавить карты и указать пути](docs/play/run-guide.md#что-перенести) |
+| Только JAR из GitHub Actions | [Сверить версию JAR](docs/play/run-guide.md#версия-сборки) · [Добавить карты и указать пути](docs/play/run-guide.md#что-перенести) |
 | Старый плейтест | [Обновить мод и карты на копии мира](docs/play/run-guide.md#обновление) |
 | Друзья в одной сети или VPN | [Запустить кооп вдвоём или втроём](docs/play/run-guide.md#кооп) |
 | Исходники | [Подготовить данные и запустить на Windows](docs/play/run-guide.md#разработка-на-первом-пк) |
@@ -18,7 +20,7 @@
 
 ## Управление
 
-R — взаимодействие, R или Enter — продолжить диалог, B — герой, ЛКМ — удар, ПКМ — защита, левый Alt — рывок, G — фляга. [Все клавиши](docs/play/run-guide.md#управление-в-бою-и-вне-боя) · [Команды](docs/play/run-guide.md#язык-и-команды) · [Маршрут плейтеста](docs/play/playtest.md).
+R — взаимодействие, R или Enter — продолжить диалог, Esc — герой в Стране чудес, I — сумка, ЛКМ — удар, ПКМ — защита, левый Alt — рывок, G — фляга. [Все клавиши](docs/play/run-guide.md#управление-в-бою-и-вне-боя) · [Команды](docs/play/run-guide.md#язык-и-команды) · [Маршрут плейтеста](docs/play/playtest.md).
 
 ## Разработка
 
@@ -44,7 +46,9 @@ bash tools/dev/start-session.sh --fetch
 
 ## Команды
 
-`/bs2` — памятка, `/bs2 help` — управление. [Язык, предметы и переменные](docs/play/run-guide.md#язык-и-команды).
+`/bs2 help` — управление, `/bs2 menu` — меню героя, `/bs2 hero` — характеристики и надетые вещи.
+
+[Найти, выдать и надеть кольцо](docs/play/run-guide.md#выдача-и-экипировка) · [Предметы, переменные и флаги](docs/play/run-guide.md#язык-и-команды).
 
 ## Авторы и данные
 

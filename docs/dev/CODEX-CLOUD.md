@@ -90,10 +90,12 @@ xvfb-run -a glxinfo -B
 - JUnit 5.11.4 входит в build. XML — `mod/build/test-results/test/`, отчёт — `mod/build/reports/tests/test/index.html`. JAR — `mod/build/libs/`. После сборки из корня выполни `python3 tools/dev/check-jar.py` (Python 3.10+). По умолчанию проверяются все JAR в `mod/build/libs/`. Для проверки отдельного файла передай путь аргументом. Просмотреть имена файлов можно через `jar tf mod/build/libs/bs2mc-0.1.0.jar`.
 - Проверка сравнивает упакованные ресурсы с файлами `mod/src/main/resources/`, проверяет обязательные метаданные, входной класс, совпадение ключей и аргументов переводов EN/RU. Лишние файлы вне ресурсов мода, известные форматы данных игры и каталоги сгенерированных тайлов блокируют загрузку JAR. Новые ресурсы по-прежнему проверяй вручную. По имени и байтам нельзя установить происхождение произвольной картинки. При смене структуры сборки обнови список ожидаемых файлов вместе с ней.
 - GameTests запускаются отдельно на сервере. Нужны успешный код Gradle и строка `All … required tests passed`. При сбое сохрани имя, `failed at`, фазу и тик до повтора. В истории встречались `lob_lands_where_player_stood` и `boss_arena_fog`. Один повтор не устанавливает причину.
-- CI в `.github/workflows/build.yml` на push, PR и вручную берёт корневые документы, `docs/`, `mod/`, `.github/`, `tools/dev/`, `tools/atlas/`, `tools/inspect/` и `tools/lib/` через sparse checkout. [check-tools.sh](../../tools/dev/check-tools.sh) проверяет темы, ID, ссылки, таблицы, атлас, сценарии кампании, регионы и съёмку на имитации клиента. После build и GameTests проверяет JAR и загружает `bs2mc-jar` только при успехе всех проверок. Без игровых данных часть JUnit и GameTests недоступна. Сверяй число выполненных и пропущенных отдельно. Не добавлять приватные данные в CI. Проверяй SHA запуска.
+- CI в `.github/workflows/build.yml` на push, PR и вручную берёт корневые документы, `docs/`, `mod/`, `.github/`, `tools/dev/`, `tools/atlas/`, `tools/inspect/` и `tools/lib/` через sparse checkout. [check-tools.sh](../../tools/dev/check-tools.sh) проверяет темы, ID, ссылки, таблицы, атлас, сценарии кампании, регионы и съёмку на имитации клиента. После build и GameTests проверяет JAR и загружает `bs2mc-jar` только при успехе всех проверок. В архиве ожидаются один JAR и [build-info.txt](../play/run-guide.md#версия-сборки) с коммитом, версиями и SHA-256. Без игровых данных часть JUnit и GameTests недоступна. Сверяй число выполненных и пропущенных отдельно. Не добавлять приватные данные в CI. Проверяй SHA запуска.
 - Для запуска из IDE или диагностики доступны задачи `runClient`, `runServer`, `runData`. Генерация данных может менять файлы. Не запускай её для проверки документации.
 
 ### Проверка перед отправкой
+
+Добавь нужные файлы по именам через `git add -- <пути>`. До коммита выполни `git diff --cached --stat`, `git diff --cached --check` и `python3 tools/dev/checks.py` без аргументов. Последняя команда сверяет индекс с правилами `.gitignore` и останавливается при добавлении локальных архивов или изменении отслеживаемых ресурсов. Это ручная проверка перед коммитом. Сам Git продолжает отслеживать ранее добавленные файлы. Сверь исходники и документацию, исключи личные пути, ключи и данные игроков.
 
 Из рабочей копии выполни `bash tools/dev/check-tools.sh`. Для изменений экспортёра проверь все сценарии с готовыми картами. Для воспроизведения CI используй уже закоммиченный HEAD в отдельной выборке без игровых данных.
 
@@ -102,7 +104,7 @@ BS2_CHAOS_MAPS="$PWD/out/maps" node --test --test-concurrency=2 tools/inspect/*.
 (
   set -euo pipefail
   ci=$(mktemp -d)
-  git archive HEAD AGENTS.md CLAUDE.md PROGRESS.md README.md docs mod .github tools/dev tools/lib tools/inspect tools/atlas | tar -x -C "$ci"
+  git archive HEAD .gitignore AGENTS.md CLAUDE.md PROGRESS.md README.md docs mod .github tools/dev tools/lib tools/inspect tools/atlas | tar -x -C "$ci"
   cd "$ci"
   unset BS2_GAME_DIR BS2_RTP_DIR BS2_OUT_DIR BS2_CHAOS_MAPS
   bash tools/dev/check-tools.sh

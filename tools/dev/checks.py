@@ -22,6 +22,21 @@ def changed(commit=None):
             | names("ls-files", "--others", "--exclude-standard"))
 
 
+def check_staged():
+    """Catch forced additions and changes to previously tracked game resources."""
+    def paths(*args):
+        data = subprocess.check_output(["git", *args, "-z"], cwd=ROOT)
+        return set(data.split(b"\0")) - {b""}
+
+    staged = paths("diff", "--cached", "--no-renames", "--name-only", "--diff-filter=ACMT")
+    if staged:
+        ignored = paths("ls-files", "--cached", "--ignored", "--exclude-per-directory=.gitignore")
+        blocked = staged & ignored
+        if blocked:
+            names = summary({repr(path.decode(errors="replace")) for path in blocked})
+            raise ValueError(f"В индексе локальные файлы, проверь до коммита — {names}")
+
+
 def junit(java):
     # Match references across packages, including shared classes without a namesake test.
     classes = {Path(p).stem for p in java}
@@ -75,7 +90,7 @@ def suggest(paths):
             commands.add("python3 tools/atlas/check_docs.py")
         elif p in {"tools/dev/context.py", "tools/dev/test_context.py"}:
             commands.update(["python3 tools/dev/context.py --check", "python3 -B tools/dev/test_context.py"])
-        elif p in {"tools/dev/checks.py", "tools/dev/test_checks.py"}:
+        elif p in {".gitignore", "tools/dev/checks.py", "tools/dev/test_checks.py"}:
             commands.add("python3 -B tools/dev/test_checks.py")
         elif p in {"tools/dev/views.py", "tools/dev/test_views.py",
                    "tools/dev/shot_pairs.py", "tools/dev/test_shot_pairs.py",
@@ -161,6 +176,8 @@ if __name__ == "__main__":
     if args.commit is not None and args.paths:
         parser.error("Выбери либо SHA, либо пути")
     try:
+        if not args.paths and not args.commit:
+            check_staged()
         paths = {Path(p.replace("\\", "/")).as_posix() for p in args.paths} or changed(args.commit)
         for line in suggest(paths):
             print(line)

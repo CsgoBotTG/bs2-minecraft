@@ -24,5 +24,28 @@ Thumbs.db
 *.schem
 schematics/
 
-# Local-only game assets (18+ CG, kept out of git)
-gamedata/Graphics/Pictures/
+# Local game data, personal builds and Minecraft profiles.
+# Tracked files remain tracked. Check the index with tools/dev/checks.py.
+/gamedata/
+/vendor/
+/blacksouls2/
+/bs2mc/
+/bs2mc-maps/
+/mods/
+/config/
+/saves/
+/screenshots/
+/logs/
+/crash-reports/
+*.vox
+*.rvdata2
+*.rgss3a
+*.zip
+*.7z
+*.bundle
+*.jar
+!/mod/gradle/wrapper/gradle-wrapper.jar
+*.log
+.env
+.env.*
+!.env.example

@@ -1,4 +1,7 @@
 """Read-only regression checks for checks.py."""
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -15,6 +18,36 @@ class ChecksTest(unittest.TestCase):
             self.assertIn("--exclude-standard", git.call_args_list[2].args[0])
         with self.assertRaises(ValueError):
             checks.changed("--help")
+
+    def test_staged_local_files(self):
+        rules = (checks.ROOT / ".gitignore").read_bytes()
+        with TemporaryDirectory() as temp, patch.object(checks, "ROOT", Path(temp)):
+            def git(*args):
+                subprocess.run(["git", *args], cwd=temp, check=True, capture_output=True)
+
+            git("init", "-q")
+            data = checks.ROOT / "gamedata" / "Data" / "map"
+            data.parent.mkdir(parents=True)
+            data.write_text("before")
+            git("add", "gamedata")
+            git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-m", "fixture")
+            (checks.ROOT / ".gitignore").write_bytes(rules)
+            wrapper = checks.ROOT / "mod/gradle/wrapper/gradle-wrapper.jar"
+            wrapper.parent.mkdir(parents=True)
+            wrapper.touch()
+            git("add", ".gitignore", "mod/gradle/wrapper/gradle-wrapper.jar")
+            checks.check_staged()
+            data.write_text("after")
+            git("add", "-u")
+            with self.assertRaisesRegex(ValueError, "gamedata"):
+                checks.check_staged()
+            data.write_text("before")
+            git("add", "-u")
+            checks.check_staged()
+            (checks.ROOT / "private build.zip").touch()
+            git("add", "-f", "private build.zip")
+            with self.assertRaisesRegex(ValueError, "private build"):
+                checks.check_staged()
 
     def test_campaign_and_docs(self):
         commands = list(checks.suggest({"tools/dev/campaign_paths.py", "tools/atlas/check_docs.py"}))
