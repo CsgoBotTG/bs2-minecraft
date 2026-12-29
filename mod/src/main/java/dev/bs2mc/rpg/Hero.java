@@ -483,7 +483,8 @@ public final class Hero extends SavedData {
     static final int SIP_TICKS = 24;
     /** Flasks when the story has not said how many (variable 1 of the game: the flasks' maximum). */
     static final int DEFAULT_FLASKS = 3;
-    private static final Map<java.util.UUID, Long> SIPPING = new HashMap<>();
+    // An unfinished sip belongs to this body, not another login or save with the same UUID.
+    private static final Map<ServerPlayer, Long> SIPPING = new java.util.WeakHashMap<>();
 
     /** How many flasks a bonfire fills (the game: variable 1, as its bonfire event 1 gives item 1). */
     static int maxFlasks(ServerPlayer p) {
@@ -499,6 +500,7 @@ public final class Hero extends SavedData {
 
     /** At a bonfire / after a wipe: the flasks full again. */
     public static void refill(ServerPlayer p) {
+        SIPPING.remove(p);
         of(p).flasks = maxFlasks(p);
         of(p).mp = -1;                                   // (and MP: the bonfire recovers all)
         get(p.level().getServer()).setDirty();
@@ -515,7 +517,7 @@ public final class Hero extends SavedData {
 
     /** The player uses item {@code item} (1: a sip of the herbal flask: 50% HP, as the game's item 1). */
     public static void use(ServerPlayer p, int item) {
-        if (item != 1 || p.isSpectator() || !p.isAlive() || SIPPING.containsKey(p.getUUID())) return;
+        if (item != 1 || !canDrink(p) || SIPPING.containsKey(p)) return;
         if (flasks(p) <= 0) {
             p.sendSystemMessage(Component.translatable("message.bs2mc.no_flasks"), true);
             return;
@@ -523,7 +525,7 @@ public final class Hero extends SavedData {
         of(p).flasks--;
         itemUsed(p, 'i', 1, 1);
         get(p.level().getServer()).setDirty();
-        SIPPING.put(p.getUUID(), p.level().getGameTime() + SIP_TICKS);
+        SIPPING.put(p, p.level().getGameTime() + SIP_TICKS);
         p.addEffect(new net.minecraft.world.effect.MobEffectInstance(net.minecraft.world.effect.MobEffects.SLOWNESS, SIP_TICKS, 2, false, false));
         p.level().playSound(null, p.blockPosition(), SoundEvents.GENERIC_DRINK.value(), SoundSource.PLAYERS, 1.0F, 0.9F);
         sync(p);
@@ -538,11 +540,20 @@ public final class Hero extends SavedData {
         sync(p);
     }
 
+    private static boolean canDrink(ServerPlayer p) {
+        return p.isAlive() && !p.isSpectator() && !dev.bs2mc.story.PartyDeath.downed(p)
+                && !dev.bs2mc.story.PartyDeath.ghost(p);
+    }
+
     private static void sip(ServerPlayer p) {
-        Long done = SIPPING.get(p.getUUID());
-        if (done == null || p.level().getGameTime() < done) return;
-        SIPPING.remove(p.getUUID());
-        if (!p.isAlive() || p.isSpectator()) return;
+        Long done = SIPPING.get(p);
+        if (done == null) return;
+        if (!canDrink(p)) {
+            SIPPING.remove(p);
+            return;
+        }
+        if (p.level().getGameTime() < done) return;
+        SIPPING.remove(p);
         // The charge was spent on wind-up. Apply I1's effects once, including removal of Frailty.
         RObject flask = dbItem('i', 1);
         if (ArmorEffects.ENABLED && flask != null) Menus.applyEffects(p, flask);

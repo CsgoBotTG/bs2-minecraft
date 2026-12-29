@@ -180,7 +180,8 @@ public final class EvadeKey {
             dash.reset();
             return;
         }
-        if (mc.screen != null || ScreenFx.viewingTelescope()) {
+        // ScreenFx forces the crawl pose on the fallen player. Natural swimming is unaffected.
+        if (mc.screen != null || ScreenFx.viewingTelescope() || p.getForcedPose() == net.minecraft.world.entity.Pose.SWIMMING) {
             arrived();
             return;
         }
@@ -192,7 +193,7 @@ public final class EvadeKey {
 
     private static void tryEvade(Minecraft mc, LocalPlayer p) {
         long now = mc.level.getGameTime();
-        if (!dash.ready(now) || StaminaPayload.shown.stamina() <= PlayerCombat.EMPTY_STAMINA
+        if (!dash.ready(now) || !PlayerCombat.ready(StaminaPayload.shown.stamina())
                 || p.isSpectator() || p.isPassenger() || p.getAbilities().flying) return;
         // which way: the movement keys (forward = y, left = x), or back
         Vec2 move = p.input.getMoveVector();
