@@ -24,11 +24,13 @@ public final class Walk2Arena5CGameTest {
     private static final Identifier ID = Identifier.fromNamespaceAndPath(Bs2Mc.MODID, "walk2_arena_5c");
 
     private static final Identifier GATE = Identifier.fromNamespaceAndPath(Bs2Mc.MODID, "walk2_charge_5c");
+    private static final Identifier KING = Identifier.fromNamespaceAndPath(Bs2Mc.MODID, "walk2_king_5c");
 
     @SubscribeEvent
     public static void functions(RegisterEvent event) {
         event.register(Registries.TEST_FUNCTION, ID, () -> Walk2Arena5CGameTest::run);
         event.register(Registries.TEST_FUNCTION, GATE, () -> Walk2Arena5CGameTest::gate);
+        event.register(Registries.TEST_FUNCTION, KING, () -> Walk2Arena5CGameTest::king);
     }
 
     @SubscribeEvent
@@ -37,6 +39,14 @@ public final class Walk2Arena5CGameTest {
                 new TestData<>(event.registerEnvironment(ID), Identifier.withDefaultNamespace("empty"), 140, 0, true)));
         event.registerTest(GATE, new FunctionGameTestInstance(ResourceKey.create(Registries.TEST_FUNCTION, GATE),
                 new TestData<>(event.registerEnvironment(GATE), Identifier.withDefaultNamespace("empty"), 100, 0, true)));
+        event.registerTest(KING, new FunctionGameTestInstance(ResourceKey.create(Registries.TEST_FUNCTION, KING),
+                new TestData<>(event.registerEnvironment(KING), Identifier.withDefaultNamespace("empty"), 520, 0, true)));
+    }
+
+    private static void king(GameTestHelper h) {
+        var origin = h.absolutePos(BlockPos.ZERO);
+        var start = new Vec3(8 - (origin.getX() & 15), 8, 11 - (origin.getZ() & 15));
+        dev.bs2mc.story.Walk2King5C.run(h, Bs2McGameTests.survivalPlayerInLevel(h, start));
     }
 
     /** Put a wall in the middle after the warning. The old endpoint is still unoccupied. */
