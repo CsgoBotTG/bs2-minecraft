@@ -18,7 +18,7 @@
 import { clockGears, hiddenWalk, rampHeight } from './lib/clock-tower.mjs';
 import { sewer } from './lib/sewer.mjs';
 import { riverBoat, riverEdges } from './lib/water.mjs';
-import { clockTreads, panelDoor, standingProps } from './lib/standing-props.mjs';
+import { clockTreads, panelDoor, standingProps, tableware } from './lib/standing-props.mjs';
 import { movesOnPage } from './lib/event-route.mjs';
 import { underBridge } from './lib/bridge131.mjs';
 import { isolation } from './lib/isolation.mjs';
@@ -249,7 +249,7 @@ export async function voxelizeMap(mapId, arrivals) {
   // more atlases: [2] the events' pictures (never a face's layer: always free quads), [3] the parallax floor
   const nScene = quads.length;
   const living = [];
-  const { atlas: evAtlas, originalTop, panels } = await eventPictures(map, view, quads, living, M);
+  const { atlas: evAtlas, originalTop, panels, settings } = await eventPictures(map, view, quads, living, M);
   for (let k = nScene; k < quads.length; k++) prepare(quads[k]).decal = true;
   if (mapId === 157) clockwork(grid, quads, picture, prepare, clockGears(grid, living, view));
   if (mapId === 56) quads = sewer(grid, quads, prepare);
@@ -419,7 +419,8 @@ export async function voxelizeMap(mapId, arrivals) {
   }
 
   const treads = clockTreads(grid, tileset.tileset_names[4], quads, picture, prepare, isSolid);
-  const props = standingProps(grid, tileset.tileset_names, quads, picture, prepare, isSolid);
+  const props = standingProps(grid, tileset.tileset_names, quads, picture, prepare, isSolid)
+    + tableware(grid, settings, quads, picture, prepare, isSolid);
 
   // ---- free quads: what no face showed, unless it lies hidden inside the solids
   const free = [];
@@ -622,7 +623,7 @@ const FACING = {           // a side of a block: normal, and right as one looks 
 // else upright as a cross. Still pictures: they do not move or change yet (that is the event interpreter's work).
 // Adds them to quads as atlas 2; returns that atlas and the height of any replaced wall picture.
 async function eventPictures(map, view, quads, living, M) {
-  const frames = [];
+  const frames = [], settings = [];
   let originalTop = -Infinity, panels = 0;
   const conditional = c => c.switch1_valid || c.switch2_valid || c.self_switch_valid || c.item_valid || c.actor_valid
     || (c.variable_valid && c.variable_value > 0);
@@ -718,6 +719,8 @@ async function eventPictures(map, view, quads, living, M) {
       }
       if (s) {                                          // on top of the block
         if (panel([s.x*2,s.y*2+.02,s.z*2])) continue;
+        if (map.__id === 21 && f.g.character_name === '!Other3')
+          settings.push({frame:f, first:quads.length});
         add(picture([s.x * 2, s.y * 2 + 0.02, s.z * 2], [1, 0, 0], [0, 1, 0], [0, 0, 1], w, h, px, 2));
         add(picture([s.x * 2, s.y * 2 + 0.02, s.z * 2], [0, 0, -1], [0, 1, 0], [1, 0, 0], w, h, px, 2));
         continue;
@@ -737,7 +740,7 @@ async function eventPictures(map, view, quads, living, M) {
       add(picture([X * 2 + 1, base + lift, Y * 2 + 1], [0, 0, -1], [0, 1, 0], [1, 0, 0], w, h, px, 2));
     }
   }
-  return { atlas:c, originalTop, panels };
+  return { atlas:c, originalTop, panels, settings };
 }
 
 // A light attached to a rotating standee has a pivot (about), not an x/z pair.

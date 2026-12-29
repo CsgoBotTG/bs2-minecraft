@@ -191,3 +191,38 @@ export function clockTreads(grid, sheet, quads, picture, prepare, solid) {
   }
   return count;
 }
+
+// Two static place settings in Dorothy's dining room. Their 64-pixel frames
+// include the table height as transparent padding. Stand the two vessels on
+// the actual counter, sampling their own portions of the original event atlas.
+export function tableware(grid, settings, quads, picture, prepare, solid) {
+  if (!settings.length || grid.map.__id!==21) return 0;
+  let count=0;
+  const {turned}=workshop(quads,picture,q=>prepare({...q,atlas:2,lampGain:0}));
+  for (const {frame,first} of settings) {
+    const {ev,g,info,ax,ay}=frame;
+    const tile=ev.id===4 && ev.x===9 ? 3552 : ev.id===5 && ev.x===13 ? 3560 : null;
+    if (!tile || ev.y!==20 || grid.tile(ev.x,ev.y,1)!==tile ||
+        g.character_name!=='!Other3' || g.character_index!==1 || g.direction!==2 ||
+        info.fw!==32 || info.fh!==64) continue;
+    const x=ev.x*2+1, z=ev.y*2+1;
+    const pair=[quads[first],quads[first+1]];
+    if (pair.some(q=>!q || q.used || q.atlas!==2 || q.c[0]!==x || q.c[2]!==z ||
+        Math.abs(q.c[1]-3.02)>.001)) continue;
+    if (![x-1,x].every(i=>[z-1,z].every(j=>solid(i,0,j) && !solid(i,1,j) && !solid(i,2,j)))) continue;
+    const tex=(l,t,r,b)=>[ax+l,ay+t,ax+r,ay+b];
+    const red=tex(9,39,14,44), gold=tex(10,22,13,25);
+    turned(x-.28,z,1,.18,[
+      [1.10,.22,red],[1.84,.22,tex(8,30,15,43)],[2.02,.087,tex(9,29,14,32)],
+      [2.28,.087,tex(10,25,13,29)],[2.4,.1,gold]
+    ],gold);
+    const rim=tex(19,35,23,36), stem=tex(20,41,22,43);
+    turned(x+.32,z+.11,1,.18,[
+      [1.07,.055,tex(18,43,24,45)],[1.31,.04,stem],
+      [1.49,.18,tex(19,38,23,41)],[1.65,.18,tex(18,36,24,39)],[1.69,.19,rim]
+    ],tex(19,36,23,38));
+    for (const q of pair) q.used=true;
+    count++;
+  }
+  return count;
+}

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { clockTreads, standingProps, panelDoor } from '../lib/standing-props.mjs';
+import { clockTreads, standingProps, panelDoor, tableware } from '../lib/standing-props.mjs';
 
 const sheets = {5:'VXTileB',7:'VXTileD'};
 function scene(tile=42, height=0) {
@@ -149,5 +149,41 @@ test('one missing quarter, a tilted grade or a foreign stair retains its whole s
     const [count,quads]=flight(change);
     assert.equal(count,0);
     assert.ok(quads.length===2 && quads.every(q=>!q.used));
+  }
+});
+
+test('both dining sets sit on the counter and leave unrelated art and gaps intact',()=>{
+  function place(id,change=()=>{}) {
+    const x=id===4 ? 9 : 13;
+    const frame={ev:{id,x,y:20},g:{character_name:'!Other3',character_index:1,direction:2},
+      info:{fw:32,fh:64},ax:32,ay:64};
+    const quads=[0,1].map(()=>({atlas:2,c:[2*x+1,3.02,41]}));
+    const grid={map:{__id:21},tile:()=>id===4 ? 3552 : 3560};
+    const source={grid,quads,frame,solid:(i,y,j)=>y<1};
+    change(source);
+    const count=tableware(grid,[{frame,first:0}],quads,null,q=>q,source.solid);
+    return {count,quads};
+  }
+  for (const id of [4,5]) {
+    const {count,quads}=place(id);
+    assert.equal(count,1);
+    assert.ok(quads[0].used && quads[1].used);
+    const added=quads.slice(2);
+    assert.equal(added.filter(q=>q.p.some(p=>p[1]===1)).length,16);
+    for (const q of added) {
+      assert.ok(q.atlas===2 && q.detail && !q.solid);
+      assert.ok(q.p.every(([,y,z])=>y>=1 && y<=2.4 && z>40 && z<42));
+      assert.ok(q.uv.every(([u,v])=>u>=32 && u<=64 && v>=64 && v<=128));
+    }
+  }
+  for (const change of [
+    s=>s.grid.map.__id=156, s=>s.frame.g.direction=8, s=>s.frame.g.character_index=3,
+    s=>s.quads[1].c[1]++, s=>s.quads[0].used=true, s=>s.grid.tile=()=>0,
+    s=>s.solid=(i,y,j)=>y<1 && !(i===18 && j===40), s=>s.solid=(i,y,j)=>y<2
+  ]) {
+    const {count,quads}=place(4,change);
+    assert.equal(count,0);
+    assert.equal(quads.length,2);
+    assert.ok(!quads[1].used);
   }
 });
