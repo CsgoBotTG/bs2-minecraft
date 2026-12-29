@@ -126,7 +126,15 @@ function atelier(quads, picture, prepare, samples) {
     }
   }
 
-  return {leaf,ceiling,stone,dark,shade,glow,trim,plane,beam,post,face,pendant,vault,window,column,wheel};
+  function panel(p,mat,lampGain,lit=false) {
+    const [l,t,r,b]=mat;
+    const [A,B,C]=p, u=B.map((x,i)=>x-A[i]),v=C.map((x,i)=>x-A[i]);
+    const n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
+    quads.push(prepare({p,n,uv:[[l,t],[l,b],[r,b],[r,t]],atlas:0,solid:false,
+      detail:true,decal:true,both:true,lampGain,lit}));
+  }
+
+  return {panel,leaf,ceiling,stone,dark,shade,glow,trim,plane,beam,post,face,pendant,vault,window,column,wheel};
 }
 
 // A coffer follows each facet of the vault soffit. Light bands are set
@@ -207,7 +215,8 @@ function catacomb({ceiling,vault,column,post,shade,stone,trim,window}) {
   ceiling(13,39,14.24,32,24);
   ceiling(22,63,10.72,14,48);
   ceiling(13,111,14.24,32,9);
-  for (const z of [67,73,79,85,91,97,103,109]) {
+  // At z=79 the west foot was over the aisle and the east one above a low tomb.
+  for (const z of [67,73,77,85,91,97,103,109]) {
     const radius=z<80 ? 1.66 : 3.76;
     for (const s of [-1,1]) column(29+s*radius,z,3.96,7.58,.65);
     vault(29,z,radius,7.2,z<80 ? 1.86 : 3.35,false,z>80);
@@ -311,7 +320,7 @@ function belfry(a,x,z,y,h) {
   post(x,z,y+h+.31,y+h+.5,3.55,3.55,trim);
   for (const i of [-1,1]) for (const j of [-1,1])
     post(x+i*1.24,z+j*1.24,y+h+.5,y+h+3.19,.36,.36,shade);
-  post(x,z,y+h+1,y+h+3.1,.82,.82,glow);
+  post(x,z,y+h+1,y+h+3.19,.82,.82,glow);
   post(x,z,y+h+.92,y+h+1.18,1.43,1.43,trim);
   for (let i=0;i<5;i++) {
     const r=4-i*.76;
@@ -333,7 +342,12 @@ function town(id,a) {
   };
   for (const [x,z,y,h] of sites[id]) belfry(a,x*2+1,z*2+1,y,h);
   if (id===234) a.vault(40,35,25,8.1,6);
-  if (id===235) a.vault(16,24,10,8.8,5.1,true);
+  if (id===235) {
+    // Span the two actual roof courses. The alley continues under the arch.
+    a.column(17,15,6,8.88);
+    a.column(17,31,4,8.88);
+    a.vault(17,23,8,8.8,5.1,true);
+  }
   if (id===236) {
     a.vault(37,23,16,10.16,5.9);
     a.vault(31,47,18,9.13,5.61);
@@ -344,15 +358,26 @@ function town(id,a) {
     a.wheel(39,11.6,19.1,2.27);
   }
   if (id===256) {
-    a.vault(82,25,22,8,6);
+    // The eastern abutment is two blocks south of the old span.
+    a.column(107,27,6,10.12,1.08);
+    a.vault(83.5,27,23.5,10,6);
     a.vault(139,15,26,10,7);
   }
   if (id===282) {
     a.vault(31,35,16,11.56,5.1);
     for (const x of [17,21]) {
-      a.column(x,40.9,7,9.38,.72);
+      a.column(x,40.9,7,9.5,.72);
       a.pendant(x,10.29,40.9,.92);
     }
+    // Seat the clerestory on the roof behind the gallery. The projecting
+    // sill catches the two jambs, the dark gable backs the pointed light.
+    a.post(31,29.89,9.92,10.29,4.76,1.66,a.shade);
+    a.post(31,29.89,10.29,13.63,3.8,1.2,a.stone);
+    for (const s of [-1,1]) {
+      a.beam([31+s*2.15,13.46,29.89],[31,15.46,29.89],.36,1.48,a.shade);
+      a.post(31+s*.58,29.89,13.6,14.18,1.17,1.18,a.stone);
+    }
+    a.post(31,29.89,14.16,14.79,1.16,1.18,a.stone);
     a.window(31,30.62,10.43);
   }
 }
@@ -380,8 +405,8 @@ function facets(prepare,quads) {
 
 function sporeBank(a,shape) {
   for (const [x,z,base,h] of [[3,10,4,9],[3,24,4,6],[3,34,4,11],[3,45,4,8],
-    [16,57,4,9],[34,57,4,6],[59,57,4,11],[73,44,4,8],[73,30,4,10],
-    [73,20,4,7],[56,3,4,8],[34,3,4,12],[20,3,4,7]]) {
+    [16,57,4,9],[45,57,4,6],[59,57,4,11],[73,44,4,8],[73,30,4,10],
+    [73,20,8,5],[56,3,4,8],[34,3,4,12],[20,3,4,7]]) {
     const y=base+h, cap=Math.min(3,h*.37);
     shape(x,z,[[base,.85],[y-1,.39,a.stone],[y,cap,a.trim,1.15,true],
       [y+.87,cap*.91,a.stone,.58],[y+2.14,.04,a.stone]],8);
@@ -410,16 +435,21 @@ function ice(id,a,shape) {
 // The two water routes have no enclosing wall. Set masts outside the
 // islands, with staggered sails and a pair of stays running to the feet.
 function mast(a,x,z,h,along) {
-  const {bar,box}=a.plane(x,z,along);
+  const {bar,box,at}=a.plane(x,z,along);
   box(0,-.32,h,.49,.49,a.shade);
   box(0,h*.78,h*.78+.34,9,.39,a.dark);
   for (const s of [-1,1]) {
     bar([0,h-.4],[s*4.24,h*.8],.12,.12,a.trim);
     bar([s*4.24,h*.8],[0,1.63],.09,.09,a.stone);
-    for (let i=0;i<4;i++) {
-      const y=h*.78-(i+1)*1.31;
-      box(s*(1.99-i*.12),y,y+1.31,3.29-i*.25,.14,i===1 ? a.trim : a.stone,
-        .24+.51*Math.sin(i*Math.PI/3));
+    // Each seam belongs to both adjoining cloth panels. The head runs
+    // through the yard, and the wind fills the middle of the sail.
+    const seams=[.12,.56,.78,.62,.34].map((depth,i)=>{
+      const y=h*.78-i*1.31;
+      return [at(s*.35,y,depth),at(s*(3.74-i*.25),y,depth)];
+    });
+    for (let i=1;i<seams.length;i++) {
+      const [A,B]=seams[i-1], [C,D]=seams[i];
+      a.panel([A,C,D,B],i===2 ? a.trim : a.stone,i===2 ? 1.08 : 1);
     }
   }
   a.pendant(x,h+.81,z,.92);
@@ -427,7 +457,9 @@ function mast(a,x,z,h,along) {
 
 function sails(id,a) {
   const sites=id===245 ?
-    [[15,11,10],[37,15,12],[47,27,9],[14,42,14],[50,49,11],[27,60,10]] :
+    // Water here is a parallax outside the riverbanks. Anchor to the
+    // six blocked pilings instead of leaving stumps in empty cells.
+    [[9,17,10],[37,17,12],[45,23,11],[13,45,14],[51,51,11],[31,65,10]] :
     [[21,27,15],[52,22,10],[82,38,13],[50,58,16],[85,65,14],
       [31,76,13],[79,87,10],[13,95,16],[12,84,12],[81,100,14]];
   sites.forEach(([x,z,h],i)=>mast(a,x,z,h,i%3!==1));
@@ -460,7 +492,8 @@ function furnace(id,a,shape) {
     a.vault(25,35,12,12.33,5.71);
   }
   if (id===258) {
-    a.vault(32,34.9,12.6,9.3,4.51);
+    for (const x of [19,45]) a.column(x,37,4,9.44,1.14);
+    a.vault(32,37,13,9.3,4.51);
     a.vault(32,65,5,9.42,3.71);
   }
   if (id===259) {
@@ -515,6 +548,9 @@ function orrery(a) {
     for (const s of [-1,1]) a.column(35+s*r,z,4,y);
     a.vault(35,z,r,y,2+.32*r,false,z>20);
   }
+  // Carry the halo on the nearest pair of pillars, over the door sightline.
+  a.post(35,17,7.99,8.39,4.27,.41,a.shade);
+  a.post(35,16.45,7.95,8.43,.48,1.32,a.trim);
   a.wheel(35,8.19,15.94,3.58);
 }
 
@@ -530,18 +566,28 @@ function clockworks(a) {
     [49,8.74,64.53,4.13,false]]) {
     a.wheel(x,y,z,r,along,true);
     const {box}=a.plane(x,z,along);
-    box(0,y-.43,y+.43,.88,3.48,a.shade,-1.18);
+    box(0,y-.43,y+.43,.88,3.96,a.shade,-.95);
     box(0,y-r-.46,y+r+.47,.42,.52,a.stone,-.84);
     box(0,y-r-.46,y+r+.47,.42,.52,a.stone,.84);
   }
-  for (const z of [20,38,51]) a.vault(27,z,10,10,4);
+  // The two southern wheels clear the walls below. Carry their axles
+  // on the raised return and the parapet behind the last landing.
+  a.post(32.16,60.5,4,9.62,.49,.51,a.shade);
+  a.post(32.16,59.75,9.19,9.66,.48,1.72,a.trim);
+  a.post(47.34,63.69,4,8.85,.56,.52,a.shade);
+  a.post(48.17,63.69,8.53,8.89,2.1,.46,a.trim);
+  a.vault(27,20,10,10,4);
+  for (const [x,z,y] of [[28,35,8],[26,51,4]]) {
+    for (const s of [-1,1]) a.column(x+s*9,z,y,10.1);
+    a.vault(x,z,9,10,4);
+  }
 }
 
 // The edge of these maps used to be a perfectly straight line of water
 // against the void. Use only the outer bank, preserving the playable
 // islands, ice bridges and the two routes around the lava.
-function shore(id,grid,a,quads,prepare) {
-  const {stone,trim}=a;
+function shore(id,grid,a) {
+  const {stone,trim,panel}=a;
   const ice=id===238 || id===239, hot=id===259;
   const W=2*grid.w,H=2*grid.h;
   // Peaks read in order along the north, east, south and west banks.
@@ -563,13 +609,6 @@ function shore(id,grid,a,quads,prepare) {
     259:[[9,7,8,10,9,7,7,9,12,15,11,10,12],[],[13,11,14,10,7,8,5,7,12,16,13,10,7,8],
       [9,14,17,13,10,8,7,10,13,15,9,10,8,11,12,10,13]],
   };
-  function panel(p,mat,gain,lit=false) {
-    const [l,t,r,b]=mat;
-    const [A,B,C]=p, u=B.map((x,i)=>x-A[i]),v=C.map((x,i)=>x-A[i]);
-    const n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
-    quads.push(prepare({p,n,uv:[[l,t],[l,b],[r,b],[r,t]],atlas:0,solid:false,
-      detail:true,decal:true,both:true,lampGain:gain,lit}));
-  }
   for (const [side,peaks] of coast[id].entries()) {
     const length=side%2 ? H : W;
     const point=(u,y,d)=>side===0 ? [u,y,d] : side===1 ? [W-d,y,u] :
@@ -749,7 +788,7 @@ export function atmosphereB(id,grid,quads,picture,prepare) {
   const a=atelier(quads,picture,prepare,materials.get(id));
   if (!a) return;
   const shape=facets(prepare,quads);
-  if ([230,231,232,238,239,242,245,250,254,259].includes(id)) shore(id,grid,a,quads,prepare);
+  if ([230,231,232,238,239,242,245,250,254,259].includes(id)) shore(id,grid,a);
   niches(grid,a,quads);
   edging(id,a,quads);
   if (id===278) reliquary(a);
@@ -772,7 +811,7 @@ export function atmosphereB(id,grid,quads,picture,prepare) {
   if (id===253) {
     for (const z of [14,23,34,44]) {
       tree(a,3,z,8,10,-1,true);
-      tree(a,43,z,8,8,1,true);
+      tree(a,43,z===14 ? 11 : z,8,8,1,true);
     }
     a.post(21,10.55,9.72,14.18,1.34,1.73,a.shade);
     a.post(21,11.11,12.34,13.22,1.23,2.24,a.trim);
