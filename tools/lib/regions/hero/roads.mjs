@@ -190,6 +190,21 @@ function village(grid,quads,{paint,beam,post,lamp,face}) {
       lamp(23+s*3.68,3.48,52.7,trim,amber);
     }
   }
+  // From the courtyard the crest hides every tread. Follow the actual
+  // slope (y = 52 - z) down both walls and frame the transfer below it.
+  // Keep the entire middle clear above the three final tread surfaces.
+  if ([10,11,12].every(x=>grid.tile(x,29,2)===88+x-10 &&
+      [26,27,28,29].every(y=>grid.anyPassable(x,y)))) {
+    for (const s of [-1,1]) {
+      const x=23+s*2.9;
+      beam([x,1.2,52],[x,-6.2,59.4],.16,.19,trim);
+      beam([x,1.34,52],[x,-6.06,59.4],.17,.06,snow);
+      post(x,59.4,-7.5,-2.83,.21,.56,roof);
+      beam([x,-2.92,59.4],[23,-1.34,59.4],.57,.82,roof);
+      beam([x,-2.53,59.4],[23,-.95,59.4],.15,.88,snow);
+    }
+    lamp(23,-2.57,59.4,trim,amber);
+  }
   for (const [x,z,y,w,d] of [[11,23,12,5,10],[26,27,8,6,6]]) {
     for (const s of [-1,1]) {
       const edge=x+s*w;
@@ -267,8 +282,8 @@ function snowfield(grid,quads,{paint,post,beam,face,lamp}) {
   if (!grid.anyPassable(33,199) && !grid.anyPassable(35,199)) {
     const back=grid.tile(34,197,2)===308 && !grid.anyPassable(34,197);
     if (back) {
-      post(69,395.65,0,4.52,2,.7,ice);
-      post(69,395.65,4.52,5.25,2,.7,snow);
+      post(69,395,0,4.52,2,2,ice);
+      post(69,395,4.52,5.25,2,2,snow);
     }
     for (const s of [-1,1]) {
       const x=69+s*2;
