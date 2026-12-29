@@ -47,3 +47,22 @@ test('108 keeps all four broken ends on deck blocks without filling either hole'
   }
   assert.deepEqual(broken(plankGrid(false)),[]);
 });
+
+test('broken ends need both a solid anchor and an open water mask on 108',()=>{
+  const grid=plankGrid(true), ends=broken(grid);
+  const tops=Array(grid.w*grid.h).fill(hidden);
+  tops[8+33*grid.w]=-1;
+  tops[8+32*grid.w]=0;
+  const collect=()=>{
+    const free=[];
+    riverEdges({grid,parKind:'water',OPEN_LEVEL:-.45},[],free,tops,ends);
+    return free;
+  };
+  assert.deepEqual(collect(),[]);
+  tops[8+32*grid.w]=hidden;
+  const north=collect();
+  assert.equal(north.length,12);
+  assert.ok(north.every(q=>q.o[2]===66));
+  grid.map.__id=31;
+  assert.deepEqual(collect(),[]);
+});

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { foundry } from '../lib/regions/hero/garden.mjs';
+import { foundry, garden } from '../lib/regions/hero/garden.mjs';
 import { descent } from '../lib/regions/hero/descent.mjs';
 
 const materials = centres => centres.map(c => ({c,solid:true,atlas:0,uv:[[0,0],[32,32]]}));
@@ -8,6 +8,30 @@ function picture(base,right,up,n,w,h,uv,atlas) {
   const corner=(s,t)=>base.map((v,i)=>v+s*w*right[i]+t*h*up[i]);
   return {p:[corner(-.5,1),corner(-.5,0),corner(.5,0),corner(.5,1)],solid:false,n,uv,atlas};
 }
+
+test('312 covers the steeper wall gaps beside the three transfer lanes',()=>{
+  const grid={w:60,h:50,map:{tileset_id:123},
+    tile:(x,z,l)=>l===0 ? (z===31 ? 1536 : 1552) : l!==2 ? 0 :
+      z===15 ? 577 : z>=32 && z<=34 ? x-29 : 0,
+    anyPassable:(x,z)=>z!==15 || x===23 || x===24};
+  const source=materials([[77,0,21],[77,3,20],[45,5,20],[75,1,20]]);
+  const run=()=>garden(312,grid,[...source],picture,q=>q).filter(q=>q.p?.some(p=>p[0]>=98));
+  const panels=run();
+  assert.equal(panels.length,6);
+  for (const side of [-1,1]) for (const z of [64,66,68]) {
+    const wall=101+3*side;
+    const panel=panels.find(q=>q.n[0]===-side &&
+      q.p.every(([x,,v])=>(wall-x)*side>0 && (wall-x)*side<.05 && v>=z && v<=z+2));
+    assert.ok(panel?.detail && !panel.solid && !panel.lit);
+    for (const v of [z,z+2]) {
+      const heights=panel.p.filter(p=>p[2]===v).map(p=>p[1]);
+      assert.ok(Math.min(...heights)<=70-v && Math.max(...heights)>=71-v);
+    }
+  }
+  const tile=grid.tile;
+  grid.tile=(x,z,l)=>x===50 && z===33 ? 0 : tile(x,z,l);
+  assert.deepEqual(run(),[]);
+});
 
 test('313 leaves the moving shelter leaf and all three exit approaches free',()=>{
   const tiles = new Map([['57,4,0',6616],['56,5,2',718],['58,5,2',718],
