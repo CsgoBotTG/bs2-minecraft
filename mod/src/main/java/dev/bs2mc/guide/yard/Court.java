@@ -179,8 +179,14 @@ record Court(ServerLevel level, int x) {
 
     void escapeExit() {
         put(0, 2, -4, Blocks.SEA_LANTERN);
-        put(0, 1, -4, Blocks.AIR);
-        level.setBlock(at(0, 0, -4), escapeGate(), Block.UPDATE_CLIENTS);
+        replaceDoor(level,at(0,0,-4));
+    }
+
+    static void replaceDoor(ServerLevel level, BlockPos lower) {
+        // Removing the top normally breaks the bottom and drops a collectible iron door.
+        // Replace both halves before letting neighbours see the new shape.
+        level.setBlock(lower.above(),Blocks.AIR.defaultBlockState(),Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+        level.setBlock(lower,escapeGate(),Block.UPDATE_CLIENTS);
     }
 
     void door(boolean lit, boolean open) {

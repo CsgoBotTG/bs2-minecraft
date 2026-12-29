@@ -8,7 +8,11 @@ import net.minecraft.gametest.framework.FunctionGameTestInstance;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.TestData;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -37,6 +41,18 @@ public final class GuideGameTests {
         var state = Court.escapeGate();
         var pos = helper.absolutePos(BlockPos.ZERO);
         helper.assertTrue(state.getCollisionShape(helper.getLevel(), pos).isEmpty(), "Escape gate catches the runner");
+        // A lesson switch replaces an existing two-block door, not an empty cell.
+        var lower = helper.absolutePos(new BlockPos(2,1,1));
+        var level = helper.getLevel();
+        level.setBlock(lower.below(),Blocks.STONE.defaultBlockState(),Block.UPDATE_CLIENTS);
+        var door = Blocks.IRON_DOOR.defaultBlockState();
+        level.setBlock(lower,door,Block.UPDATE_CLIENTS);
+        level.setBlock(lower.above(),door.setValue(DoorBlock.HALF,DoubleBlockHalf.UPPER),Block.UPDATE_CLIENTS);
+        Court.replaceDoor(level,lower);
+        helper.assertTrue(level.getBlockState(lower).equals(state) && level.isEmptyBlock(lower.above()),
+                "Door still blocks escape");
+        helper.assertTrue(level.getEntitiesOfClass(ItemEntity.class,new AABB(lower).inflate(1)).isEmpty(),
+                "Switching to escape dropped a door");
         // Same slightly off-centre position as the failed Adventure run.
         var crossing = new DoorCrossing();
         int passes = 0;
