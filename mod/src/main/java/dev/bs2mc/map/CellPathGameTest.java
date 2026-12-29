@@ -106,6 +106,7 @@ public final class CellPathGameTest {
             h.assertFalse(StoryRunner.busy(), "saw a floor switch through a wall");
 
             h.setBlock(new BlockPos(3, 3, 4), Blocks.AIR);
+            lowerThreshold(h, p, start);
             stairJump(h, p, start);
             bridgeRail(h, p, start);
             clearedDesk(h, p, start);
@@ -225,6 +226,33 @@ public final class CellPathGameTest {
         connectionTick(p, patrol);
         h.assertTrue(StoryRunner.busy() && p.position().equals(west),
                 "lost the patrol on the first leg of the turn");
+    }
+
+    private static void lowerThreshold(GameTestHelper h, ServerPlayer p, Vec3 start) {
+        // South half at floor level, north half one block higher, as exported on 56 and 160.
+        var low = start.add(.35, 0, -1.5);
+        for (int x = 2; x <= 3; x++) h.setBlock(new BlockPos(x, 3, 3), Blocks.STONE);
+        try {
+            for (int[] cell : new int[][]{{56,39,52}, {160,36,0}, {91,11,6}, {353,40,56},
+                    {60,18,0}, {60,19,0}, {60,20,0}, {170,34,17}, {170,35,17}, {170,36,17},
+                    {313,81,28}, {313,82,28}, {313,83,28}, {335,10,29}, {335,11,29}, {335,12,29},
+                    {66,57,11}}) {
+                var m = layout(cell[0], cell[1], cell[2] + 1, start);
+                m.tops()[cell[1] + cell[2] * m.width()]++;
+                begin(p, m, start);
+                p.snapTo(low, 180, 0);
+                MapWorld.advance(p, m);
+                h.assertTrue(StoryRunner.busy() == (cell[0] != 66), "lower tread contact on " + cell[0]);
+            }
+        } finally {
+            for (int x = 2; x <= 3; x++) h.setBlock(new BlockPos(x, 3, 3), Blocks.AIR);
+        }
+        var flat = layout(56, 39, 53, start);
+        flat.tops()[39 + 52 * flat.width()]++;
+        begin(p, flat, start);
+        p.snapTo(low, 180, 0);
+        MapWorld.advance(p, flat);
+        h.assertFalse(StoryRunner.busy(), "read a transfer through a missing stair");
     }
 
     private static void stairJump(GameTestHelper h, ServerPlayer p, Vec3 start) {

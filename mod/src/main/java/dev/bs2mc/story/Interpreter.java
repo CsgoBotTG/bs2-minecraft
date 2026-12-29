@@ -29,6 +29,8 @@ public final class Interpreter {
     public interface Host {
         StoryState state();
         default void backstab(String text) {}
+        /** True if delivered without blocking the troop page. */
+        default boolean battleLine(String text) { return false; }
 
         /**
          * Shows a message (face sheet, its index, position 0 top 1 middle 2 bottom, the text with \V[n] and \N[n] put
@@ -361,6 +363,39 @@ public final class Interpreter {
         this.mapId = mapId;
         this.eventId = eventId;
         stack.push(new Frame(list, mapId, eventId));
+    }
+
+    boolean scriptedFall() {
+        if (stack.isEmpty() || fighting() || awaiting()) return false;
+        int index = stack.getLast().index;
+        if (PrologueCheckpoint.abyss(mapId, eventId)) return index <= PrologueCheckpoint.ABYSS_BLACKOUT + 1;
+        if (mapId == 130 && eventId == 7) return index <= 6; // S67 collapse, before transfer to 131
+        // Check the live call chain, including the parent while CE11 is running.
+        // A 603 loss or an unrelated CE77 ring dialogue does not qualify.
+        for (var frame : stack) {
+            var commands = frame.list;
+            for (int i = 0; i < commands.size(); i++) {
+                var c = commands.get(i);
+                if (c.code() != 117 || c.i(0) != 53) continue;
+                if (frame.index == i + 1 || frame.index == i + 2 && i + 1 < commands.size()
+                        && commands.get(i + 1).code() == 117 && commands.get(i + 1).i(0) == 11) return true;
+                if (frame.index > i) continue;
+                for (int j = i - 1; j >= 0; j--) {
+                    var test = commands.get(j);
+                    if (test.code() == 111 && test.params().equals(List.of(0, 23, 0))
+                            && frame.index >= j && PlaytestFall.matches(commands, j)) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** Sample the original north-facing guard at the instant of interaction. A later
+     * mouse turn must not turn a successful 602 into an empty door branch. */
+    void checkDoorFacing() {
+        var f = stack.peek();
+        if (f != null && f.index == 0 && !f.list.isEmpty()
+                && f.list.getFirst().equals(new Cmd(111, 0, List.of(6, -1, 8)))) step();
     }
 
     private boolean invasion;
@@ -893,6 +928,10 @@ public final class Interpreter {
             case 251 -> host.audio("se", null, 0);
             case 221, 222 -> {                              // fade out / in: half a second, waited for
                 if (c.code() == 221) {
+                    // Each film normally stops its own grain. If none of S646..648
+                    // selected a film, the shared return fade is the last safe point.
+                    if (f.mapId == 274 && f.eventId == 4 && s.flag("noise") != null)
+                        host.script("end_noise", f.mapId, f.eventId);
                     fadedMap = host.currentMap();
                     host.screen("fade", new int[] {0, 10}, "");
                 } else {
@@ -1180,6 +1219,20 @@ public final class Interpreter {
             f.index = k;
             host.backstab(t.replace("\\.", "").replace("\\^", ""));
             return;
+        }
+        // A short standalone line during a live troop page has no player answer.
+        // Leave choices, number/name/item input, scripted pauses and exchanges modal.
+        if (troop != null && !adult() && k == f.index + 2 && k < f.list.size()
+                && !t.isBlank() && t.length() <= 100 && !t.contains("\\")
+                && switch (f.list.get(k).code()) {
+                    case 101, 102, 103, 104, 105, 303 -> false;
+                    default -> true;
+                }) {
+            String name = StoryData.speaker(host.state(), f.list, f.index);
+            if (host.battleLine(name.isBlank() ? t : name + " — " + t)) {
+                f.index = k;
+                return;
+            }
         }
         // Two seconds plus the original character time. Never reinterpret explicit waits or inputs.
         if (k == f.index + 2 && k < f.list.size() && c.s(0).isEmpty()

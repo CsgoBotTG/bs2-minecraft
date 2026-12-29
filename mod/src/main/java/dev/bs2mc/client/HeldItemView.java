@@ -32,6 +32,10 @@ final class HeldItemView {
     static void render(RenderHandEvent event) {
         var mc = Minecraft.getInstance();
         var player = mc.player;
+        if (player != null && mc.getCameraEntity() == player && ScreenFx.hideHands()) {
+            event.setCanceled(true);
+            return;
+        }
         if (!StatesHud.customBar(mc) || player == null || player.isInvisible() || player.isScoping()
                 || mc.getCameraEntity() != player || !mc.options.getCameraType().isFirstPerson()) return;
         boolean main = event.getHand() == InteractionHand.MAIN_HAND;

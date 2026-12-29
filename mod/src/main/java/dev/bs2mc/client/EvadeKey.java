@@ -122,6 +122,14 @@ public final class EvadeKey {
         while (KEY.consumeClick()) { /* queued before arrival */ }
     }
 
+    private static boolean scene;
+    static void scene(boolean hold) {
+        if (scene == hold) return;
+        scene = hold;
+        if (hold) enterMirror();
+        else releaseMirror();
+    }
+
     private static LocalPlayer mirrorPlayer;
     private static ClientInput original;
     private static final ClientInput STILL = new ClientInput();
@@ -160,8 +168,9 @@ public final class EvadeKey {
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer p = mc.player;
         waitForFloor(p);
+        if (scene && p != null && !p.isSpectator() && p != mirrorPlayer) enterMirror();
         if (mirrorPlayer != null) {
-            if (p != mirrorPlayer || p.tickCount >= mirrorUntil || p.isSpectator() || p.input != STILL) releaseMirror();
+            if (p != mirrorPlayer || !scene && p.tickCount >= mirrorUntil || p.isSpectator() || p.input != STILL) releaseMirror();
             else {
                 arrived();
                 return;
