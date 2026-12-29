@@ -6,13 +6,18 @@ import dev.bs2mc.guide.lessons.KeyLesson;
 import dev.bs2mc.map.MapWorld;
 import dev.bs2mc.rpg.Hero;
 import dev.bs2mc.rpg.Menus;
-import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.Vec3;
 import java.util.HashMap;
 import java.util.Map;
@@ -23,8 +28,17 @@ public final class GuideYard {
     private static final String MARKS = "bs2_guide_marks";
     private static final Map<ServerPlayer, Visit> visits = new HashMap<>();
 
+    // Stop at the near face. The wool, doors and bench can be solid targets themselves.
+    static boolean visible(BlockGetter level, Vec3 eye, Vec3 look, AABB box) {
+        if (box.contains(eye)) return true;
+        var end = box.clip(eye,eye.add(look.scale(5)));
+        return end.isPresent() && level.clip(new ClipContext(eye,end.get(),
+                ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,CollisionContext.empty())).getType() == HitResult.Type.MISS;
+    }
+
     private static final class Visit {
         final Court court;
+        final ArmorStand keeper;
         int id;
         int step;
         int quiet;
@@ -33,7 +47,10 @@ public final class GuideYard {
         ItemEntity key;
         Exercises exercise;
 
-        Visit(Court court) { this.court = court; }
+        Visit(Court court) {
+            this.court = court;
+            keeper = court.keeper();
+        }
 
         void clear() {
             if (key != null) key.discard();
@@ -48,8 +65,7 @@ public final class GuideYard {
             var corner = court.at(x,y,z);
             var box = new AABB(corner.getX(), corner.getY(), corner.getZ(),
                     corner.getX()+1,corner.getY()+height,corner.getZ()+1).inflate(0.08);
-            Vec3 eye = p.getEyePosition();
-            return box.contains(eye) || box.clip(eye,eye.add(p.getLookAngle().scale(5))).isPresent();
+            return visible(court.level(),p.getEyePosition(),p.getLookAngle(),box);
         }
 
         void say(ServerPlayer p, String message, String key) {
@@ -61,13 +77,17 @@ public final class GuideYard {
         void finish(ServerPlayer p) {
             done = true;
             if (exercise != null) exercise.clear();
-            p.getPersistentData().putInt(MARKS, marks(p) | (1 << id));
+            mark(p,id);
             p.sendSystemMessage(Component.translatable("guide.bs2mc.yard.done",
                     Component.translatable("guide.bs2mc.lesson." + id)), true);
         }
     }
 
-    public static int marks(ServerPlayer p) { return p.getPersistentData().getIntOr(MARKS,0); }
+    static void mark(Player pupil, int id) {
+        pupil.getPersistentData().putInt(MARKS, marks(pupil) | (1 << id));
+    }
+
+    public static int marks(Player p) { return p.getPersistentData().getIntOr(MARKS,0); }
     public static int current(ServerPlayer p) { return visits.containsKey(p) ? visits.get(p).id : 0; }
 
     public static void join(ServerPlayer p, int plot) {
@@ -84,6 +104,7 @@ public final class GuideYard {
         var visit = visits.remove(p);
         if (visit != null) {
             visit.clear();
+            visit.keeper.discard();
             Menus.leave(p);
         }
     }
@@ -166,7 +187,7 @@ public final class GuideYard {
         MapWorld.adventureFood(p,true);
         var c = v.court;
         double dx = p.getX() - c.x() - .5, dz = p.getZ() - .5;
-        if (p.level()!=c.level() || p.getY()<78 || Math.max(Math.abs(dx),Math.abs(dz))>12) {
+        if (p.level()!=c.level() || !c.contains(p.getX(),p.getY(),p.getZ())) {
             retry(p);
             return;
         }
@@ -184,10 +205,7 @@ public final class GuideYard {
         if (p.tickCount % 10 != 0) return;
         if (v.id == 0) {
             String hint = switch (v.door.stage()) {
-                case BENCH -> {
-                    c.level().sendParticles(ParticleTypes.END_ROD,c.x()-.5,81.35,-2.5,2,.12,.1,.12,.01);
-                    yield v.aims(p,-1,0,-3,1.65) ? "pick" : "bench";
-                }
+                case BENCH -> v.aims(p,-1,0,-3,1.65) ? "pick" : "bench";
                 case CARRIED -> "unlock";
                 case OPEN, RETURNED -> "open";
             };

@@ -8,7 +8,6 @@ import dev.bs2mc.rpg.Menus;
 import dev.bs2mc.story.StoryState;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.level.block.Blocks;
 import java.util.List;
 
 final class Exercises {
@@ -71,10 +70,7 @@ final class Exercises {
 
     private void scene(int sen) {
         preview.setVar(StoryState.SEN,sen);
-        for (int x = -1; x <= 1; x++) {
-            court.put(x,0,-9,preview.sw(15) ? Blocks.CRYING_OBSIDIAN : Blocks.CHISELED_STONE_BRICKS);
-            court.put(x,1,-9,preview.sw(15) ? Blocks.SOUL_LANTERN : Blocks.LANTERN);
-        }
+        court.shrine(preview.sw(15));
     }
 
     boolean examine(ServerPlayer p) {
