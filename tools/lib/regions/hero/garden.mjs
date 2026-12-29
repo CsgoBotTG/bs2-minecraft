@@ -1,4 +1,4 @@
-import { workshop } from '../../workshop.mjs';
+import { sample, workshop } from '../../workshop.mjs';
 
 // The block walls end in steps, leaving triangles open below their
 // lower edges. Fit a continuous kick plate to the actual visual slope.
@@ -149,13 +149,13 @@ export function snowGate(grid, quads, picture, prepare) {
 export function foundry(grid, quads, picture, prepare) {
   if (grid.w!==90 || grid.h!==40 || grid.map.tileset_id!==123 ||
       ![[8,18],[57,7],[23,15],[81,32]].every(([x,z])=>grid.tile(x,z,0)===1567)) return quads;
-  const {paint,beam,post,face} = workshop(quads,picture,prepare);
+  const {paint,beam,post,face,cutout} = workshop(quads,picture,prepare);
   const iron = paint(6,3,1,2,3,12,28);
   const red = paint(6,1,3,6,3,26,28);
   const tin = paint(34,3,3,2,3,19,27);
   const glass = paint(132,3,7,5,4,20,19);
   if (!iron || !red || !tin || !glass) return quads;
-  // Separate bays for the loading dock, boiler trench, shelter and exit.
+  // Separate bays for the loading dock, ward aisle, shelter and exit.
   function rail(east,x,z,len,span,bays) {
     const at = (along,across,y)=>east ? [x+along,y,z+across] : [x+across,y,z+along];
     const bar = (a,b,w,d,mat)=>beam(a,b,east ? d : w,east ? w : d,mat);
@@ -187,10 +187,29 @@ export function foundry(grid, quads, picture, prepare) {
   rail(false,17,32,8,3,2);
   rail(true,10,28,62,2,7);
   rail(false,49,30,26,4,3);
-  rail(true,46,60,58,2,7);
   rail(false,115,10,18,2,3);
   rail(false,145,34,30,2,4);
   rail(true,142,66,32,2,4);
+  // The stacked beds at (52–53,27) hide the one-tile turn until the last
+  // stride. Run the crane into the end wall and around its north return.
+  // The diagonal braces point along the slot, never across its mouth.
+  const returnBay=grid.tile(52,27,2)===146 && grid.tile(53,27,2)===147 &&
+      [26,27,28].every(z=>grid.tile(54,z,0)===1567 && grid.anyPassable(54,z)) &&
+      [27,28,29,30].every(z=>grid.tile(55,z,0)===6832);
+  rail(true,46,60,returnBay ? 64 : 58,2,returnBay ? 8 : 7);
+  if (returnBay) {
+    beam([109.8,1.54,52],[109.8,1.54,58.4],.41,.4,iron);
+    beam([109.92,-2.97,52],[109.92,-2.97,62],.17,.23,red);
+    for (const z of [57.7,59.15,60.6]) {
+      for (const s of [-1,1]) {
+        // Stagger the meeting ends so their outer faces never coincide.
+        const x=109.9+s*.015;
+        beam([x,-1.89,z-.57],[x,-1.89+s*.78,z+.51],.23,.22,tin);
+      }
+    }
+    beam([108,.6,55],[110,.6,55],.35,.46,iron);
+    beam([108.04,.59,55],[108.04,1.54,58.45],.22,.24,red);
+  }
   // The door at the end of the narrow spur has a moving leaf (e7).
   // Set a recessed metal frame on its wall, behind the leaf at z=10.05.
   if (grid.tile(57,4,0)===6616 && grid.tile(57,5,0)===1567 &&
@@ -222,7 +241,28 @@ export function foundry(grid, quads, picture, prepare) {
       beam([wall-.06*side,-2.76,64],[wall-.06*side,.24,58],.18,.21,red);
     }
   }
-  return quads;
+  // The opposed chairs are static tiles. Retain the painted arms and
+  // legs on the two sides, with the back against the wall of the aisle.
+  const removed=new Set();
+  for (const q of quads) {
+    if (!q.standee || q.atlas!==0 || q.n[2]!==1 || q.c[1]!==-3) continue;
+    const [x,,z]=q.c, tx=(x-1)/2, tz=(z-1)/2;
+    if (tx!==52 && tx!==54 || tz<16 || tz>30) continue;
+    const side=tx===54 ? 1 : -1;
+    if (grid.tile(tx,tz,2)!==(side===1 ? 87 : 86) || grid.anyPassable(tx,tz)) continue;
+    const cross=quads.find(v=>v.standee && v.atlas===0 && v.n[0]===1 &&
+      v.c.every((a,k)=>a===q.c[k]) && v.uv.every((uv,k)=>uv.every((a,j)=>a===q.uv[k][j])));
+    if (!cross) continue;
+    removed.add(q);
+    removed.add(cross);
+    const [l,t,r,b]=sample(q);
+    for (const s of [-1,1])
+      cutout([x,-4,z+s*.48],[s,0,0],[0,1,0],[0,0,s],2,2,s===1 ? [l,t,r,b] : [r,t,l,b]);
+    post(x-side*.05,z,-3.6,-3.06,.92,.95,sample(q,11,15,19,24));
+    beam([x+side*.31,-3.22,z],[x+side*.61,-2.16,z],.23,.95,
+      side===1 ? sample(q,22,6,25,11) : sample(q,7,6,10,11));
+  }
+  return removed.size ? quads.filter(q=>!removed.has(q)) : quads;
 }
 
 // An enclosed washroom with a slatted extractor on the far wall. All

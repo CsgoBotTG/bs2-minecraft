@@ -6,7 +6,7 @@ import { workshop } from '../../workshop.mjs';
 // and the two upper lancets to restore the high windows above the throne.
 export function palace(id,grid,quads,picture,prepare) {
   if ([354,355,375,376,377].includes(id)) return rooms(id,grid,quads,workshop(quads,picture,prepare),prepare);
-  if (id===353 || id===356) return terraces(id,grid,quads,workshop(quads,picture,prepare));
+  if (id===353 || id===356) return terraces(id,grid,quads,workshop(quads,picture,prepare),prepare);
   if (id===362) {
     if (grid.w!==35 || grid.h!==90 || grid.map.tileset_id!==97) return quads;
     stair(grid,workshop(quads,picture,prepare),19,0,18);
@@ -142,9 +142,74 @@ function forecourt(g,qs,{paint,turned,post,beam,lamp}) {
   return qs;
 }
 
+// Some painted stairs drop as much as 5.5 blocks in one tile. Use
+// the clear apron on either side to fit one-block rises. Match the
+// existing level at each end, including the return from 378 on 356.
+function winterFlight(g,qs,prepare,marble,left,width,row,levels) {
+  const first=levels.findIndex(h=>h!==levels[0]);
+  const floors=[];
+  for (let x=left;x<left+width;x++) {
+    const lane=[];
+    for (let i=0;i<levels.length;i++) {
+      const y=row+i;
+      if (!g.anyPassable(x,y)) return;
+      const tile=g.tile(x,y,0);
+      if (i>=first && i<levels.length-1 && (tile<1544 || tile>1554)) return;
+      const q=qs.find(q=>q.solid && q.atlas===0 && q.c[0]===2*x+1 &&
+        q.c[2]===2*y+1 && q.c[1]===levels[i] && q.n[1]===1);
+      if (!q) return;
+      lane.push(q);
+    }
+    floors.push(lane);
+  }
+  const bottom=Math.round(levels.at(-1)), top=Math.round(levels[0]);
+  for (const lane of floors) for (const [j,q] of lane.entries()) {
+    const x=q.c[0];
+    // Continue the upper and lower stair swatches onto the apron.
+    const src=lane[Math.max(first,Math.min(j,lane.length-2))];
+    const [u,v]=src.uv[0];
+    const surface=(p,n,t)=>prepare({p,n,solid:true,atlas:0,both:true,
+      uv:[[u,t],[u,t+8],[u+32,t+8],[u+32,t]]});
+    for (let i=0;i<2;i++) {
+      const a=2*(row+j)+i, h=Math.max(bottom,top-2*j-i), t=v+i*16;
+      const tread=surface([[x-1,h,a],[x-1,h,a+1],[x+1,h,a+1],[x+1,h,a]],[0,1,0],t);
+      if (i===0) Object.assign(q,tread);
+      else qs.push(tread);
+      if (h>bottom) qs.push(surface([[x-1,h,a+1],[x-1,h-1,a+1],
+        [x+1,h-1,a+1],[x+1,h,a+1]],[0,0,1],t+8));
+    }
+  }
+  // Only the newly exposed cut faces and the open east parapet on
+  // the upper terrace need extra material. All share the wall marble.
+  const [u,v]=marble;
+  function side(x,z,y,s) {
+    qs.push(prepare({solid:true,atlas:0,n:[s,0,0],
+      p:[[x,y+1,z+s],[x,y,z+s],[x,y,z],[x,y+1,z]],
+      uv:[[u,v],[u,v+16],[u+16,v+16],[u+16,v]]}));
+  }
+  for (const s of [1,-1]) {
+    const x=2*(s===1 ? left : left+width);
+    const edge=(z,h)=>side(x,z+(s===1 ? 0 : 1),h,s);
+    edge(2*row+1,top-1);
+    if (left===19) {
+      edge(20,13);
+      edge(21,13);
+      edge(21,12);
+    }
+  }
+  if (left===19) side(46,26,6,1);
+  if (left===42) side(90,86,22,1);
+  if (left===45) {
+    for (const z of [59,60]) for (const h of [32,33]) side(96,z,h,-1);
+    side(96,60,31,-1);
+    side(96,62,29,-1);
+  }
+  return true;
+}
+
 // The beach, middle galleries and high town are on separate terraces.
 // The low arcade follows the actual landing heights, not a common floor.
-function terraces(id,g,qs,{paint,post,beam,face,turned,lamp}) {
+function terraces(id,g,qs,{paint,post,beam,face,turned,lamp},prepare) {
   const town=id===353;
   if (g.map.tileset_id!==133 || g.w!==(town ? 60 : 80) || g.h!==(town ? 110 : 25)) return qs;
   if (town ? (g.tile(23,108,2)!==801 || !g.anyPassable(23,108))
@@ -155,6 +220,37 @@ function terraces(id,g,qs,{paint,post,beam,face,turned,lamp}) {
   const pearl=town ? paint(99,8,13) : paint(51,4,15);
   const trim=town ? paint(95,4,15) : paint(57,7,23,9,8,23,24);
   if (!marble || !stone || !blue || !pearl || !trim) return qs;
+  const remove=new Set();
+  // Only tile 390 is the straight iron grille. Match the bottom pair
+  // against the actual floor and the swatch at (2,27), never the foliage
+  // stacked above the rail or a corner panel on the adjoining street.
+  if (town && g.tile(2,27,2)===390) {
+    const grille=qs.find(q=>q.standee && q.c[0]===5 && q.c[1]===39 && q.c[2]===55);
+    if (grille) {
+      const pairs=new Map();
+      for (const q of qs) {
+        if (!q.standee || !q.uv.every(([u,v],i)=>u===grille.uv[i][0] && v===grille.uv[i][1])) continue;
+        const key=q.c.join(',');
+        if (!pairs.has(key)) pairs.set(key,[]);
+        pairs.get(key).push(q);
+      }
+      const [u,v]=grille.uv[0];
+      for (const pair of pairs.values()) {
+        const panel=pair.find(q=>q.n[2]===1), cross=pair.find(q=>q.n[0]===1);
+        if (!panel || !cross || pair.length!==2) continue;
+        const [x,y,z]=panel.c;
+        // The west boundary also uses its cross for the outside wall.
+        if (x===1 || g.tile((x-1)/2,(z-1)/2,2)!==390 ||
+            !qs.some(q=>q.solid && q.n[1]===1 && q.c[0]===x && q.c[1]===y-1 && q.c[2]===z)) continue;
+        remove.add(cross);
+        const h=Math.round(y-1);
+        panel.decal=panel.detail=true;
+        panel.p=panel.p.map(([a,b,c])=>[a,b+h-y+1,c]);
+        prepare(panel);
+        beam([x-1,h+1.11,z],[x+1,h+1.11,z],.13,.14,[u,v+14,u+32,v+16]);
+      }
+    }
+  }
   function cupola(x,z,base,r,h) {
     const y=base+h;
     turned(x,z,base-.2,r,[[y-.66,r,marble],[y-.45,r+.18,stone],[y,r+.29,pearl],
@@ -181,6 +277,10 @@ function terraces(id,g,qs,{paint,post,beam,face,turned,lamp}) {
     }
   }
   if (town) {
+    winterFlight(g,qs,prepare,marble,45,3,28,[34,32.25,28.75,27]);
+    winterFlight(g,qs,prepare,marble,25,1,32,[34,32.5,29.5,26.5,25]);
+    winterFlight(g,qs,prepare,marble,42,3,41,[27,24.25,21.5]);
+    winterFlight(g,qs,prepare,marble,33,2,55,[23,21,19]);
     // Staggered skyline, visible from the long arrival at (23,108).
     for (const tower of [[46,177,26,3.48,7.5],[36,178,16,1.97,6],
       [61,153,26,2.83,7],[89,151,31,3,5],[57,109,42,2.7,6],
@@ -214,6 +314,18 @@ function terraces(id,g,qs,{paint,post,beam,face,turned,lamp}) {
   } else {
     // Keep the paired doors and both wake-up positions clear. The two
     // stair cheeks are on blocked tiles to either side of the ascent.
+    const stepped=winterFlight(g,qs,prepare,marble,19,4,9,[14.5,14.5,12.375,8.125,6]);
+    // Tile 388 is a corner at the foot of the stairs. Neither axis
+    // of its billboard should be sampled as a solid riser or a cheek.
+    if (stepped && g.tile(22,13,2)===388) {
+      const pair=qs.filter(q=>q.standee && q.c[0]===45 && q.c[1]===7 && q.c[2]===27);
+      if (pair.length===2 && pair.some(q=>q.n[0]) && pair.some(q=>q.n[2])) {
+        for (const q of pair) remove.add(q);
+        post(45.89,27.15,6,7.36,.18,.18,blue);
+        post(45.89,27.15,7.36,7.51,.22,.22,pearl);
+        beam([45.89,7.16,27.15],[45.89,7.16,28],.12,.14,blue);
+      }
+    }
     arch(42,15.81,14.5,4.58,7.1);
     for (const s of [-1,1]) {
       const x=42+s*5.2;
@@ -224,7 +336,7 @@ function terraces(id,g,qs,{paint,post,beam,face,turned,lamp}) {
       // to the lower landing, slightly inside the original wall face.
       const wall=42+s*3.98;
       // Each panel centre must be in air or the exporter culls it.
-      for (const [z,lo,hi] of [[23,10.2,15.45],[25,5.95,10.7],[25,10.7,15.45]])
+      if (!stepped) for (const [z,lo,hi] of [[23,10.2,15.45],[25,5.95,10.7],[25,10.7,15.45]])
         face([wall,lo,z],[0,0,s],[0,1,0],[-s,0,0],2,hi-lo,marble);
       // Both parapets top out at 16 in the voxel map. The 14.5-block
       // landing belongs to the centre aisle, below the rail foundations.
@@ -240,7 +352,7 @@ function terraces(id,g,qs,{paint,post,beam,face,turned,lamp}) {
       post(42,11.15,26.42+.56*i,26.98+.56*i,10.88-i*1.34,9.74,marble);
     turned(42,16.23,25.81,.86,[[26.16,.86,stone],[26.89,.46,blue],[27.35,.1,trim]],trim);
   }
-  return qs;
+  return remove.size ? qs.filter(q=>!remove.has(q)) : qs;
 }
 
 // The side rooms share the southern threshold but have different ceiling

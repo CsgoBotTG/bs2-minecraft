@@ -12,7 +12,7 @@ export function roads(id, grid, quads, picture, prepare) {
   if (id === 338 && grid.map.tileset_id === 125 && grid.w === 25 && grid.h === 20)
     return cavern(grid,quads,workshop(quads,picture,prepare));
   if (id === 336 && grid.map.tileset_id === 127 && grid.w === 100 && grid.h === 500)
-    return snowfield(grid,quads,workshop(quads,picture,prepare));
+    return snowfield(grid,quads,workshop(quads,picture,prepare),prepare);
   if (id === 340 && grid.map.tileset_id === 130 && grid.w === 120 && grid.h === 110)
     return ridge(grid,quads,workshop(quads,picture,prepare));
   if (id === 341 && grid.map.tileset_id === 1 && grid.w === 21 && grid.h === 19)
@@ -22,15 +22,50 @@ export function roads(id, grid, quads, picture, prepare) {
   if (id === 344 && grid.map.tileset_id === 131 && grid.w === 30 && grid.h === 23)
     return battlefield(grid,quads,workshop(quads,picture,prepare));
   if (id === 342 && grid.map.tileset_id === 127 && grid.w === 40 && grid.h === 90)
-    return bridge(grid, quads, workshop(quads, picture, prepare));
+    return bridge(grid, quads, workshop(quads, picture, prepare),prepare);
   if (id === 339 && grid.map.tileset_id === 129 && grid.w === 35 && grid.h === 20)
     return gate(grid, quads, workshop(quads, picture, prepare));
   return quads;
 }
 
+// The source board tiles include four pixels of moving water on each
+// edge. A solid deck at water level baked that water into the walking
+// surface. Lift the span by two one-block steps at each end and carry
+// the water underneath a single course of timber.
+function raiseDeck(qs,prepare) {
+  const boards=qs.filter(q=>q.solid && q.atlas===1 && q.c[1]===0 &&
+    q.c[0]>=41 && q.c[0]<=49 && q.c[2]>=29 && q.c[2]<=149 && q.n?.[1]===1);
+  const water=qs.find(q=>q.solid && q.atlas===1 && q.c[0]===39 && q.c[2]===89 && q.c[1]===-.12);
+  if (boards.length!==305 || !water) return 0;
+  for (const q of boards) {
+    const [x,,z]=q.c;
+    const h=z===29 || z===149 ? 1 : 2;
+    const [u,v]=q.uv[0];
+    const plank=(p,n,t,b)=>prepare({p,n,solid:true,both:false,atlas:1,
+      uv:[[u,v+t],[u,v+b],[u+32,v+b],[u+32,v+t]]});
+    const top=q.p.map(([a,,b])=>[a,h,b]);
+    Object.assign(q,plank(top,[0,1,0],4,28));
+    if (h===2) {
+      qs.push(plank(top.slice().reverse().map(([a,,b])=>[a,1,b]),[0,-1,0],6,25));
+      qs.push(prepare({...water,p:top.map(([a,,b])=>[a,-.12,b])}));
+    }
+    if (x===41 || x===49) {
+      const s=x===41 ? -1 : 1, a=x+s;
+      qs.push(plank([[a,h,z+s],[a,h-1,z+s],[a,h-1,z-s],[a,h,z-s]],[s,0,0],23,28));
+    }
+    for (const s of [-1,1]) {
+      // The abutment also faces inward below the suspended boards.
+      if (h===2 && z+s!==30 && z+s!==148) continue;
+      const b=z+s;
+      qs.push(plank([[x-s,h,b],[x-s,h-1,b],[x+s,h-1,b],[x+s,h,b]],[0,0,s],23,28));
+    }
+  }
+  return 2;
+}
+
 // The side tiles of the long span become rows of isolated, upright boards
 // floating in pairs over the water. Keep both painted landings and the deck.
-function bridge(grid, quads, {beam, post, paint}) {
+function bridge(grid, quads, {beam, post, paint},prepare) {
   const sides = new Map();
   for (const q of quads) {
     const [x,h,z] = q.c;
@@ -48,20 +83,24 @@ function bridge(grid, quads, {beam, post, paint}) {
   if (!snow) return quads;
   const wood = sample(sides.get('50.02,111'),13,0,19,32);
   const remove = new Set(sides.values());
+  const lift=raiseDeck(quads,prepare);
   for (const x of [39.55,50.45]) {
     const anchors = [28,68,108,150];
     for (const z of anchors) {
-      post(x,z,-.1,5.8,.7,.7,wood);
-      post(x,z,5.8,6,.8,.8,snow);
+      post(x,z,-.1,lift+5.8,.7,.7,wood);
+      post(x,z,lift+5.8,lift+6,.8,.8,snow);
     }
     for (let i=1; i<anchors.length; i++) {
       const start = anchors[i-1], length = anchors[i]-start;
-      const cable = t => [x,2.1+13*(t-.5)**2,start+length*t];
+      const cable = t => [x,lift+2.1+13*(t-.5)**2,start+length*t];
       for (let j=0; j<8; j++) {
         const a = cable(j/8), b = cable((j+1)/8);
         beam(a,b,.22,.22,wood);
-        beam([x,1.26,a[2]],[x,1.26,b[2]],.2,.2,wood);
-        if (j) post(x,a[2],0,a[1],.11,.11,wood);
+        beam([x,lift+1.26,a[2]],[x,lift+1.26,b[2]],.2,.2,wood);
+        if (j) {
+          post(x,a[2],lift*.5,a[1],.11,.11,wood);
+          if (lift) beam([x,1.19,a[2]],[x+(x<45 ? .55 : -.55),1.19,a[2]],.23,.29,wood);
+        }
       }
     }
   }
@@ -258,7 +297,7 @@ function cavern(grid,quads,{paint,post,beam,turned}) {
 
 // Sparse ruins across a 500-row plain. Use only surviving masonry for
 // the high silhouettes; on open snow leave broken trails of shallow prints.
-function snowfield(grid,quads,{paint,post,beam,face,lamp}) {
+function snowfield(grid,quads,{paint,post,beam,face,lamp,turned},prepare) {
   if (grid.tile(34,199,2)!==324 || grid.tile(50,0,2)!==905) return quads;
   const ice = paint(1,0,1), snow = paint(1,0,7), stone = paint(43,5,310);
   const slate = paint(1,3,2);
@@ -300,7 +339,9 @@ function snowfield(grid,quads,{paint,post,beam,face,lamp}) {
   function tracks(x1,z1,x2,z2) {
     const d = Math.hypot(x2-x1,z2-z1);
     const dx=(x2-x1)/d, dz=(z2-z1)/d;
-    for (let i=0; i<d; i+=5) {
+    // Let the next leg place the turning footprint. Rounding the last
+    // partial stride otherwise stamps two pairs on the same patch of snow.
+    for (let i=0; i+2<d; i+=5) {
       if (i%25===20) continue;
       const x=Math.round(x1+i*dx), z=Math.round(z1+i*dz);
       if (events.has(x+z*grid.w) || grid.tile(x,z,0)!==1537 ||
@@ -313,15 +354,58 @@ function snowfield(grid,quads,{paint,post,beam,face,lamp}) {
     }
   }
   tracks(48,497,34,405);
-  tracks(34,396,66,265);
-  tracks(66,251,34,201);
+  // The gates are broken. Keep west of the two remaining courses
+  // at (33,397) and (60,292), then go around the long wall at y=255.
+  tracks(32,404,32,394);
+  tracks(32,394,58,294);
+  tracks(58,294,58,289);
+  tracks(58,289,63,269);
+  tracks(63,269,61,264);
+  tracks(61,264,61,249);
+  tracks(61,249,58,238);
+  tracks(58,238,34,201);
   // The original straight run pointed through the igloo wall. Bend
   // around its east side and reconnect with the tracks behind the door.
   tracks(36,202,37,197);
   tracks(37,197,34,194);
   tracks(34,194,29,169);
+  tracks(29,169,30,157);
   tracks(30,157,50,2);
-  return quads;
+  return iceHole(grid,quads,prepare,turned,ice,snow);
+}
+
+// The one dark opening on the southern trail is a complete 2x2
+// overhead painting. The same picture had been repeated up all four
+// sides of a cube. Recess it one block so the normal five-block collision
+// of these four blocked cells reaches the same height as the old cube.
+function iceHole(grid,qs,prepare,turned,ice,snow) {
+  for (let x=60;x<=61;x++) for (let y=291;y<=292;y++)
+    if (grid.tile(x,y,0)!==1619+x-60+8*(y-291) || grid.anyPassable(x,y)) return qs;
+  const top=[], sides=new Set();
+  for (const q of qs) {
+    const [x,h,z]=q.c;
+    if (!q.solid || x<120 || x>124 || z<582 || z>586 || h<=0 || h>4) continue;
+    if (h===4 && q.n[1]===1) top.push(q);
+    if (!q.n[1] && (x===120 || x===124 || z===582 || z===586)) sides.add(q);
+  }
+  if (top.length!==4 || sides.size!==16) return qs;
+  for (const q of top) {
+    q.p=q.p.map(([x,,z])=>[x,-1,z]);
+    prepare(q);
+  }
+  const [u,v,r,b]=ice;
+  for (const s of [-1,1]) for (const d of [-1,1]) {
+    const x=122-2*s, z=584-2*s, a=122+d, c=584+d;
+    const edge=(p,n)=>qs.push(prepare({solid:true,atlas:0,n,p,
+      uv:[[u,v],[u,(v+b)/2],[r,(v+b)/2],[r,v]]}));
+    edge([[x,0,c+s],[x,-1,c+s],[x,-1,c-s],[x,0,c-s]],[s,0,0]);
+    edge([[a-s,0,z],[a-s,-1,z],[a+s,-1,z],[a+s,0,z]],[0,0,s]);
+  }
+  // Broken ice lips, entirely inside the original footprint.
+  for (const [x,z,r,h] of [[120.6,585.35,.48,.28],[121.3,585.62,.31,.16],
+    [120.42,584.74,.34,.43],[123.37,582.78,.53,.52],[123.61,583.43,.32,.3]])
+    turned(x,z,-1,r,[[h*.8,r*.81,ice],[h,r*.62,snow]],snow);
+  return qs.filter(q=>!sides.has(q));
 }
 
 // Two very different views of the ridge: a winding slot between dark

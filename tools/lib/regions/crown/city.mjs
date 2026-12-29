@@ -2,7 +2,7 @@ import { workshop, sample } from '../../workshop.mjs';
 
 export function city(id, grid, quads, picture, prepare) {
   if ([345,346,350,359].includes(id)) return backstreets(id,grid,quads,workshop(quads,picture,prepare),prepare);
-  if ([347,349,409,410].includes(id)) return streets(id,grid,quads,workshop(quads,picture,prepare));
+  if ([347,349,409,410].includes(id)) return streets(id,grid,quads,workshop(quads,picture,prepare),prepare);
   if (id===357) return chapel(grid,quads,workshop(quads,picture,prepare),prepare);
   if (id !== 351 && id !== 352) return quads;
   if (grid.map.tileset_id !== 124 || grid.w !== 25) return quads;
@@ -132,7 +132,7 @@ function chapel(g,qs,{paint,post,beam,lamp,turned,face},prepare) {
 // Main and western quarters have two versions with different alleyways.
 // Keep the same roof pitches and stonework, moving the fronts to the actual
 // eaves of each version. All coordinates below are in blocks.
-function streets(id,g,qs,shop) {
+function streets(id,g,qs,shop,prepare) {
   const main=id===347 || id===409, winter=id===347 || id===349;
   if (g.w!==35 || g.h!==(main ? 90 : 110) || g.map.tileset_id!==(winter ? 134 : 132) ||
       g.tile(0,0,0)!==(main ? 1537 : 7090)) return qs;
@@ -145,23 +145,37 @@ function streets(id,g,qs,shop) {
   if (!wall || !roof || !dark || !snow) return qs;
 
   function house(left,right,z,h,d,rise) {
-    const x=(left+right)/2, r=(right-left)/2;
+    // Stay inside each surveyed footprint even where neighbouring
+    // buildings share a party wall. The two slopes meet under the ridge.
+    const x=(left+right)/2, r=(right-left)/2-.45;
     const run=r+.34, slope=Math.hypot(run,rise), y=h+3;
-    post(x,z-d/2,h-.12,y,2*r,d,wall);
+    const spring=y+rise*.34/run, peak=y+rise-.06*rise/run;
+    post(x,z-d/2,h-.12,spring,2*r,d,wall);
     post(x,z-d/2,y-.17,y+.14,2*r+.45,d+.47,dark);
-    // Closed stepped gable, capped with two continuous pitched planes.
-    for (let i=0;i<6;i++)
-      post(x,z-d/2,y+i*rise/6,y+(i+1)*rise/6,2*r*(1-(i+.5)/6),d,roof);
+    // A flat masonry gable at each end follows the roof line exactly.
+    // Narrow the UVs at the ridge to keep the stone courses horizontal.
+    const [l,t,u,b]=wall, mid=(l+u)/2, half=(u-l)*.03/r;
     for (const s of [-1,1]) {
-      face([x+s*run,y,z-d/2],[0,0,-s],[-s*run/slope,rise/slope,0],
-        [s*rise/slope,run/slope,0],d+.9,slope,snow);
-      beam([x+s*run,y,z+.46],[x,y+rise,z+.46],.29,.19,dark);
-      post(x+s*(r-.23),z+.08,h-.6,y,.44,.4,roof);
+      const end=s>0 ? z : z-d;
+      qs.push(prepare({p:[[x-s*.06,peak,end],[x-s*r,spring,end],
+        [x+s*r,spring,end],[x+s*.06,peak,end]],n:[0,0,s],
+        uv:[[mid-half,t],[l,b],[u,b],[mid+half,t]],atlas:0,
+        solid:false,both:false,detail:true,decal:true,lampGain:1}));
+      const up=[-s*run/slope,rise/slope,0];
+      face([x+s*run,y,z-d/2],[0,0,-s],up,[s*rise/slope,run/slope,0],d+.9,slope,snow);
+      face([x+s*run,y-.1,z-d/2],[0,0,s],up,[-s*rise/slope,-run/slope,0],d+.9,slope,dark);
+      face([x+s*run,y-.1,z-d/2],[0,0,-s],[0,1,0],[s,0,0],d+.9,.1,dark);
+      for (const v of [z+.46,z-d-.46])
+        beam([x+s*run,y,v],[x,y+rise,v],.29,.19,dark);
+      post(x+s*(r-.23),z+.08,h-.6,y,.44,.4,dark);
       const wx=x+s*r*.48;
-      post(wx,z+.07,h+.51,h+2.55,1.29,.22,dark);
-      for (const j of [-1,1])
-        face([wx+.272*j,h+.75,z+.19],[1,0,0],[0,1,0],[0,0,1],.43,1.52,snow,true);
-      post(wx,z+.16,h+1.55,h+1.68,1.24,.13,roof);
+      face([wx,h+.51,z+.04],[1,0,0],[0,1,0],[0,0,1],1.29,2.04,dark);
+      for (const j of [-1,1]) {
+        face([wx+.272*j,h+.75,z+.06],[1,0,0],[0,1,0],[0,0,1],.43,1.52,snow,true);
+        post(wx+.57*j,z+.16,h+.52,h+2.54,.14,.34,dark);
+      }
+      post(wx,z+.16,h+1.55,h+1.68,1.04,.27,dark);
+      post(wx,z+.24,h+.48,h+.66,1.5,.51,wall);
     }
     beam([x,y+rise,z+.61],[x,y+rise,z-d-.61],.32,.35,snow);
     post(x,z+.13,y+.53,y+rise*.67,.57,.27,dark);
@@ -187,18 +201,20 @@ function streets(id,g,qs,shop) {
       lamp(33+s*4.49,4.22,24.26,dark,snow);
     }
     for (const x of [6,14,44,52]) house(x,x+7.7,24,10,10,4.2);
-    for (const x of [7,16,38,47]) house(x,x+8.4,142,8,8,4.9);
+    for (const x of [7,16]) house(x,x+8.4,142,8,8,4.9);
+    house(38,48,142,10,8,4.9);
+    house(48,56,142,8,8,4.9);
     house(21,31,82,8,10,5);
     house(31,42,82,8,10,6);
     house(27,37,114,8,8,4.5);
-    house(48,59,118,12,11,6);
+    house(50,59,118,12,11,6);
   } else if (id===409) {
     tower(27,98,12,3.1,18);
     tower(47,94,12,3.1,17);
-    for (const x of [6,15,25]) house(x,x+8,104,12,11,4.6);
+    for (const x of [6,15,25]) house(x,x+8,104,12,x===25 ? 11 : 8,4.6);
     house(34,42,104,12,9,6);
-    house(41,51,142,10,9,5);
-    house(51,60,142,8,8,4);
+    house(40,48,142,10,9,5);
+    house(48,58,142,8,6,4);
     tower(52,160,12,2.7,17);
     tower(11,129,10,2.7,17);
   } else if (id===349) {
@@ -206,8 +222,8 @@ function streets(id,g,qs,shop) {
     tower(36,37,6,2.5,14);
     tower(34,81,8,3,13);
     house(14,20,86,10,9,3.8);
-    house(33,43,108,10,9,5);
-    house(51,60,136,8,9,4);
+    house(36,43,108,10,9,5);
+    house(52,60,136,8,9,4);
     house(60,69,136,8,9,5.5);
     tower(37,137,6,2.4,14);
   } else {
