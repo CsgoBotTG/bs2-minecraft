@@ -17,6 +17,8 @@ const maps = new Map([
 export function duchess(mapId, grid, quads, picture, prepare) {
   const spec = maps.get(mapId);
   if (!spec || grid.w !== spec[0] || grid.h !== spec[1] || grid.map.tileset_id !== spec[2]) return quads;
+  if (mapId===19 || mapId===81) landing(grid,quads,prepare);
+  if (mapId===82) descentSteps(grid,quads,prepare);
   const shop = workshop(quads, picture, prepare);
   // Scenery precedes the event atlas. Never remove terrain, walk surfaces
   // or animated tiles, even if they coincide with one of the standees.
@@ -34,10 +36,75 @@ const parasols = [329,369,585,625];
 const ruffled = [289,545];
 const cloud = [373,629];
 
+// The violet verge is only .7 blocks high in VR, rounded to one in the
+// voxel map. Root the trees on the verge, not on the road or an event.
+function verge(grid, {paint,beam,turned}, id) {
+  const east = id===38;
+  const bark = east ? paint(34,1,5,12,2,20,26) : paint(7,0,1,6,0,18,30);
+  const leaves = east ? paint(1,4,1,4,3,28,26) : paint(9,0,1,4,3,28,26);
+  if (!bark || !leaves) return;
+  // Approach, fire, fork, then the northern road. Keep the low branch
+  // on the bank side and stagger the crowns on opposite sides of a path.
+  const trees = east ? [
+    [60,37,1,0,6.1],[64,35,-1,0,7.6],[68,32,-1,0,5.3],[60,28,1,0,7.2],
+    [74,26,-1,0,6.5],[64,21,1,0,5.3],[63,16,1,0,7.4],[76,15,-1,0,6.4],
+    [74,8,-1,0,5.8],[67,3,0,1,6.7],[52,15,-1,0,7.5],[35,23,1,0,6.4],
+    [28,27,0,1,5.3],[21,22,-1,0,6.7],
+  ] : [
+    [15,38,1,0,6.3],[18,37,-1,0,7.4],[21,34,-1,0,5.4],[11,29,1,0,6.5],
+    [15,25,1,0,7.1],[9,22,1,0,5.2],[6,16,-1,0,6.6],[2,11,1,0,7.4],
+    [6,7,-1,0,5.2],[2,2,1,0,6.4],[28,36,-1,0,6.2],[40,27,-1,0,5.4],
+    [49,30,-1,0,7.3],[61,27,-1,0,6.4],[71,17,-1,0,5.7],[67,3,1,0,7.2],
+  ];
+  for (const [i,j,dx,dz,h] of trees) {
+    const tile = grid.tile(i,j,0);
+    if (tile<2912 || tile>=2960 || grid.tile(i,j,2) || grid.anyPassable(i,j) ||
+        !grid.anyPassable(i+dx,j+dz)) continue;
+    const x=2*i+1, z=2*j+1;
+    turned(x,z,.94,.78,[[1.54,.48,bark],[3.72,.31,bark],[h,.23,bark]],bark);
+    for (const side of [-1,1]) {
+      beam([x,1.97,z],[x+side*.86,.96,z],.26,.32,bark);
+      beam([x,1.74,z],[x,.96,z+side*.84],.29,.29,bark);
+      const a=side===1 ? 1.65 : -1.08, y=side===1 ? h : h-1.17;
+      const X=x+a*dx, Z=z+a*dz;
+      beam([x,3.54,z],[X,y+.41,Z],.37,.41,bark);
+      const r=side===1 ? 2.26 : 1.72;
+      turned(X,Z,y,.29,[[y+.61,r,leaves],[y+1.42,r*.84,leaves],
+        [y+2.01,r*.37,leaves]],leaves);
+    }
+  }
+}
+
+// Replace only matching crossed planes. The two green spore clusters
+// have different silhouettes and may stand on either side of a step.
+function spores(grid,{beam,turned},art,remove) {
+  for (const q of art) {
+    const [x,y,z]=q.c, i=(x-1)/2, j=(z-1)/2;
+    if (q.n[2]!==1 || !Number.isInteger(i) || !Number.isInteger(j) || y>1.71) continue;
+    const tile=grid.tile(i,j,2);
+    if ((tile!==701 && tile!==955) || grid.anyPassable(i,j)) continue;
+    const side=art.find(a=>a.n[0]===1 && a.c[0]===x && a.c[1]===y && a.c[2]===z &&
+      a.uv[0][0]===q.uv[0][0] && a.uv[0][1]===q.uv[0][1]);
+    if (!side) continue;
+    const base=Math.round(y-1), large=tile===701;
+    const green=large ? sample(q,6,6,14,15) : sample(q,19,6,27,15);
+    const shade=large ? sample(q,8,14,14,19) : sample(q,20,13,26,18);
+    remove.add(q); remove.add(side);
+    for (const [dx,dz,h,r] of large ? [[-.34,0,1.28,.49],[.46,0,.96,.29]] :
+      [[.31,0,1.24,.47],[-.5,0,.83,.26],[0,.49,.5,.21]]) {
+      const X=x+dx, Z=z+dz, Y=base+h;
+      beam([x,base,z],[X,Y,Z],.1,.12,shade);
+      turned(X,Z,Y-r,.09,[[Y,r,shade],[Y+r*.66,r*.82,green],[Y+r,.13,green]],green);
+    }
+  }
+}
+
 function grove(grid, shop, art, remove, id) {
   const {turned, beam} = shop;
   const arrival = id === 38 ? [62,39] : [17,38];
   if (!grid.anyPassable(...arrival)) return;
+  verge(grid,shop,id);
+  spores(grid,shop,art,remove);
   if (id===38) camp(grid, shop, art, remove);
   if (id===71) chanterelle(grid, shop, art, remove, 18,30,449,.7);
   for (const q of art) {
@@ -470,6 +537,42 @@ function cauldron(grid,{turned,post,face},art,remove,x,z,h,iron,brass,base=0) {
   face([x,2.071,z+.7],[1,0,0],[0,0,-1],[0,1,0],1.43,1.4,liquid,true);
   for (const dx of [-.39,.14,.57])
     post(x+dx,z+1.17,1.4+dx*.44,2.075,.18,.11,liquid);
+}
+
+// Both basement states use tile 358 for the last two planks. The last
+// plank was stood upright across the return from 82, leaving no support
+// at (23,9). Lay it down between the existing jambs, short of e8.
+function landing(grid,quads,prepare) {
+  if (![9,10].every(j=>grid.tile(23,j,2)===358 && grid.anyPassable(23,j))) return;
+  const at=(x,y,z)=>quads.find(q=>q.solid && q.atlas===0 &&
+    q.c[0]===x && q.c[1]===y && q.c[2]===z && q.n[1]===1);
+  if (at(47,0,19) || !at(47,0,21)) return;
+  const plank=quads.find(q=>!q.solid && !q.detail && q.atlas===0 && q.n[2]===1 &&
+    q.c[0]===47 && q.c[1]===1 && q.c[2]===20 &&
+    q.p.every(([x,y,z])=>(x===46 || x===48) && (y===0 || y===2) && z===20));
+  if (!plank) return;
+  plank.p=plank.p.map(([x,y,z])=>[x,0,z-y]);
+  plank.n=[0,1,0];
+  plank.solid=true;
+  plank.both=false;
+  prepare(plank);
+}
+
+// On the six 1:1 slopes every block centre hits an exact half-height.
+// Normalising the plane before sampling can put a tie just below .5,
+// creating alternating flat and two-block treads. Bias only these
+// ramps towards Math.round's upper tie, below vertex storage precision.
+function descentSteps(grid,quads,prepare) {
+  if (grid.tile(12,1,2)!==540 || !grid.anyPassable(12,13)) return;
+  for (const q of quads) {
+    if (!q.solid || !q.ramp || q.atlas!==0) continue;
+    const [x,,z]=q.c;
+    const shaft=x===25 && z>=1 && z<=27;
+    if (!shaft && !([11,19,31,45,59].includes(x) && z>=33 && z<=51)) continue;
+    if (!q.p.every(([,h,v])=>h+v===(shaft ? 48 : 52))) continue;
+    q.p=q.p.map(([u,h,v])=>[u,h+1e-9,v]);
+    prepare(q);
+  }
 }
 
 function cellar(grid, {paint,post,beam,lamp}) {
