@@ -517,7 +517,9 @@ function wine({vault,drop,beam,post,rope,turned,frame,skin,glass}) {
       post(u,z,3.42,8.2,.42,.75,skin);
       for (const y of [3.34,4.49,7.88]) post(u,z,y,y+.19,.63,.83,glass);
       rope([[u,7.94,z],[x+s*1.43,6.58,z],[x,7.11,z]],.19,skin);
-      drop(u-s*.49,6.9,z,1.73,.26);
+      // Hang from the diagonal tie, keeping the lantern at the old height.
+      const hook=7.94-.49*(7.94-6.58)/(2.82-1.43);
+      drop(u-s*.49,hook,z,hook-5.17,.26);
     }
     beam([x-3.29,8.04,z],[x+3.29,8.04,z],.57,.84,frame);
   }
@@ -557,6 +559,13 @@ function trestle({beam,post,rope,drop,wheel,frame,skin,glass}) {
       beam([x-w,y-.39,v],[x+w,y-.39,v],.36,.61,skin);
     beam([x,roof-.46,z-length/2],[x,roof-.46,z+length/2],.52,.46,frame);
     drop(x,roof-.5,z,roof-5.64,.5);
+  }
+  // The west trusses straddle the wall instead of landing on it. Seat
+  // both purlins on the surviving masonry either side of the opening.
+  for (const x of [8.14,15.86]) {
+    post(x,19,3.94,6.12,.51,.63,frame);
+    post(x,19,4.02,4.26,.79,.86,skin);
+    for (const s of [-1,1]) beam([x,4.37,19],[x,5.91,19+s*2.35],.27,.31,glass);
   }
   for (const u of [32,39.61]) {
     post(u,19,3.89,8,.51,.63,frame);
@@ -979,6 +988,11 @@ function cages({bay,turned,beam,post,drop,frame,skin,glass,rope}) {
       }
     }
   }
+  // The north rails used to stop in front of the prison facade. Carry
+  // them across the middle buttress, directly above the existing wall.
+  post(58,1,3.91,8.69,.67,.67,frame);
+  beam([45.8,8.46,1],[68.2,8.46,1],.54,.56,skin);
+  for (const s of [-1,1]) beam([58,5.26,1],[58+s*4.12,8.43,1],.41,.4,frame);
   // Lower parallel crossbars in the long south and east wings.
   for (const [x,z,w] of [[22,58,14],[18,65,14],[55,56,14],[57,14,11],[52,45,9]]) {
     if (z!==45) for (const s of [-1,1]) {

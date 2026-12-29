@@ -58,7 +58,9 @@ export function portals(id,grid,quads,picture,prepare) {
       }
       beam([x+s*.32,lintel+.67,z+.2],[x,lintel+1.42,z+.2],.11,.23,trim);
     }
-    post(x,z+.2,lintel+.42,lintel+1.04,.13,.14,light);
+    // A central tenon ties the two upper ribs into the lintel.
+    post(x,z+.2,lintel+.29,lintel+1.39,.13,.14,light);
+    for (const h of [.38,1.09]) post(x,z+.2,lintel+h,lintel+h+.09,.22,.23,iron);
   } else {
     for (const s of [-1,1]) {
       const line=[[1.36,.32],[.97,.72],[.5,.91],[0,.97]];
