@@ -149,3 +149,18 @@ test('Dorothy retains the sprite tray for an incomplete table surface or a diffe
   graphic.direction=4;
   assert.equal(height(top),1.02+17/16);
 });
+
+test('Ward dolls stand on the boards with a single portrait and a closed crown',()=>{
+  const grid={w:25,h:119,tile:(x,z)=>z===24 ? 1612 : z===36 ? 6846 : 1012,anyPassable:()=>false};
+  const source=[...crossed(27,89,1),...crossed(17,139,.875),...crossed(3,11,1),...crossed(17,187,1)];
+  const out=ward(85,grid,structuredClone(source),picture,prepare);
+  assert.deepEqual(out.filter(q=>q.solid),source.filter(q=>q.solid));
+  assert.deepEqual(out.filter(q=>q.standee),source.filter(q=>q.standee).slice(-4));
+  for (const [x,z] of [[27,89],[17,139]]) {
+    const figure=out.filter(q=>q.detail && Math.abs(q.c[0]-x)<1);
+    assert.ok(figure.length<=20 && figure.every(q=>q.p.every(([a,y,b])=>
+      Math.abs(a-x)<.6 && y>=0 && y<1.7 && Math.abs(b-z)<.6)));
+    assert.equal(figure.filter(q=>q.n[1]===1).length,2);
+    assert.equal(figure.filter(q=>q.uv[0][0]===19 && q.uv[0][1]===14).length,1);
+  }
+});

@@ -1,5 +1,5 @@
 import { bridgeAnchors, bridgeStay } from '../bridge.mjs';
-import { rubble, takeCross } from '../ward-props.mjs';
+import { rubble, takeCross, wardDolls } from '../ward-props.mjs';
 import { sideMaps, sideRoom } from './ward-side.mjs';
 import { workshop, sample } from '../workshop.mjs';
 
@@ -323,7 +323,10 @@ export function ward(id,grid,quads,picture,prepare) {
     ruins(grid,shop);
     rubble(grid,quads,prepare);
   }
-  if (id===85) theatre(grid,shop);
+  if (id===85) {
+    theatre(grid,shop);
+    wardDolls(grid,quads,prepare);
+  }
   if (id===130) tenniel(grid,shop);
   if (id===149) dean(grid,shop);
   if (id===150) dome(grid,quads,prepare);

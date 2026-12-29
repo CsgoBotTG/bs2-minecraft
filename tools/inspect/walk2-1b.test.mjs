@@ -109,3 +109,16 @@ test('4 south road puts the gallery above a stone base and leaves paving, tops a
     assert.deepEqual(wall[5].uv,[116,1,45]);
   }
 });
+
+test('6 seam still lifes stay inside three blocked cells, below the line of sight', () => {
+  let total = 0;
+  for (const [tile,x,z] of [[102,68,44],[103,69,44],[109,72,45]]) {
+    const pieces = parkTile(tile,x,z,1);
+    total += pieces.length;
+    const points = pieces.flatMap(q => q.p);
+    assert.ok(pieces.length && pieces.every(q => q.detail && !q.both && !q.lit));
+    assert.ok(points.every(([u,y,v]) => Math.abs(u-2*x-1)<1 && Math.abs(v-2*z-1)<1 && y>=0 && y<(tile===109 ? 1.2 : .95)));
+    assert.equal(Math.min(...points.map(p => p[1])),0);
+  }
+  assert.ok(total < 180);
+});

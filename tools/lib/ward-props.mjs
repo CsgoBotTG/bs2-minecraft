@@ -53,3 +53,33 @@ function surface(quads,prepare) {
     p,n,uv:[[u,v],[u,b],[r,b],[r,v]],atlas:0,solid:false,both:false,detail:true,decal:true,
   }));
 }
+
+// 85. Only the standing dolls in the corridor. The fallen dolls in the
+// water and Edith's events have different silhouettes and remain intact.
+export function wardDolls(grid,quads,prepare) {
+  if (grid.w!==25 || grid.h!==119 || grid.tile(12,24,0)!==1612 || grid.tile(12,36,0)!==6846) return;
+  const face=surface(quads,prepare);
+  for (const q of quads.filter(q=>q.standee && q.n[2]===1)) {
+    const [x,y,z]=q.c, i=(x-1)/2, j=(z-1)/2;
+    if (j<44 || (j>49 && j<68) || j>73) continue;
+    if ((y!==1 && y!==.875) || grid.tile(i,j,2)!==1012 || grid.anyPassable(i,j)) continue;
+    if (!takeCross(quads,x,0,z,[y])) continue;
+    const cloth=sample(q,10,20,21,26), hair=sample(q,13,4,18,9);
+    const bodice=sample(q,11,13,19,20), head=sample(q,11,6,19,13);
+    // Flat central portrait with gold around the sides and back. The
+    // flared skirt and body share the waist ring, with no gaps below it.
+    const ring=(h,r)=>[[-.56,1],[.56,1],[1,0],[.56,-1],[-.56,-1],[-1,0]]
+      .map(([u,v])=>[x+u*r,h,z+v*r*.76]);
+    const hem=ring(0,.52), waist=ring(.6,.29), neck=ring(1.05,.26), cap=ring(1.61,.3);
+    for (const [low,high,front,back] of [[hem,waist,cloth,cloth],[waist,neck,bodice,cloth],[neck,cap,head,hair]]) {
+      for (let k=0;k<6;k++) {
+        const next=(k+1)%6;
+        const [u,h,v]=low[k], [a,,b]=low[next], [U,H,V]=high[k];
+        const nx=v-b, nz=a-u;
+        face([high[k],low[k],low[next],high[next]],
+          [nx,((u-U)*nx+(v-V)*nz)/(H-h),nz],k===0 ? front : back);
+      }
+    }
+    for (const k of [1,3]) face([cap[0],cap[k],cap[k+1],cap[k+2]],[0,1,0],hair);
+  }
+}

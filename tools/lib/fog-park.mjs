@@ -3,6 +3,9 @@ import { beamBuilder } from './city.mjs';
 // VXTileB and Outside_B. Each column starts with the tile underfoot.
 const shapes = new Map([
   [49, [[49], notice]],
+  [102, [[102], tubs]],
+  [103, [[103], tubs]],
+  [109, [[109], cabbage]],
   [98, [[98, 90, 82], [99, 91, 83], well]],
   [636, [[636, 628], crate]],
   [227, [[227, 218], [228, 220], hay]],
@@ -318,4 +321,38 @@ function remains({ beam, crop, face }) {
   beam([-.24,.08,-.48],[-.24,.08,.07],.11,.13,bone);
   for (const dz of [-.39,-.22,-.05]) for (const side of [-1,1])
     beam([-.24,.18,dz],[-.24+side*.31,.05,dz],.074,.085,bone);
+}
+
+// Tiles 102 and 103 show two tubs in front of a trough, one set full
+// of straw and one empty. The two sprites are independent single cells. Keep the
+// central glints of e39/e40 above the rims and forward of the straw.
+function tubs({ beam, face, crop, id }) {
+  const full = id === 102;
+  const wood = crop(0,4,26,10,30), rim = crop(0,6,13,22,15);
+  const inside = crop(0,6,5,24,11), hoop = crop(0,7,15,20,17);
+  beam([-.86,.32,-.51],[.86,.32,-.51],.64,.79,n => n[1] > .9 ? inside : wood);
+  for (const sign of [-1,1]) {
+    const x = sign*.47;
+    const foot = ring(x,0,.49,.33,.33);
+    const middle = ring(x,.52,.49,.45,.44);
+    const top = ring(x,.72,.49,.43,.42);
+    course(face,foot,middle,wood);
+    course(face,middle,top,hoop);
+    cap(face,top,inside);
+    beam([-.9,.745,-.51+sign*.4],[.9,.745,-.51+sign*.4],.25,.12,rim);
+    beam([sign*.81,.745,-.85],[sign*.81,.745,-.17],.13,.25,rim);
+  }
+  if (full) {
+    const straw = ring(0,.94,-.51,.63,.24);
+    course(face,ring(0,.64,-.51,.76,.34),straw,inside);
+    cap(face,straw,inside);
+  }
+}
+
+function cabbage({ face, crop }) {
+  const low = ring(0,0,0,.46,.49), mid = ring(0,.52,0,.81,.76);
+  const top = ring(-.04,1.15,.06,.47,.46);
+  course(face,low,mid,crop(0,5,21,24,26));
+  course(face,mid,top,crop(0,5,13,24,22));
+  cap(face,top,crop(0,8,10,20,16));
 }
