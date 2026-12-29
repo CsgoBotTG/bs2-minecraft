@@ -15,9 +15,10 @@ function scene(id,i,j,tile,passable=false) {
   return quads=>duchess(id,grid,quads,picture,q=>q);
 }
 
-for (const [id,i,j,sources] of [[38,60,37,[[34,1,5],[73,0,9],[129,0,27]]],[71,18,37,[[7,0,1],[9,0,1]]]]) {
+for (const [id,i,j,sources] of [[38,60,37,[[34,1,5],[143,0,1],[129,0,27]]],[71,18,37,[[7,0,1],[9,0,1]]]]) {
   test('road verge '+id+' keeps all low wood inside the blocked tile',()=>{
     const terrain=sources.map((c,k)=>({c,atlas:0,solid:true,uv:[[48*k,0]]}));
+    if (id===38) terrain.push({c:[73,0,9],solid:true,atlas:1,uv:[[144,0]]});
     const trees=scene(id,i,j,0)([...terrain]).slice(terrain.length);
     assert.ok(trees.length);
     if (id===38) {
@@ -38,6 +39,23 @@ for (const [id,i,j,sources] of [[38,60,37,[[34,1,5],[73,0,9],[129,0,27]]],[71,18
     assert.deepEqual(scene(id,i,j,777)([...terrain]),terrain);
   });
 }
+
+test('all fourteen 38 verge sites retain rooted trunks and crowns with animated ground present',()=>{
+  const sites=[[60,37,2936],[64,35,2946],[68,32,2946],[60,28,2950],
+    [74,26,2952],[64,21,2936],[63,16,2948],[76,15,2928],[74,8,2928],
+    [67,3,2940],[52,15,2952],[35,23,2936],[28,27,2940],[21,22,2952]];
+  const at=(x,z)=>sites.find(([i,j])=>i===x && j===z);
+  const grid={w:80,h:41,map:{tileset_id:38},anyPassable:(x,z)=>!at(x,z),
+    tile:(x,z,k)=>k===0 ? at(x,z)?.[2] ?? 0 : 0};
+  const terrain=[[73,0,9],[143,0,1],[129,0,27],[34,1,5]].map((c,k)=>
+    ({c,atlas:k===0 ? 1 : 0,solid:true,uv:[[48*k,0]]}));
+  const trees=duchess(38,grid,[...terrain],picture,q=>q).slice(terrain.length);
+  for (const [i,j] of sites) {
+    const near=([x,,z])=>Math.hypot(x-2*i-1,z-2*j-1);
+    assert.ok(trees.some(q=>q.p.every(p=>near(p)<1) && q.p.some(p=>p[1]<1)));
+    assert.ok(trees.some(q=>q.p.every(p=>p[1]>5 && near(p)<4) && q.p.some(p=>near(p)>3)));
+  }
+});
 
 for (const [tile,y] of [[701,1.7],[955,.9375],[838,.9375],[972,1]]) {
   test('spores '+tile+' require a matching static cross and preserve other layers',()=>{
