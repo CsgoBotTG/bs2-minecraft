@@ -58,3 +58,22 @@ test('174 frames only the three closed sections, leaving both stairs open',()=>{
   closed.delete(5);
   assert.equal(rails(build()).length,4);
 });
+
+test('274 supports the feet of e2 inside its own tile before the turn on e4',()=>{
+  const page={priority_type:1,through:false,
+    graphic:{character_name:'!Other_illust_5',character_index:4,direction:2}};
+  const events=new Map([[2,{x:12,y:9,pages:[page]}]]);
+  const grid={w:26,h:22,map:{tileset_id:1,parallax_name:'yukaparallaxes_15',events},
+    tile:(x,z,k)=>k===2 && z===13 && [11,13].includes(x)?336:0,anyPassable:()=>true};
+  const stand=()=>queensland(274,grid,[[24,1,31],[23,11,26],[24,11,31],[25,9,14]]
+    .map(c=>source(c)),picture,prepare).filter(q=>q.detail && q.c[1]<2 && q.c[0]>20 &&
+      q.c[0]<30 && q.c[2]>16 && q.c[2]<24);
+  const quads=stand();
+  assert.ok(quads.some(q=>q.n[1]===1 && q.c[1]===1.26));
+  for (const q of quads) {
+    assert.ok(!q.solid && q.decal && q.p.every(([x,y,z])=>
+      x>24 && x<26 && z>18 && z<20 && y>=0 && y<=1.26));
+  }
+  page.through=true;
+  assert.equal(stand().length,0);
+});

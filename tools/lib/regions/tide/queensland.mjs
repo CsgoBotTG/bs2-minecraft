@@ -1275,6 +1275,19 @@ function smallStage(mapId,grid,quads,picture,prepare) {
   const gold=paint(23,11,26,0,0,31,1), purple=paint(24,11,31,5,4,26,15);
   const star=paint(25,9,14,1,toys?3:13,4,toys?5:15);
   if (![velvet,dark,gold,purple,star].every(Boolean)) return quads;
+  // The static projector is centred on a 32x64 frame. Its feet end
+  // twenty pixels above the floor on both planes. The audience route
+  // turns east one tile before the projector, at (12,10).
+  const projector=grid.map.events?.get(2);
+  const page=projector?.pages[0];
+  if (!toys && projector?.x===12 && projector.y===9 && projector.pages.length===1 &&
+      page.priority_type===1 && !page.through && page.graphic.character_name==='!Other_illust_5' &&
+      page.graphic.character_index===4 && page.graphic.direction===2) {
+    shop.turned(25,19,0,.79,[[.13,.77,dark],[.21,.64,gold],[.38,.35,purple],
+      [.95,.31,dark],[1.11,.61,purple]],dark);
+    post(25,19,1.1,1.26,1.63,1.63,dark);
+    post(25,19,1.14,1.19,1.66,1.66,gold);
+  }
   vault(shop,26,16,10.03,1.79,14,26,[15,25.5],{velvet:dark,dark:purple,gold});
   face([25,5.87,26],[1,0,0],[0,0,1],[0,-1,0],2,8,dark);
   valance(quads,prepare,24,26.35,5.87,2,1.28,purple,gold);
