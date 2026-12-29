@@ -24,6 +24,8 @@ export function finale(mapId, grid, quads, picture, prepare) {
     memory(mapId,grid,workshop(quads,picture,prepare));
     return quads;
   }
+  if (mapId===371 && grid.w===80 && grid.h===65 && grid.map.tileset_id===3 && grid.tile(6,6,0)===1603)
+    quads=cellFittings(grid,quads,picture,prepare);
   const shop = workshop(quads,picture,prepare);
   if (mapId===372 || mapId===373) {
     library(mapId,grid,shop);
@@ -144,6 +146,65 @@ function rib({beam,post},x,z,r,y,rise,stone,key,turn=false) {
     post(a[0],a[2],y-.26,y+.2,.55,.56,key);
   }
   post(x,z,y+rise-.28,y+rise+.2,.48,.5,key);
+}
+
+// The cell bars have a single upright on the left and a two-tile panel on
+// the right. The latter turns about the middle of the pair, not each bar.
+// Only replace complete matching views, before adding the masonry frame.
+function cellFittings(grid,quads,picture,prepare) {
+  const views=new Map(), remove=new Set(), added=[];
+  const {turned,post,face}=workshop(added,picture,prepare);
+  for (const q of quads) {
+    if (q.solid || q.detail || q.atlas!==0 || !q.both || !(q.n[0]===1 || q.n[2]===1)) continue;
+    const key=[q.n[0],...q.c].join();
+    views.set(key,views.has(key) ? null : q);
+  }
+  function pair(x,h,z,offset=0) {
+    const a=views.get([0,x,h,z].join()), b=views.get([1,x+offset,h,z+offset].join());
+    if (a && b && a.uv.every(([u,v],i)=>u===b.uv[i][0] && v===b.uv[i][1])) return [a,b];
+  }
+  for (const y of [13,25,37]) for (let x=10; x<=48; x++) {
+    if (!grid.anyPassable(x+1,y) || ![255,0,253,254].every((tile,i)=>
+        grid.tile(x+i,y,2)===tile && grid.tile(x+i,y-1,2)===(tile ? tile-8 : 0))) continue;
+    const a=2*x, z=2*y+1;
+    const panels=[2,4].flatMap(h=>[pair(a+1,h,z),pair(a+5,h,z,1),pair(a+7,h,z,-1)]);
+    if (!panels.every(Boolean)) continue;
+    for (const [front,side] of panels) {
+      remove.add(side);
+      remove.add(front);
+      // Fit both courses between the stone sill and the existing lintel.
+      const p=front.p.map(([u,h,v])=>[u,1+(h-1)*.7,v]);
+      added.push(prepare({...front,p,detail:true,decal:true,standee:false}));
+    }
+    post(a+6,z,1,3.8,.14,.23,sample(panels[0][0],5,28,26,31));
+    for (const dx of [0,3]) {
+      const col=x+dx,row=y-5;
+      // The pillow is already painted on the walkable floor. Keep the
+      // quilt and its low timber frame entirely on the blocked foot tile.
+      if (grid.tile(col,row,2)===83 && grid.tile(col,row+1,2)===91 &&
+          grid.anyPassable(col,row) && !grid.anyPassable(col,row+1)) {
+        const u=2*col+1,v=2*row+3, foot=pair(u,1,v);
+        if (!foot) continue;
+        for (const q of foot) remove.add(q);
+        post(u,v,0,.32,1.88,1.9,sample(foot[0],5,23,27,26));
+        face([u,.33,v+.96],[1,0,0],[0,0,-1],[0,1,0],1.9,1.92,sample(foot[0],0,0,32,16));
+        const hem=sample(foot[0],1,16,31,23);
+        for (const sign of [-1,1]) {
+          face([u,.12,v+sign*.96],[sign,0,0],[0,1,0],[0,0,sign],1.9,.21,hem);
+          face([u+sign*.95,.12,v],[0,0,-sign],[0,1,0],[sign,0,0],1.92,.21,hem);
+        }
+        continue;
+      }
+      if (grid.tile(col,row,2)!==216 || grid.anyPassable(col,row)) continue;
+      const bucket=pair(2*col+1,1,2*row+1);
+      if (!bucket) continue;
+      for (const q of bucket) remove.add(q);
+      const wood=sample(bucket[0],8,19,23,27), rim=sample(bucket[0],11,17,21,19);
+      const water=sample(bucket[0],10,12,21,15);
+      turned(2*col+1,2*row+1,0,.49,[[.85,.68,wood],[.96,.69,rim],[1,.57,rim]],water);
+    }
+  }
+  return remove.size ? quads.filter(q=>!remove.has(q)).concat(added) : quads;
 }
 
 function stonePassages(id,grid,shop) {
