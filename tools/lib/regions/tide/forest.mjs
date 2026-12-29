@@ -3,7 +3,7 @@ import { wood } from './wood.mjs';
 import { cage } from './cage.mjs';
 import { veranda } from './veranda.mjs';
 import { remains } from './remains.mjs';
-import { orchard } from './orchard.mjs';
+import { orchard, orchardEdge } from './orchard.mjs';
 import { glade, runners } from './glade.mjs';
 import { arches } from './arches.mjs';
 import { descent, vines } from './descent.mjs';
@@ -148,6 +148,7 @@ export function forest(mapId, grid, quads, picture, prepare) {
     for (const [z,d,h,r,b] of [[45,-1,6.2,2.8,1],[43,1,5.6,2.38,-1],
         [39,-1,5.5,1.63,-1],[39,1,5.1,1.77,1],[35,-1,6.15,3.8,1],[33,1,5.8,2.83,-1]])
       verge(parts,bark,leaves,d===1?20:28,0,z,d,0,h,r,b);
+    orchardEdge(grid,parts,bark,leaves);
     const grove = orchard(grid,quads,picture,prepare,{...parts,...shop});
     const pear = pearTree(grid,grove,prepare,wood(grove,prepare),workshop(grove,picture,prepare));
     return garland(pear,wood(pear,prepare),workshop(pear,picture,prepare),grid);
