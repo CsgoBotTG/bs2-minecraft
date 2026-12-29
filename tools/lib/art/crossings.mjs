@@ -44,7 +44,13 @@ function foundry(id,grid,{paint,beam,post,face}) {
   if (!rust || !iron || grid.tile(long?28:4,long?20:14,2)!==517) return;
   const start=long?48.5:.5, end=long?161.5:75.5;
   for (const [offset,r] of [[1.18,.44],[1.93,.23]]) {
-    beam([start,4.9,z+offset],[end,4.9,z+offset],r,r,rust);
+    // Seat both ends in the masonry. The last clamp alone stops half a
+    // block short of each wall (at the west transfer on 96, the map edge).
+    // A free quad belongs to its centre block. Crossing a chunk boundary
+    // would drop the whole pipe behind the camera, leaving bare clamps.
+    for (let a=start-.5; a<end+.5; a+=16)
+      beam([a,4.9,z+offset],[Math.min(a+16,end+.5),4.9,z+offset],r,r,rust);
+    beam([end+.16,4.9,z+offset],[end+.48,4.9,z+offset],r+.17,r+.17,iron);
     for (let a=start; a<end; a+=8) {
       beam([a,4.9,z+offset],[a+.35,4.9,z+offset],r+.17,r+.17,iron);
     }
@@ -52,7 +58,10 @@ function foundry(id,grid,{paint,beam,post,face}) {
   for (let a=start; a<end; a+=16) {
     post(a,z+.17,3.38,5.93,.28,.32,iron);
     beam([a,5.78,z],[a,5.78,z+3.4],.22,.27,rust);
+    // The thin return was above the end of the diagonal brace. Drop a
+    // strap from the transverse beam through its collar to the brace.
     beam([a,5.71,z+.28],[a,4.35,z+1.93],.14,.16,iron);
+    post(a,z+1.93,4.31,5.73,.11,.14,iron);
     post(a,z+3,4.26,5.73,.07,.07,iron);
     post(a,z+3,3.96,4.3,.81,.81,iron);
     face([a,3.94,z+3],[1,0,0],[0,0,1],[0,-1,0],.62,.62,rust,true);
@@ -61,10 +70,13 @@ function foundry(id,grid,{paint,beam,post,face}) {
   for (const centre of [55,137]) {
     for (const side of [-1,1]) {
       const a=centre+side*2.88;
-      post(a,53,.1,5.54,.34,.36,iron);
+      post(a,53,0,5.54,.34,.36,iron);
+      post(a,53,0,.24,.46,.48,iron);
       beam([a,3.3,53],[centre+side*1.29,5.2,53],.27,.27,rust);
       beam([a,4.9,43.18],[a,4.9,57],.3,.3,rust);
+      // Both downpipes turn into the side walls, away from e26–31.
       post(a,57,1.4,5.1,.33,.33,rust);
+      beam([a,1.56,57],[centre+side*3.1,1.56,57],.31,.31,rust);
       for (const h of [1.42,2.3,4.55]) post(a,57,h,h+.19,.51,.49,iron);
     }
     beam([centre-3,5.25,53],[centre+3,5.25,53],.46,.44,iron);

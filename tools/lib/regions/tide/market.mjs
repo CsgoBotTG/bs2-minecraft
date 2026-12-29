@@ -240,6 +240,24 @@ function loft({ grid, paint, beam, post, lamp }) {
     }
   }
   beam([49,145.12,17],[77,145.12,17],.3,.46,oak);
+
+  // The upper walls end flush with the bridge deck. Mark the blocked
+  // courses on either side, leaving the lift and its moving gates alone.
+  if (grid.tile(47,8,2)!==31 || grid.tile(49,8,2)!==18) return;
+  for (const [row,z] of [[6,13.76],[10,20.24]]) {
+    if (Array.from({length:8},(_,i)=>40+i).some(x=>
+      grid.anyPassable(x,row) || grid.tile(x,row,1)!==(x===47 ? 3101 : 3089))) continue;
+    // The last south cell already drops three blocks into the shaft.
+    // Carry the short overhang off the last flat course instead.
+    if (row===10) beam([93.75,138.16,z],[95.8,139.26,z],.13,.14,iron);
+    for (const x of [80.22,84,88,91.4,row===10 ? 93.75 : 95.78]) {
+      post(x,z,138,139.43,.23,.25,iron);
+      post(x,z,138,138.16,.38,.38,oak);
+      post(x,z,139.36,139.51,.31,.31,brass);
+    }
+    beam([80,139.29,z],[95.91,139.29,z],.16,.19,oak);
+    beam([80,138.66,z],[95.91,138.66,z],.085,.1,iron);
+  }
 }
 
 function forest(id, scene) {
@@ -332,11 +350,15 @@ function awning({grid, quads, remove, post, beam, face, cutout, lamp, paint}, x,
   }
   beam([left,3.64,front-.3],[right,3.64,front-.3],.22,.25,wood);
   for (const [u,dir] of [[left+1,1],[right-1,-1]]) {
-    post(u,front-.45,0,3.8,.33,.33,wood);
+    post(u,front-.45,0,4.07,.33,.33,wood);
     for (const y of [0,.45,2.59,3.31]) post(u,front-.45,y,y+.12,.42,.42,steel);
     beam([u,2.65,front-.45],[u+dir,3.6,front-.45],.17,.16,wood);
-    beam([u,2.65,front-.45],[u,5.93,front-3.99],.16,.19,wood);
-    beam([u,3.72,front+.23],[u,6.43,front-3.99],.16,.16,wood);
+    // Seat the brace at the ridge. Follow both pitches of the cloth
+    // instead of cutting through the fold with one straight beam.
+    const ridge=[u,6.5,front-3.97], fold=[u,4.82,front-1.76];
+    beam([u,2.65,front-.45],ridge,.16,.19,wood);
+    beam([u,3.72,front+.29],fold,.16,.16,wood);
+    beam(fold,ridge,.16,.16,wood);
     lamp(u+dir*1.78,2.64,front-.33,steel,white);
   }
 }
@@ -493,7 +515,42 @@ function produce({ grid, quads, remove, post, beam, cutout }) {
   beam([94,7.02,101.89],[94,7.02,108.44],.17,.18,light);
 }
 
+// The skiff beside the western freezer entrance was a thin picture hanging
+// above the yard. Keep the gunwales below e57 and within the six blocked cells.
+function skiff({grid, quads, remove, prepare, beam, post}) {
+  if (grid.tile(31,16,2)!==897) return;
+  for (let z=16;z<=17;z++) for (let x=31;x<=33;x++)
+    if (grid.tile(x,z,2)!==897+x-31+8*(z-16) || grid.anyPassable(x,z)) return;
+  const old=quads.filter(q=>!q.solid && !q.detail && q.atlas===0 &&
+    q.c[0]>=62 && q.c[0]<=68 && Math.abs(q.c[2]-35)<.06 && Math.abs(q.c[1]-1.81)<.02);
+  const plank=old.find(q=>q.c[0]===65 && q.n[2]===1);
+  if (!plank || old.length!==6 || ![63,65,67].every(x=>[-1,1].every(d=>
+    old.some(q=>q.c[0]===x && q.n[2]===d)))) return;
+  old.forEach(q=>remove.add(q));
+  const oak=sample(plank,2,9,13,22), rail=sample(plank,1,1,26,5), keel=sample(plank,5,24,16,28);
+  const stations=[[62.1,.07],[63,.95],[64,1.31],[66,1.31],[67.42,1.03],[67.85,.78]];
+  const outline=stations.concat(stations.map(([x,d])=>[x,-d]).reverse());
+  function band(y0,r0,y1,r1,[l,t,r,b]) {
+    const point=([x,d],y,s)=>[65+s*(x-65),y,34+s*d];
+    for (const [i,a] of outline.entries()) {
+      const c=outline[(i+1)%outline.length];
+      quads.push(prepare({p:[point(a,y1,r1),point(a,y0,r0),point(c,y0,r0),point(c,y1,r1)],
+        uv:[[l,t],[l,b],[r,b],[r,t]],n:y0===y1 ? [0,1,0] : [a[1]-c[1],0,c[0]-a[0]],atlas:0,
+        solid:false,detail:true,decal:true,both:true,lampGain:1}));
+    }
+  }
+  band(0,.71,.18,.79,keel);
+  band(.18,.79,.86,1,oak);
+  band(.86,1,1.03,1,rail);
+  band(1.03,1,1.03,.94,rail);
+  band(1.03,.94,.18,.77,keel);
+  for (const [x,w] of [[63.5,1.24],[64.5,1.96],[65.5,1.96],[66.5,1.64]])
+    post(x,34,.14,.23,.99,w,oak);
+  for (const x of [63.94,66.06]) beam([x,.72,32.86],[x,.72,35.14],.48,.13,rail);
+}
+
 function marketRows(scene) {
+  skiff(scene);
   awning(scene,50,14,7);
   awning(scene,51,54,9);
   produce(scene);
@@ -535,6 +592,47 @@ function dryingLine({ grid, quads, remove, post, beam, cutout }, x, z) {
   }
 }
 
+// The freezer threshold is a real slope. VR drapes the lower half of
+// the doorway over it and crosses the lintel on the next cell. Restore
+// the picture at the first riser, keeping both original collision planes.
+function freezerEntrance({ grid, quads, remove, prepare, beam, post, face }) {
+  if (grid.tile(11,5,2)!==375 || grid.tile(11,6,2)!==383 ||
+      grid.anyPassable(11,5) || !grid.anyPassable(11,6)) return;
+  const at=(y,z)=>quads.filter(q=>q.atlas===0 && q.c[0]===23 && q.c[1]===y && q.c[2]===z);
+  const lintel=at(0,11).filter(q=>!q.solid && !q.detail);
+  const front=lintel.find(q=>q.n[2]===1);
+  const lower=at(-3,13).find(q=>q.ramp);
+  const stair=at(-1,11).find(q=>q.ramp);
+  if (!lower || !stair || !front || lintel.length!==2 || !lintel.some(q=>q.n[0]===1)) return;
+  lintel.forEach(q=>remove.add(q));
+  remove.add(lower);
+  quads.push(prepare({...lower,uv:stair.uv}));
+  for (const [source,y] of [[lower,-3],[front,-1]]) {
+    quads.push(prepare({p:[[22,y+2,13],[22,y,13],[24,y,13],[24,y+2,13]],
+      n:[0,0,1],uv:source.uv,atlas:0,solid:false,detail:true,decal:true,both:false}));
+  }
+  const oak=sample(front,1,7,30,11);
+  for (const x of [22.05,23.95]) post(x,13.09,-3,.68,.13,.2,oak);
+  beam([22,.65,13.1],[24,.65,13.1],.17,.23,oak);
+
+  // The ten low courses stop at y=1, three blocks below Billingsgate's
+  // north wall and truss feet. Close the slit behind the doorway and
+  // over the drying racks without bringing the wall into the aisle.
+  for (let x=11;x<=20;x++) {
+    if (grid.tile(x,4,0)!==6257 || grid.tile(x,6,0)!==6616) return;
+  }
+  const brick=sample(stair);
+  for (let x=23;x<42;x+=2) {
+    for (const y of [.96,2.5])
+      face([x,y,12.76],[1,0,0],[0,1,0],[0,0,1],2,1.54,brick);
+  }
+  // At the west end the neighbouring course steps back to Z=12
+  // above Y=2. Return the brick skin to that face, visible from e4.
+  face([22,2,12.38],[0,0,1],[0,1,0],[-1,0,0],.76,2,brick);
+  beam([22,3.94,12.52],[42,3.94,12.52],.22,.62,oak);
+  beam([22,.88,12.89],[24,.88,12.89],.36,.3,oak);
+}
+
 // Behind the market the ice lies two stories below the landing. The five
 // roofs of TileD line the north wall. Keep the signs and counters underneath
 // and span only the repeated upper courses of the stalls.
@@ -549,8 +647,16 @@ function iceRow({ grid, paint, beam, post, lamp, quads, prepare }) {
     if (!cloth || grid.tile(x,6,2)!==tile) continue;
     const low=x===25 || x===41;
     const z=low ? 20 : 22, y=low ? -.47 : -.14;
+    // The upper wall ends at z-4, leaving daylight behind the roof.
+    // Seat each run on a ledger and carry its exposed edges down to the eave.
+    const ridge=low ? 4.12 : 6.12;
+    beam([2*x,ridge-.16,z-3.8],[2*x+8,ridge-.16,z-3.8],.4,.74,oak);
+    if (low) {
+      const edge=2*x+(x===25 ? .08 : 7.92);
+      beam([edge,y,z],[edge,ridge,z-3.54],.16,.19,oak);
+    }
     for (let u=2*x+1; u<2*x+8; u+=2) {
-      beam([u,y,z],[u,low ? 4.12 : 6.12,z-3.54],2,.12,cloth);
+      beam([u,y,z],[u,ridge,z-3.54],2,.12,cloth);
       beam([u,y-.46,z-.04],[u,y,z],2,.09,cloth);
     }
     beam([2*x,y-.08,z-.19],[2*x+8,y-.08,z-.19],.22,.25,oak);
@@ -567,6 +673,8 @@ function iceRow({ grid, paint, beam, post, lamp, quads, prepare }) {
       beam([u,y,z],[u,6.12,z-3.54],.15,.16,oak);
     }
     // The full length of row 10 must stay clear for e21.
+    // The lantern cap is behind the lip. Hang it from the sloping roof.
+    post(2*x+5,z-.44,y+.07,y+(ridge-y)*.44/3.54,.085,.085,iron);
     lamp(2*x+5,y-.83,z-.44,iron,frosted);
   }
 }
@@ -757,15 +865,22 @@ function gallery(id,{ grid, paint, beam, post, face }) {
   const start=2*x+.07, end=2*(x+count)-.07;
   for (let i=x; i<x+count; i++)
     if (grid.tile(i,z,2)===517) face([2*i+1,1.35,wall+.017],[1,0,0],[0,1,0],[0,0,1],2,1.62,bars);
-  for (const y of [.15,1.38,3.39]) beam([start,y,wall],[end,y,wall],.135,.19,rail);
-  if (long) beam([start,4.14,wall+5.88],[end,4.14,wall+5.88],.37,.46,iron);
+  // Keep the handrails and the lintel in the chunk of each span too.
+  for (let a=2*x; a<end; a+=16) {
+    const l=Math.max(a,start), r=Math.min(a+16,end);
+    for (const y of [.15,1.38,3.39]) beam([l,y,wall],[r,y,wall],.135,.19,rail);
+    if (long) beam([l,4.14,wall+5.88],[r,4.14,wall+5.88],.37,.46,iron);
+  }
   for (let u=start+.4; u<end; u+=8) {
     post(u,wall,.01,4.22,.39,.2,iron);
     for (const h of [1.32,3.31]) post(u,wall,h,h+.21,.47,.21,rail);
     const depth=long ? 5.94 : 6.1;
     beam([u,4,wall],[u,4.42,wall+depth],.26,.31,rail);
     beam([u,2.77,wall],[u,4.13,wall+1.7],.2,.23,iron);
-    beam([u,2.77,wall+depth],[u,4.27,wall+depth-1.6],.2,.23,iron);
+    // At both stair mouths on 103 the south wall stops. A diagonal
+    // hanging from the lintel there has no pier to bear against.
+    if (!long || [549,558].includes(grid.tile(Math.floor(u/2),z+4,2)))
+      beam([u,2.77,wall+(long ? 6.08 : depth)],[u,4.27,wall+depth-1.6],.2,.23,iron);
     if (long) continue;
     post(u,wall+depth,3.91,7,.38,.38,iron);
   }
@@ -824,6 +939,31 @@ function pipework({ beam, post, face }, [copper,iron,valve,glass], axis, from, t
   }
 }
 
+// The three transfers to 103 end against a plain rust wall. Set a
+// lit steel portal against that wall, behind the centres of e7–9.
+function galleryExit({grid,post,beam,face},[copper,iron,valve,glass]) {
+  for (let x=26;x<=28;x++)
+    if (grid.tile(x,16,0)!==6161 || grid.tile(x,17,0)!==1609+x-26 ||
+        !grid.anyPassable(x,17)) return;
+  for (const side of [-1,1]) {
+    const x=55+side*2.83;
+    post(x,34.17,0,3.8,.33,.32,iron);
+    post(x,34.21,0,.35,.34,.39,copper);
+    beam([x,2.52,34.22],[55+side*1.94,3.58,34.22],.22,.28,copper);
+    for (const y of [.65,2.42]) post(x,34.2,y,y+.15,.34,.39,valve);
+  }
+  beam([52,3.71,34.19],[58,3.71,34.19],.41,.36,iron);
+  // A pair of narrow, recessed leaves with a centre seam and kick plates.
+  for (const side of [-1,1]) {
+    const x=55+side*1.33;
+    face([x,0,34.025],[1,0,0],[0,1,0],[0,0,1],2.63,3.52,iron);
+    beam([x-1.29,.29,34.06],[x+1.29,.29,34.06],.34,.06,copper);
+    post(55+side*.19,34.1,1.3,1.97,.1,.14,valve);
+  }
+  post(55,34.39,3.34,3.78,1.87,.26,copper);
+  face([55,3.42,34.53],[1,0,0],[0,1,0],[0,0,1],1.61,.26,glass,true);
+}
+
 function works(id, scene) {
   const { grid, paint, beam, turned }=scene;
   const parts=id===30 ? [
@@ -858,6 +998,7 @@ function works(id, scene) {
     }
   }
   if (id===95 && grid.tile(3,3,0)===1538) {
+    galleryExit(scene,parts);
     run('z',.61,14.4,6,4);
     run('x',8.25,41.96,22,4,true);
     run('x',11,76.68,50,4);
@@ -961,6 +1102,7 @@ export function market(mapId, grid, quads, picture, prepare) {
   if ([86,91,92,93].includes(mapId)) scene.lamp=dockLantern(scene);
   if (mapId===86) marketRows(scene);
   else if (mapId===91) {
+    freezerEntrance(scene);
     iceRow(scene);
     for (const [x,z] of [[17,7],[17,9],[21,9]]) dryingLine(scene,x,z);
   }

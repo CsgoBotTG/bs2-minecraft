@@ -17,6 +17,8 @@ const maps = new Map([
 export function duchess(mapId, grid, quads, picture, prepare) {
   const spec = maps.get(mapId);
   if (!spec || grid.w !== spec[0] || grid.h !== spec[1] || grid.map.tileset_id !== spec[2]) return quads;
+  if (mapId===19 || mapId===81) landing(grid,quads,prepare);
+  if (mapId===82) descentSteps(grid,quads,prepare);
   const shop = workshop(quads, picture, prepare);
   // Scenery precedes the event atlas. Never remove terrain, walk surfaces
   // or animated tiles, even if they coincide with one of the standees.
@@ -34,10 +36,88 @@ const parasols = [329,369,585,625];
 const ruffled = [289,545];
 const cloud = [373,629];
 
+// The violet verge is only .7 blocks high in VR, rounded to one in the
+// voxel map. Root the trees on the verge, not on the road or an event.
+function verge(grid, {paint,beam,turned}, id) {
+  const east = id===38;
+  const bark = east ? paint(34,1,5,12,2,20,26) : paint(7,0,1,6,0,18,30);
+  // The border at (1,4,1) is nearly solid black. Use the flecked
+  // violet from the static northern exit. (73,0,9) is animated.
+  const leaves = east ? paint(143,0,1,4,3,28,26) : paint(9,0,1,4,3,28,26);
+  const shade = east ? paint(129,0,27,4,3,28,26) : leaves;
+  if (!bark || !leaves || !shade) return;
+  // Approach, fire, fork, then the northern road. Keep the low branch
+  // on the bank side and stagger the crowns on opposite sides of a path.
+  const trees = east ? [
+    [60,37,1,0,6.1],[64,35,-1,0,7.6],[68,32,-1,0,5.3],[60,28,1,0,7.2],
+    [74,26,-1,0,6.5],[64,21,1,0,5.3],[63,16,1,0,7.4],[76,15,-1,0,6.4],
+    [74,8,-1,0,5.8],[67,3,0,1,6.7],[52,15,-1,0,7.5],[35,23,1,0,6.4],
+    [28,27,0,1,5.3],[21,22,-1,0,6.7],
+  ] : [
+    [15,38,1,0,6.3],[18,37,-1,0,7.4],[21,34,-1,0,5.4],[11,29,1,0,6.5],
+    [15,25,1,0,7.1],[9,22,1,0,5.2],[6,16,-1,0,6.6],[2,11,1,0,7.4],
+    [6,7,-1,0,5.2],[2,2,1,0,6.4],[28,36,-1,0,6.2],[40,27,-1,0,5.4],
+    [49,30,-1,0,7.3],[61,27,-1,0,6.4],[71,17,-1,0,5.7],[67,3,1,0,7.2],
+  ];
+  for (const [i,j,dx,dz,h] of trees) {
+    const tile = grid.tile(i,j,0);
+    if (tile<2912 || tile>=2960 || grid.tile(i,j,2) || grid.anyPassable(i,j) ||
+        !grid.anyPassable(i+dx,j+dz)) continue;
+    const x=2*i+1, z=2*j+1;
+    turned(x,z,.94,.78,[[1.54,.48,bark],[3.72,.31,bark],[h,.23,bark]],bark);
+    for (const side of [-1,1]) {
+      beam([x,1.97,z],[x+side*.86,.96,z],.26,.32,bark);
+      beam([x,1.74,z],[x,.96,z+side*.84],.29,.29,bark);
+      const a=side===1 ? 1.65 : -1.08, y=side===1 ? h : h-1.17;
+      const X=x+a*dx, Z=z+a*dz;
+      beam([x,3.54,z],[X,y+.41,Z],.37,.41,bark);
+      const r=side===1 ? 2.26 : 1.72;
+      turned(X,Z,y,.29,[[y+.61,r,shade],[y+1.42,r*.84,leaves],
+        [y+2.01,r*.37,leaves]],leaves);
+    }
+  }
+}
+
+// Replace only matching crossed planes. The red and green clusters
+// have different silhouettes and may stand on either side of a step.
+function spores(grid,{beam,turned},art,remove) {
+  for (const q of art) {
+    const [x,y,z]=q.c, i=(x-1)/2, j=(z-1)/2;
+    if (q.n[2]!==1 || !Number.isInteger(i) || !Number.isInteger(j) || y>1.71) continue;
+    const tile=grid.tile(i,j,2);
+    if (![701,838,955,972].includes(tile) || grid.anyPassable(i,j)) continue;
+    const side=art.find(a=>a.n[0]===1 && a.c[0]===x && a.c[1]===y && a.c[2]===z &&
+      a.uv[0][0]===q.uv[0][0] && a.uv[0][1]===q.uv[0][1]);
+    if (!side) continue;
+    const base=Math.round(y-1), large=tile===701;
+    remove.add(q); remove.add(side);
+    if (tile===972) {
+      // The scarlet cap at the first turn has two upturned lobes.
+      const foot=sample(q,12,24,19,29), rim=sample(q,6,15,21,18);
+      const red=sample(q,10,7,21,15), spots=sample(q,12,3,18,8);
+      turned(x,z,base,.26,[[base+.4,.31,foot],[base+.79,.18,foot],
+        [base+.98,.74,rim],[base+1.33,.63,red],[base+1.92,.1,spots]],spots);
+      for (const sign of [-1,1])
+        turned(x+sign*.56,z,base+.86,.08,[[base+1.2,.31,red],[base+1.48,.13,spots]],spots);
+      continue;
+    }
+    const skin=large ? sample(q,6,6,14,15) : sample(q,19,6,27,15);
+    const shade=large ? sample(q,8,14,14,19) : sample(q,20,13,26,18);
+    for (const [dx,dz,h,r] of large ? [[-.34,0,1.28,.49],[.46,0,.96,.29]] :
+      [[.31,0,1.24,.47],[-.5,0,.83,.26],[0,.49,.5,.21]]) {
+      const X=x+dx, Z=z+dz, Y=base+h;
+      beam([x,base,z],[X,Y,Z],.1,.12,shade);
+      turned(X,Z,Y-r,.09,[[Y,r,shade],[Y+r*.66,r*.82,skin],[Y+r,.13,skin]],skin);
+    }
+  }
+}
+
 function grove(grid, shop, art, remove, id) {
   const {turned, beam} = shop;
   const arrival = id === 38 ? [62,39] : [17,38];
   if (!grid.anyPassable(...arrival)) return;
+  verge(grid,shop,id);
+  spores(grid,shop,art,remove);
   if (id===38) camp(grid, shop, art, remove);
   if (id===71) chanterelle(grid, shop, art, remove, 18,30,449,.7);
   for (const q of art) {
@@ -309,6 +389,27 @@ function manor(grid, {paint,beam,post,cutout,lamp}, art, remove) {
     post(gate,49,5.38,5.57,1.03,1.06,stone);
     lamp(gate,5.64,49,oak,silk);
   }
+  // Unlike the stone west fence, the east run is a hollow sprite box.
+  // Close the open top between its faces and carry the lantern to ground.
+  if (grid.tile(17,24,2)===476 && grid.tile(25,24,2)===458 &&
+      Array.from({length:9},(_,i)=>17+i).every(i=>!grid.anyPassable(i,24))) {
+    // Three isolated top panels poke up beyond the rail when seen from
+    // the rear. Only replace the matching set on this fixed run.
+    const tips=art.filter(q=>q.c[1]===5 && Math.abs(q.c[2]-49)<1 &&
+      (q.n[2]===-1 && Math.abs(q.c[0]-35)<.02 ||
+       q.n[2]===1 && Math.abs(q.c[0]-51)<.02 ||
+       q.n[0]===1 && Math.abs(q.c[0]-52)<.03));
+    if (tips.length===3) {
+      for (const q of tips) remove.add(q);
+      post(51,49,4,5.37,.64,.65,oak);
+      post(51,49,5.32,5.52,.83,.84,stone);
+    }
+    post(43,49,3.87,4.08,17.92,1.98,oak);
+    for (const x of [35,51]) {
+      post(x,49,0,3.94,.83,.88,oak);
+      post(x,49,0,.49,1.12,1.14,stone);
+    }
+  }
   post(31,43,9.05,9.33,.58,5,roof);
   post(31,43,5.78,6.14,14.4,.51,oak);
   for (let x=25;x<=37;x+=2)
@@ -472,6 +573,44 @@ function cauldron(grid,{turned,post,face},art,remove,x,z,h,iron,brass,base=0) {
     post(x+dx,z+1.17,1.4+dx*.44,2.075,.18,.11,liquid);
 }
 
+// Both basement states use tile 358 for the last two planks. The last
+// plank was stood upright across the return from 82, leaving no support
+// at (23,9). Lay it down between the existing jambs, short of e8.
+function landing(grid,quads,prepare) {
+  if (![9,10].every(j=>grid.tile(23,j,2)===358 && grid.anyPassable(23,j))) return;
+  const at=(x,y,z)=>quads.find(q=>q.solid && q.atlas===0 &&
+    q.c[0]===x && q.c[1]===y && q.c[2]===z && q.n[1]===1);
+  if (at(47,0,19) || !at(47,0,21)) return;
+  const plank=quads.find(q=>!q.solid && !q.detail && q.atlas===0 && q.n[2]===1 &&
+    q.c[0]===47 && q.c[1]===1 && q.c[2]===20 &&
+    q.p.every(([x,y,z])=>(x===46 || x===48) && (y===0 || y===2) && z===20));
+  if (!plank) return;
+  plank.p=plank.p.map(([x,y,z])=>[x,0,z-y]);
+  plank.n=[0,1,0];
+  plank.solid=true;
+  plank.both=false;
+  prepare(plank);
+}
+
+// On the six 1:1 slopes every block centre hits an exact half-height.
+// Normalising the plane before sampling can put a tie just below .5,
+// creating alternating flat and two-block treads. Bias only these
+// ramps towards Math.round's upper tie, below vertex storage precision.
+function descentSteps(grid,quads,prepare) {
+  if (grid.tile(12,1,2)!==540 || !grid.anyPassable(12,13)) return;
+  for (const q of quads) {
+    if (!q.solid || !q.ramp || q.atlas!==0) continue;
+    const [x,,z]=q.c;
+    // Keep e3 at (12,0) level. Its original two rows both end at 47.
+    // Raising the north row makes CellPath.nearFloor reject the south row.
+    const shaft=x===25 && z>=3 && z<=27;
+    if (!shaft && !([11,19,31,45,59].includes(x) && z>=33 && z<=51)) continue;
+    if (!q.p.every(([,h,v])=>h+v===(shaft ? 48 : 52))) continue;
+    q.p=q.p.map(([u,h,v])=>[u,h+1e-9,v]);
+    prepare(q);
+  }
+}
+
 function cellar(grid, {paint,post,beam,lamp}) {
   if (grid.tile(3,4,0)!==1550 || !grid.anyPassable(3,8) || grid.tile(23,9,2)!==358) return;
   const wood = paint(8,1,25), iron = paint(29,1,28,8,7,12,24);
@@ -622,9 +761,20 @@ function descent(grid,{paint,post,beam,face}) {
     }
     post(25,z,h+4.49,h+4.83,2,.44,dark);
   }
-  // Inclined trim covers the sawtooth gap at the base of each side wall.
-  for (const s of [-1,1]) for (let z=0;z<28;z+=4)
-    beam([25+s*.939,47.99-z,z+.16],[25+s*.939,44.15-z,z+4],.14,.36,crust);
+  // The straight skirting alone left a triangular black gap on every
+  // second step. Line both sides behind the hearts, down to the low
+  // corner of each tread, and span the open strip above the braces.
+  const lining=paint(24,37,11,2,2,30,30);
+  for (let z=0;z<28;z+=4) {
+    const h=48-z;
+    const inset=z===0 ? .15 : 0; // Keep the inclined end faces inside the north boundary.
+    beam([25,h+4.94-inset,z+inset],[25,h+.94,z+4],2.08,.32,crust);
+    for (const s of [-1,1]) {
+      if (lining) for (const t of [z+1,z+3])
+        face([25+s*.994,47-t,t],[0,0,s],[0,1,0],[-s,0,0],2,2.1,lining);
+      beam([25+s*.939,h+.15-inset,z+inset],[25+s*.939,h-3.85,z+4],.14,.36,crust);
+    }
+  }
 }
 
 function feast(grid, {paint,post,turned,cutout,beam}, art, remove) {
@@ -740,13 +890,23 @@ function pumpkin(grid, {paint,post,beam,turned,lamp}, art, remove, id) {
       beam([23+s*1.42,2.54,22.09],[23+s*.56,3.49,22.09],.35,.41,wood);
       lamp(23+s*2.35,1.72,22.12,leaf,glow);
     }
+    // RoomCeiling renders timber at 4 and its seams at 3.94. Fix the
+    // brackets to the inner faces of the gate walls below those seams.
+    for (const x of [20,26]) {
+      post(x,35.92,3.02,3.92,.34,.24,wood);
+      beam([x,3.81,36.04],[x,3.81,34.83],.2,.24,wood);
+      beam([x,3.13,35.9],[x,3.81,35.11],.15,.18,wood);
+      beam([x,3.84,35],[23,3.76,35],.14,.14,leaf);
+      beam([x,3.84,35],[x,3.76,27],.14,.14,leaf);
+      beam([x,3.76,27],[x,3.84,21.94],.14,.14,leaf);
+    }
     post(23,22.09,3.31,3.62,1.26,.41,wood);
     beam([23,12.1,16],[24.13,13.43,16],.9,1.24,leaf);
   }
   // Pumpkin pendant lights at the front of the inn, well above the
   // approach to e13, the knight seated at (12,22) in the warm room.
   for (const [x,z] of outside ? [[20,27],[26,27],[23,35]] : [[21,48],[27,48],[35,52],[43,49]]) {
-    post(x,z,3.52,3.99,.16,.17,leaf);
+    post(x,z,3.52,outside ? 3.8 : 3.99,.16,.17,leaf);
     turned(x,z,2.73,.42,[[3,.64,rind],[3.44,.61,rind],[3.65,.32,glow]],leaf);
     for (const s of [-1,1])
       turned(x+s*.36,z,2.81,.17,[[3.07,.38,glow],[3.39,.38,glow],[3.59,.18,rind]],leaf);

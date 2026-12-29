@@ -59,3 +59,35 @@ export function orchard(grid, quads, picture, prepare, {limb,turned,paint}) {
   limb([[20.86,1.13,30.73,.18],[21.6,1.51,30.3,.09],[21.66,1.94,30.44,.03]],bleached);
   return quads.filter(q=>!cut.has(q));
 }
+
+// Looking south from the mirror, the last three pieces of the bank were
+// flat ground. The inaccessible black tiles behind them showed through.
+// Keep the roots on the three closed corners, behind the pickup at e9.
+export function orchardEdge(grid,{limb,crown},bark,leaves) {
+  for (const [x,z,id] of [[24,12,5],[25,11,5],[26,10,5],[14,13,5],[9,14,7]])
+    if (grid.tile(x,z,2)!==id || grid.anyPassable(x,z)) return;
+  for (const [x,z,h,s] of [[49,25,5.6,-1],[51,23,8.7,1],[53,21,6.8,1]]) {
+    const fork=[x+.14,3.54,z+.08,.39];
+    limb([[x,0,z,.81],[x-.12,1.02,z+.16,.52],fork,
+      [x+.48*s,h-.8,z+.4,.28],[x-.32*s,h,z+.82,.1]],bark,6);
+    for (const d of [-1,1])
+      limb([[x-.12,.92,z+.16,.36],[x+.57*d,.28,z-.32*d,.23],
+        [x+.86*d,.01,z-.78*d,.07]],bark);
+    limb([fork,[x+1.23,h-.91,z+1.38,.22],[x+2.13,h-.49,z+1.56,.09]],bark);
+    crown(x-.39*s,h,z+.64,1.89,1.56,1.74,leaves,.26*s);
+    crown(x+1.98,h-.45,z+1.59,1.54,1.13,1.32,leaves,-.24*s);
+    crown(x+.87,1.42,z+.94,1.56,1.46,1.43,leaves,.24*s);
+  }
+  // Wrap the abrupt square ends of the high cutting and stagger the
+  // overhangs along both banks. Keep the garland below them visible.
+  for (const [x,z,s] of [[19,28,-1],[29,26,1]]) {
+    limb([[x,0,z+.91,.79],[x+.12*s,2.4,z+.65,.57],[x-.24*s,6.58,z-.17,.39],
+      [x+.47*s,9.15,z-.64,.27],[x+s,10.81,z,.11]],bark,6);
+    limb([[x-.22*s,6.58,z-.17,.34],[x-1.42*s,7.89,z-.37,.21],
+      [x-2.37*s,8.23,z+.13,.08]],bark,6);
+    crown(x-2.07*s,8.46,z+.21,2.04,1.29,1.95,leaves,.37*s);
+    crown(x+.72*s,10.26,z,2.36,1.72,2.21,leaves,-.41*s);
+    for (const [i,r] of [2.67,1.98,2.42,2.13,2.39].entries())
+      crown(x,11.38-r*.52,31.4+i*4+(s>0?-.92:.2),r,.6+r*.52,2.31,leaves,.22*s);
+  }
+}

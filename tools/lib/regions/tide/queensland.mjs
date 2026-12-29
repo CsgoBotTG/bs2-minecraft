@@ -452,8 +452,46 @@ function crossing(grid,quads,picture,prepare) {
   return out;
 }
 
+// The two action mirrors move the party north through the wall before fading.
+// Keep the original floor in the NW column (MapLayout samples it for the
+// route). A sill and lintel leave just one block at eye level on both exposed
+// sides: no ordinary step can enter, even with the mirror switched off.
+export function actionMirror(grid,quads,picture,prepare,id) {
+  const [col,row,f,tile]=id===61?[4,78,0,838]:[8,10,-4,169];
+  const e=grid.map.events?.get(id);
+  if (e?.x!==col || e.y!==row || e.pages[0]?.trigger!==0 ||
+      grid.tile(col,row,2)!==tile || grid.anyPassable(col,row) || !grid.anyPassable(col,row+1)) return;
+  const x=2*col+1,z=2*row+1;
+  const {paint}=workshop(quads,picture,prepare);
+  const wood=paint(x,f+1,z+1) || paint(x,id===61?4:1,z);
+  if (!wood) return;
+  // On 169 the glass and frame are painted on two wall tiles. Draw both
+  // together just ahead of the blocks so the recess cannot split the tint.
+  // On 57 the glass is an event, so only restore the exposed strips of wood.
+  const skin=quads.filter(q=>q.solid && q.p && (
+    (q.n[2]===1 && q.c[2]===z+1 && q.c[0]===x) ||
+    (id===61 && q.n[0]===1 && q.c[0]===x+1 && q.c[2]===z)) &&
+    (q.c[1]===f+1 || (id===10 && q.c[1]===f+3)));
+  if (skin.length!==2) return;
+  for (const q of skin) {
+    const p=q.p.map(([u,h,v])=>id===10 ? [u,h,v+.02] : [u,Math.max(h,f+1),v]);
+    const uv=id===10 ? q.uv : q.uv.map(([u,v],i)=>[u,i===1 || i===2 ? (q.uv[0][1]+v)/2 : v]);
+    quads.push(prepare({p,uv,atlas:q.atlas,n:q.n,detail:true,decal:true}));
+  }
+  const patch=(...args)=>quads.push(prepare({...picture(...args,wood,0),solid:true}));
+  patch([x,f+2,z-1],[1,0,0],[0,0,1],[0,-1,0],2,2);
+  for (const i of [-.5,.5]) for (const j of [-.5,.5])
+    patch([x+i,f+(i<0 && j<0?0:1),z+j+.5],[1,0,0],[0,0,-1],[0,1,0],1,1);
+  patch([x,f,z-1],[1,0,0],[0,1,0],[0,0,1],2,2);
+  patch([x-1,f,z],[0,0,-1],[0,1,0],[1,0,0],2,2);
+  if (id===10) patch([x+1,f+1,z],[0,0,1],[0,1,0],[-1,0,0],2,1);
+  patch([x,f,z-.5],[0,0,1],[0,1,0],[-1,0,0],1,1);
+  patch([x-.5,f,z],[-1,0,0],[0,1,0],[0,0,-1],1,1);
+}
+
 function fairground(grid,quads,picture,prepare) {
   if (grid.w!==32 || grid.h!==90 || grid.map.tileset_id!==95) return quads;
+  actionMirror(grid,quads,picture,prepare,61);
   for (const z of [161,173]) quads=balloonArch(grid,quads,picture,prepare,z);
   for (const x of [22,38]) quads=willow(grid,quads,picture,prepare,x);
   quads=clockTower(grid,quads,picture,prepare);
@@ -533,6 +571,28 @@ function clockTower(grid,quads,picture,prepare) {
   return out;
 }
 
+// The four carpet tiles below the locked gate on 170 continue down
+// twelve more on 60. Count back from the join to keep the lamps in phase.
+function stairwell({face,post,beam,lamp},cx,start,top,rows,iron,gold,stone) {
+  const length=Math.sqrt(5);
+  for (let i=0; i<rows; i++) {
+    const z=start+2*i, y=top-i-.5;
+    face([cx,y+3.96,z],[1,0,0],[0,-1/length,2/length],[0,-2/length,-1/length],6,length,stone);
+    for (const x of [cx-2.87,cx+2.87]) {
+      post(x,z+1,y-.45,y+1.29,.17,.19,iron);
+      post(x,z+1,y+1.09,y+1.34,.22,.21,gold);
+      if ((top-i)%3===0) {
+        // The base plate starts .08 below the glass. Seat it on the newel.
+        post(x,z+1,y+1.32,y+1.65,.14,.14,iron);
+        lamp(x<cx?cx-2.95:cx+2.95,y+1.71,z+1,iron,gold);
+      }
+    }
+    if (i%2===0) beam([cx-3,y+3.28,z+1],[cx+3,y+3.28,z+1],.25,.41,iron);
+  }
+  for (const x of [cx-2.87,cx+2.87]) for (const h of [.46,1.24])
+    beam([x,top+h-.1,start+.2],[x,top-rows+h+.1,start+2*rows-.2],.18,.15,h>1?gold:iron);
+}
+
 // The fairy prison. The centre door (event 9) disappears on its own page.
 // Only replace the crossed copies of the four fixed sections beside it.
 function prison(grid,quads,picture,prepare) {
@@ -549,7 +609,8 @@ function prison(grid,quads,picture,prepare) {
   const low=rails.find(q=>q.n[2]===1 && q.c[1]===1);
   if (!low || !top || rails.length!==16) return quads;
   const out=quads.filter(q=>!rails.includes(q));
-  const {paint,post,beam,face,lamp}=workshop(out,picture,prepare);
+  const shop=workshop(out,picture,prepare);
+  const {paint,post,beam,face}=shop;
   const silver=sample(top,5,1,29,5), iron=sample(low,3,24,28,26);
   const gold=paint(41,11.5,1,25,23,29,28), green=paint(36,11,3);
   if (!gold || !green) return quads;
@@ -567,21 +628,7 @@ function prison(grid,quads,picture,prepare) {
       post(x+s*1.83,25,y,y+.23,.31,.4,silver);
   }
 
-  // The carpet falls one block every two. Keep all three top transfers
-  // open, with the rails tucked into the edges of the green masonry.
-  const length=Math.sqrt(5);
-  for (let z=0; z<24; z+=2) {
-    face([39,15.46-z/2,z],[1,0,0],[0,-1/length,2/length],[0,-2/length,-1/length],6,length,green);
-    const y=11.5-z/2;
-    for (const x of [36.13,41.87]) {
-      post(x,z+1,y-.45,y+1.29,.17,.19,iron);
-      post(x,z+1,y+1.09,y+1.34,.22,.21,gold);
-      if (z%6===0) lamp(x<39?36.05:41.95,y+1.71,z+1,iron,gold);
-    }
-    if (z%4===0) beam([36,y+3.28,z+1],[42,y+3.28,z+1],.25,.41,iron);
-  }
-  for (const x of [36.13,41.87]) for (const h of [.46,1.24])
-    beam([x,12+h-.1,.2],[x,h+.1,23.8],.18,.15,h>1?gold:iron);
+  stairwell(shop,39,0,12,12,iron,gold,green);
   for (let z=24; z<30; z+=2) {
     face([39,3.46,z],[1,0,0],[0,0,1],[0,-1,0],6,2,green);
     if (z===28) continue;
@@ -858,16 +905,34 @@ function circus(grid,quads,picture,prepare) {
   // Suspend the centre lamp from the single radial tent in QueenslandStage.
   post(25,22,10.05,21.6,.18,.18,gold);
   turned(25,22,9.24,.21,[[10.1,1.53,purple],[10.23,1.66,gold]],gold);
+  // From the stage at (11,6), leave the foot of the flame at (12,11)
+  // visible over the rail. Both stairheads meet it at the same height.
+  const rail=2.28;
   for (const x of [13.81,18.19,31.81,36.19]) {
-    beam([x,2.52,14.18],[x,1.69,15.83],.16,.13,gold);
-    for (const [z,y] of [[14.18,2.52],[15.83,1.69]])
+    beam([x,rail,14.18],[x,1.69,15.83],.16,.13,gold);
+    for (const [z,y] of [[14.18,rail],[15.83,1.69]])
       post(x,z,1.37,y+.13,.21,.21,gold);
   }
   for (const [a,b] of [[10,14],[18,32],[36,42]]) {
     beam([a,.33,16],[b,.33,16],.15,.13,gold);
     beam([a,1.29,16],[b,1.29,16],.14,.18,gold);
-    for (let x=a+1; x<b; x+=2)
-      face([x,.62,16.04],[1,0,0],[0,1,0],[0,0,1],.22,.22,fire,true);
+    // Tile 336 closes the lip between the ramps from both directions.
+    // Give the footlights sockets and link the stair rails on stage.
+    let closed=true;
+    for (let x=a+1; x<b; x+=2) {
+      const col=(x-1)/2;
+      if (grid.tile(col,7,2)!==336 || grid.anyPassable(col,7)) closed=false;
+      post(x,16.06,.38,1.24,.44,.17,purple);
+      post(x,16.12,.57,.89,.33,.15,gold);
+      face([x,.62,16.2],[1,0,0],[0,1,0],[0,0,1],.22,.22,fire,true);
+    }
+    if (!closed) continue;
+    beam([a+.15,rail,14.18],[b-.15,rail,14.18],.11,.14,gold);
+    for (let x=a+.19;x<b;x+=2) {
+      post(x,14.18,1,rail+.02,.12,.12,purple);
+      post(x,14.18,1.43,1.54,.19,.19,gold);
+    }
+    post(b-.19,14.18,1,rail+.02,.12,.12,purple);
   }
   for (let x=10; x<42; x+=4)
     valance(quads,prepare,x,10.36,11.31,4,1.96,purple,gold);
@@ -1188,6 +1253,16 @@ function throneRoom(grid,quads,picture,prepare) {
   const out=quads.filter(q=>!old.includes(q));
   const shop=workshop(out,picture,prepare);
   const {beam,post,face,cutout,turned}=shop;
+  // Keep the key check at (35,13) and all three exits at row 17 clear.
+  // Only cover the flight if all twelve red carpet panels are still ramps.
+  const steps=out.filter(q=>q.solid && q.atlas===0 && q.n[1]===1 &&
+    q.c[0]>=69 && q.c[0]<=73 && q.c[2]>=29 && q.c[2]<=35);
+  const gold=paint(73,-.5,29,25,23,29,28);
+  if (gold && steps.length===12 && steps.every(q=>{
+    const x=(q.c[0]-1)/2, z=(q.c[2]-1)/2;
+    return grid.tile(x,z,0)===1616+x-34 && grid.anyPassable(x,z) &&
+      q.p.every(([,h,v])=>Math.abs(h+v/2-14)<.001);
+  })) stairwell(shop,71,28,0,4,dark,gold,velvet);
   // Raise the crest to the top of the backrest. The cushion remains a
   // walkable part of the floor between the two blocked arms.
   for (let i=0; i<3; i++)
@@ -1241,6 +1316,19 @@ function smallStage(mapId,grid,quads,picture,prepare) {
   const gold=paint(23,11,26,0,0,31,1), purple=paint(24,11,31,5,4,26,15);
   const star=paint(25,9,14,1,toys?3:13,4,toys?5:15);
   if (![velvet,dark,gold,purple,star].every(Boolean)) return quads;
+  // The static projector is centred on a 32x64 frame. Its feet end
+  // twenty pixels above the floor on both planes. The audience route
+  // turns east one tile before the projector, at (12,10).
+  const projector=grid.map.events?.get(2);
+  const page=projector?.pages[0];
+  if (!toys && projector?.x===12 && projector.y===9 && projector.pages.length===1 &&
+      page.priority_type===1 && !page.through && page.graphic.character_name==='!Other_illust_5' &&
+      page.graphic.character_index===4 && page.graphic.direction===2) {
+    shop.turned(25,19,0,.79,[[.13,.77,dark],[.21,.64,gold],[.38,.35,purple],
+      [.95,.31,dark],[1.11,.61,purple]],dark);
+    post(25,19,1.1,1.26,1.63,1.63,dark);
+    post(25,19,1.14,1.19,1.66,1.66,gold);
+  }
   vault(shop,26,16,10.03,1.79,14,26,[15,25.5],{velvet:dark,dark:purple,gold});
   face([25,5.87,26],[1,0,0],[0,0,1],[0,-1,0],2,8,dark);
   valance(quads,prepare,24,26.35,5.87,2,1.28,purple,gold);
@@ -1428,6 +1516,7 @@ function drawingRoom(grid,quads,picture,prepare) {
       grid.tile(10,14,2)!==293 || !grid.anyPassable(10,13)) return quads;
   for (const x of [9,10,11]) for (const z of [14,15]) if (grid.anyPassable(x,z)) return quads;
   const {paint}=workshop(quads,picture,prepare);
+  actionMirror(grid,quads,picture,prepare,10);
   const wood=paint(21,-4,29,1,7,30,30), edge=paint(21,-4,31,3,17,29,26);
   const gold=paint(21,-4,27,6,16,13,20), floor=paint(17,-4,27);
   const cake=quads.filter(q=>!q.solid && !q.detail && q.atlas===0 &&

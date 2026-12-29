@@ -3,7 +3,7 @@ import { wood } from './wood.mjs';
 import { cage } from './cage.mjs';
 import { veranda } from './veranda.mjs';
 import { remains } from './remains.mjs';
-import { orchard } from './orchard.mjs';
+import { orchard, orchardEdge } from './orchard.mjs';
 import { glade, runners } from './glade.mjs';
 import { arches } from './arches.mjs';
 import { descent, vines } from './descent.mjs';
@@ -148,6 +148,8 @@ export function forest(mapId, grid, quads, picture, prepare) {
     for (const [z,d,h,r,b] of [[45,-1,6.2,2.8,1],[43,1,5.6,2.38,-1],
         [39,-1,5.5,1.63,-1],[39,1,5.1,1.77,1],[35,-1,6.15,3.8,1],[33,1,5.8,2.83,-1]])
       verge(parts,bark,leaves,d===1?20:28,0,z,d,0,h,r,b);
+    orchardEdge(grid,parts,bark,leaves);
+    mirrorRecess(grid,quads,picture,prepare);
     const grove = orchard(grid,quads,picture,prepare,{...parts,...shop});
     const pear = pearTree(grid,grove,prepare,wood(grove,prepare),workshop(grove,picture,prepare));
     return garland(pear,wood(pear,prepare),workshop(pear,picture,prepare),grid);
@@ -194,4 +196,26 @@ export function forest(mapId, grid, quads, picture, prepare) {
     return remains(grid,clearing,prepare,wood(clearing,prepare),workshop(clearing,picture,prepare));
   }
   return quads;
+}
+
+// e21 sends the player through the glass and one cell north before
+// fading to 65. A solid trunk at eye level damaged the player during
+// that forced step. Leave the top and the painted front intact. The
+// exit ends at the closed cell (24,1), backed by the solid north bank.
+export function mirrorRecess(grid,quads,picture,prepare) {
+  const e=grid.map?.events?.get(21);
+  if (e?.x!==24 || e.y!==2 || e.pages[0]?.trigger!==1 ||
+      grid.tile(24,2,2)!==68 || grid.tile(24,1,2)!==60 ||
+      grid.anyPassable(24,2) || grid.anyPassable(24,1) || !grid.anyPassable(24,3)) return;
+  const {paint}=workshop(quads,picture,prepare);
+  const ground=paint(49,0,7), bark=paint(3,3,6);
+  if (!ground || !bark || !paint(49,6,3) || !paint(49,6,5)) return;
+  const patch=(...args)=>quads.push(prepare({...picture(...args,0),solid:true}));
+  for (const z of [2,4]) {
+    patch([49,0,z+2],[1,0,0],[0,0,-1],[0,1,0],2,2,ground);
+    patch([49,4,z],[1,0,0],[0,0,1],[0,-1,0],2,2,bark);
+    for (const y of [0,2]) for (const s of [-1,1])
+      patch([49-s,y,z+1],[0,0,-s],[0,1,0],[s,0,0],2,2,bark);
+  }
+  for (const y of [0,2]) patch([49,y,2],[1,0,0],[0,1,0],[0,0,1],2,2,bark);
 }
