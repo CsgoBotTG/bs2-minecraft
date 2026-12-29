@@ -240,6 +240,21 @@ function loft({ grid, paint, beam, post, lamp }) {
     }
   }
   beam([49,145.12,17],[77,145.12,17],.3,.46,oak);
+
+  // The upper walls end flush with the bridge deck. Mark the blocked
+  // courses on either side, leaving the lift and its moving gates alone.
+  if (grid.tile(47,8,2)!==31 || grid.tile(49,8,2)!==18) return;
+  for (const [row,z] of [[6,13.76],[10,20.24]]) {
+    if (Array.from({length:8},(_,i)=>40+i).some(x=>
+      grid.anyPassable(x,row) || grid.tile(x,row,1)!==(x===47 ? 3101 : 3089))) continue;
+    for (const x of [80.22,84,88,92,95.78]) {
+      post(x,z,138,139.43,.23,.25,iron);
+      post(x,z,138,138.16,.38,.38,oak);
+      post(x,z,139.36,139.51,.31,.31,brass);
+    }
+    beam([80,139.29,z],[95.91,139.29,z],.16,.19,oak);
+    beam([80,138.66,z],[95.91,138.66,z],.085,.1,iron);
+  }
 }
 
 function forest(id, scene) {
@@ -535,6 +550,30 @@ function dryingLine({ grid, quads, remove, post, beam, cutout }, x, z) {
   }
 }
 
+// The freezer threshold is a real slope. VR drapes the lower half of
+// the doorway over it and crosses the lintel on the next cell. Restore
+// the picture at the first riser, keeping both original collision planes.
+function freezerEntrance({ grid, quads, remove, prepare, beam, post }) {
+  if (grid.tile(11,5,2)!==375 || grid.tile(11,6,2)!==383 ||
+      grid.anyPassable(11,5) || !grid.anyPassable(11,6)) return;
+  const at=(y,z)=>quads.filter(q=>q.atlas===0 && q.c[0]===23 && q.c[1]===y && q.c[2]===z);
+  const lintel=at(0,11).filter(q=>!q.solid && !q.detail);
+  const front=lintel.find(q=>q.n[2]===1);
+  const lower=at(-3,13).find(q=>q.ramp);
+  const stair=at(-1,11).find(q=>q.ramp);
+  if (!lower || !stair || !front || lintel.length!==2 || !lintel.some(q=>q.n[0]===1)) return;
+  lintel.forEach(q=>remove.add(q));
+  remove.add(lower);
+  quads.push(prepare({...lower,uv:stair.uv}));
+  for (const [source,y] of [[lower,-3],[front,-1]]) {
+    quads.push(prepare({p:[[22,y+2,13],[22,y,13],[24,y,13],[24,y+2,13]],
+      n:[0,0,1],uv:source.uv,atlas:0,solid:false,detail:true,decal:true,both:false}));
+  }
+  const oak=sample(front,1,7,30,11);
+  for (const x of [22.05,23.95]) post(x,13.09,-3,.68,.13,.2,oak);
+  beam([22,.65,13.1],[24,.65,13.1],.17,.23,oak);
+}
+
 // Behind the market the ice lies two stories below the landing. The five
 // roofs of TileD line the north wall. Keep the signs and counters underneath
 // and span only the repeated upper courses of the stalls.
@@ -549,8 +588,16 @@ function iceRow({ grid, paint, beam, post, lamp, quads, prepare }) {
     if (!cloth || grid.tile(x,6,2)!==tile) continue;
     const low=x===25 || x===41;
     const z=low ? 20 : 22, y=low ? -.47 : -.14;
+    // The upper wall ends at z-4, leaving daylight behind the roof.
+    // Seat each run on a ledger and carry its exposed edges down to the eave.
+    const ridge=low ? 4.12 : 6.12;
+    beam([2*x,ridge-.16,z-3.8],[2*x+8,ridge-.16,z-3.8],.4,.74,oak);
+    if (low) {
+      const edge=2*x+(x===25 ? .08 : 7.92);
+      beam([edge,y,z],[edge,ridge,z-3.54],.16,.19,oak);
+    }
     for (let u=2*x+1; u<2*x+8; u+=2) {
-      beam([u,y,z],[u,low ? 4.12 : 6.12,z-3.54],2,.12,cloth);
+      beam([u,y,z],[u,ridge,z-3.54],2,.12,cloth);
       beam([u,y-.46,z-.04],[u,y,z],2,.09,cloth);
     }
     beam([2*x,y-.08,z-.19],[2*x+8,y-.08,z-.19],.22,.25,oak);
@@ -567,6 +614,8 @@ function iceRow({ grid, paint, beam, post, lamp, quads, prepare }) {
       beam([u,y,z],[u,6.12,z-3.54],.15,.16,oak);
     }
     // The full length of row 10 must stay clear for e21.
+    // The lantern cap is behind the lip. Hang it from the sloping roof.
+    post(2*x+5,z-.44,y+.07,y+(ridge-y)*.44/3.54,.085,.085,iron);
     lamp(2*x+5,y-.83,z-.44,iron,frosted);
   }
 }
@@ -961,6 +1010,7 @@ export function market(mapId, grid, quads, picture, prepare) {
   if ([86,91,92,93].includes(mapId)) scene.lamp=dockLantern(scene);
   if (mapId===86) marketRows(scene);
   else if (mapId===91) {
+    freezerEntrance(scene);
     iceRow(scene);
     for (const [x,z] of [[17,7],[17,9],[21,9]]) dryingLine(scene,x,z);
   }
