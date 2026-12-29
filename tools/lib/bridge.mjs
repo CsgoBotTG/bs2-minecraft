@@ -299,3 +299,14 @@ export function streetDetails(grid, input, picture, prepare) {
   }
   return input.filter(q => !removed.has(q)).concat(quads);
 }
+
+// Map 130. The south stay ends at y=1.21 above a one-block parapet.
+// Socket both stays into the existing abutments and tie the two short
+// stretches of railing back to the towers, outside all five deck cells.
+export function bridgeAnchors({beam, post}, x, stone, trim, iron) {
+  post(x, 62, .94, 1.48, .67, .86, stone);
+  post(x, 62, 1.42, 1.88, .81, .97, trim);
+  post(x, 10.1, 6.17, 6.93, .69, .36, iron);
+  for (const [from, to] of [[10, 17], [55, 62]])
+    beam([x, 1.75, from], [x, 1.75, to], .19, .23, stone);
+}

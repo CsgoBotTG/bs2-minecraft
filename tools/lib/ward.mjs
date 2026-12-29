@@ -1,3 +1,20 @@
+// Swing doors on the far lip of a touch exit. The whole approach and
+// the arrival tile stay clear. Each ward supplies its own trim and plaster.
+export function wardExit(face,trim,plaster,[x,y,z],height,nx=0,nz=-1) {
+  const at = (u,h,d) => [x+u*nz-(1-d)*nx, y+h, z-u*nx-(1-d)*nz];
+  const panel = (l,r,b,t,d,uv) =>
+    face([at(l,t,d),at(l,b,d),at(r,b,d),at(r,t,d)],[nx,0,nz],uv);
+  panel(-1,1,0,4,.02,trim);
+  for (let h=4; h<height; h+=2) panel(-1,1,h,Math.min(height,h+2),.02,plaster);
+  panel(-1,1,3.8,4.1,.07,trim);
+  for (const s of [-1,1]) {
+    const centre = .48*s;
+    panel(centre-.42,centre+.42,.18,3.7,.05,plaster);
+    panel(centre-.27,centre+.27,2.1,3.24,.08,trim);
+    panel(centre-.42,centre+.42,1.1,1.38,.1,trim);
+  }
+}
+
 // The reception hall on map 12 is sunk two tiles below the exterior. The north
 // wall ends at y=1. Use that lintel as the datum for the plaster ceiling.
 export function reception(grid, quads, prepare) {
@@ -20,6 +37,7 @@ export function reception(grid, quads, prepare) {
       face([[r,1,a],[r,0.64,a],[l,0.64,a],[l,1,a]], [0,0,-1], wood);
     }
   }
+  if (grid.tile(14,24,1) === 4336) wardExit(face,wood,plaster.uv,[29,-4,49],5);
   for (let z = 42; z < 50; z += 2) underside(28,30,z,z+2,1,plaster.uv);
 }
 
@@ -97,6 +115,7 @@ export function wardCeiling(grid, quads, prepare) {
     const [x,,z] = q.c;
     const l=x-1, r=x+1, a=z-1, b=z+1;
     add([[l,0,b],[l,0,a],[r,0,a],[r,0,b]], [0,-1,0], panel.uv);
+    if (x === 43 && z === 89 && q.c[1] === -6) wardExit(add,wood,panel.uv,q.c,6);
     if (q.c[1] === -5) continue; // Also span the raised reception counter.
     if (z >= 36 && z < 44 && (x < 34 || x >= 52)) {
       if ((x-1)%12) continue;
@@ -157,6 +176,12 @@ export function treatmentRooms(grid, quads, prepare) {
       || (i >= 49 && i <= 57 && j >= 8 && (j < 22 || i === 53));
     const h = raised ? 6 : 0;
     if (y >= h) continue;
+    // The deep stair at x=148 has its own full-height closure in art/ward.
+    if (h-y === 6 && grid.tile(i,j,1) === (i === 0 ? 4324 : 4336)) {
+      if (j === 24 && [11,29,53,77,102,125,166,182].includes(i)) wardExit(face,wood,plaster.uv,q.c,6);
+      if (j === 0 && [147,200,212].includes(i)) wardExit(face,wood,plaster.uv,q.c,6,0,1);
+      if (i === 0 && j === 14) wardExit(face,wood,plaster.uv,q.c,6,1,0);
+    }
     const l=x-1, r=x+1, a=z-1, b=z+1;
     underside(l,r,a,b,h,plaster.uv);
     if (bays.some(row => i >= row[0] && i <= row[1] && row.includes(j,2))) {

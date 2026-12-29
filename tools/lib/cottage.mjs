@@ -54,7 +54,9 @@ export function cottageInside(grid, quads, prepare) {
   const [u,v] = wall.uv[0];
   const beam = [[u+2,v+2],[u+2,v+6],[u+30,v+6],[u+30,v+2]];
   const face = (p,n,uv) => quads.push(prepare({ p,n,uv,atlas:0,solid:false,both:false,detail:true,decal:true }));
-  for (const [l,r,a,b] of [[8,36,30,52],[40,58,30,44],[18,20,52,62]]) {
+  // At e6 the vestibule flares one tile to each side. The narrow hall
+  // begins a row later. Continue its first beam across both recesses.
+  for (const [l,r,a,b] of [[8,36,30,52],[40,58,30,44],[18,20,52,62],[16,18,52,54],[20,22,52,54]]) {
     for (let x=l; x<r; x+=2) for (let z=a; z<b; z+=2) {
       face([[x,4,z+2],[x,4,z],[x+2,4,z],[x+2,4,z+2]], [0,-1,0], wall.uv);
       if ((z-a)%6 !== 0) continue;

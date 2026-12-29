@@ -17,8 +17,24 @@ const shapes = new Map([
   [688, [[688, 680], snag]],
 ]);
 
+// The oak against the north wall is a fixed box. Its rear columns
+// are reversed, and each end repeats the nearest front column.
+function exitOak(input, X, Z) {
+  function face(nx, nz, x, y, z) {
+    const matches = input.filter(q => !q.solid && !q.detail && q.atlas === 0 && q.both &&
+      q.n[0] === nx && q.n[2] === nz && Math.abs(q.c[0] - x) < .001 &&
+      q.c[1] === y && Math.abs(q.c[2] - z) < .001);
+    return matches.length === 1 ? matches[0] : null;
+  }
+  return [-1, 1].flatMap(s => [1, 3].map(y => [
+    face(0, 1, X + s * .99, y, Z + .98),
+    face(0, -1, X - s * .99, y, Z - .98),
+    face(s, 0, X + s * 1.98, y, Z),
+  ]));
+}
+
 // Match both halves of each turning VR picture, including the side's reversed
-// column order. Leave wall-mounted, fixed, incomplete and passable stacks alone.
+// column order. Leave other fixed, incomplete and passable stacks alone.
 export function fogPark(grid, input, picture, prepare) {
   if (grid.w !== 75 || grid.h !== 75) return input;
   const byPosition = new Map(), removed = new Set(), added = [];
@@ -38,12 +54,12 @@ export function fogPark(grid, input, picture, prepare) {
         tiles.some((t, j) => z < j || grid.tile(x + i, z - j, 2) !== t))) continue;
     const X = x * 2 + columns.length, Z = z * 2 + 1;
     const drop = id === 64 ? .0625 : id === 58 ? .25 : id === 612 ? .125 : 0;
-    const pairs = columns.flatMap((tiles, i) => tiles.map((_, j) => {
+    const pairs = id === 46 && x === 31 && z === 3 ? exitOak(input, X, Z) : columns.flatMap((tiles, i) => tiles.map((_, j) => {
       const dx = 2 * i + 1 - columns.length, y = 2 * j + 1 - drop;
       return [byPosition.get([0, X + dx, y, Z].join()), byPosition.get([1, X, y, Z - dx].join())];
     }));
-    if (pairs.some(([a, b]) => !a || !b || a.uv.some(([u, v], i) =>
-      u !== b.uv[i][0] || v !== b.uv[i][1]))) continue;
+    if (pairs.some(([a, ...sides]) => !a || sides.some(b => !b || a.uv.some(([u, v], i) =>
+      u !== b.uv[i][0] || v !== b.uv[i][1])))) continue;
     for (const q of pairs.flat()) removed.add(q);
     const crop = (index, l, t, r, b) => {
       const [u, v] = pairs[index][0].uv[0].map(Math.round);
@@ -60,7 +76,7 @@ export function fogPark(grid, input, picture, prepare) {
       added.push(prepare({ p, n, uv: [[u,v],[u,b],[r,b],[r,v]], atlas: 0,
         solid: false, detail: true, decal: true, both: false, lampGain: 1 }));
     };
-    build({ crop, beam, face, id, fork: columns[0][1] === 218, seed: x * 31 + z * 17 });
+    build({ crop, beam, face, id, x, z, fork: columns[0][1] === 218, seed: x * 31 + z * 17 });
   }
   return input.filter(q => !removed.has(q)).concat(added);
 }
@@ -169,15 +185,18 @@ function oak({ beam, face, crop, seed }) {
   cap(face, previous, light);
 }
 
-function evergreen({ beam, face, crop, seed }) {
+function evergreen({ beam, face, crop, seed, x, z }) {
   const bark = crop(0, 13, 21, 20, 28);
   const green = crop(0, 5, 6, 21, 12), tip = crop(1, 9, 18, 19, 30);
   const lean = ((seed % 5) - 2) * .06;
   beam([0, 0, 0], [0, 1.48, 0], .43, .48, bark);
   course(face, ring(0, 0, 0, .64, .64), ring(0, .37, 0, .22, .22), bark);
   const base = ring(0, .83, 0, .67, .67), low = ring(0, 1.3, 0, .94, .94);
-  const waist = ring(0, 2.26, 0, .53, .53), shoulder = ring(0, 2.55, 0, .78, .78);
-  const high = ring(lean, 3.72 + lean, 0, .28, .28);
+  // The conifer at the bend hides the lantern at (30,12) from (26,32).
+  // Keep the trunk and footprint, but shorten the two upper courses.
+  const scale = x === 28 && z === 22 ? .74 : 1;
+  const waist = ring(0, 2.26 * scale, 0, .53, .53), shoulder = ring(0, 2.55 * scale, 0, .78, .78);
+  const high = ring(lean, (3.72 + lean) * scale, 0, .28, .28);
   cap(face, [...base].reverse(), green);
   course(face, base, low, green);
   course(face, low, waist, green);

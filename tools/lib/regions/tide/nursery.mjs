@@ -8,6 +8,7 @@ export function nursery(grid, quads, prepare, kit, {limb}) {
   const maze=grid.w===30 && grid.h===80;
   const heart=grid.w===35 && grid.h===36;
   if (!grid.tile || !grid.anyPassable || !(arena || library || maze || heart)) return quads;
+  if (maze) foldMazeEdge(grid,quads,prepare);
   if (heart || maze) clusters(grid,quads,prepare,limb,heart?[[18,10],[8,13],[17,18]]:[[22,33]]);
   if (heart) return quads;
   const tile=library?698:696;
@@ -158,5 +159,30 @@ function clusters(grid,quads,prepare,limb,anchors) {
           [u-.26,2.91,Z+side,.035]],skin);
       }
     }
+  }
+}
+
+// The eastern strip of the growth on 49 was crossed separately from its
+// body. Both planes ran through the player's head at (9,69). Join the two
+// exposed ends of the body instead, inside the blocked column at x=8.
+function foldMazeEdge(grid,quads,prepare) {
+  if (!grid.anyPassable(9,69) || grid.anyPassable(8,69) || grid.anyPassable(8,70) ||
+      grid.tile(9,69,2)!==354 || grid.tile(9,68,2)!==346 || grid.tile(8,70,2)!==361) return;
+  const source = quads.filter(q=>!q.detail && !q.solid && q.both && q.atlas===0);
+  const at = (x,y,z,axis)=>source.find(q=>q.c[0]===x && q.c[1]===y && q.c[2]===z && q.n[axis]===1);
+  const strips = [];
+  for (const y of [1,3]) {
+    const front=at(19,y,139,2), side=at(19,y,139,0);
+    if (!front || !side || !at(17,y,141,2) || !at(16,y,140,0) ||
+        front.uv.some((p,i)=>p.some((v,k)=>v!==side.uv[i][k]))) return;
+    strips.push([front,side,y]);
+  }
+  for (const [front,side,y] of strips) {
+    const fold = (q,x,z,u,v) => {
+      const p=[[x,y+1,z],[x,y-1,z],[u,y-1,v],[u,y+1,v]];
+      quads[quads.indexOf(q)]=prepare({...q,p,n:[z-v,0,u-x],detail:true,decal:true});
+    };
+    fold(front,18,141,17.74,139.26);
+    fold(side,17.74,139.26,16,139);
   }
 }

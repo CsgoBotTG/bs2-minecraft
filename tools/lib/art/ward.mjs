@@ -1,3 +1,4 @@
+import { bridgeAnchors } from '../bridge.mjs';
 import { sideMaps, sideRoom } from './ward-side.mjs';
 import { workshop, sample } from '../workshop.mjs';
 
@@ -104,7 +105,18 @@ function house(grid,quads,{paint,beam,post,turned}) {
       post(x,z,4,9.55,.63,.79,oak);
       beam([x,4.45,z],[x+1.81*s,6.43,z],.36,.44,oak);
       for (const [dx,dz,y,r] of [[0,0,7.8,2.06],[1.53,0,6.33,1.22],[.47,-1.21,7.19,1.51]])
-        turned(x+s*dx,z+dz,y-.65,r*.6,[[y,r,leaf],[y+1.15,r*.78,leaf],[y+1.7,r*.28,leaf]],leaf);
+        turned(x+s*dx,z+dz,y-.84,.04,[[y,r,leaf],[y+1.15,r*.78,leaf],[y+1.7,r*.28,leaf]],leaf);
+    }
+    // Break the straight hedge line on both views of the gate. Socket
+    // the fork in the solid tree wall, above the path and the well roof.
+    for (const [i,j,s,h] of [[8,26,1,13],[8,30,1,10],[11,33,1,14],[12,35,1,9],
+      [29,26,-1,11],[27,31,-1,14],[27,34,-1,10],[26,36,-1,13]]) {
+      if (![54,55,62,63].includes(grid.tile(i,j,2))) continue;
+      const x=2*i+1+s, z=2*j+1, leaf=sample(canopy[(i+j)%4]);
+      beam([x-s*.32,h-5,z],[x+s*2.52,h-2.23,z],.41,.54,oak);
+      beam([x+s*.91,h-3.83,z],[x+s*.56,h+.3,z],.55,.61,oak);
+      for (const [dx,dz,y,r] of [[.25,0,h,3.54],[2.5,.4*s,h-2.13,2.1]])
+        turned(x+s*dx,z+dz,y-1.42,.04,[[y,r,leaf],[y+1.31,r*.84,leaf],[y+2.6,r*.35,leaf]],leaf);
     }
   }
   for (const x of [30.2,39.9,45,53.8]) {
@@ -168,6 +180,18 @@ function hearth(grid,quads,{paint,beam,post,lamp,face}) {
   if (grid.w!==31 || grid.h!==35 || grid.tile(9,29,0)!==1556) return;
   const oak=paint(18,3,55,2,2,28,6), brass=paint(18,1,57,4,18,23,23);
   if (!oak || !brass) return;
+  // The bottle and glass frames end 17 transparent pixels above the
+  // sprite foot. Seat them on raised trays without moving either event.
+  for (const [id,i,tile] of [[4,9,3552],[5,13,3560]]) {
+    const event=grid.map?.events?.get(id), art=event?.pages?.[0]?.graphic;
+    if (event?.x!==i || event.y!==20 || art?.character_name!=='!Other3' ||
+        art.character_index!==1 || grid.tile(i,20,1)!==tile) continue;
+    const x=2*i+1, top=1.02+17/16;
+    post(x,41,1,1.14,1.33,1.33,oak);
+    post(x,41,1.14,top-.24,.51,.51,oak);
+    post(x,41,top-.24,top-.17,.79,.79,brass);
+    post(x,41,top-.17,top,1.56,1.56,oak);
+  }
   for (const z of [54.1,59.86]) {
     for (const x of [18.08,19.92]) post(x,z,0,4,.16,.26,oak);
     beam([18,3.18,z],[20,3.18,z],.29,.38,oak);
@@ -227,7 +251,13 @@ function twins(grid,quads,{paint,post,turned,beam}) {
     for (const z of [23,25]) post(x,z,-.25,1.23,.11,.11,metal);
     beam([x,.4,23],[x,.4,25],.07,.07,metal);
   }
+  const firstBand=quads.length;
   turned(27,24,1.16,1.84,[[1.22,1.94,metal],[1.36,1.94,enamel],[1.41,1.87,milk]],milk);
+  // The swatch is nearly pure white (254–255). Leave a narrow highlight
+  // on the bevel so the enamel top reads against the white operating floor.
+  for (const q of quads.slice(firstBand)) {
+    if (q.p.every(([,y])=>y>=1.36)) q.lampGain=q.n[1]===1 ? .84 : .94;
+  }
   // Matching tracks above the two beds reach the far wall.
   for (const x of [20,34]) {
     beam([x,5.37,16],[x,5.37,24],.14,.13,metal);
@@ -300,7 +330,7 @@ function tenniel(grid,{paint,post,beam,turned,lamp}) {
   for (const s of [-1,1]) {
     const x=23+s*6.65;
     for (const z of [18,54]) {
-      post(x,z,0,1.73,2.77,3.25,ash);
+      post(x,z,.95,1.73,2.77,3.25,ash);
       for (const h of [1.73,4.73,7.73]) post(x,z,h,h+3,1.97,2.3,stone);
       for (const h of [1.65,7.58,10.6]) post(x,z,h,h+.34,2.4,2.64,trim);
       post(x,z,10.94,11.4,2.67,2.85,ash);
@@ -324,6 +354,7 @@ function tenniel(grid,{paint,post,beam,turned,lamp}) {
     beam([x,1.75,19],[x,1.75,53],.19,.23,ash);
     beam([x,10,54],[x,1.21,62],.26,.26,iron);
     beam([x,10,18],[x,6.6,10],.26,.26,iron);
+    bridgeAnchors({beam, post}, x, stone, trim, iron);
     // A pointed arch above the far bank, with the original door below.
     beam([x,7.1,18],[x-s*1.94,10.25,18],.67,1.1,ash);
     beam([x-s*1.94,10.25,18],[23,12.7,18],.67,1.1,ash);
@@ -550,6 +581,23 @@ function dolls(id,grid,{paint,beam,post,face}) {
   for (const s of [-1,1]) {
     beam([25+s*.77,7.33,16],[25+s*.77,7.33,end],.12,.18,black);
     beam([25+s*2.93,6.28,16],[25+s*2.93,6.28,end],.18,.24,trim);
+  }
+  // Unlike 176, the return corridor ends at the map boundary. Recess
+  // the double doors behind all three touch events on row 54. Keep the
+  // last arch and the sight line to the figure identical on the way in.
+  if (id===50 && [11,12,13].every(x=>grid.tile(x,54,0)===1578)) {
+    const inset=(x,y,d,w,h,mat)=>face([x,y,end-d],[-1,0,0],[0,1,0],[0,0,-1],w,h,mat);
+    for (const x of [23,25,27]) for (const y of [0,2,4,6])
+      inset(x,y,.025,2,2,panel);
+    inset(25,0,.06,3.8,4.6,black);
+    for (const s of [-1,1]) {
+      const x=25+s*.92;
+      inset(x,.1,.09,1.76,4.39,trim);
+      inset(x,2.1,.12,1.21,1.9,black);
+      inset(x,1.26,.12,1.71,.22,panel);
+      post(25+s*1.94,end-.19,0,4.7,.18,.28,black);
+    }
+    beam([22,4.71,end-.19],[28,4.71,end-.19],.24,.32,trim);
   }
   // Uneven spacing compresses toward the far end. The light strip stops
   // before the last three arches, keeping the figure against a dark wall.

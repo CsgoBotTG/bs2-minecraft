@@ -5,8 +5,11 @@ import dev.bs2mc.map.MapLayout;
 import dev.bs2mc.map.MapWorld;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Marker;
+import net.neoforged.neoforge.client.event.SubmitCustomGeometryEvent;
+import net.neoforged.neoforge.common.NeoForge;
 
 /** First-person descent through the collapsing path at 99/e2. */
 final class PrologueFallView {
@@ -17,6 +20,41 @@ final class PrologueFallView {
     private int elapsed;
     private final net.minecraft.world.phys.Vec3 start;
     private final float yaw, pitch;
+
+    // Register once on first use. While travelling between worlds the
+    // renderer can still be submitting frames for the preceding camera.
+    private static PrologueFallView active;
+
+    static {
+        NeoForge.EVENT_BUS.addListener(PrologueFallView::lineShaft);
+    }
+
+    private static void lineShaft(SubmitCustomGeometryEvent event) {
+        var fall = active;
+        if (fall == null || Minecraft.getInstance().getCameraEntity() != fall.camera) return;
+        var scene = event.getLevelRenderState().cameraRenderState;
+        var map = fall.map;
+        var stack = event.getPoseStack();
+        stack.pushPose();
+        stack.translate(map.ox() + DreamMeadow.SHAFT_X * MapLayout.BLOCKS + 1 - scene.pos.x,
+                map.oy() - scene.pos.y, map.oz() + DreamMeadow.SHAFT_Z * MapLayout.BLOCKS + 1 - scene.pos.z);
+        stack.scale(.995F, 1F, .995F);
+        event.getSubmitNodeCollector().submitCustomGeometry(stack, RenderTypes.debugQuads(), (pose, out) -> {
+            for (var edge : FallShaft.EDGES) {
+                int earth = edge.x() == edge.endX() ? 0xFF30221C : 0xFF201716;
+                int rim = edge.x() == edge.endX() ? 0xFF533829 : 0xFF392921;
+                out.addVertex(pose.pose(), edge.x(), -.02F, edge.z()).setColor(rim);
+                out.addVertex(pose.pose(), edge.endX(), -.02F, edge.endZ()).setColor(rim);
+                out.addVertex(pose.pose(), edge.endX(), FallShaft.LIP, edge.endZ()).setColor(earth);
+                out.addVertex(pose.pose(), edge.x(), FallShaft.LIP, edge.z()).setColor(earth);
+                out.addVertex(pose.pose(), edge.x(), FallShaft.LIP, edge.z()).setColor(earth);
+                out.addVertex(pose.pose(), edge.endX(), FallShaft.LIP, edge.endZ()).setColor(earth);
+                out.addVertex(pose.pose(), edge.endX(), FallShaft.BOTTOM, edge.endZ()).setColor(0xFF030206);
+                out.addVertex(pose.pose(), edge.x(), FallShaft.BOTTOM, edge.z()).setColor(0xFF030206);
+            }
+        });
+        stack.popPose();
+    }
 
     static PrologueFallView begin(int duration, int elapsed) {
         Minecraft mc = Minecraft.getInstance();
@@ -40,6 +78,7 @@ final class PrologueFallView {
         camera.setOldPosAndRot();
         mc.options.setCameraType(CameraType.FIRST_PERSON);
         mc.setCameraEntity(camera);
+        active = this;
     }
 
     boolean tick() {
@@ -71,6 +110,7 @@ final class PrologueFallView {
     }
 
     void close() {
+        if (active == this) active = null;
         Minecraft mc = Minecraft.getInstance();
         if (mc.getCameraEntity() == camera) mc.setCameraEntity(mc.player);
         if (mc.options.getCameraType().isFirstPerson()) mc.options.setCameraType(previousView);
