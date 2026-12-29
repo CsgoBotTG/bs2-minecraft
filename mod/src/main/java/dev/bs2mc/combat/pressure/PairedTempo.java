@@ -12,6 +12,12 @@ public final class PairedTempo {
         return proposed < other ? other : other + cooldown;
     }
 
+    /** Check every new warning against the other attack, even if only one is a follow-up. */
+    public static long wave(int step, long now, long proposed, long other, int protectedTicks, int cooldown) {
+        long end = impact(step, now, proposed, other, cooldown);
+        return opening(end, other, protectedTicks, cooldown);
+    }
+
     public static long impact(int step, long now, long proposed, long other, int cooldown) {
         if (step <= 0 || other < now || cooldown <= 0) return proposed;
         long answer = now + cooldown;

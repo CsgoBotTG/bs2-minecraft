@@ -97,6 +97,8 @@ public class EnemyCombatGoal extends Goal {
     private final FlankPath flank = new FlankPath();
     private final FlankPath intercept = new FlankPath();
     private final OrbitCut orbit = new OrbitCut();
+    private final OrbitCut lineOrbit = new OrbitCut();
+    private GroupApproach.Slot lineLead;
     private final GroupApproach.Pursuit pursuit = new GroupApproach.Pursuit();
     private int steppingForm = -1;
     private int signatureForm = -1;
@@ -136,7 +138,7 @@ public class EnemyCombatGoal extends Goal {
     private boolean targetOk() {
         LivingEntity t = enemy.getTarget();
         return t != null && t.isAlive() && !(t instanceof Player p && (p.isSpectator() || p.isCreative()
-                || dev.bs2mc.story.PartyDeath.downed(p) || PlayerCombat.loading(p)));
+                || dev.bs2mc.story.PartyDeath.downed(p) || PlayerCombat.loading(p) || !enemy.canEngage(p)));
     }
 
     @Override
@@ -249,6 +251,10 @@ public class EnemyCombatGoal extends Goal {
 
     private void chase(ServerLevel level, LivingEntity target) {
         if (target == null) { investigate(); return; }
+        lineLead = AIM && ARENA && enemy.isBoss() && enemy.onGround() && target.onGround()
+                && Math.abs(enemy.getY() - target.getY()) < .5 && enemy.getSensing().hasLineOfSight(target)
+                ? lineOrbit.lead(level.getGameTime(), target.getId(), target.getX(), target.getZ(),
+                        target.getX() - enemy.getX(), target.getZ() - enemy.getZ()) : null;
         enemy.cooldown -= DT;
         enemy.getLookControl().setLookAt(target, 30.0F, 30.0F);
         double body = enemy.getBbWidth() / 2.0;
@@ -694,26 +700,31 @@ public class EnemyCombatGoal extends Goal {
         // S933 deals HP loss only, so the usual ATK-based flurry detector cannot split it.
         if (spacedSequence && enemy.plan != null && enemy.skill != null && enemy.enemyId() == 543 && enemy.skill.id() == 933)
             return enemy.plan.hits();
-        if (ARENA && enemy.isBoss() && BossCadence.series(enemy.plan)) return enemy.plan.hits();
+        if (ARENA && enemy.isBoss() && BossCadence.series(enemy.enemyId(), enemy.skill, enemy.plan))
+            return enemy.plan.hits();
         if (!enemy.isBoss()) return FLURRY ? PatrolSeries.swings(enemy.skill, enemy.plan) : 0;
         return FLURRY ? BossMoves.flurryLength(enemy.skill, enemy.plan) : 0;
     }
 
     private void pairedImpact(ServerLevel level, LivingEntity target) {
+        long end = enemy.windupEnd;
+        long partner = Long.MIN_VALUE;
+        // The previous attacker can already be in recovery when a third takes its place.
+        // Apply that floor first, then compare with the one other committed warning.
         for (var other : level.getEntitiesOfClass(Bs2Enemy.class, target.getBoundingBox().inflate(32),
-                e -> e != enemy && e.isAlive() && !e.isBoss() && e.phase() == Bs2Enemy.Phase.WINDUP
-                        && e.plan != null && e.windupTarget == target.getId())) {
-            long end;
-            if (enemy.comboStep == 0) {
-                if (!other.patrol() || other.comboStep != 0 || other.plan.certain()) continue;
-                end = PairedTempo.opening(enemy.windupEnd, other.windupEnd,
-                        PlayerCombat.IFRAME_TICKS, PlayerCombat.EVADE_COOLDOWN);
-            } else end = PairedTempo.impact(enemy.comboStep, enemy.windupStart, enemy.windupEnd,
-                    other.windupEnd, PlayerCombat.EVADE_COOLDOWN);
-            if (end != enemy.windupEnd) {
-                enemy.windupEnd = end;
-                enemy.timer0 = (end - enemy.windupStart) / 20.0;
-            }
+                e -> e != enemy && !e.isBoss())) {
+            if (other.contacts != null)
+                end = other.contacts.earliest(target.getId(), end, PlayerCombat.EVADE_COOLDOWN);
+            if (!other.isAlive() || other.phase() != Bs2Enemy.Phase.WINDUP || other.plan == null
+                    || other.windupTarget != target.getId() || other.plan.certain()) continue;
+            partner = other.windupEnd;
+        }
+        if (partner >= enemy.windupStart)
+            end = PairedTempo.wave(enemy.comboStep, enemy.windupStart, end, partner,
+                    PlayerCombat.IFRAME_TICKS, PlayerCombat.EVADE_COOLDOWN);
+        if (end != enemy.windupEnd) {
+            enemy.windupEnd = end;
+            enemy.timer0 = (end - enemy.windupStart) / 20.0;
         }
     }
 
@@ -760,8 +771,8 @@ public class EnemyCombatGoal extends Goal {
         // The server used to round the warning down but wait one more tick for the strike.
         enemy.windupEnd = enemy.windupStart + (long) Math.ceil(enemy.timer0 * 20);
         if (PRESSURE && !enemy.isBoss() && enemy.plan != null) spaceImpact(level, target);
-        else if (PAIRED && !enemy.isBoss() && target.getId() == comboTarget
-                && (enemy.comboStep > 0 || enemy.patrol() && enemy.plan != null && !enemy.plan.certain()))
+        else if (PAIRED && !enemy.isBoss() && enemy.plan != null && !enemy.plan.certain()
+                && (enemy.comboStep > 0 || enemy.patrol()))
             pairedImpact(level, target);
         enemy.setPhase(Bs2Enemy.Phase.WINDUP);
         enemy.showCombo();
@@ -790,7 +801,7 @@ public class EnemyCombatGoal extends Goal {
                     && (flurryLength() > 1 || (PlayerCombat.PARRY_ONCE && enemy.comboLen > 1)))
                 enemy.comboLen = enemy.comboStep + 1;
         }
-        if (PRESSURE) {
+        if (PRESSURE || PAIRED && !enemy.isBoss()) {
             if (enemy.contacts == null) enemy.contacts = new RecentContacts();
             enemy.contacts.record(victim.getId(), enemy.level().getGameTime(), PlayerCombat.EVADE_COOLDOWN);
         }
@@ -1002,8 +1013,9 @@ public class EnemyCombatGoal extends Goal {
     private boolean chainNext(ServerLevel level, LivingEntity target) {
         Moves.Plan p = enemy.plan;
         if (target == null || target != enemy.getTarget() || !targetOk()
-                || enemy.style != Moves.Style.MELEE || p == null || p.heavy()
-                || (p.certain() && !(ARENA && enemy.isBoss() && BossCadence.series(p)))) {
+                || enemy.style != Moves.Style.MELEE || p == null
+                || ((p.heavy() || p.certain()) && !(ARENA && enemy.isBoss()
+                        && BossCadence.series(enemy.enemyId(), enemy.skill, p)))) {
             enemy.comboStep = 0;
             return false;
         }
@@ -1153,7 +1165,7 @@ public class EnemyCombatGoal extends Goal {
                 z.x() + reach, y + enemy.getBbHeight() + padding, z.z() + reach);
         double drained = 0;                                   // HP taken, in the game's units (an HP drain gives it back)
         for (Player pl : level.getEntitiesOfClass(Player.class, box, pl -> pl.isAlive() && !pl.isSpectator())) {
-            if (!PlayerCombat.inZone(z, pl) || (DECISIONS && enemy.isBoss() && dev.bs2mc.story.PartyDeath.downed(pl))) continue;
+            if (!enemy.canEngage(pl) || !PlayerCombat.inZone(z, pl) || (DECISIONS && enemy.isBoss() && dev.bs2mc.story.PartyDeath.downed(pl))) continue;
             // Check every victim at release. A lob or a spell already laid on the floor lands independently.
             if (!p.onTarget() && (p == dlcPlan || enemy.style == Moves.Style.MELEE || p.shot()) && !enemy.hasLineOfSight(pl)) continue;
             if (COVER && p.shot() && !ShotLane.reaches(level, enemy, z, y - .1, pl)) continue;
@@ -1336,6 +1348,17 @@ public class EnemyCombatGoal extends Goal {
         BossMoves.Run run = (a, max) -> (fam == BossMoves.Family.CHARGE
                 ? chargeRun(level, a, max * M) : clearRun(level, a, max * M)) / M;
         if (special && !signature.fits(distance, body, visible)) return false;
+        // Intercept the repeated path before showing a single lane. The warning then stays fixed.
+        if (selected && !following && !special && delay == null && lineLead != null
+                && (fam == BossMoves.Family.GRAB || fam == BossMoves.Family.THRUST)
+                && !Moves.executes(s) && visible) {
+            double x = target.getX() + lineLead.x(), z = target.getZ() + lineLead.z();
+            double bearing = Math.atan2(z - enemy.getZ(), x - enemy.getX());
+            if (canSidestep(level, target, x, z) && run.clear(bearing, distance) >= distance - .01) {
+                tx = x / M;
+                tz = z / M;
+            }
+        }
         var sequence = selected && ARENA && delay == null ? BossSequence.of(enemy.enemyId(), s) : null;
         BossMoves.Plan plan = sequence != null ? sequence.plan(s, ex, ez, body, tx, tz, enemy.bossPhase(),
                 (x, z) -> standable(level, x * M, target.getY(), z * M))
@@ -1388,7 +1411,7 @@ public class EnemyCombatGoal extends Goal {
         enemy.zone = null;
         enemy.moveParts.clear();
         enemy.moveHits.clear();
-        enemy.aim = Math.atan2(target.getZ() - enemy.getZ(), target.getX() - enemy.getX());
+        enemy.aim = Math.atan2(tz - ez, tx - ex);
         double t = plan.windup() * (enemy.bossPhase() > 0 ? 0.85 : 1) * dev.bs2mc.combat.Tune.get("windup");
         if (execution) t = Math.max(t, Moves.EXECUTION_WINDUP);
         if (delay != null) t = Math.max(t, DelayedMove.MIN_WINDUP);
@@ -1414,7 +1437,11 @@ public class EnemyCombatGoal extends Goal {
                 y = enemy.getY() + .1;
                 b = ShotLane.clip(level, enemy, b, enemy.getY());
             }
-            if (PATTERNS && plan.motion() == BossMoves.Motion.CHARGE) y = enemy.getY() + 0.1;
+            if (plan.motion() == BossMoves.Motion.CHARGE) {
+                y = enemy.getY() + .1;
+                b = PatrolLeap.clip(level, enemy, b, y - .1);
+                if (b == null) continue;
+            }
             if ((PATTERNS || blink) && plan.motion() == BossMoves.Motion.BLINK) y = target.getY() + 0.1;
             if (blink) {
                 if (!fits(level, b.x(), y, b.z())
@@ -1428,7 +1455,7 @@ public class EnemyCombatGoal extends Goal {
                 enemy.move = null;
                 return false;
             }
-            if (!blink && PATTERNS && (plan.motion() == BossMoves.Motion.CHARGE || plan.motion() == BossMoves.Motion.BLINK)) {
+            if (!blink && PATTERNS && plan.motion() == BossMoves.Motion.BLINK) {
                 b = clippedDash(level, b, y);
                 if (b == null) continue;
             }
@@ -1563,7 +1590,11 @@ public class EnemyCombatGoal extends Goal {
                 z = clippedDash(level, ShotLane.clip(level, enemy, z, part.y - .1), part.y);
                 if (z == null) return;
             }
-        } else if (PATTERNS && (plan.motion() == BossMoves.Motion.CHARGE || plan.motion() == BossMoves.Motion.BLINK)) {
+        } else if (plan.motion() == BossMoves.Motion.CHARGE) {
+            // A gate may have closed or the bridge may have disappeared after the warning.
+            z = PatrolLeap.clip(level, enemy, ShotLane.clip(level, enemy, z, part.y - .1), part.y - .1);
+            if (z == null) return;
+        } else if (PATTERNS && plan.motion() == BossMoves.Motion.BLINK) {
             z = clippedDash(level, z, part.y);
             if (z == null) return;
         }
@@ -1608,11 +1639,11 @@ public class EnemyCombatGoal extends Goal {
                 cx + reach, part.y + enemy.getBbHeight() + padding, cz + reach);
         double drained = 0;
         for (Player pl : level.getEntitiesOfClass(Player.class, box, pl -> pl.isAlive() && !pl.isSpectator())) {
-            if (!PlayerCombat.inZone(z, pl) || (DECISIONS && enemy.isBoss() && dev.bs2mc.story.PartyDeath.downed(pl))) continue;
+            if (!enemy.canEngage(pl) || !PlayerCombat.inZone(z, pl) || (DECISIONS && enemy.isBoss() && dev.bs2mc.story.PartyDeath.downed(pl))) continue;
             if (waveOrigin != null) {
                 if (!clearStep(level, waveOrigin, pl.position().add(0, .75, 0))) continue;
             } else if (ARENA && BossMoves.requiresSight(plan.family()) && !enemy.hasLineOfSight(pl)) continue;
-            if ((blink || direct) && !ShotLane.reaches(level, enemy, z, part.y - .1, pl)) continue;
+            if ((blink || direct || plan.motion() == BossMoves.Motion.CHARGE) && !ShotLane.reaches(level, enemy, z, part.y - .1, pl)) continue;
             int got0 = enemy.moveHits.getOrDefault(pl.getUUID(), 0);
             if (WAVES) {
                 if (!plan.canHit(got0, wave.getOrDefault(pl.getUUID(), Long.MIN_VALUE) == part.at)) continue;

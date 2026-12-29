@@ -269,6 +269,7 @@ final class StoryBattle implements Interpreter.Battle, Interpreter.Troop {
         e.setEnemy(form, true);
         footing.fitDinah(e, anchor);
         e.setBoss(boss);
+        if (boss && troop.members().size() > 1) e.shareArena(enemies);
         e.matchFieldHeight(dev.bs2mc.entity.SpriteScale.battleHeight(form, fieldHeight));
         // In a narrow lane fill ranks back from the patrol before using space behind the hero.
         Vec3 at = footing.find(e, anchor.add(side.scale(-lateral)), enemies,
@@ -514,7 +515,7 @@ final class StoryBattle implements Interpreter.Battle, Interpreter.Troop {
                 case 339 -> {
                     var skill = dev.bs2mc.data.Bs2Game.skill(c.i(2));
                     ServerPlayer target = level.players().stream().filter(x -> !x.isSpectator() && x.isAlive()
-                            && !dev.bs2mc.combat.PlayerCombat.loading(x))
+                            && e.canEngage(x) && !dev.bs2mc.combat.PlayerCombat.loading(x))
                             .min(Comparator.comparingDouble(x -> x.distanceToSqr(e))).orElse(null);
                     if (skill != null && target != null && e.isAlive()) e.forceAction(target, skill);
                 }

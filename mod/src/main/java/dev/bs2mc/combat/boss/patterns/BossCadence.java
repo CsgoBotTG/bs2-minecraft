@@ -25,6 +25,12 @@ public final class BossCadence {
         return p != null && p.shape() == AttackZone.Shape.SECTOR && p.certain() && !p.heavy() && p.hits() > 1;
     }
 
+    /** Dinah's sixth turn, VR bossacts.js flurry: two heavy sectors, one contact per warning. */
+    public static boolean series(int enemy, SkillData skill, Moves.Plan p) {
+        return series(p) || (enemy == 268 || enemy == 269) && skill != null && skill.id() == 522
+                && p != null && p.shape() == AttackZone.Shape.SECTOR && p.heavy() && !p.certain() && p.hits() == 2;
+    }
+
     /** Each turn of the whirlwind is a separate chance to leave or guard. */
     public static BossMoves.Plan spins(BossMoves.Plan plan) {
         if (plan.family() != BossMoves.Family.SPIN || plan.parts().size() != 1 || plan.cap() <= 1) return plan;

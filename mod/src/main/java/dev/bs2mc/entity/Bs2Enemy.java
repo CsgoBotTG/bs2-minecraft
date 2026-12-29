@@ -4,6 +4,7 @@ import dev.bs2mc.combat.Groggy;
 import dev.bs2mc.combat.Moves;
 import dev.bs2mc.combat.PlayerCombat;
 import dev.bs2mc.combat.TelegraphData;
+import dev.bs2mc.combat.boss.decision.ArenaBoundary;
 import dev.bs2mc.combat.boss.decision.ChargeWindow;
 import dev.bs2mc.combat.progression.WeaponAttack;
 import dev.bs2mc.combat.progression.WeaponCritical;
@@ -228,13 +229,15 @@ public class Bs2Enemy extends Monster {
      */
     public static final double ARENA_RADIUS = 20.0;
     /** Inner face of the fog, measured from the nominal radius to a fighter's centre. */
-    public static final double FOG_INSET = .6;
+    public static final double FOG_INSET = ArenaBoundary.INSET;
     private final java.util.Map<java.util.UUID, Vec3> arenaFeet = new java.util.HashMap<>();
     /** The fight starts when a player it fights comes this close (blocks). */
     public static final double ARENA_START = 12.0;
     /** The players inside the fog (server). */
     private final java.util.Set<java.util.UUID> inArena = new java.util.HashSet<>();
     private int arenaEmpty;
+    // Live server roster. Only the bearer publishes a curtain and manages player returns.
+    private List<Bs2Enemy> arenaTroop = List.of();
     /** A boss's phase: how many of its HP lines it has crossed; a roar (no harm done to it) until this game time. */
     private int bossPhase;
     private long roarUntil;
@@ -384,7 +387,7 @@ public class Bs2Enemy extends Monster {
         // HurtByTargetGoal remembers the attacker even after PartyDeath clears the mob's target.
         return super.canAttack(target) && !(target instanceof Player p
                 && (dev.bs2mc.story.PartyDeath.downed(p) || PlayerCombat.loading(p)
-                || arenaRadius() > 0 && !inBattle(p)));
+                || !canEngage(p)));
     }
 
     @Override
@@ -976,7 +979,7 @@ public class Bs2Enemy extends Monster {
         pending = null;
         comboStep = 0;
         super.die(source);
-        if (this.level() instanceof ServerLevel level && arenaRadius() > 0) {
+        if (this.level() instanceof ServerLevel level && entityData.get(ARENA_R) > 0 && !passArena()) {
             for (java.util.UUID id : inArena) {
                 if (level.getPlayerByUUID(id) instanceof ServerPlayer p && !p.isSpectator())
                     p.sendSystemMessage(Component.translatable("message.bs2mc.arena_won"), true);
@@ -1136,6 +1139,7 @@ public class Bs2Enemy extends Monster {
     }
 
     private boolean resolveHit(ServerLevel level, DamageSource source, float damage, boolean fromPatrolSprite, boolean secondary) {
+        if (source.getEntity() instanceof Player p && !canEngage(p)) return false;
         Player attacker = null;
         SkillData landed = null;
         boolean critical = false;
@@ -1345,7 +1349,7 @@ public class Bs2Enemy extends Monster {
 
     /** A spell rolls its formula and state chances separately for every hit on a living target. */
     public void skillHit(ServerLevel level, Player p, dev.bs2mc.data.SkillData sd, dev.bs2mc.data.RObject raw) {
-        if (sd == null) return;
+        if (sd == null || !canEngage(p)) return;
         PlayerCombat.arrived(p);
         for (int i = 0; i < sd.repeats() && acceptsSpell(); i++) {
             double game = skillDamage(p, sd);
@@ -1416,7 +1420,7 @@ public class Bs2Enemy extends Monster {
         level.sendParticles(ParticleTypes.CLOUD, getX(), getY() + 0.2, getZ(), 40, ROAR_PUSH * 0.4, 0.1, ROAR_PUSH * 0.4, 0.1);
         for (ServerPlayer p : level.players()) {
             double dx = p.getX() - getX(), dz = p.getZ() - getZ(), d = Math.hypot(dx, dz);
-            if (fighter(p) && d < ROAR_PUSH) {
+            if (fighter(p) && canEngage(p) && d < ROAR_PUSH) {
                 double k = 1.2 * (1 - d / ROAR_PUSH) + 0.4;
                 p.push(dx / Math.max(d, 0.1) * k, 0.3, dz / Math.max(d, 0.1) * k);
                 p.hurtMarked = true;                      // the client moves the player: tell it
@@ -1644,8 +1648,43 @@ public class Bs2Enemy extends Monster {
     // ---- the boss arena -----------------------------------------------------------------------------------------
 
     /** The arena's radius (0: none), middle (x, floor y, z) - client and server. */
-    public float arenaRadius() { return this.entityData.get(ARENA_R); }
-    public Vec3 arenaCenter() { return new Vec3(this.entityData.get(ARENA_X), this.entityData.get(ARENA_Y), this.entityData.get(ARENA_Z)); }
+    public float arenaRadius() { return arenaBearer().entityData.get(ARENA_R); }
+    public Vec3 arenaCenter() {
+        var data = arenaBearer().entityData;
+        return new Vec3(data.get(ARENA_X), data.get(ARENA_Y), data.get(ARENA_Z));
+    }
+
+    /** Story reinforcements, including T539's six hidden members, share the existing fight. */
+    public void shareArena(List<Bs2Enemy> troop) {
+        arenaTroop = troop;
+    }
+
+    private Bs2Enemy arenaBearer() {
+        // Mob registers its targeting goals before subclass fields are initialized.
+        if (arenaTroop == null || arenaTroop.isEmpty()) return this;
+        for (var member : arenaTroop)
+            if (!member.isRemoved() && member.entityData.get(ARENA_R) > 0) return member;
+        return this;
+    }
+
+    /** Preserve the original centre, entrants and return points when one boss of a group dies. */
+    private boolean passArena() {
+        for (var next : arenaTroop) {
+            if (next == this || !next.isAlive() || next.isRemoved()) continue;
+            next.entityData.set(ARENA_X, entityData.get(ARENA_X));
+            next.entityData.set(ARENA_Y, entityData.get(ARENA_Y));
+            next.entityData.set(ARENA_Z, entityData.get(ARENA_Z));
+            next.entityData.set(ARENA_R, entityData.get(ARENA_R));
+            next.arenaEmpty = arenaEmpty;
+            next.inArena.addAll(inArena);
+            arenaFeet.remove(getUUID());
+            next.arenaFeet.putAll(arenaFeet);
+            entityData.set(ARENA_R, 0F);
+            clearFighters();
+            return true;
+        }
+        return false;
+    }
 
     /** A player in the fight: alive, playing (not watching, not building in creative). */
     static boolean fighter(Player p) {
@@ -1653,7 +1692,16 @@ public class Bs2Enemy extends Monster {
     }
 
     boolean inBattle(Player player) {
-        return arenaRadius() > 0 && inArena.contains(player.getUUID()) && fighter(player);
+        return arenaRadius() > 0 && canEngage(player);
+    }
+
+    /** Server-side gate in both directions, including secondary victims and spells. */
+    public boolean canEngage(Player player) {
+        float radius = arenaRadius();
+        if (radius <= 0) return true;
+        Vec3 c = arenaCenter();
+        return player.level() == level() && fighter(player) && !dev.bs2mc.story.PartyDeath.downed(player)
+                && ArenaBoundary.contact(radius, arenaBearer().inArena.contains(player.getUUID()), player.getX() - c.x, player.getZ() - c.z);
     }
 
     /** The fog closes round here: everyone fighting within the radius is shut in with the boss. */
@@ -1670,9 +1718,9 @@ public class Bs2Enemy extends Monster {
         clearFighters();
         arenaEmpty = 0;
         for (ServerPlayer p : level.players()) {
-            if (!fighter(p) || Math.hypot(p.getX() - center.x, p.getZ() - center.z) >= radius) continue;
+            if (!fighter(p) || !ArenaBoundary.inside(radius, p.getX() - center.x, p.getZ() - center.z)) continue;
             inArena.add(p.getUUID());
-            if (p.onGround() && Math.hypot(p.getX() - center.x, p.getZ() - center.z) < radius - FOG_INSET)
+            if (p.onGround())
                 arenaFeet.put(p.getUUID(), p.position());
             p.sendSystemMessage(Component.translatable("message.bs2mc.arena_closed"), true);
         }
@@ -1735,11 +1783,18 @@ public class Bs2Enemy extends Monster {
             return;
         }
         Vec3 c = arenaCenter();
+        // Keep every member on its own last footing. Only one handles the party.
+        double bd = Math.hypot(getX() - c.x, getZ() - c.z);
+        if (bd > r - 1.5) {
+            getNavigation().stop();
+            returnInside(level, this, c, r - 1.5);
+        } else if (bd < r - 2 && onGround()) arenaFeet.put(getUUID(), position());
+        if (arenaBearer() != this) return;
         for (ServerPlayer p : level.players()) {
             java.util.UUID id = p.getUUID();
             if (!fighter(p) || p.level() != level) { inArena.remove(id); arenaFeet.remove(id); continue; }
             double dx = p.getX() - c.x, dz = p.getZ() - c.z, d = Math.hypot(dx, dz);
-            if (d < r - FOG_INSET) {
+            if (ArenaBoundary.inside(r, dx, dz)) {
                 if (d < r - 1 && p.onGround()) arenaFeet.put(id, p.position());
                 if (inArena.add(id)) p.sendSystemMessage(Component.translatable("message.bs2mc.arena_closed"), true);
             } else if (inArena.contains(id)) {
@@ -1752,12 +1807,6 @@ public class Bs2Enemy extends Monster {
         // (gone from the level - logged out, moved away: no longer inside)
         inArena.removeIf(id -> !(level.getPlayerByUUID(id) instanceof ServerPlayer p) || !fighter(p));
         arenaFeet.keySet().removeIf(id -> !id.equals(getUUID()) && !inArena.contains(id));
-        // the boss keeps to its arena as well
-        double bx = this.getX() - c.x, bz = this.getZ() - c.z, bd = Math.hypot(bx, bz);
-        if (bd > r - 1.5) {
-            this.getNavigation().stop();
-            returnInside(level, this, c, r - 1.5);
-        } else if (bd < r - 2 && onGround()) arenaFeet.put(getUUID(), position());
         // no one left inside (fallen, or gone another way): the fight is lost
         if (inArena.isEmpty()) {
             if (++arenaEmpty > 40) endArena(level, true);
@@ -1784,7 +1833,7 @@ public class Bs2Enemy extends Monster {
         }
         if (!isBoss()) return;
         tickArena(level);
-        growParty(inArena.size());
+        growParty(arenaBearer().inArena.size());
         if (bossEvent == null) {
             bossEvent = new ServerBossEvent(this.getUUID(), this.getDisplayName(), BossEvent.BossBarColor.RED, BossEvent.BossBarOverlay.PROGRESS);
         }
@@ -1796,6 +1845,18 @@ public class Bs2Enemy extends Monster {
                 if (near) bossEvent.addPlayer(p); else bossEvent.removePlayer(p);
             }
         }
+    }
+
+    /** Current server-side subscription, independent of the next distance poll. */
+    public boolean showsBossBarTo(ServerPlayer player) {
+        return bossEvent != null && bossEvent.getPlayers().contains(player);
+    }
+
+    /** A transfer can stop tracking and unload the old chunk before the next range check. */
+    @Override
+    public void stopSeenByPlayer(ServerPlayer player) {
+        super.stopSeenByPlayer(player);
+        if (bossEvent != null) bossEvent.removePlayer(player);
     }
 
     @Override
