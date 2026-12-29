@@ -31,6 +31,12 @@ final class ParkGround {
     ParkGround(Iterable<VoxMap.Free> props) {
         var shade = new float[colours.length];
         var light = new float[colours.length];
+        var wear = new float[colours.length];
+        // The two long sight lines with no intermediate lamps. Keep the rest
+        // of the maze, including the false turns, in unbroken grass.
+        // On row 48, negative X continues west from cell 0 into cell 74.
+        trail(wear, 6, 55, 5, 50, 5, 48, 1, 48, -5, 49, -10, 48, -15, 48, -16, 46, -16, 42);
+        trail(wear, 29, 32, 26, 31, 26, 25, 26, 19, 27, 15, 28, 12, 29, 10);
         for (var prop : props) {
             int edge = prop.x() < DEPTH ? SIZE - 1 : prop.x() >= SIZE - DEPTH ? 0 : -1;
             if (edge >= 0 && prop.z() >= 0 && prop.z() < SIZE)
@@ -60,8 +66,10 @@ final class ParkGround {
                 double patches = Math.sin(x * 0.31 + z * 0.23) * Math.sin(z * 0.45 - x * 0.17)
                         + 0.55 * Math.cos(x * 0.62 - z * 0.49);
                 double value = (0.72 + patches * 0.075) * (1 - shade[i]);
-                colours[i] = 0xFF000000 | channel(value * 0.87 + light[i]) << 16
-                        | channel(value + light[i] * 0.79) << 8 | channel(value * 1.08 + light[i] * 0.53);
+                double worn = wear[i] * (1 + patches * .17);
+                colours[i] = 0xFF000000 | channel(value * (0.87 + worn * .45) + light[i]) << 16
+                        | channel(value * (1 + worn * .16) + light[i] * 0.79) << 8
+                        | channel(value * (1.08 - worn * .2) + light[i] * 0.53);
             }
             colours[z * STRIDE + SIZE] = colours[z * STRIDE];
         }
@@ -120,6 +128,20 @@ final class ParkGround {
 
     private static int channel(double v) {
         return Math.clamp((int) (v * 255), 0, 255);
+    }
+
+    // Stamp at block intervals into the same wrapped vertex grid as the
+    // contact shadows. The far side of the crossing uses these exact colours.
+    private static void trail(float[] wear, int... cells) {
+        for (int i = 2; i < cells.length; i += 2) {
+            int x = 2 * cells[i - 2] + 1, z = 2 * cells[i - 1] + 1;
+            int dx = 2 * cells[i] + 1 - x, dz = 2 * cells[i + 1] + 1 - z;
+            int steps = Math.max(Math.abs(dx), Math.abs(dz));
+            for (int j = 0; j <= steps; j++) {
+                float t = (float) j / steps;
+                spot(wear, x + dx * t, z + dz * t, 2.7F, 1F);
+            }
+        }
     }
 
     private static void spot(float[] field, float x, float z, float radius, float power) {
