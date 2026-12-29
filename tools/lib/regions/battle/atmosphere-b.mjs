@@ -341,7 +341,12 @@ function town(id,a) {
     282:[[8,11,10,4],[22,11,10,4],[7,17,10,2],[23,17,10,2],[7,32,4,3],[24,32,4,3]],
   };
   for (const [x,z,y,h] of sites[id]) belfry(a,x*2+1,z*2+1,y,h);
-  if (id===234) a.vault(40,35,25,8.1,6);
+  if (id===234) {
+    // Both feet used to hang over the lane. The next row has staggered
+    // roofs at 6 and 8 blocks, with a clear span over the bend.
+    a.column(31,37,6,8.25);
+    a.vault(48,37,17,8.25,6);
+  }
   if (id===235) {
     // Span the two actual roof courses. The alley continues under the arch.
     a.column(17,15,6,8.88);
@@ -361,7 +366,8 @@ function town(id,a) {
     // The eastern abutment is two blocks south of the old span.
     a.column(107,27,6,10.12,1.08);
     a.vault(83.5,27,23.5,10,6);
-    a.vault(139,15,26,10,7);
+    // Bridge the recessed eaves at x=165 to the next full-height course.
+    a.vault(141,15,28,10,7);
   }
   if (id===282) {
     a.vault(31,35,16,11.56,5.1);

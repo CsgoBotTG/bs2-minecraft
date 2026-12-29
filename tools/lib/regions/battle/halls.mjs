@@ -261,24 +261,34 @@ export function hallsOfChaos(id,grid,quads,picture,prepare) {
       } else if (id===265 || id===269 || id===270) {
         // Mine headframes, crooked rafters, and the yard and shrouds of
         // the wreck. Keep the diagonal knees high above the walking lane.
+        const h=id===269?4.8+s*.41:5.12;
+        const radius=dz=>dz<3?2.89:4.9;
         for (const dz of [1,4.3,8.1]) {
-          const Z=at+dz, r=dz<3?2.89:4.9;
-          const h=id===269?4.8+s*.41:5.12;
+          const Z=at+dz, r=radius(dz);
           post(X(r),Z,0,h,.45,.5,stone);
           beam([X(r),h,Z],[37,5.5,Z],.45,.53,stone);
           beam([X(r),h-1.51,Z],[X(r-1.68),h,Z],.27,.37,gold);
           for (const y of [1.11,h-1.5,h-.45]) post(X(r),Z,y,y+.16,.5,.59,dark);
-          if (id===265) {
-            const x=X(1.32);
-            beam([x,5.1,at+.8],[x,5.1,at+9],.15,.17,dark);
-            if (s===1) drop(37,4.56,Z,.99);
-          }
+          if (id===265 && s===1) drop(37,4.56,Z,.99);
+        }
+        if (id===265) {
+          const x=X(1.32);
+          beam([x,5.1,at+.8],[x,5.1,at+9],.15,.17,dark);
         }
         if (id===270) for (let k=0;k<5;k++) {
           const Z=at+1.8+k*1.42;
           rod([[X(2.77),5.18,at+1],[X(4.88),1.1,Z+3]],.046,gold);
         }
-        if (id===269) for (const dz of [2.3,6.2]) drop(X(2.55),3.54,at+dz,2.06);
+        if (id===269) {
+          // Carry the four lamps between the rafters. The near frame is
+          // narrower, and the west eave sits lower than the east one.
+          const x=X(2.55), seat=dz=>5.5+(h-5.5)*2.55/radius(dz);
+          for (const [a,b,dz] of [[1,4.3,2.3],[4.3,8.1,6.2]]) {
+            beam([x,seat(a),at+a],[x,seat(b),at+b],.16,.19,dark);
+            const y=seat(a)+(seat(b)-seat(a))*(dz-a)/(b-a);
+            drop(x,3.54,at+dz,y-3.54);
+          }
+        }
       } else if (id===266 || id===267) {
         // Pleated curtains drawn to the sides of the stage, or two
         // swallowtail standards on the stone fortress.
