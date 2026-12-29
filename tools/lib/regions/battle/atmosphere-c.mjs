@@ -638,6 +638,9 @@ function watch(shop,x,z,y,h) {
 }
 
 function stockadeTowers(shop) {
+  // At the north end of the west yard the solid cap starts at y=3
+  // but the fence panels end at y=2. The last two bays have barrels.
+  for (const x of [49,51,53,55]) shop.post(x,11,1.96,3.04,2,1.96,shop.body);
   for (const [x,z,h] of [[18,26,9],[46,26,11],[65,40,10],[104,26,12],[125,40,9]])
     watch(shop,x,z,0,h);
   for (const [x,z,h] of [[29,19,10],[40,13,14],[75,16,13],[83,20,11],[99,11,15],

@@ -112,12 +112,15 @@ function mine(grid,{paint,post,beam,lamp}) {
 
 // Break up the repeated tree panels beyond the bridge with projecting
 // boughs. The last chest (96,9) sits on the south wall, facing north.
-function grove(grid,{paint,turned,beam}) {
+function grove(grid,{paint,turned,beam,post}) {
   if (grid.w!==100 || grid.h!==16 || grid.tile(85,7,0)!==1612 ||
       grid.tile(96,9,2)!==73 || grid.tile(97,8,2)!==80) return;
   const bark=paint(171,0,15,2,1,30,29), fir=paint(189,12,19,1,13,15,23);
   const shade=paint(189,12,19,4,2,21,10);
   if (!bark || !fir || !shade) return;
+  // Close the missing middle course of the two short tree panels
+  // on the west bank. Keep the recess between them and both flanks open.
+  for (const z of [13,17]) post(5,z,1.96,3.04,1.98,1.98,shade);
   for (const [x,z,h] of [[194.5,16.55,8],[194.52,13,6.3],[191.1,18.04,7.3],[187.1,18.08,6.5],
       [186.9,9.93,7.3],[191.1,9.93,8]]) {
     turned(x,z,0,.42,[[.66,.29,bark],[h-.9,.11,bark]]);

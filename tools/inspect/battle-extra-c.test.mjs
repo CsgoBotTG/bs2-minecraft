@@ -111,6 +111,9 @@ test('403 preserves the chest on the south wall and both sides of the exit', () 
   const tiles = {'85,7,0':1612,'96,9,2':73,'97,8,2':80};
   const grid = {w:100,h:16,tile:(...p)=>tiles[p]??0};
   const added = decorate(403,grid,[[171,0,15],[189,12,19]]);
+  for (const z of [13,17]) assert.ok(added.some(({c,p,n})=>n[0]===1 &&
+    c[0]>5.9 && c[0]<6 && c[2]===z && p.some(([,y])=>y<=2) && p.some(([,y])=>y>=3)));
+  for (const z of [5,7,9]) clear(added,2,z,1);
   for (const [x,z] of [[96,9],[96,8],[94,5],[94,6],[93,5],[95,5]]) clear(added,x,z,.5);
 });
 
@@ -211,6 +214,14 @@ test('405 wall switch has two ties between the deckhouses behind the active page
     p.some(([x])=>x<114) && p.some(([x])=>x>116) &&
     p.every(([,y,z])=>y>2.6 && y<4.2 && z>=168 && z<168.05));
   assert.equal(links.length,2);
+});
+
+test('295 the west yard fence meets the cap behind the chest', () => {
+  const quads=room(295,70,35,14,[[53,6,27],[15,1,28],[7,0,1]]);
+  for (const x of [49,51,53,55]) assert.ok(quads.some(({c,p,n})=>n[2]===1 &&
+    c[2]>11.9 && c[2]<12 && c[0]===x && p.some(([,y])=>y<=2) && p.some(([,y])=>y>=3)));
+  for (let x=24;x<=27;x++) clear(quads,x,6,1);
+  clear(quads,27,7,1);
 });
 
 test('290 and 295 corner posts carry the rail over the platform, including the lamp side', () => {
