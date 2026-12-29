@@ -50,12 +50,23 @@ for (const [map,id,x,y,f,tile] of [[169,10,8,10,-4,169],[57,61,4,78,0,838]]) {
     if (id===61) {
       const east=picture([cx+1,f,cz],[0,0,-1],[0,1,0],[1,0,0],2,2,[8,8,40,40],0);
       src.push({...east,c:[cx+1,f+1,cz],solid:true});
+    } else {
+      const top=picture([cx,f+2,cz+1],[1,0,0],[0,1,0],[0,0,1],2,2,[48,8,80,40],0);
+      src.push({...top,c:[cx,f+3,cz+1],solid:true});
     }
     const qs=src.slice();
     actionMirror(grid,qs,picture,q=>q,id);
     const skins=qs.filter(q=>q.decal);
-    assert.equal(skins.length,id===61?2:1);
-    assert.deepEqual(skins[0].uv,[[8,8],[8,24],[40,24],[40,8]]);
+    assert.equal(skins.length,2);
+    if (id===61) {
+      for (const q of skins) assert.deepEqual(q.uv,[[8,8],[8,24],[40,24],[40,8]]);
+    } else {
+      for (const [i,q] of skins.entries()) {
+        assert.deepEqual(q.uv,src[i].uv);
+        assert.deepEqual(q.p,src[i].p.map(([u,h,v])=>[u,h,v+.02]));
+      }
+      assert.deepEqual(skins[0].p[0],skins[1].p[1]);
+    }
     const floors=qs.filter(q=>q.n[1]===1);
     assert.equal(floors.length,4);
     for (const q of floors) {

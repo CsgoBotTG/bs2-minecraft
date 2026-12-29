@@ -465,19 +465,17 @@ export function actionMirror(grid,quads,picture,prepare,id) {
   const {paint}=workshop(quads,picture,prepare);
   const wood=paint(x,f+1,z+1) || paint(x,id===61?4:1,z);
   if (!wood) return;
-  // Retain the exact facade at the height where there is no longer a
-  // block to carry its pixels. The mirror picture itself is untouched.
+  // On 169 the glass and frame are painted on two wall tiles. Draw both
+  // together just ahead of the blocks so the recess cannot split the tint.
+  // On 57 the glass is an event, so only restore the exposed strips of wood.
   const skin=quads.filter(q=>q.solid && q.p && (
     (q.n[2]===1 && q.c[2]===z+1 && q.c[0]===x) ||
     (id===61 && q.n[0]===1 && q.c[0]===x+1 && q.c[2]===z)) &&
-    q.p[0][1]>=f+2 && q.p[1][1]<=f+1);
+    (q.c[1]===f+1 || (id===10 && q.c[1]===f+3)));
+  if (skin.length!==2) return;
   for (const q of skin) {
-    const p=q.p.map(([u,,v],i)=>[u,f+(i===0 || i===3?2:1),v]);
-    const uv=q.uv.map(([u],i)=>{
-      const a=i<2?0:3;
-      const t=(p[i][1]-q.p[a][1])/(q.p[1][1]-q.p[0][1]);
-      return [u,q.uv[a][1]+t*(q.uv[1][1]-q.uv[0][1])];
-    });
+    const p=q.p.map(([u,h,v])=>id===10 ? [u,h,v+.02] : [u,Math.max(h,f+1),v]);
+    const uv=id===10 ? q.uv : q.uv.map(([u,v],i)=>[u,i===1 || i===2 ? (q.uv[0][1]+v)/2 : v]);
     quads.push(prepare({p,uv,atlas:q.atlas,n:q.n,detail:true,decal:true}));
   }
   const patch=(...args)=>quads.push(prepare({...picture(...args,wood,0),solid:true}));
