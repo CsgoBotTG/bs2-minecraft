@@ -8,6 +8,10 @@ export function plush(grid, input, prepare) {
     (q.c[0]===35 && Math.abs(q.c[2]-23)<=2 || q.c[2]===23 && Math.abs(q.c[0]-35)<=2));
   if (cross.length !== 24) return input;
   const out = input.filter(q=>!cross.includes(q));
+  // The pendant at (34,21.8) ends at 5.06. The original 103-pixel
+  // silhouette pierced both the shade and the 6.03 ceiling. Scale about
+  // the paws, keeping the projection and the blocked rows unchanged.
+  const scale = .75;
   const sin = Math.sin(-.48), cos = Math.cos(-.48);
   const turn = (x,y,z) => [cos*x+sin*z,y,cos*z-sin*x];
   function stuffing(x,y,z,rx,ry,rz,tilt=0) {
@@ -16,7 +20,7 @@ export function plush(grid, input, prepare) {
       const r = Math.max(.02,Math.cos(b)), u = Math.sin(a)*r, v = Math.sin(b), w = Math.cos(a)*r;
       const px = x+rx*u+tilt*v, py = y+ry*v;
       const [dx,dy,dz] = turn((px-48)/16,(121-py)/16,z+rz*w);
-      return {p:[35+dx,dy,22+dz], uv:[px,py], n:turn(u/rx,-v/ry,w/(16*rz))};
+      return {p:[35+scale*dx,scale*dy,22+scale*dz], uv:[px,py], n:turn(u/rx,-v/ry,w/(16*rz))};
     };
     for (let i=-8; i<8; i++) for (let j=0; j<10; j++) {
       const points=[seam(i,j),seam(i,j+1),seam(i+1,j+1),seam(i+1,j)];

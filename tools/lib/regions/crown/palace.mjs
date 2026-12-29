@@ -188,9 +188,20 @@ function terraces(id,g,qs,{paint,post,beam,face,turned,lamp}) {
       cupola(...tower);
     // Each of the five doors is framed outside the transfer cell.
     // The lintels are above e64's landing at (18,51).
-    for (const a of [[37,103.09,20,2,3.9],[37,85.72,25,2,4.4],
-      [13,89.84,25,2.15,5],[87,65.7,27,2,4.2],[81,113.84,19,2,4.7]])
+    // The two southern facades end at z=104 and 114. Embed only the
+    // rear half of each jamb, leaving the glass outside the masonry.
+    for (const a of [[37,103.98,21,2,3.9],[37,85.72,25,2,4.4],
+      [13,89.84,25,2.15,5],[87,65.7,27,2,4.2],[81,113.98,19,2,4.7]])
       arch(...a);
+    // The parasol on the next terrace used to show through the open
+    // gable of e55. Stop the soffit at the door sprite (z=111, top=23).
+    if (g.tile(40,56,2)===508 && g.tile(40,55,2)===500) {
+      post(81,112.51,23.06,24.02,2.04,2.94,marble);
+      post(81,113.86,23.05,23.24,2.22,.42,stone);
+      post(81,114.09,23.22,23.31,2.29,.1,blue);
+      for (let i=0;i<4;i++)
+        post(81,113.7,24+.24*i,24.24+.24*i,2.66-.67*i,.54,marble);
+    }
     for (const x of [39,43,47]) {
       post(x,137.76,14,25.7,.76,.82,marble);
       post(x,137.77,19.6,19.93,1.3,1.08,stone);
@@ -208,11 +219,20 @@ function terraces(id,g,qs,{paint,post,beam,face,turned,lamp}) {
       const x=42+s*5.2;
       cupola(x,10,26.5,2.13,4.4);
       post(x,16.08,22.23,26.57,.63,.61,trim);
+      // The stair mesh falls from 14.5 to 6 over four blocks. The
+      // voxel wall misses wedges at each step. Line both sides down
+      // to the lower landing, slightly inside the original wall face.
+      const wall=42+s*3.98;
+      // Each panel centre must be in air or the exporter culls it.
+      for (const [z,lo,hi] of [[23,10.2,15.45],[25,5.95,10.7],[25,10.7,15.45]])
+        face([wall,lo,z],[0,0,s],[0,1,0],[-s,0,0],2,hi-lo,marble);
+      // Both parapets top out at 16 in the voxel map. The 14.5-block
+      // landing belongs to the centre aisle, below the rail foundations.
       for (const z of [21,23,25]) {
-        post(x,z,14.48,15.94,.48,.5,marble);
-        if (z!==23) lamp(x,15.92,z,stone,pearl);
+        post(x,z,15.94,17.18,.48,.5,marble);
+        if (z!==23) lamp(x,17.26,z,stone,pearl);
       }
-      beam([x,15.74,20.63],[x,15.74,25.37],.28,.2,stone);
+      beam([x,16.98,20.63],[x,16.98,25.37],.28,.2,stone);
       beam([42+s*5.63,26.41,16.17],[42,31.02,16.17],.47,.63,blue);
       beam([42+s*5.63,26.04,16.46],[42,30.65,16.46],.15,.2,trim);
     }

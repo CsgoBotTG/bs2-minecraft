@@ -190,6 +190,21 @@ function village(grid,quads,{paint,beam,post,lamp,face}) {
       lamp(23+s*3.68,3.48,52.7,trim,amber);
     }
   }
+  // From the courtyard the crest hides every tread. Follow the actual
+  // slope (y = 52 - z) down both walls and frame the transfer below it.
+  // Keep the entire middle clear above the three final tread surfaces.
+  if ([10,11,12].every(x=>grid.tile(x,29,2)===88+x-10 &&
+      [26,27,28,29].every(y=>grid.anyPassable(x,y)))) {
+    for (const s of [-1,1]) {
+      const x=23+s*2.9;
+      beam([x,1.2,52],[x,-6.2,59.4],.16,.19,trim);
+      beam([x,1.34,52],[x,-6.06,59.4],.17,.06,snow);
+      post(x,59.4,-7.5,-2.83,.21,.56,roof);
+      beam([x,-2.92,59.4],[23,-1.34,59.4],.57,.82,roof);
+      beam([x,-2.53,59.4],[23,-.95,59.4],.15,.88,snow);
+    }
+    lamp(23,-2.57,59.4,trim,amber);
+  }
   for (const [x,z,y,w,d] of [[11,23,12,5,10],[26,27,8,6,6]]) {
     for (const s of [-1,1]) {
       const edge=x+s*w;
@@ -261,12 +276,21 @@ function snowfield(grid,quads,{paint,post,beam,face,lamp}) {
     }
     lamp(x,height+.43,z,slate,ice);
   }
-  // Igloo: one-tile entry between the two original jambs.
+  // The igloo is a side room, not a tunnel to the northern trail. The
+  // back tile is blocked, but its flat picture left open sky through e32.
+  // Leave the two centre snow tiles and the walkable NW corner untouched.
   if (!grid.anyPassable(33,199) && !grid.anyPassable(35,199)) {
+    const back=grid.tile(34,197,2)===308 && !grid.anyPassable(34,197);
+    if (back) {
+      post(69,395,0,4.52,2,2,ice);
+      post(69,395,4.52,5.25,2,2,snow);
+    }
     for (const s of [-1,1]) {
       const x=69+s*2;
-      post(x,398,0,3.8,1.83,3.8,ice);
-      beam([x,3.7,398],[69,5.65,398],1.27,3.8,snow);
+      post(x,398,0,3.8,2,4,ice);
+      const shoulder=[69+s*1.41,5.06,398];
+      beam([69+s*2.39,3.43,398],shoulder,1.16,4,snow);
+      beam([69+s*1.73,4.81,398],[69,5.37,398],1.16,4,snow);
     }
   }
   // These are surface marks only. Do not lay them on the blood sign,
@@ -291,7 +315,11 @@ function snowfield(grid,quads,{paint,post,beam,face,lamp}) {
   tracks(48,497,34,405);
   tracks(34,396,66,265);
   tracks(66,251,34,201);
-  tracks(34,196,29,169);
+  // The original straight run pointed through the igloo wall. Bend
+  // around its east side and reconnect with the tracks behind the door.
+  tracks(36,202,37,197);
+  tracks(37,197,34,194);
+  tracks(34,194,29,169);
   tracks(30,157,50,2);
   return quads;
 }
@@ -319,13 +347,22 @@ function ridge(grid,quads,{beam,paint,turned,post}) {
     const x=2*column+1, mid=north+south+1;
     for (const s of [-1,1]) {
       const z=mid+s*(south-north+1);
+      // At the bend the southern cliff becomes a flat, blocked ledge.
+      // Seat the springing on that ledge, clear of the last walkable row.
+      if (column===47 && s===1 && grid.tile(column,south+1,2)===297) {
+        turned(x,z+.86,0,.81,[[1.3,.73,rock],[4.67,.54,edge],
+          [5.36,.77,rock],[5.61,.8,frost]],frost);
+        beam([x,3.54,z+.82],[x,5.53,z-.38],1.07,.72,rock);
+      }
       beam([x,5.1,z],[x,8.35,mid],1.55,.98,rock);
       beam([x,6,z],[x,9.25,mid],1.66,.35,edge);
       turned(x,z-s*.45,3.32+column%3*.32,.02,[[6,.36,frost]]);
     }
   }
-  for (const [row,l,r] of [[90,55,56],[85,58,59],[77,59,61],
-    [70,56,59],[61,55,55],[34,57,57],[29,56,57],[17,53,55],[12,53,55]]) {
+  // Row 77 ends at the low shelf of e38. Spring from the full rock
+  // on row 80 instead. At 61 the east cliff starts beyond the icy verge.
+  for (const [row,l,r] of [[90,55,56],[85,58,59],[80,59,61],
+    [70,56,59],[61,55,56],[34,57,57],[29,56,57],[17,53,55],[12,53,55]]) {
     if (grid.anyPassable(l-1,row) || grid.anyPassable(r+1,row)) continue;
     const mid=l+r+1, z=2*row+1;
     for (const s of [-1,1]) {
