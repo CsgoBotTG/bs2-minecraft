@@ -210,11 +210,13 @@ function terraces(id,g,qs,{paint,post,beam,face,turned,lamp}) {
       const x=42+s*5.2;
       cupola(x,10,26.5,2.13,4.4);
       post(x,16.08,22.23,26.57,.63,.61,trim);
+      // Both parapets top out at 16 in the voxel map. The 14.5-block
+      // landing belongs to the centre aisle, below the rail foundations.
       for (const z of [21,23,25]) {
-        post(x,z,14.48,15.94,.48,.5,marble);
-        if (z!==23) lamp(x,15.92,z,stone,pearl);
+        post(x,z,15.94,17.18,.48,.5,marble);
+        if (z!==23) lamp(x,17.26,z,stone,pearl);
       }
-      beam([x,15.74,20.63],[x,15.74,25.37],.28,.2,stone);
+      beam([x,16.98,20.63],[x,16.98,25.37],.28,.2,stone);
       beam([42+s*5.63,26.41,16.17],[42,31.02,16.17],.47,.63,blue);
       beam([42+s*5.63,26.04,16.46],[42,30.65,16.46],.15,.2,trim);
     }

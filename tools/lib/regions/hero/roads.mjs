@@ -261,12 +261,21 @@ function snowfield(grid,quads,{paint,post,beam,face,lamp}) {
     }
     lamp(x,height+.43,z,slate,ice);
   }
-  // Igloo: one-tile entry between the two original jambs.
+  // The igloo is a side room, not a tunnel to the northern trail. The
+  // back tile is blocked, but its flat picture left open sky through e32.
+  // Leave the two centre snow tiles and the walkable NW corner untouched.
   if (!grid.anyPassable(33,199) && !grid.anyPassable(35,199)) {
+    const back=grid.tile(34,197,2)===308 && !grid.anyPassable(34,197);
+    if (back) {
+      post(69,395.65,0,4.52,2,.7,ice);
+      post(69,395.65,4.52,5.25,2,.7,snow);
+    }
     for (const s of [-1,1]) {
       const x=69+s*2;
-      post(x,398,0,3.8,1.83,3.8,ice);
-      beam([x,3.7,398],[69,5.65,398],1.27,3.8,snow);
+      post(x,398,0,3.8,2,4,ice);
+      const shoulder=[69+s*1.41,5.06,398];
+      beam([69+s*2.39,3.43,398],shoulder,1.16,4,snow);
+      beam([69+s*1.73,4.81,398],[69,5.37,398],1.16,4,snow);
     }
   }
   // These are surface marks only. Do not lay them on the blood sign,
@@ -291,7 +300,11 @@ function snowfield(grid,quads,{paint,post,beam,face,lamp}) {
   tracks(48,497,34,405);
   tracks(34,396,66,265);
   tracks(66,251,34,201);
-  tracks(34,196,29,169);
+  // The original straight run pointed through the igloo wall. Bend
+  // around its east side and reconnect with the tracks behind the door.
+  tracks(36,202,37,197);
+  tracks(37,197,34,194);
+  tracks(34,194,29,169);
   tracks(30,157,50,2);
   return quads;
 }
