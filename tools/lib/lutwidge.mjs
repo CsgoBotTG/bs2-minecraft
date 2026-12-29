@@ -222,6 +222,7 @@ export function passage(grid, quads, prepare) {
   const paving = quads.find(q => q.solid && q.c[0] === 131 && q.c[1] === 0 && q.c[2] === 25);
   if (stack.length !== 6 || !cap || !stone || !paving) return quads;
   const out = quads.filter(q => !stack.includes(q));
+  southRoad(out);
   const add = (p, n, uv, extra = {}) => out.push(prepare({
     p, n, uv, atlas: 0, solid: false, detail: true, decal: true, both: false, ...extra
   }));
@@ -260,4 +261,69 @@ export function passage(grid, quads, prepare) {
   front(130.82,131.18,2.10,2.73,18.08,glass,{lit:true,lampGain:1.55});
   front(130.97,131.03,2.10,2.73,18.11,trim);
   return out;
+}
+
+// Upper Lutwidge. The bracket tile is drawn one row above its walkable
+// cell. Its left/right variant determines which wall carries the lamp.
+export function wallLanterns(grid, quads, { beam, post }) {
+  const removed = new Set();
+  for (const front of quads) {
+    if (front.solid || front.detail || front.atlas !== 0 || !front.both || front.n[2] !== 1) continue;
+    const [x, y, z] = front.c;
+    if (y !== 3 || x % 2 !== 1 || z % 2 !== 1 || z < 3) continue;
+    const i = (x - 1) / 2, j = (z - 1) / 2;
+    const tile = grid.tile(i, j - 1, 2);
+    if ((tile !== 213 && tile !== 214) || !grid.anyPassable(i, j)) continue;
+    const side = tile === 213 ? 1 : -1;
+    const wall = x + side;
+    if (!quads.some(q => q.solid && q.n[0] === -side && q.c[0] === wall &&
+        q.c[1] === y && q.c[2] === z)) continue;
+    const pair = quads.filter(q => !q.solid && !q.detail && q.atlas === 0 && q.both &&
+      q.c[0] === x && q.c[1] === y && q.c[2] === z);
+    const cross = pair.find(q => q.n[0] === 1);
+    if (pair.length !== 2 || !cross || front.uv.some(([u,v], k) =>
+        u !== cross.uv[k][0] || v !== cross.uv[k][1])) continue;
+    removed.add(front);
+    removed.add(cross);
+    const [u,v] = front.uv[0].map(Math.round);
+    const crop = (l,t,r,b) => side < 0 ? [u+l,v+t,u+r,v+b] : [u+32-r,v+t,u+32-l,v+b];
+    const iron = crop(0, 5, 3, 23), rim = crop(15, 13, 22, 16);
+    const glass = crop(14, 17, 23, 20);
+    const lamp = x - side * .15;
+    post(wall - side * .05, z, 2.56, 3.75, .13, .22, iron);
+    beam([wall, 3.54, z], [lamp, 3.54, z], .13, .14, iron);
+    beam([wall, 2.85, z], [x + side * .32, 3.54, z], .09, .09, iron);
+    post(lamp, z, 3.22, 3.59, .13, .13, iron);
+    post(lamp, z, 3.1, 3.26, .6, .6, rim);
+    post(lamp, z, 2.67, 3.1, .44, .44, glass);
+    post(lamp, z, 2.56, 2.67, .49, .49, iron);
+  }
+  return quads.filter(q => !removed.has(q));
+}
+
+// Map 4, road south. VR stacked horizontal strips of the building art
+// vertically here (including shingles at ankle height). Reuse intact
+// courses from the opposite gallery. Leave its doors and this road's
+// collision, cap faces and any incomplete stacks alone.
+export function southRoad(quads) {
+  const walls = new Map(quads.filter(q => q.solid && q.atlas === 0 && !q.n[1])
+    .map(q => [q.c.join(), q]));
+  const texture = (x,y,z) => walls.get([x,y,z].join())?.uv;
+  const ashlar = texture(116,9,45);
+  const roof = texture(116,1,45);
+  const plinth = [texture(135,1,26),texture(139,1,26)];
+  const gallery = Array.from({length:6}, (_, i) =>
+    [texture(135+i*2,5,26), texture(135+i*2,7,26)]);
+  if (![ashlar, roof, ...plinth, ...gallery.flat()].every(Boolean)) return;
+  for (const q of walls.values()) {
+    const [x,y,z] = q.c;
+    if (z < 38 || z >= 58 || x < 104 || x > 136 ||
+        !(q.n[2] === -1 || q.n[0] !== 0)) continue;
+    if (![1,3,5,7,9,11].every(h => texture(x,h,z))) continue;
+    // Unroll each side towards the right as seen from the road.
+    const col = Math.floor((q.n[0] ? -q.n[0]*z : -x)/2);
+    const bay = (col % 6 + 6) % 6;
+    const courses = [plinth[bay % 2], ashlar, ...gallery[bay], roof, roof];
+    q.uv = courses[(y-1)/2] ?? q.uv;
+  }
 }

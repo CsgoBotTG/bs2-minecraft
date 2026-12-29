@@ -10,6 +10,7 @@ const shapes = new Map([
   [617, [[617], burrow]],
   [612, [[612], hollowLog]],
   [615, [[615], heap]],
+  [796, [[796], remains]],
   [58, [[58, 50], cypress]],
   [46, [[46, 38], [47, 39], oak]],
   [61, [[61, 53], evergreen]],
@@ -53,7 +54,7 @@ export function fogPark(grid, input, picture, prepare) {
     if (x + columns.length > grid.w || columns.some((tiles, i) => grid.anyPassable(x + i, z) ||
         tiles.some((t, j) => z < j || grid.tile(x + i, z - j, 2) !== t))) continue;
     const X = x * 2 + columns.length, Z = z * 2 + 1;
-    const drop = id === 64 ? .0625 : id === 58 ? .25 : id === 612 ? .125 : 0;
+    const drop = id === 64 ? .0625 : id === 58 ? .25 : id === 612 || id === 796 ? .125 : 0;
     const pairs = id === 46 && x === 31 && z === 3 ? exitOak(input, X, Z) : columns.flatMap((tiles, i) => tiles.map((_, j) => {
       const dx = 2 * i + 1 - columns.length, y = 2 * j + 1 - drop;
       return [byPosition.get([0, X + dx, y, Z].join()), byPosition.get([1, X, y, Z - dx].join())];
@@ -68,13 +69,13 @@ export function fogPark(grid, input, picture, prepare) {
     const section = (pos, right, up, n, w, h, tile, atlas) =>
       picture(pos, right, up, n, w, h, typeof tile === 'function' ? tile(n) : tile, atlas);
     const beam = beamBuilder(added, section, prepare, X, Z);
-    const face = (points, [u, v, r, b]) => {
+    const face = (points, [u, v, r, b], cutout = false) => {
       const p = points.map(([a, h, c]) => [X + a, h, Z + c]);
       const [a, h, c] = p[1].map((n, i) => n - p[0][i]);
       const [d, e, f] = p[3].map((n, i) => n - p[0][i]);
       const n = [h * f - c * e, c * d - a * f, a * e - h * d];
       added.push(prepare({ p, n, uv: [[u,v],[u,b],[r,b],[r,v]], atlas: 0,
-        solid: false, detail: true, decal: true, both: false, lampGain: 1 }));
+        solid: false, detail: true, decal: true, both: false, lampGain: cutout ? 0 : 1 }));
     };
     build({ crop, beam, face, id, x, z, fork: columns[0][1] === 218, seed: x * 31 + z * 17 });
   }
@@ -103,12 +104,12 @@ function cap(face, points, material) {
 function notice({ beam, crop }) {
   const wood = crop(0, 4, 28, 8, 31), plank = crop(0, 15, 5, 30, 14);
   for (const x of [-.61, .61]) {
-    beam([x, 0, -.12], [x, 2, -.12], .24, .24, wood);
+    beam([x, 0, -.12], [x, 1.53, -.12], .24, .24, wood);
     beam([x, .08, -.84], [x, .08, .93], .32, .16, wood);
     beam([x, .76, -.12], [x, .14, -.76], .15, .16, wood);
   }
-  beam([0, .34, .1], [0, 1.77, .1], 1.94, .2, n => n[2] === 1 ? crop(0, 0, 4, 32, 27) : plank);
-  for (const y of [.35, 1.76]) beam([-.99, y, .1], [.99, y, .1], .092, .27, wood);
+  beam([0, .2, .1], [0, 1.41, .1], 1.94, .2, n => n[2] === 1 ? crop(0, 0, 4, 32, 27) : plank);
+  for (const y of [.21, 1.4]) beam([-.99, y, .1], [.99, y, .1], .092, .27, wood);
 }
 
 function crate({ beam, crop }) {
@@ -298,4 +299,23 @@ function heap({ face, crop }) {
     course(face, base, top, soil);
     cap(face, top, soil);
   }
+}
+
+// Outside_B 796. Keep the thin, scattered limbs in the transparent
+// drawing. The ribs and skull rise above the grass, below e38/e41.
+function remains({ beam, crop, face }) {
+  face([[-.97,.018,-.97],[-.97,.018,.97],[.97,.018,.97],[.97,.018,-.97]],
+    crop(0,0,0,32,32), true);
+  const bone = crop(0,17,18,22,22), shadow = crop(0,15,23,19,26);
+  const x = .27, z = .36;
+  const jaw = ring(x,0,z,.23,.22);
+  const brow = ring(x,.25,z,.31,.29);
+  const crown = ring(x,.43,z,.2,.17);
+  course(face, jaw, brow, shadow);
+  course(face, brow, crown, bone);
+  cap(face, crown, bone);
+  beam([x,.04,z+.26],[x,.32,z+.26],.36,.1,n => n[2] === 1 ? crop(0,15,20,26,29) : bone);
+  beam([-.24,.08,-.48],[-.24,.08,.07],.11,.13,bone);
+  for (const dz of [-.39,-.22,-.05]) for (const side of [-1,1])
+    beam([-.24,.18,dz],[-.24+side*.31,.05,dz],.074,.085,bone);
 }

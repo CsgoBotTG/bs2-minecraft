@@ -22,7 +22,11 @@ export function gardenTrees(quads, {beam,post,turned}) {
     const h=3.45+(x%7)*.095;
     post(x,z,0,bare?2.54:2.99,.43,.45,bark);
     for (const s of [-1,1]) {
-      beam([x,0.63,z],[x+s*.74,.08,z],.24,.32,bark);
+      // Each root ends inside the soil, not on a square cut above it.
+      const reach=s===1 ? .79 : .66;
+      beam([x,.62,z],[x+s*.42,.16,z],.24,.32,bark);
+      beam([x+s*.34,.2,z],[x+s*reach,-.05,z],.14,.2,bark);
+      if (!bare) beam([x,.45,z],[x,-.06,z+s*.55],.21,.19,bark);
       if (!fir) beam([x,1.22,z],[x+s*.95,2.14,z],.2,.22,bark);
       if (bare) {
         beam([x+s*.91,2.08,z],[x+s*1.72,2.34,z],.13,.14,bark);
@@ -34,16 +38,24 @@ export function gardenTrees(quads, {beam,post,turned}) {
     if (bare) continue;
     if (fir) {
       const green=sample(foot,14,2,31,12), tip=sample(top,22,18,31,30);
+      // Offset the skirts around the trunk. Keep the low needles within
+      // the planting strip even at the narrowest point beside e65.
+      const lean=x%3===0 ? -1 : 1;
+      const spread=x===56 ? .82 : x===78 ? .91 : .98;
+      const base=x===56 ? 1.16 : .82;
       for (let i=0;i<3;i++) {
-        const y=.86+i*.84, r=.96-i*.19;
-        turned(x,z,y,.21,[[y+.25,r,green],[i===2?h+.21:y+1.41,.08,tip]],tip);
+        const y=base+i*(h-base)*.305, r=spread-i*.19;
+        const topY=i===2?h+.21:y+1.45;
+        turned(x+lean*(i-1)*.12,z,y,.17,[
+          [y+.16,r,green],[y+.43,r*.81,green],[topY,.055,tip],
+        ],tip);
       }
     } else {
       const light=sample(top,18,10,31,29), dark=sample(foot,7,1,25,14);
       turned(x,z,1.42,.25,[[2.21,1.38,dark],[2.67,1.49,dark],[h,.57,light]],light);
       for (const s of [-1,1]) {
-        const y=1.86+(s===1?.26:0);
-        turned(x+s*.97,z+s*.31,y,.21,[[y+.39,.77,dark],[y+.96,.42,light]],light);
+        const y=1.79+(s===(x%3===1?1:-1)?.31:0);
+        turned(x+s*1.13,z+s*.31,y,.08,[[y+.39,.77,dark],[y+.96,.42,light]],light);
       }
     }
   }
