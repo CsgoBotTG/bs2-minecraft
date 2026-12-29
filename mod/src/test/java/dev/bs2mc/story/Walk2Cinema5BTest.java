@@ -84,10 +84,12 @@ class Walk2Cinema5BTest implements Interpreter.Host {
             assertTrue(pictures.contains(selection == 646 ? 2 : 4));
             assertEquals(selection == 646, state.flag("noise") != null);
             StoryRunner.interruptCinema(this, 274, 4);
+            assertArrayEquals(new int[5], tone);
+            state.setVar(31, selection == 646 ? 0 : 45);
             // CE11 erases slot 1 and has a separate tone only for V31 = 45.
             run(new Interpreter(this, 0, 0, death.subList(39, 54)));
             assertEquals(Set.of(19), pictures);
-            assertArrayEquals(new int[5], tone);
+            assertArrayEquals(selection == 646 ? new int[5] : new int[]{-68, -68, 0, 68, 1}, tone);
             assertEquals(List.of("start_noise", "end_noise"), grain);
             assertEquals(List.of(0), fades);
             assertFalse(state.sw(selection));
