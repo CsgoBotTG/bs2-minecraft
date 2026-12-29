@@ -137,3 +137,24 @@ test('103 braces terminate in the south wall and skip both open stair mouths',()
   assert.deepEqual([...new Set(feet.map(([x])=>Math.floor(x/2)))],
     [24,32,36,40,44,48,52,56,60,64,72,76,80]);
 });
+
+test('86 ties the four stall braces into the same ridge as the folded rafters',()=>{
+  for (const [x,z,count] of [[50,14,7],[51,54,9]]) {
+    const grid={w:70,h:88,anyPassable:()=>false,tile(i,j,l) {
+      if (l!==2 || i<x || i>=x+count) return 0;
+      const edge=i===x || i===x+count-1;
+      return [edge ? 478 : z===54 ? 153 : 0,edge ? 470 : 486,462,454][z-j];
+    }};
+    const front=z*2+2, left=2*x+1;
+    const source=[[left,1],[left,5],[left+2,3],[left+2,1]].map(([u,y])=>
+      ({...tile(u,y,front-.02),solid:false,n:[0,0,1]}));
+    const q=market(86,grid,source,picture,q=>q);
+    for (const u of [left,left+2*count-2]) {
+      const centre=face=>face.p.reduce((p,v)=>p.map((a,i)=>a+v[i]/4),[0,0,0]);
+      const at=(y,z)=>q.filter(face=>Math.hypot(...centre(face).map((v,i)=>v-[u,y,z][i]))<.001);
+      assert.equal(at(6.5,front-3.97).length,2);
+      assert.equal(at(4.82,front-1.76).length,2);
+      assert.equal(at(4.07,front-.45).length,1);
+    }
+  }
+});

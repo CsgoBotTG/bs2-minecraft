@@ -350,11 +350,15 @@ function awning({grid, quads, remove, post, beam, face, cutout, lamp, paint}, x,
   }
   beam([left,3.64,front-.3],[right,3.64,front-.3],.22,.25,wood);
   for (const [u,dir] of [[left+1,1],[right-1,-1]]) {
-    post(u,front-.45,0,3.8,.33,.33,wood);
+    post(u,front-.45,0,4.07,.33,.33,wood);
     for (const y of [0,.45,2.59,3.31]) post(u,front-.45,y,y+.12,.42,.42,steel);
     beam([u,2.65,front-.45],[u+dir,3.6,front-.45],.17,.16,wood);
-    beam([u,2.65,front-.45],[u,5.93,front-3.99],.16,.19,wood);
-    beam([u,3.72,front+.23],[u,6.43,front-3.99],.16,.16,wood);
+    // Seat the brace at the ridge. Follow both pitches of the cloth
+    // instead of cutting through the fold with one straight beam.
+    const ridge=[u,6.5,front-3.97], fold=[u,4.82,front-1.76];
+    beam([u,2.65,front-.45],ridge,.16,.19,wood);
+    beam([u,3.72,front+.29],fold,.16,.16,wood);
+    beam(fold,ridge,.16,.16,wood);
     lamp(u+dir*1.78,2.64,front-.33,steel,white);
   }
 }
