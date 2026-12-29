@@ -794,10 +794,27 @@ function iceRow({ grid, paint, beam, post, lamp, quads, prepare }) {
   }
 }
 
-function coldStore({ grid, quads, remove, post, beam, cutout, paint, lamp }) {
+// The north brickwork stops at Y=1. Billingsgate.freezer starts its
+// bulkhead at Y=4, leaving sky visible above the hooks from the ice.
+// Carry the same brick courses up at Z=18, behind the recessed return.
+function freezerWall({grid, quads, face}) {
+  for (let x=7;x<=33;x++)
+    if (grid.tile(x,8,0)!==(x<18 ? 6616 : x===18 ? 6611 : 6610) || grid.anyPassable(x,8)) return;
+  const brick=quads.find(q=>q.solid && q.atlas===0 && q.n[2]===1 &&
+    q.c[0]===21 && q.c[2]===18 && q.c[1]===-1);
+  if (!brick) return;
+  for (let x=15;x<68;x+=2) {
+    face([x,1,18],[1,0,0],[0,1,0],[0,0,1],2,1,sample(brick,0,0,32,16));
+    face([x,2,18],[1,0,0],[0,1,0],[0,0,1],2,2,sample(brick));
+  }
+}
+
+function coldStore(scene) {
+  const { grid, quads, remove, post, beam, cutout, paint, lamp }=scene;
   if (grid.tile(8,15,2)!==799 || grid.tile(16,9,2)!==814) return;
+  freezerWall(scene);
   const ice=paint(17,-4,29,2,4,19,20);
-  const rack=quads.find(q => !q.solid && q.c[0]===17 && q.c[2]===31 && q.c[1]<-2);
+  const rack=quads.find(q => !q.solid && !q.detail && q.c[0]===17 && q.c[2]===31 && q.c[1]<-2);
   if (!ice || !rack) return;
   const timber=sample(rack,4,1,12,22), steel=sample(rack,3,24,13,28);
   for (const z of [9,12,15]) for (const x of [8,10,12,14,16]) {

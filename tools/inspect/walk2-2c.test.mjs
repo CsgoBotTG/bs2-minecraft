@@ -162,3 +162,22 @@ test('86 lays the shellfish flat opposite e21, within the two original obstacles
   assert.deepEqual(draw(86,tiles,source.slice(1)),source.slice(1));
   assert.deepEqual(draw(86,tiles,source,(x,z)=>x===47 && z===56),source);
 });
+
+test('92 closes the three-block sky slit between brickwork and ceiling behind the hooks',()=>{
+  const brick={...panel(21,-1,18,[0,0,1]),solid:true};
+  const grid={w:40,h:20,anyPassable:(x,z)=>z!==8,
+    tile:(x,z,k)=>k===0 && z===8 ? (x<18 ? 6616 : x===18 ? 6611 : 6610) :
+      k===2 && x===8 && z===15 ? 799 : k===2 && x===16 && z===9 ? 814 : 0};
+  const build=(g,source)=>market(92,g,[source],picture,q=>q);
+  const added=build(grid,brick).filter(q=>q.detail);
+  assert.equal(added.length,54);
+  assert.ok(added.every(q=>!q.solid && !q.both && q.n[2]===1 &&
+    q.p.every(([x,y,z])=>14<=x && x<=68 && 1<=y && y<=4 && z===18)));
+  for (let x=15;x<68;x+=2) {
+    const span=added.filter(q=>q.p.every(([u])=>Math.abs(u-x)===1));
+    assert.deepEqual(span.map(q=>q.p.map(([,y])=>y)),[[2,1,1,2],[4,2,2,4]]);
+  }
+  assert.deepEqual(build({...grid,anyPassable:x=>x===21},brick),[brick]);
+  const back={...brick,n:[0,0,-1]};
+  assert.deepEqual(build(grid,back),[back]);
+});
