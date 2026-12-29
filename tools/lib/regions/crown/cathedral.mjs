@@ -20,8 +20,10 @@ export function cathedral(mapId, grid, quads, picture, prepare) {
     crypt(grid, art, remove, shop);
   if (mapId === 62 && grid.w === 49 && grid.h === 32 && grid.map.tileset_id === 32)
     altar(grid, art, remove, shop);
-  if (mapId === 37 && grid.w === 65 && grid.h === 65 && grid.map.tileset_id === 34)
+  if (mapId === 37 && grid.w === 65 && grid.h === 65 && grid.map.tileset_id === 34) {
     dodo(grid, shop);
+    cascadeBanks(grid, art, remove, shop);
+  }
   if (mapId === 65 && grid.w === 45 && grid.h === 110 && grid.map.tileset_id === 34) {
     mirrorNiche(grid,art,remove,shop);
     gallery(grid, art, shop);
@@ -767,8 +769,17 @@ function dodo(grid,shop) {
   // ledges are high, behind the line of trees against the cliff.
   for (const [x,r,h] of [[69,4.4,12.7],[77,4.8,15.2],[84,3.4,11.8],[89.4,2.2,12.8],
       [96.4,2.3,14.4],[101,3.2,13.3],[108,4,11.4]]) {
-    turned(x,74.55,.02,Math.min(1.81,r*.61),[[3.48,Math.min(1.94,r*.67),shadow],[h*.58,r,rock],
-      [h-.89,r*.91,rock],[h,r*.65,shadow]],rock);
+    // A long north facet centred below the Y11 crest is discarded as
+    // buried, even when its top supports a tree in full view from e29.
+    // Split the band at the actual crest, preserving its original taper.
+    const bands=[[3.48,Math.min(1.94,r*.67),shadow],[h*.58,r,rock]];
+    for (const [top,radius,mat] of [[h-.89,r*.91,rock],[h,r*.65,shadow]]) {
+      const [bottom,base]=bands.at(-1);
+      if (bottom<11 && top>11)
+        bands.push([11,base+(radius-base)*(11-bottom)/(top-bottom),mat]);
+      bands.push([top,radius,mat]);
+    }
+    turned(x,74.55,.02,Math.min(1.81,r*.61),bands,rock);
   }
   for (const [x,z,y,r] of [[74,75,14.98,2.15],[82,73,11.6,1.82],[98,74,13.27,2.16],
       [101,74,13.17,1.57],[119.3,109.9,0,1.9],[124.9,109.98,0,2.21],[122,118,0,1.92]]) {
@@ -777,5 +788,29 @@ function dodo(grid,shop) {
       const lo=y+r*(1.33+1.04*i);
       turned(x,z,lo,.14,[[lo+.27,r*(1-i*.17),bark],[lo+r*1.61,.032,fir]]);
     }
+  }
+}
+
+// The last two 252 tiles fold into paper corners at the head of the
+// cascade. Keep the two-block slot and the scripted ramp entirely clear.
+function cascadeBanks(grid, art, remove, {paint, turned}) {
+  const fall=grid.map.events?.get(29);
+  if (fall?.x!==46 || fall.y!==34 || grid.tile(46,34,0)!==2675 ||
+      grid.tile(46,33,2)!==0 || ![45,47].every(x=>grid.tile(x,33,2)===252)) return;
+  const rock=paint(91,3,76), shade=paint(95,1,76);
+  if (!rock || !shade) return;
+  const ends=[];
+  for (const s of [-1,1]) {
+    const near=(a,b)=>Math.abs(a-b)<.06;
+    const front=art.filter(q=>q.c[1]===11 && near(q.c[0],93+2*s) && near(q.c[2],66) && q.n[2]);
+    const cheek=art.filter(q=>q.c[1]===11 && near(q.c[0],93+s) && near(q.c[2],67) && q.n[0]);
+    if (front.length!==1 || cheek.length!==1) return;
+    ends.push(front[0],cheek[0]);
+  }
+  for (const q of ends) remove.add(q);
+  for (const s of [-1,1]) {
+    const x=93+2.01*s, high=s<0 ? 12.32 : 11.84;
+    turned(x,67.04,10,.99,[[10.72,.97,shade],[high-.34,.85,rock],[high,.51,shade]],rock);
+    turned(x+s*.68,66.43,10,.42,[[10.63,.40,rock],[11.03,.22,shade]],rock);
   }
 }

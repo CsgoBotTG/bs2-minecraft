@@ -219,7 +219,9 @@ function carriage(grid,quads,picture,prepare) {
       beam([x-3.85,y,12.17],[x+3.85,y,12.17],.23,.34,dark);
       beam([x-3.85,y,12.36],[x+3.85,y,12.36],.064,.065,brass);
     }
+    // Seat the ferrule against the central ceiling, above the low side panels.
     post(x,21,5.05,6.35,.105,.105,dark);
+    post(x,21,6.28,6.43,.38,.38,brass);
     lamp(x,4.15,21,brass,light);
   }
   // One-sided lining keeps the plan readable from above. Short panels
@@ -251,6 +253,7 @@ function carriage(grid,quads,picture,prepare) {
   }
   beam([39.71,5.25,29.87],[42.29,5.25,29.87],1.53,.28,dark);
   beam([39.69,4.52,29.84],[42.31,4.52,29.84],.09,.38,brass);
+  beam([41,5.54,29.46],[41,5.54,29.87],.14,.16,brass);
   lamp(41,4.65,29.48,brass,light);
   return out;
 }
@@ -489,6 +492,49 @@ export function actionMirror(grid,quads,picture,prepare,id) {
   patch([x-.5,f,z],[-1,0,0],[0,1,0],[0,0,-1],1,1);
 }
 
+// Two terraces beside the carousel. Each original drawing spans three
+// closed cells. Its rotated copy placed the tabletop across both aisles.
+export function parasols(grid,quads,picture,prepare) {
+  const remove=new Set(), tables=[];
+  for (const [i,j] of [[8,56],[23,56],[6,60],[25,60],[4,64],[8,64],[22,64],[26,64]]) {
+    const x=2*i+1,z=2*j+1;
+    const valid=[-1,0,1].every(d=>!grid.anyPassable(i+d,j) &&
+      [990,974,966].every((id,k)=>grid.tile(i+d,j-k,2)===id+d));
+    if (!valid) continue;
+    const pieces=quads.filter(q=>q.standee && !q.detail && q.both && q.atlas===0 &&
+      Math.abs(q.c[0]-x)<=2 && Math.abs(q.c[2]-z)<=2 && [1,3,5].includes(q.c[1]));
+    if (pieces.length!==18) continue;
+    const fronts=pieces.filter(q=>q.n[2]===1 && q.c[2]===z);
+    const paired=fronts.every(q=>pieces.some(r=>r.n[0]===1 && r.c[0]===x &&
+      r.c[1]===q.c[1] && r.c[2]===z+x-q.c[0] &&
+      q.uv.every(([u,v],k)=>r.uv[k][0]===u && r.uv[k][1]===v)));
+    if (fronts.length!==9 || !paired || new Set(fronts.map(q=>q.c.join())).size!==9) continue;
+    const middle=y=>fronts.find(q=>q.c[0]===x && q.c[1]===y);
+    if (!middle(1) || !middle(3) || !middle(5)) continue;
+    tables.push({x,z,base:middle(1),cloth:middle(3),tip:middle(5)});
+    for (const q of pieces) remove.add(q);
+  }
+  if (!tables.length) return quads;
+  const out=quads.filter(q=>!remove.has(q));
+  const {post,turned}=workshop(out,picture,prepare);
+  for (const {x,z,base,cloth,tip} of tables) {
+    const wood=sample(base,4,5,26,13), trim=sample(base,8,15,23,20);
+    const rose=sample(cloth,6,6,22,22), ivory=sample(tip,23,15,28,21);
+    const h=z===121?3.72:z===113?4.06:3.38;
+    for (const d of [-1.89,1.89]) {
+      post(x+d,z,0,.17,.82,1.59,trim);
+      post(x+d,z,.15,1.16,.41,1.29,wood);
+    }
+    post(x,z,1.11,1.24,5.63,1.81,trim);
+    post(x,z,1.24,1.4,5.68,1.86,wood);
+    post(x,z,1.39,h+1.79,.15,.15,trim);
+    striped(out,prepare,x,z,h,2.77,[[h+.22,2.84,rose,ivory],
+      [h+1.21,2.16,rose,ivory],[h+1.72,.1,rose,ivory]],ivory);
+    turned(x,z,h+1.69,.2,[[h+1.85,.18,trim]],wood);
+  }
+  return out;
+}
+
 function fairground(grid,quads,picture,prepare) {
   if (grid.w!==32 || grid.h!==90 || grid.map.tileset_id!==95) return quads;
   actionMirror(grid,quads,picture,prepare,61);
@@ -496,6 +542,7 @@ function fairground(grid,quads,picture,prepare) {
   for (const x of [22,38]) quads=willow(grid,quads,picture,prepare,x);
   quads=clockTower(grid,quads,picture,prepare);
   quads=rides(grid,quads,picture,prepare);
+  quads=parasols(grid,quads,picture,prepare);
   const shop=workshop(quads,picture,prepare);
   const {paint,post,beam}=shop;
   const iron=paint(23,29,14,3,7,28,25), gold=paint(25,39,14,4,5,11,14);
@@ -801,7 +848,42 @@ function chessHall(grid,quads,picture,prepare) {
     beam([x,6.4,6.29],[39,7.73,6.29],.37,.53,gold);
   }
   face([39,6.12,6.39],[1,0,0],[0,1,0],[0,0,1],1.36,1.36,hearts);
-  return out;
+  return tentEntrance(grid,out,prepare);
+}
+
+// e15 triggers against the closed row 7. The VR tent instead straddled
+// the walkable landing at row 8, enclosing visitors on return from 173.
+export function tentEntrance(grid,quads,prepare) {
+  for (let x=5;x<=9;x++) {
+    if (grid.tile(x,8,2)!==539+x || grid.anyPassable(x,7) ||
+        (x>=6 && !grid.anyPassable(x,8))) return quads;
+  }
+  const panels=quads.filter(q=>!q.solid && !q.detail && q.atlas===0 &&
+    q.c[0]>10 && q.c[0]<20 && q.c[2]>16 && q.c[2]<18 && q.c[1]>=5 && q.c[1]<=13);
+  if (panels.length!==48) return quads;
+  const found=new Set();
+  for (const {c:[x,y,z],n:[a,,b]} of panels) {
+    const col=Math.floor(x/2);
+    if (b===1 || b===-1) {
+      if (Math.abs(z-17-b*.98)>.001 || (y>9 && (col===5 || col===9))) return quads;
+    } else if (Math.abs(a)!==1 || Math.abs(x-15-a*4.98)>.001 || y>9 || z!==17) return quads;
+    if (![5,7,9,11,13].includes(y)) return quads;
+    found.add([col,y,a,b].join());
+  }
+  if (found.size!==48) return quads;
+  // Set the roof back on both slopes. Keep the printed sides joined at
+  // the shoulders and avoid showing the opposite doorway through the cloth.
+  const tent=new Set(panels);
+  return quads.map(q=>{
+    if (!tent.has(q)) return q;
+    // The hem occupies just the first eight pixels of the bottom tiles.
+    // Trim the transparent margin and lower the whole skin by that amount.
+    const p=q.p.map(([x,y,z])=>[x,Math.max(4,y-1.5),15+(z-17)*(1-Math.max(0,y-8)*.13)]);
+    const uv=q.c[1]===5 ? q.uv.map(([u,v],k)=>[u,q.p[k][1]===4?v-24:v]) : q.uv;
+    const [a,,b]=q.n;
+    const n=[a,b && q.c[1]>8 ? .98*.13 : 0,b];
+    return prepare({...q,p,uv,n,both:false,detail:true,decal:true});
+  });
 }
 
 function rook({turned,face,post},x,z,[wall,window,roof],{gold,fire,hearts}) {
@@ -875,9 +957,17 @@ function theatre(grid,quads,picture,prepare) {
     const [a,u]=bow[i-1], [b,v]=bow[i];
     return 8.86+6.43*(u+(v-u)*(f-a)/(b-a));
   };
+  // The vault was replaced by the taller ceiling in QueenslandStage.
+  // Keep the rib on the two stage posts, following the original braid.
+  for (const sign of [-1,1]) {
+    const points=bow.map(([r,h])=>[35+sign*r*29,8.86+6.43*h,22.17]);
+    for (let k=1;k<points.length;k++) beam(points[k-1],points[k],.38,.42,dark);
+    post(35+28*sign,22.54,8.83,10.19,.74,1.14,gold);
+  }
   for (let i=0; i<7; i++) valance(quads,prepare,7+i*8,22.17,rail,8,2.26,velvet,gold);
   for (const z of [36,51,66]) for (const x of [21.95,48.05]) {
-    post(x,z,9.01,14.72,.1,.1,dark);
+    post(x,z,9.01,20.96,.1,.1,dark);
+    post(x,z,20.73,21.01,.54,.54,gold);
     turned(x,z,8.08,.16,[[8.62,1.66,gold],[8.95,1.71,dark],[9.05,1.77,gold]],gold);
     for (let i=0; i<8; i++) {
       const t=i*Math.PI/4, a=x+1.49*Math.sin(t), b=z+1.49*Math.cos(t);

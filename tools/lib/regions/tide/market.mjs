@@ -130,6 +130,33 @@ function autumn({ grid, quads, remove, turned, beam, cutout }, sites) {
   }
 }
 
+// Tile 134 is the root fringe in front of the twelve-block lava bank.
+// Lean the trunks into the rock. Keep the four falling streams separate,
+// including the short return on the west where the bank steps back.
+function lavaRoots({grid, quads, remove, turned, beam}) {
+  for (const [x,z,h] of [[1,31,5.7],[2,31,4.2],[5,31,5.1],[6,31,7.3],[7,31,3.8],
+    [13,30,4.3],[14,30,7.9],[15,30,5.4],[18,30,6.1],[19,30,4.9],[20,30,7.2],[22,30,4.1]]) {
+    if (grid.tile(x,z,2)!==134 || grid.tile(x,z-1,2)!==153 || grid.anyPassable(x,z)) continue;
+    const X=x*2+1, Z=z*2+1;
+    const old=quads.filter(q=>!q.solid && !q.detail && q.atlas===0 && q.c[0]===X &&
+      q.c[2]===Z && (q.c[1]===1 || (x===1 && q.c[1]===3)));
+    const foot=old.find(q=>q.n[2]===1 && q.c[1]===1);
+    if (!foot || old.length!==(x===1 ? 4 : 2)) continue;
+    const bark=sample(foot,7,8,24,24);
+    old.forEach(q=>remove.add(q));
+    const r=h/13;
+    turned(X,Z,0,.94,[[1.42,r,bark]]);
+    beam([X,1.04,Z],[X,h,Z-(x===1 ? 3.2 : 1.24)],1.43*r,1.42*r,bark);
+    if (x===1) {
+      const leaf=old.find(q=>q.c[1]===3);
+      const russet=sample(leaf,2,2,28,29);
+      turned(X,Z-2.8,h-.8,.17,[[h,.97,russet],[h+1.1,.82,russet]],russet);
+    }
+    const sign=x%2 ? 1 : -1;
+    beam([X,.93,Z],[X+sign*.81,.16,Z],.29,.31,bark);
+  }
+}
+
 // The two isolated clumps in the lava, the pair at the eastern edge and
 // the truncated crowns at the south border are vertical strips in VR.
 function islands({ grid, quads, remove, turned, beam }) {
@@ -263,6 +290,7 @@ function loft({ grid, paint, beam, post, lamp }) {
 function forest(id, scene) {
   if (id===47) {
     islands(scene);
+    lavaRoots(scene);
     autumn(scene,[[14,5],[11,12],[3,15],[13,17],[6,19],[7,23,true]]);
     for (const [x,z,w] of [[0,29,1],[3,29,2],[16,28,2],[21,28,1]])
       falls(scene,x,z,w,12,.06);
@@ -344,9 +372,11 @@ function awning({grid, quads, remove, post, beam, face, cutout, lamp, paint}, x,
     if (z===14 && boards) face([u,0,front-3.96],[1,0,0],[0,1,0],[0,0,1],2,4,boards);
     if (!fish || u===left+1 || u===right-1) continue;
     // Set the trays back from e76/e77 instead of standing the fish across the pickups.
-    post(u,front-1.5,0,1.18,1.97,.91,wood);
-    face([u,0,front-1.03],[1,0,0],[0,1,0],[0,0,1],1.96,1.19,sample(fish));
-    face([u,1.2,front-1.04],[1,0,0],[0,0,-1],[0,1,0],1.93,.89,sample(fish,2,1,30,15));
+    const [depth,h]=u===107 || u===111 ? [.57,.76] : u<111 ? [.92,1.08] : [.8,1.23];
+    const back=front-1.96, lip=back+depth;
+    post(u,back+depth/2,0,h,1.97,depth,wood);
+    face([u,0,lip+.015],[1,0,0],[0,1,0],[0,0,1],1.96,h+.01,sample(fish));
+    face([u,h+.02,lip],[1,0,0],[0,0,-1],[0,1,0],1.93,depth,sample(fish,2,1,30,15));
   }
   beam([left,3.64,front-.3],[right,3.64,front-.3],.22,.25,wood);
   for (const [u,dir] of [[left+1,1],[right-1,-1]]) {
@@ -474,7 +504,7 @@ function prow({ grid, quads, remove, face, post }) {
 // The produce stall is drawn as six upright tiles on both sides. The
 // mirrored fruit boxes behind the front panel hide the vendor (e21).
 // Use a single low display and pitch both painted cloths over the counter.
-function produce({ grid, quads, remove, post, beam, cutout }) {
+function produce({ grid, quads, remove, post, beam, cutout, face }) {
   for (let x=45; x<=48; x++) {
     if (grid.tile(x,53,2)!==200+x-45 || grid.tile(x,50,2)!==180+x-45 ||
         grid.anyPassable(x,53) || !grid.anyPassable(x,54)) return;
@@ -496,6 +526,14 @@ function produce({ grid, quads, remove, post, beam, cutout }) {
     cutout([x,1.19,107.97],[1,0,0],[0,1,0],[0,0,1],2,i===0 || i===3 ? 1.53 : .42,sample(c[1]));
     cutout([x,2.72,107.97],[1,0,0],[0,1,0],[0,0,1],2,1.46,sample(c[2]));
     if (i===0 || i===3) post(x,107.21,.8,4.19,1.8,1.42,oak);
+    else {
+      // The vendor looks at the reverse of the garland and the open
+      // boxes. Keep the hanging bunches in place when viewed from behind.
+      const [l,t,r,b]=sample(c[2]);
+      cutout([x,2.72,107.97],[-1,0,0],[0,1,0],[0,0,-1],2,1.46,[r,t,l,b]);
+      post(x,107.25,.81,1.17,1.98,1.4,plank);
+      face([x,1.18,107.95],[1,0,0],[0,0,-1],[0,1,0],1.97,1.39,sample(c[0],0,0,32,12));
+    }
   }
   for (const z of [102.39,107.72]) {
     beam([90,4.19,z],[98,4.19,z],.2,.27,oak);
@@ -510,28 +548,36 @@ function produce({ grid, quads, remove, post, beam, cutout }) {
     const x=94+dir*4.22;
     beam([x,4.37,105.15],[94+dir*1.92,5.49,105.15],.11,6.44,canvas);
     beam([94+dir*1.92,5.49,105.15],[94,7.04,105.15],.11,6.44,canvas);
-    post(94+dir*3.77,107.85,0,4.41,.2,.26,oak);
+    const eave=94+dir*3.77;
+    post(eave,107.85,0,4.41,.2,.26,oak);
+    // The rear truss stands on the blocked side cells, outside e21's bay.
+    if (!grid.anyPassable(dir<0 ? 45 : 48,51)) {
+      post(eave,102.39,0,4.41,.2,.26,oak);
+      beam([eave,4.2,102.39],[eave,4.2,107.85],.17,.23,oak);
+      for (const [z,d] of [[102.39,1],[107.85,-1]])
+        beam([eave,3.21,z],[eave,4.2,z+d*1.1],.15,.17,oak);
+    }
   }
   beam([94,7.02,101.89],[94,7.02,108.44],.17,.18,light);
 }
 
-// The skiff beside the western freezer entrance was a thin picture hanging
-// above the yard. Keep the gunwales below e57 and within the six blocked cells.
-function skiff({grid, quads, remove, prepare, beam, post}) {
-  if (grid.tile(31,16,2)!==897) return;
-  for (let z=16;z<=17;z++) for (let x=31;x<=33;x++)
-    if (grid.tile(x,z,2)!==897+x-31+8*(z-16) || grid.anyPassable(x,z)) return;
+// Six tiles form each skiff on 25, 86 and 93. Leave partial boats and
+// unrelated stacked art alone.
+function skiff({grid, quads, remove, prepare, beam, post}, left, top) {
+  for (let z=0;z<2;z++) for (let x=0;x<3;x++)
+    if (grid.tile(left+x,top+z,2)!==897+x+8*z || grid.anyPassable(left+x,top+z)) return;
+  const X=2*left+3, Z=2*top+2;
   const old=quads.filter(q=>!q.solid && !q.detail && q.atlas===0 &&
-    q.c[0]>=62 && q.c[0]<=68 && Math.abs(q.c[2]-35)<.06 && Math.abs(q.c[1]-1.81)<.02);
-  const plank=old.find(q=>q.c[0]===65 && q.n[2]===1);
-  if (!plank || old.length!==6 || ![63,65,67].every(x=>[-1,1].every(d=>
-    old.some(q=>q.c[0]===x && q.n[2]===d)))) return;
+    Math.abs(q.c[0]-X)<3 && Math.abs(q.c[2]-Z-1)<.06 && Math.abs(q.c[1]-1.81)<.02);
+  const plank=old.find(q=>q.c[0]===X && q.n[2]===1);
+  if (!plank || old.length!==6 || ![-2,0,2].every(dx=>[-1,1].every(d=>
+    old.some(q=>q.c[0]===X+dx && q.n[2]===d)))) return;
   old.forEach(q=>remove.add(q));
   const oak=sample(plank,2,9,13,22), rail=sample(plank,1,1,26,5), keel=sample(plank,5,24,16,28);
-  const stations=[[62.1,.07],[63,.95],[64,1.31],[66,1.31],[67.42,1.03],[67.85,.78]];
+  const stations=[[-2.9,.07],[-2,.95],[-1,1.31],[1,1.31],[2.42,1.03],[2.85,.78]];
   const outline=stations.concat(stations.map(([x,d])=>[x,-d]).reverse());
   function band(y0,r0,y1,r1,[l,t,r,b]) {
-    const point=([x,d],y,s)=>[65+s*(x-65),y,34+s*d];
+    const point=([x,d],y,s)=>[X+s*x,y,Z+s*d];
     for (const [i,a] of outline.entries()) {
       const c=outline[(i+1)%outline.length];
       quads.push(prepare({p:[point(a,y1,r1),point(a,y0,r0),point(c,y0,r0),point(c,y1,r1)],
@@ -544,13 +590,82 @@ function skiff({grid, quads, remove, prepare, beam, post}) {
   band(.86,1,1.03,1,rail);
   band(1.03,1,1.03,.94,rail);
   band(1.03,.94,.18,.77,keel);
-  for (const [x,w] of [[63.5,1.24],[64.5,1.96],[65.5,1.96],[66.5,1.64]])
-    post(x,34,.14,.23,.99,w,oak);
-  for (const x of [63.94,66.06]) beam([x,.72,32.86],[x,.72,35.14],.48,.13,rail);
+  for (const [dx,w] of [[-1.5,1.24],[-.5,1.96],[.5,1.96],[1.5,1.64]])
+    post(X+dx,Z,.14,.23,.99,w,oak);
+  for (const dx of [-1.06,1.06]) beam([X+dx,.72,Z-1.14],[X+dx,.72,Z+1.14],.48,.13,rail);
+}
+
+// The crates at the southwest corner mix open barrels with barrels of
+// fish. Preserve the three sparkle pictures at e67, e68 and e69.
+function barrels(scene) {
+  for (let z=78;z<=83;z++) for (let x=0;x<=3;x++) {
+    if ((x===3 && z===80) || (x===2 && z===82)) continue;
+    const id=scene.grid.tile(x,z,2);
+    if (id===926 || id===935) fishTub(scene,x,z,id);
+  }
+}
+
+// Lay the catch on one octagonal surface, including where two baskets
+// stand side by side. Split the UVs at the centre, without repeating them.
+function fishTub({grid, quads, remove, prepare, turned}, x, z, id=782) {
+  if (grid.tile(x,z,2)!==id || grid.anyPassable(x,z)) return;
+  const X=x*2+1, Z=z*2+1;
+  const pair=quads.filter(q=>!q.solid && !q.detail && q.atlas===0 &&
+    q.c[0]===X && q.c[1]===1 && Math.abs(q.c[2]-Z)<.06);
+  const front=pair.find(q=>q.n[2]===1);
+  if (pair.length!==2 || !front || !pair.some(q=>q.n[0]===1 || q.n[2]===-1)) return;
+  pair.forEach(q=>remove.add(q));
+  const basket=id===782, full=id===935;
+  const h=basket ? ((x+z)%2 ? 1.03 : .85) : 1.34+.14*((3*x+z)%3);
+  if (basket) {
+    const wicker=sample(front,6,23,26,28), rim=sample(front,8,28,21,30);
+    turned(X,Z,0,.62,[[h-.15,.83,wicker],[h,.85,rim],[h+.05,.74,wicker]]);
+  } else {
+    // Include the lower hoop in the stave texture on the packed bank.
+    const oak=sample(front,6,17,17,27), hoop=sample(front,11,15,20,17);
+    turned(X,Z,0,.7,[[h-.15,.83,oak],[h+.05,.74,hoop]]);
+  }
+  catchTop(quads,prepare,front,X,h+.05,Z,basket ? 14 : 9,10,basket || full ? 7 : 5);
+}
+
+function catchTop(quads,prepare,front,X,y,Z,centre,w,d) {
+  const [u,v]=sample(front,16,centre);
+  const point=i=>[Math.sin(i*Math.PI/4),Math.cos(i*Math.PI/4)];
+  for (let i=0;i<8;i+=2) {
+    const sector=[point(i),point(i+1),point(i+2),[0,0]];
+    quads.push(prepare({p:sector.map(([a,b])=>[X+.74*a,y,Z+.74*b]),
+      uv:sector.map(([a,b])=>[u+w*a,v+d*b]),n:[0,1,0],atlas:0,
+      solid:false,detail:true,decal:true,both:false,lampGain:1}));
+  }
+}
+
+// Facing e21, the plate and its neighbour are cropped at different
+// heights. Restore the crate lid and set the platter on a lower box.
+function shellfish({grid, quads, remove, post, face, turned, prepare}) {
+  if (grid.tile(46,56,2)!==821 || grid.tile(47,56,2)!==822 ||
+      grid.anyPassable(46,56) || grid.anyPassable(47,56)) return;
+  const old=quads.filter(q=>!q.solid && !q.detail && q.atlas===0 && q.c[2]===113 &&
+    ((q.c[0]===93 && q.c[1]===.4375) || (q.c[0]===95 && q.c[1]===.9375)));
+  const crate=old.find(q=>q.n[2]===1 && q.c[0]===93);
+  const plate=old.find(q=>q.n[2]===1 && q.c[0]===95);
+  if (!crate || !plate || old.length!==4 || ![93,95].every(x=>old.some(q=>q.c[0]===x && q.n[0]===1))) return;
+  old.forEach(q=>remove.add(q));
+  const wood=sample(crate,3,14,29,23), china=sample(plate,11,8,21,10);
+  post(93,113,0,.98,1.88,1.42,wood);
+  face([93,.99,113.71],[1,0,0],[0,0,-1],[0,1,0],1.88,1.42,sample(crate,3,1,29,15));
+  post(95,113,0,.65,1.83,1.81,wood);
+  turned(95,113,.65,.6,[[.8,.89,china],[.84,.74,china]]);
+  catchTop(quads,prepare,plate,95,.84,113,18,14,8);
 }
 
 function marketRows(scene) {
-  skiff(scene);
+  skiff(scene,31,16);
+  // e81 and the joined escape-route props retain their original art.
+  for (const [x,z] of [[5,15],[5,16],[10,18],[40,54],[60,53],[60,54],[64,56]]) fishTub(scene,x,z);
+  barrels(scene);
+  shellfish(scene);
+  for (const [x,z] of [[3,14],[27,13],[32,13],[38,75],[5,81],[10,84]])
+    dryingLine(scene,x,z,0);
   awning(scene,50,14,7);
   awning(scene,51,54,9);
   produce(scene);
@@ -560,29 +675,29 @@ function marketRows(scene) {
   prow(scene);
 }
 
-// Three free-standing lines dry the catch between the freezer aisles.
-// The fourth line at (21,7) belongs to a solid counter, not a cutout.
-function dryingLine({ grid, quads, remove, post, beam, cutout }, x, z) {
+// Shared by the street and the sunken freezer aisles. Exclude the
+// fourth indoor line at (21,7), which belongs to a solid counter.
+function dryingLine({ grid, quads, remove, post, beam, cutout }, x, z, floor) {
   for (let i=0; i<3; i++)
     if (grid.tile(x+i,z,2)!==779+i || grid.tile(x+i,z-1,2)!==771+i || grid.anyPassable(x+i,z)) return;
   const u=x*2+3, v=z*2+1;
   const line=quads.filter(q=>!q.solid && !q.detail && q.atlas===0 &&
-    Math.abs(q.c[0]-u)<3 && q.c[2]===v && (q.c[1]===-1 || q.c[1]===-3));
+    Math.abs(q.c[0]-u)<3 && q.c[2]===v && (q.c[1]===floor+3 || q.c[1]===floor+1));
   const art=(dx,y)=>line.find(q=>q.n[2]===1 && q.c[1]===y && q.c[0]===u+dx);
-  const fish=[art(-2,-3),art(0,-3),art(2,-3)], knot=art(-2,-1);
+  const fish=[-2,0,2].map(dx=>art(dx,floor+1)), knot=art(-2,floor+3);
   if (line.length!==12 || !fish.every(Boolean) || !knot) return;
   const oak=sample(fish[0],3,1,8,31), cord=sample(knot,3,20,8,24);
   line.forEach(q=>remove.add(q));
   for (const d of [-1,1]) {
     const side=u+d*2.7;
-    post(side,v,-4,-1.03,.22,.24,oak);
-    for (const y of [-3.88,-1.49]) post(side,v,y,y+.15,.29,.31,cord);
-    beam([side,-1.4,v],[u,-1.74,v],.09,.09,cord);
+    post(side,v,floor,floor+2.97,.22,.24,oak);
+    for (const y of [floor+.12,floor+2.51]) post(side,v,y,y+.15,.29,.31,cord);
+    beam([side,floor+2.6,v],[u,floor+2.26,v],.09,.09,cord);
   }
   // Split TileD's seven fish at the transparent columns, then turn the
   // individual sprites on the line so they read along the eastward walk.
   for (const [i,l,r] of [[0,9,21],[0,21,32],[1,1,11],[1,11,21],[1,21,31],[2,0,11],[2,11,23]]) {
-    const dx=(i-1)*2+(l+r)/32-1, y=-1.74+Math.abs(dx)*.34/2.7;
+    const dx=(i-1)*2+(l+r)/32-1, y=floor+2.26+Math.abs(dx)*.34/2.7;
     const angle=Math.sin((u+v+dx)*3)*.84, a=Math.cos(angle), b=Math.sin(angle);
     const [left,t,right,bottom]=sample(fish[i],l,0,r,21);
     for (const d of [-1,1]) {
@@ -679,10 +794,27 @@ function iceRow({ grid, paint, beam, post, lamp, quads, prepare }) {
   }
 }
 
-function coldStore({ grid, quads, remove, post, beam, cutout, paint, lamp }) {
+// The north brickwork stops at Y=1. Billingsgate.freezer starts its
+// bulkhead at Y=4, leaving sky visible above the hooks from the ice.
+// Carry the same brick courses up at Z=18, behind the recessed return.
+function freezerWall({grid, quads, face}) {
+  for (let x=7;x<=33;x++)
+    if (grid.tile(x,8,0)!==(x<18 ? 6616 : x===18 ? 6611 : 6610) || grid.anyPassable(x,8)) return;
+  const brick=quads.find(q=>q.solid && q.atlas===0 && q.n[2]===1 &&
+    q.c[0]===21 && q.c[2]===18 && q.c[1]===-1);
+  if (!brick) return;
+  for (let x=15;x<68;x+=2) {
+    face([x,1,18],[1,0,0],[0,1,0],[0,0,1],2,1,sample(brick,0,0,32,16));
+    face([x,2,18],[1,0,0],[0,1,0],[0,0,1],2,2,sample(brick));
+  }
+}
+
+function coldStore(scene) {
+  const { grid, quads, remove, post, beam, cutout, paint, lamp }=scene;
   if (grid.tile(8,15,2)!==799 || grid.tile(16,9,2)!==814) return;
+  freezerWall(scene);
   const ice=paint(17,-4,29,2,4,19,20);
-  const rack=quads.find(q => !q.solid && q.c[0]===17 && q.c[2]===31 && q.c[1]<-2);
+  const rack=quads.find(q => !q.solid && !q.detail && q.c[0]===17 && q.c[2]===31 && q.c[1]<-2);
   if (!ice || !rack) return;
   const timber=sample(rack,4,1,12,22), steel=sample(rack,3,24,13,28);
   for (const z of [9,12,15]) for (const x of [8,10,12,14,16]) {
@@ -779,9 +911,31 @@ function gunwale({ grid, quads, remove, beam, post, lamp, paint, face }) {
   for (const y of [4,6.51,8]) beam([28.21,y,16],[28.21,y,34],.56,.18,rim);
 }
 
+// The two sets of nailed planks lie along the quay. The stacked
+// projection showed six-block crosses at their ends and empty blocked
+// space behind them. Keep the shadow at (17,26) on the open path.
+function gangplank({grid, quads, remove, post, face}, x, z, height) {
+  for (let i=0;i<3;i++)
+    if (grid.tile(x,z-i,2)!==575-8*i || grid.anyPassable(x,z-i)) return;
+  const X=2*x+1, Z=2*z+1;
+  const old=quads.filter(q=>!q.solid && !q.detail && q.atlas===0 && q.c[0]===X &&
+    q.c[2]===Z && [1,3,5].includes(q.c[1]));
+  const art=[1,3,5].map(y=>old.find(q=>q.n[2]===1 && q.c[1]===y));
+  if (old.length!==6 || !art.every(Boolean)) return;
+  old.forEach(q=>remove.add(q));
+  const edge=sample(art[1],1,2,6,30);
+  for (const v of [Z+.48,Z-4.48]) post(X,v,0,height-.15,1.56,.35,edge);
+  post(X,Z-2,height-.16,height,1.95,5.98,edge);
+  for (const [i,q] of art.entries())
+    face([X,height+.01,Z+1-2*i],[1,0,0],[0,0,-1],[0,1,0],1.96,2,sample(q));
+}
+
 function quay(scene) {
   const { grid, paint, beam, post, lamp }=scene;
   gunwale(scene);
+  gangplank(scene,17,25,.89);
+  gangplank(scene,18,26,.57);
+  for (const [x,z] of [[19,23],[31,10],[33,8]]) skiff(scene,x,z);
   if (grid.tile(26,27,0)!==4406 || !grid.anyPassable(27,27)) return;
   const beamWood=paint(31,0,19,4,5,21,23), iron=paint(54,1,61,1,1,28,6);
   const glass=paint(31,0,19,6,3,9,30);
@@ -1094,7 +1248,17 @@ const sizes = new Map([[47,[23,50]],[126,[110,26]],[127,[42,29]],[128,[28,20]],
   [94,[20,20]],[96,[55,40]],[102,[35,40]],[103,[100,30]],[106,[25,23]]]);
 
 export function market(mapId, grid, quads, picture, prepare) {
-  if (mapId===25) return sewerMarket(mapId,grid,quads,picture,prepare);
+  if (mapId===25) {
+    quads=sewerMarket(mapId,grid,quads,picture,prepare);
+    if (grid.w!==30 || grid.h!==30 || grid.tile(13,13,2)!==303 || grid.tile(13,14,2)!==889) return quads;
+    const remove=new Set();
+    const scene={grid,quads,prepare,remove,...workshop(quads,picture,prepare)};
+    skiff(scene,19,20);
+    skiff(scene,21,3);
+    // Keep the sparkle at e25 (24,23) untouched.
+    for (const [x,z] of [[19,28],[20,22],[21,22],[21,23],[21,19],[26,10],[27,10]]) fishTub(scene,x,z);
+    return quads.filter(q=>!remove.has(q));
+  }
   const size = sizes.get(mapId);
   if (!size || grid.w!==size[0] || grid.h!==size[1]) return quads;
   const remove = new Set();
@@ -1104,7 +1268,7 @@ export function market(mapId, grid, quads, picture, prepare) {
   else if (mapId===91) {
     freezerEntrance(scene);
     iceRow(scene);
-    for (const [x,z] of [[17,7],[17,9],[21,9]]) dryingLine(scene,x,z);
+    for (const [x,z] of [[17,7],[17,9],[21,9]]) dryingLine(scene,x,z,-4);
   }
   else if (mapId===92) coldStore(scene);
   else if (mapId===93) quay(scene);

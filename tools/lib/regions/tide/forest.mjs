@@ -4,7 +4,7 @@ import { cage } from './cage.mjs';
 import { veranda } from './veranda.mjs';
 import { remains } from './remains.mjs';
 import { orchard, orchardEdge } from './orchard.mjs';
-import { glade, runners } from './glade.mjs';
+import { glade, runners, sunflowers } from './glade.mjs';
 import { arches } from './arches.mjs';
 import { descent, vines } from './descent.mjs';
 
@@ -179,9 +179,20 @@ export function forest(mapId, grid, quads, picture, prepare) {
       if (paint(x,-3,z) && paint(x,-1,z))
         verge(parts,bark,leaves,x,-4,z,0,d,h,r,b);
     }
+    // The hedge is four blocks above the sunflower bed. Root the forks
+    // on its flat lip, keeping the western turn and the gap to e27 open.
+    for (const [x,z,id,dx,dz,h,r,b] of [
+      [54,128,6004,0,-1,5.3,2.4,-1],[57,132,6008,1,0,6.6,3.8,1],
+      [68,133,6004,0,-1,5.1,2.9,-1],[71,128,6000,-1,0,7.2,3.7,1],
+      [72,126,6000,-1,0,5.4,1.9,-1],
+    ]) {
+      if (grid.tile(x,z,0)===id && paint(2*x+1,2,2*z+1))
+        verge(parts,bark,leaves,2*x+1,2,2*z+1,dx,dz,h,r,b);
+    }
     runners({...shop,...parts},bark,leaves);
     vines(grid,quads,prepare,parts,bark,leaves);
-    const grove=glade(grid,quads,prepare,parts);
+    const trees=glade(grid,quads,prepare,parts);
+    const grove=sunflowers(grid,trees,wood(trees,prepare),prepare);
     return descent(grid,grove,picture,prepare,shop);
   }
   if (mapId===162 && grid.w===30 && grid.h===30 && grid.tile(25,23,0)===6004) {
