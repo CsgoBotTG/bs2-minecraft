@@ -866,7 +866,10 @@ function gallery(id,{ grid, paint, beam, post, face }) {
     const depth=long ? 5.94 : 6.1;
     beam([u,4,wall],[u,4.42,wall+depth],.26,.31,rail);
     beam([u,2.77,wall],[u,4.13,wall+1.7],.2,.23,iron);
-    beam([u,2.77,wall+depth],[u,4.27,wall+depth-1.6],.2,.23,iron);
+    // At both stair mouths on 103 the south wall stops. A diagonal
+    // hanging from the lintel there has no pier to bear against.
+    if (!long || [549,558].includes(grid.tile(Math.floor(u/2),z+4,2)))
+      beam([u,2.77,wall+(long ? 6.08 : depth)],[u,4.27,wall+depth-1.6],.2,.23,iron);
     if (long) continue;
     post(u,wall+depth,3.91,7,.38,.38,iron);
   }

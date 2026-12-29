@@ -123,3 +123,13 @@ test('86 grounds the skiff at e5 without obscuring e57 or touching either aisle'
   assert.deepEqual(apply({...grid,anyPassable:x=>x===32},source),source);
   assert.deepEqual(apply(grid,source.slice(1)),source.slice(1));
 });
+
+test('103 braces terminate in the south wall and skip both open stair mouths',()=>{
+  const grid={w:100,h:30,tile:(x,z)=>z===20 ? 517 : z===21 ? 525 :
+    z===24 && x!==28 && x!==68 ? 549 : 0};
+  const q=details(market,103,grid,[tile(97,1,42)]);
+  const feet=q.flatMap(face=>face.p).filter(([,y,z])=>y<3 && z>46);
+  assert.ok(feet.length && feet.every(([, ,z])=>z>48));
+  assert.deepEqual([...new Set(feet.map(([x])=>Math.floor(x/2)))],
+    [24,32,36,40,44,48,52,56,60,64,72,76,80]);
+});
