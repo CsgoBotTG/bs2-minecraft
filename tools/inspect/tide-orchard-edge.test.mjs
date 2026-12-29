@@ -16,6 +16,7 @@ test('44 closes the bare diagonal behind e9 while keeping the mirror, fruit and 
       assert.ok(x>=0 && x<60 && z>19 && z<50 && y<=12);
       if (y<3.2) {
         assert.ok(x<20 || x>28);
+        if (x<40) assert.ok(z>=(x<20?28:26),"trunk extends into the cross path");
         if (x>40) assert.ok(x>=48 && x+z>=72,'cuts the approach to the pear tree');
       }
     }

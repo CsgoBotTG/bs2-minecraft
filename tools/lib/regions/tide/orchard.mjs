@@ -81,7 +81,7 @@ export function orchardEdge(grid,{limb,crown},bark,leaves) {
   // Wrap the abrupt square ends of the high cutting and stagger the
   // overhangs along both banks. Keep the garland below them visible.
   for (const [x,z,s] of [[19,28,-1],[29,26,1]]) {
-    limb([[x,0,z,.79],[x+.12*s,2.4,z-.32,.57],[x-.24*s,6.58,z-.17,.39],
+    limb([[x,0,z+.91,.79],[x+.12*s,2.4,z+.65,.57],[x-.24*s,6.58,z-.17,.39],
       [x+.47*s,9.15,z-.64,.27],[x+s,10.81,z,.11]],bark,6);
     limb([[x-.22*s,6.58,z-.17,.34],[x-1.42*s,7.89,z-.37,.21],
       [x-2.37*s,8.23,z+.13,.08]],bark,6);
