@@ -161,6 +161,9 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
         s.yaw = e.getYRot();
         s.relief = !s.patrol && !e.moving() && !s.note && !s.corpse && s.mode != MapEventEntity.LYING
                 ? EventRelief.match(sheet, ci, size[0], size[1]) : null;
+        // Only the framed wall planes use these four door outlines. The active
+        // entity owns the doorway offset and decides if this is a wall plane.
+        if (s.relief == EventRelief.FRAMED && (door == null || s.mode != MapEventEntity.PLANE)) s.relief = null;
         if (s.relief == EventRelief.GATE) {
             var map = ClientMaps.at(e.getBlockX(), e.getBlockZ());
             if (s.mode != MapEventEntity.PLANE || map == null || !map.vox()

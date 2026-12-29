@@ -5,7 +5,7 @@ import { workshop } from '../../workshop.mjs';
 const materials = new Map([
   [230, [[3,12,1],[37,0,25]]], [231, [[7,4,1],[73,4,3]]],
   [232, [[35,12,21],[43,1,20]]], [233, [[28,1,81],[21,0,41]]],
-  [234, [[18,5,13],[35,0,15]]], [235, [[57,12,21],[19,0,13]]],
+  [234, [[18,5,13],[35,0,15],[9,3,10]]], [235, [[57,12,21],[19,0,13]]],
   [236, [[35,6,17],[41,0,19]]], [238, [[14,3,47],[31,0,3]]],
   [239, [[10,7,1],[49,4,1]]], [240, [[33,4,13],[5,10,21]]],
   [241, [[27,1,32],[27,0,41]]], [242, [[23,4,7],[13,0,37]]],
@@ -14,7 +14,7 @@ const materials = new Map([
   [247, [[51,0,29],[33,0,15]]], [249, [[119,5,16],[109,1,18]]],
   [250, [[53,0,83],[59,0,89]]], [251, [[17,1,18],[43,0,45]]],
   [253, [[44,3,15],[11,0,13]]], [254, [[17,1,8],[21,0,9]]],
-  [255, [[25,1,10],[19,0,23]]], [256, [[33,6,7],[35,0,17]]],
+  [255, [[25,1,10],[19,0,23]]], [256, [[33,6,7],[35,0,17],[32,5,7]]],
   [257, [[31,1,36],[27,0,55]]], [258, [[65,4,19],[11,0,11]]],
   [259, [[79,6,63],[39,0,17]]], [278, [[17,4,25],[19,0,33]]],
   [282, [[7,1,10],[23,0,13]]],
@@ -24,7 +24,10 @@ const materials = new Map([
 // sampling or replace a wall face, even if the wall is a passability mask.
 function atelier(quads, picture, prepare, samples) {
   const { paint }=workshop(quads,picture,prepare);
-  const stone=paint(...samples[0],4,4,28,28), trim=paint(...samples[1],5,5,27,27);
+  // On the two overgrown streets the original sample includes a window
+  // or flower box. Prefer the adjacent plain bond for the long ribs.
+  const stone=(samples[2] && paint(...samples[2],4,4,28,28)) ?? paint(...samples[0],4,4,28,28);
+  const trim=paint(...samples[1],5,5,27,27);
   if (!stone || !trim) return;
   const leaf=trim.slice(), dark=stone.slice(), glow=trim.slice(), shade=stone.slice();
   const gain=new Map([[leaf,.54],[stone,1],[trim,1.08],[shade,.68],[dark,.36],[glow,1.55]]);
@@ -341,7 +344,12 @@ function town(id,a) {
     282:[[8,11,10,4],[22,11,10,4],[7,17,10,2],[23,17,10,2],[7,32,4,3],[24,32,4,3]],
   };
   for (const [x,z,y,h] of sites[id]) belfry(a,x*2+1,z*2+1,y,h);
-  if (id===234) a.vault(40,35,25,8.1,6);
+  if (id===234) {
+    // Both feet used to hang over the lane. The next row has staggered
+    // roofs at 6 and 8 blocks, with a clear span over the bend.
+    a.column(31,37,6,8.25);
+    a.vault(48,37,17,8.25,6);
+  }
   if (id===235) {
     // Span the two actual roof courses. The alley continues under the arch.
     a.column(17,15,6,8.88);
@@ -361,7 +369,8 @@ function town(id,a) {
     // The eastern abutment is two blocks south of the old span.
     a.column(107,27,6,10.12,1.08);
     a.vault(83.5,27,23.5,10,6);
-    a.vault(139,15,26,10,7);
+    // Bridge the recessed eaves at x=165 to the next full-height course.
+    a.vault(141,15,28,10,7);
   }
   if (id===282) {
     a.vault(31,35,16,11.56,5.1);
