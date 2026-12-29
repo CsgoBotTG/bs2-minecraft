@@ -319,13 +319,22 @@ function ridge(grid,quads,{beam,paint,turned,post}) {
     const x=2*column+1, mid=north+south+1;
     for (const s of [-1,1]) {
       const z=mid+s*(south-north+1);
+      // At the bend the southern cliff becomes a flat, blocked ledge.
+      // Seat the springing on that ledge, clear of the last walkable row.
+      if (column===47 && s===1 && grid.tile(column,south+1,2)===297) {
+        turned(x,z+.86,0,.81,[[1.3,.73,rock],[4.67,.54,edge],
+          [5.36,.77,rock],[5.61,.8,frost]],frost);
+        beam([x,3.54,z+.82],[x,5.53,z-.38],1.07,.72,rock);
+      }
       beam([x,5.1,z],[x,8.35,mid],1.55,.98,rock);
       beam([x,6,z],[x,9.25,mid],1.66,.35,edge);
       turned(x,z-s*.45,3.32+column%3*.32,.02,[[6,.36,frost]]);
     }
   }
-  for (const [row,l,r] of [[90,55,56],[85,58,59],[77,59,61],
-    [70,56,59],[61,55,55],[34,57,57],[29,56,57],[17,53,55],[12,53,55]]) {
+  // Row 77 ends at the low shelf of e38. Spring from the full rock
+  // on row 80 instead. At 61 the east cliff starts beyond the icy verge.
+  for (const [row,l,r] of [[90,55,56],[85,58,59],[80,59,61],
+    [70,56,59],[61,55,56],[34,57,57],[29,56,57],[17,53,55],[12,53,55]]) {
     if (grid.anyPassable(l-1,row) || grid.anyPassable(r+1,row)) continue;
     const mid=l+r+1, z=2*row+1;
     for (const s of [-1,1]) {

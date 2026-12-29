@@ -197,6 +197,16 @@ function walkway(grid, quads, {paint,beam,post,lamp}) {
       post(x,z,-3.5,1.42,.41,.41,dark);
       post(x,z,1.42,1.58,.58,.58,brass);
       if ((z-75)%24===0) lamp(x,1.66,z,brass,ivory);
+      // The posts sit in the empty cells, .42 blocks beyond the plank
+      // edges. Seat both ends of each upright in the solid deck fascia.
+      const side = x<23 ? -1 : 1;
+      if (!grid.anyPassable(11+2*side,(z-1)/2)) {
+        const edge = 23+3*side;
+        for (const y of [-.36,-3.22]) {
+          beam([edge-.06*side,y,z],[x+.28*side,y,z],.38,.54,dark);
+          post(x,z,y-.14,y+.14,.6,.62,brass);
+        }
+      }
       if (z===131) continue;
       beam([x,1.25,z],[x,1.25,z+8],.24,.24,brass);
       beam([x,-.36,z],[x,-.36,z+8],.62,.62,dark);

@@ -188,8 +188,10 @@ function terraces(id,g,qs,{paint,post,beam,face,turned,lamp}) {
       cupola(...tower);
     // Each of the five doors is framed outside the transfer cell.
     // The lintels are above e64's landing at (18,51).
-    for (const a of [[37,103.09,20,2,3.9],[37,85.72,25,2,4.4],
-      [13,89.84,25,2.15,5],[87,65.7,27,2,4.2],[81,113.84,19,2,4.7]])
+    // The two southern facades end at z=104 and 114. Embed only the
+    // rear half of each jamb, leaving the glass outside the masonry.
+    for (const a of [[37,103.98,21,2,3.9],[37,85.72,25,2,4.4],
+      [13,89.84,25,2.15,5],[87,65.7,27,2,4.2],[81,113.98,19,2,4.7]])
       arch(...a);
     for (const x of [39,43,47]) {
       post(x,137.76,14,25.7,.76,.82,marble);

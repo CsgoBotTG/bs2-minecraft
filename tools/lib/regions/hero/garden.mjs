@@ -176,6 +176,36 @@ export function foundry(grid, quads, picture, prepare) {
   rail(false,115,10,18,2,3);
   rail(false,145,34,30,2,4);
   rail(true,142,66,32,2,4);
+  // The door at the end of the narrow spur has a moving leaf (e7).
+  // Set a recessed metal frame on its wall, behind the leaf at z=10.05.
+  if (grid.tile(57,4,0)===6616 && grid.tile(57,5,0)===1567 &&
+      [56,58].every(x=>grid.tile(x,5,2)===718 && !grid.anyPassable(x,5))) {
+    for (const x of [113.78,116.22]) {
+      post(x,10.12,-4,.42,.3,.28,iron);
+      post(x,10.29,-3.86,.24,.13,.09,tin);
+    }
+    beam([113.46,.33,10.15],[116.54,.33,10.15],.38,.46,iron);
+    face([115,.19,10.39],[1,0,0],[0,1,0],[0,0,1],1.85,.26,glass);
+  }
+
+  // At the last blind turn the crane rails carry on past the stairs.
+  // Turn the wall stripe around the jambs and follow the actual 1:2
+  // slope. The three touch cells (e2, e8, e9) stay entirely clear.
+  if (grid.tile(80,31,2)===598 && grid.tile(84,31,2)===599 &&
+      [81,82,83].every(x=>grid.tile(x,31,2)===x-61 && grid.tile(x,28,2)===x-77 &&
+        grid.anyPassable(x,31) && grid.anyPassable(x,28))) {
+    for (const side of [-1,1]) {
+      const wall=165+3*side;
+      const jamb=wall+side*.86;
+      post(jamb,64.04,-3.98,.86,.54,.16,iron);
+      for (let i=0;i<4;i++) {
+        const y=-3.6+i*.98;
+        beam([jamb-.54*side,y,64.16],[jamb+.54*side,y+.54,64.16],.24,.1,tin);
+      }
+      beam([wall, -2.76,64.08],[jamb+side*.4,-2.76,64.08],.2,.22,red);
+      beam([wall-.06*side,-2.76,64],[wall-.06*side,.24,58],.18,.21,red);
+    }
+  }
   return quads;
 }
 
