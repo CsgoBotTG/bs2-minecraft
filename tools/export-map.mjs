@@ -120,7 +120,7 @@ async function tileColors(grid, ids) {
 }
 
 // ---------------------------------------------------------------------------
-export async function exportMap(mapId, arrivals, { png2d = true, bonfires = [] } = {}) {
+export async function exportMap(mapId, arrivals, { png2d = true, bonfires = [], deferLayout = false } = {}) {
   const map = await loadMap(mapId);
   map.__id = mapId;
   const tileset = $data.tilesets[map.tileset_id];
@@ -181,7 +181,14 @@ export async function exportMap(mapId, arrivals, { png2d = true, bonfires = [] }
   };
   fs.mkdirSync(OUT, { recursive: true });
   const base = path.join(OUT, `Map${String(mapId).padStart(3, '0')}`);
-  fs.writeFileSync(base + '.json', JSON.stringify(out));
+  // A standalone 2D export cannot infer the width of an existing Dinah mesh.
+  if (!deferLayout) {
+    if (mapId === 175 && fs.existsSync(base + '.vox')) {
+      console.warn('Keeping Map175.json with its mesh. Run voxelize-map.mjs 175 to refresh both.');
+    } else {
+      fs.writeFileSync(base + '.json', JSON.stringify(out));
+    }
+  }
   fs.writeFileSync(base + '_heights.png', heightsPng(out));
   if (png2d) fs.writeFileSync(base + '_2d.png', (await render2D(grid, 1)).toBuffer('image/png'));
   return out;

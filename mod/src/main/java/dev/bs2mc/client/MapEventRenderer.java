@@ -175,8 +175,8 @@ public class MapEventRenderer extends EntityRenderer<MapEventEntity, MapEventRen
         if (s.relief == EventRelief.MIRROR) {
             var map = ClientMaps.at(e.getBlockX(), e.getBlockZ());
             if (map != null && map.vox() && s.relief.recessed(map.mapId(), s.x-map.ox(), s.z-map.oz())) {
-                s.z += 1.04;
-                var probe = net.minecraft.core.BlockPos.containing(s.x, s.y + s.h/2, s.z);
+                // The gallery now has a niche. Only the light sample belongs in the aisle.
+                var probe = net.minecraft.core.BlockPos.containing(s.x, s.y + s.h/2, s.z + 1.04);
                 s.lightCoords = net.minecraft.util.LightCoordsUtil.pack(getBlockLightLevel(e, probe), getSkyLightLevel(e, probe));
             }
         }

@@ -17,7 +17,7 @@ class EventReliefTest {
         assertNull(EventRelief.match("!$アイアンメイデン", 0, 96, 256)); // roaming enemy
     }
 
-    @Test void onlyTheRecessedMirrorNeedsToClearTheWall() {
+    @Test void onlyTheRecessedMirrorNeedsAisleLighting() {
         assertTrue(EventRelief.MIRROR.recessed(65,7,199));
         assertFalse(EventRelief.MIRROR.recessed(65,7,200.04));
         assertFalse(EventRelief.MIRROR.recessed(65,9,199));

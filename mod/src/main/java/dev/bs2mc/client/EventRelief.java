@@ -61,8 +61,7 @@ enum EventRelief {
     int visibleHeight() { return this == GATE ? 57 : h; }
     int visibleWidth() { return this == GATE ? 31 : w; }
 
-    // 65/e2 is centred *inside* the south wall. Its four stacked quads end at
-    // local z=199.98. Only the artwork on this socket belongs in the aisle.
+    // Gallery 65/e2 sits in a visual recess in a blocked tile. Sample light outside it.
     boolean recessed(int map, double x, double z) {
         return this == MIRROR && map == 65 && Math.abs(x-7) < .001 && Math.abs(z-199) < .001;
     }

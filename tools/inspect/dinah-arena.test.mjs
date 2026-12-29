@@ -53,3 +53,25 @@ test('175 preview with a real map id cannot widen an unpaired mesh',()=>{
   const preview={...grid,map:{...grid.map,__id:175}};
   assert.equal(finishArt(175,preview,base,null,prepare),base);
 });
+
+test('175 opens exactly the paired bays and rolls nothing forward on a late mismatch',()=>{
+  const base=source(), real={...grid,map:{...grid.map,__id:175}};
+  const layout={
+    format:1,mapId:175,width:23,height:25,tileset:{id:51},
+    events:[{id:6,x:10,y:7,pages:4}],
+    cells:Array.from({length:575},(_,i)=>{
+      const x=i%23,y=Math.floor(i/23);
+      return {x,y,tiles:[0,1,2].map(n=>grid.tile(x,y,n)),pass:x===10,pit:false,floor:0,kind:'mass',top:6};
+    })
+  };
+  const broken=structuredClone(layout);
+  broken.cells[11+23*11].pit=true;
+  const before=structuredClone(broken);
+  assert.equal(finishArt(175,real,base,null,prepare,broken),base);
+  assert.deepEqual(broken,before);
+  assert.notEqual(finishArt(175,real,base,null,prepare,layout),base);
+  for (const {x,y,pass} of layout.cells) {
+    const radius=y>=1 && y<=6 ? 2 : y>=8 && y<=11 ? 1 : 0;
+    assert.equal(pass,Math.abs(x-10)<=radius);
+  }
+});

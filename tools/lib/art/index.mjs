@@ -17,9 +17,9 @@ export function registerArt(groups) {
       artists.set(id, draw);
     }
   }
-  return (id, grid, quads, picture, prepare) => {
+  return (id, grid, quads, ...args) => {
     const draw = artists.get(id);
-    return draw ? draw(id, grid, quads, picture, prepare) : quads;
+    return draw ? draw(id, grid, quads, ...args) : quads;
   };
 }
 

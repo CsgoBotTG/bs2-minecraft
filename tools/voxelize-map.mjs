@@ -167,7 +167,11 @@ function hitAlong(q, x, d) {
 }
 
 // ---------------------------------------------------------------------------
-export async function voxelizeMap(mapId, arrivals) {
+export async function voxelizeMap(mapId, arrivals, bonfires) {
+  // The final wall fit decides which cells in the companion JSON can open.
+  const layout = mapId === 175 ? await exportMap(mapId, arrivals, {
+    png2d: false, bonfires: bonfires ?? (await loadScriptData()).bonfires, deferLayout: true
+  }) : undefined;
   const map = await loadMap(mapId);
   map.__id = mapId;
   const tileset = $data.tilesets[map.tileset_id];
@@ -245,7 +249,7 @@ export async function voxelizeMap(mapId, arrivals) {
   }
   const scenery = regionFor(mapId);
   if (scenery) quads = scenery(mapId, grid, quads, picture, prepare);
-  quads = finishArt(mapId, grid, quads, picture, prepare);
+  quads = finishArt(mapId, grid, quads, picture, prepare, layout);
   // more atlases: [2] the events' pictures (never a face's layer: always free quads), [3] the parallax floor
   const nScene = quads.length;
   const living = [];
@@ -600,6 +604,7 @@ export async function voxelizeMap(mapId, arrivals) {
   const bin = zlib.gzipSync(w.done());
   // the living events: where the mod puts their entities (blocks from the map's corner, as the .vox)
   fs.writeFileSync(base + '_events.json', JSON.stringify({ format: 1, mapId, events: living }));
+  if (mapId === 175) fs.writeFileSync(base + '.json', JSON.stringify(layout));
   fs.writeFileSync(base + '.vox', bin);
   const nSolid = solid.reduce((n, v) => n + v, 0);
   return { mapId, name: mapName(mapId), size: [sx, sy, sz], y0, solid: nSolid, faces: faces.length, bare, ramped, free: free.length,
@@ -861,8 +866,8 @@ async function main() {
   for (const id of new Set(ids)) {
     const t0 = Date.now();
     try {
-      await exportMap(id, arrivals, { png2d: false, bonfires });     // (MapNNN.json too: entrances, exits, bonfires)
-      const r = await voxelizeMap(id, arrivals);
+      if (id !== 175) await exportMap(id, arrivals, { png2d: false, bonfires });
+      const r = await voxelizeMap(id, arrivals, bonfires);
       console.log(`Map${String(id).padStart(3, '0')} ${r.size.join('x')} y0=${r.y0} solid=${r.solid} faces=${r.faces} (bare ${r.bare}) ramped=${r.ramped} free=${r.free} quads=${r.quads} unused=${r.unused} sprites=${r.sprites} living=${r.living} props=${r.props} panels=${r.panels} treads=${r.treads}${r.offSlot ? ' OFF-SLOT=' + r.offSlot : ''} ${(r.bytes / 1024).toFixed(0)} KB (${Date.now() - t0} ms) ${r.name}`);
     } catch (e) {
       console.error(`Map${String(id).padStart(3, '0')} FAILED: ${e.stack || e}`);

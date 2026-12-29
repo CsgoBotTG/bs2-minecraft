@@ -1,18 +1,7 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { randomUUID } from 'node:crypto';
-
-// The CLI exports JSON before building the mesh. VoxColumns places SHUT
-// over every blocked cell with a floor. A wider mesh needs its matching
-// pass mask, but preview and library calls must never write to disk.
-function openBays(grid,bays) {
-  const cli=fileURLToPath(new URL('../../voxelize-map.mjs',import.meta.url));
-  if (!process.argv[1] || path.resolve(process.argv[1])!==cli) return false;
-  const dir=path.resolve(process.env.BS2_OUT_DIR || path.join(path.dirname(cli),'../out/maps'));
-  const file=path.join(dir,'Map175.json');
-  if (fs.realpathSync(dir)!==dir || !fs.lstatSync(file).isFile()) return false;
-  const data=JSON.parse(fs.readFileSync(file,'utf8'));
+// Only the paired exporter supplies the pass mask. Validate every cell
+// before changing it, so a failed match leaves the narrow version intact.
+function openBays(grid,bays,data) {
+  if (!data) return false;
   if (data.format!==1 || data.mapId!==175 || data.width!==23 || data.height!==25 ||
       data.tileset?.id!==51 || data.cells?.length!==575 ||
       !data.events?.some(e=>e.id===6 && e.x===10 && e.y===7 && e.pages===4)) return false;
@@ -23,22 +12,15 @@ function openBays(grid,bays) {
   for (const [x,y] of bays) {
     const cell=data.cells[x+23*y];
     if (cell.pass || cell.pit || cell.floor!==0 || cell.kind!=='mass' || cell.top!==6) return false;
-    cell.pass=true;
   }
-  const tmp=file+'.'+randomUUID()+'.tmp';
-  fs.writeFileSync(tmp,JSON.stringify(data),{flag:'wx'});
-  try {
-    fs.renameSync(tmp,file);
-  } finally {
-    fs.rmSync(tmp,{force:true});
-  }
+  for (const [x,y] of bays) data.cells[x+23*y].pass=true;
   return true;
 }
 
 // Keep the full two-block approach, the single touch cell at (10,7) and
 // the original pedestals of e7/e8. Give the party a shallow retreat bay
 // behind the threshold and a full fighting floor on Dinah's side.
-export function dinah(id,grid,quads,picture,prepare) {
+export function dinah(id,grid,quads,picture,prepare,layout) {
   if (id!==175 || grid.w!==23 || grid.h!==25 || grid.map?.tileset_id!==51) return quads;
   const remove=new Set(), add=[], bays=[];
   for (const [first,last,width] of [[1,6,2],[8,11,1]]) {
@@ -71,6 +53,6 @@ export function dinah(id,grid,quads,picture,prepare) {
       }
     }
   }
-  if (grid.map.__id===175 && !openBays(grid,bays)) return quads;
+  if (grid.map.__id===175 && !openBays(grid,bays,layout)) return quads;
   return quads.filter(q=>!remove.has(q)).concat(add);
 }
