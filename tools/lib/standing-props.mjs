@@ -2,40 +2,61 @@ import { sample, workshop } from './workshop.mjs';
 
 // Each column is listed from the ground up. Match the source tileset as well
 // as every piece of both views: a different sheet often reuses the same ids.
+// A sheet can occupy any B–E slot. Keep the existing rules restricted to their
+// original slots, and use sheet-local indices for the additional families.
 const props = new Map([
-  [34, [[34], fern]],
-  [42, [[42], stump]],
-  [51, [[51], shrub]],
-  [52, [[52], shrub]],
-  [58, [[58,50], cypress]],
-  [64, [[64,56],[65,57], snag]],
-  [151, [[151,143,135], pottery]],
-  [639, [[639], statuette]],
+  ['VXTileB',new Map([
+    [34, [[34], fern]],
+    [42, [[42], stump]],
+    [46, [[46,38],[47,39], oak]],
+    [51, [[51], shrub]],
+    [52, [[52], shrub]],
+    [58, [[58,50], cypress]],
+    [61, [[61,53], fir]],
+    [64, [[64,56],[65,57], snag]],
+    [100, [[100,92,84], streetLight]],
+    [151, [[151,143,135], pottery]],
+  ])],
+  ['VXTileD',new Map([[127, [[127], statuette]]])],
+  ['VXTileE',new Map([[27, [[27,19], crystals]], [28, [[28], remains]]])],
+  ['ビリングズゲート',new Map([
+    [14, [[14], fishBasket]],
+    [158, [[158], cask]],
+    [167, [[167], catchBarrel]],
+  ])],
+  ['FW_Horror_Tile-C',new Map([[244, [[244], doll]]])],
+  ['名無しの森 (3)',new Map([[70, [[70,62], sunflower]]])],
+  ['do8',new Map([[195, [[195], mushrooms]]])],
+  ['名無しの森',new Map([[213, [[213], mushrooms]]])],
 ]);
 
 // Run after terrain and faces. A decal already taken by regional art, a piece
 // used on a block, a floating crown or a gap under one quarter rejects the set.
 export function standingProps(grid, sheets, quads, picture, prepare, solid) {
-  if (sheets[5] !== 'VXTileB' && sheets[7] !== 'VXTileD') return 0;
+  const families = [5,6,7,8].map(slot => props.get(sheets[slot]));
+  if (!families.some(Boolean)) return 0;
   const byPosition = new Map(), removed = new Set(), added = [];
   const shop = workshop(added,picture,prepare);
+  shop.rings = ringBuilder(added,prepare);
   for (const q of quads) {
-    if (!q.standee || q.detail || q.decal || q.used || q.atlas || !q.both ||
+    if (!q.standee || q.atlas || !q.both ||
         q.ss !== 4 || q.tt !== 4 || !(q.n[0] === 1 || q.n[2] === 1)) continue;
     const key = [q.n[0],...q.c].join();
-    byPosition.set(key,byPosition.has(key) ? null : q);
+    byPosition.set(key,byPosition.has(key) || q.used || q.detail || q.decal ? null : q);
   }
   let count = 0;
   for (const front of byPosition.values()) {
     if (!front || front.n[2] !== 1) continue;
     const [X,Y,Z] = front.c, x=(X-1)/2, z=(Z-1)/2;
     if (!Number.isInteger(x) || !Number.isInteger(z) || x<0 || z<0 || x>=grid.w || z>=grid.h) continue;
-    const id=grid.tile(x,z,2), shape=props.get(id);
-    if (!shape || (id===639 ? sheets[7]!=='VXTileD' : sheets[5]!=='VXTileB')) continue;
+    const id=grid.tile(x,z,2), slot=id>>8, offset=slot*256;
+    const shape=families[slot]?.get(id-offset);
+    if (!shape || (sheets[5+slot]==='VXTileB' && slot!==0) ||
+        (sheets[5+slot]==='VXTileD' && slot!==2)) continue;
     const columns=shape.slice(0,-1), y=Math.round(Y-1);
     if (Math.abs(Y-1-y)>.26 || x+columns.length>grid.w ||
         columns.some((c,i) => grid.anyPassable(x+i,z) ||
-          c.some((id,j) => z<j || grid.tile(x+i,z-j,2)!==id))) continue;
+          c.some((id,j) => z<j || grid.tile(x+i,z-j,2)!==offset+id))) continue;
     const middle=X+columns.length-1;
     let supported=true;
     for (let a=X-1;a<X-1+2*columns.length;a++) for (let b=Z-1;b<=Z;b++)
@@ -47,6 +68,10 @@ export function standingProps(grid, sheets, quads, picture, prepare, solid) {
     ]));
     if (pairs.some(([a,b]) => !a || !b || removed.has(a) || removed.has(b) ||
         a.uv.some(([u,v],k) => b.uv[k][0]!==u || b.uv[k][1]!==v))) continue;
+    // Never detach a row of a taller standee. Reject adjacent rows
+    // even if their own pair is ambiguous.
+    if (columns.some((c,i) => [-1,c.length].some(j =>
+        byPosition.has([0,X+2*i,Y+2*j,Z].join())))) continue;
     for (const q of pairs.flat()) removed.add(q);
     shape.at(-1)(shop,middle,y,Z,(i,...crop) => sample(pairs[i][0],...crop),x*17+z*31);
     count++;
@@ -54,6 +79,146 @@ export function standingProps(grid, sheets, quads, picture, prepare, solid) {
   for (const q of removed) q.used=true;
   for (const q of added) quads.push(q);
   return count;
+}
+
+// Low-sided, tapered sections. Successive rings may drift off axis. Keeping
+// the same aspect ratio and phase makes every side a planar trapezoid.
+function ringBuilder(quads,prepare) {
+  function panel(p,[u,v,r,b]) {
+    const [a,d,c]=p;
+    const [ax,ay,az]=d.map((n,i)=>n-a[i]), [bx,by,bz]=c.map((n,i)=>n-d[i]);
+    const n=[ay*bz-az*by,az*bx-ax*bz,ax*by-ay*bx];
+    quads.push(prepare({p,n,uv:[[u,v],[u,b],[r,b],[r,v]],atlas:0,
+      solid:false,both:false,detail:true,decal:true,lampGain:1}));
+  }
+  return (x,y,z,sides,aspect,radius,bands,cap,phase=0) => {
+    const ring=(h,r,dx=0,dz=0)=>Array.from({length:sides},(_,i)=>{
+      const a=phase+i*2*Math.PI/sides;
+      return [x+dx+r*Math.sin(a),y+h,z+dz+r*aspect*Math.cos(a)];
+    });
+    let bottom=ring(0,radius);
+    for (const [h,r,tex,dx,dz] of bands) {
+      const top=ring(h,r,dx,dz);
+      for (let i=0;i<sides;i++) {
+        const j=(i+1)%sides;
+        panel([top[i],bottom[i],bottom[j],top[j]],tex);
+      }
+      bottom=top;
+    }
+    for (let i=1;i<sides-2;i+=2)
+      panel([bottom[0],bottom[i],bottom[i+1],bottom[i+2]],cap);
+  };
+}
+
+function crystals({rings},x,y,z,tex,seed) {
+  const shaft=tex(1,10,16,21,31), tip=tex(1,12,10,18,16);
+  const a=seed*.61, lean=.12*Math.sin(a);
+  rings(x,y,z,6,1,.43,[[2.91,.46,shaft,lean],[3.86,.025,tip,lean*2]],tip,a);
+  // Two smaller points break from the foot in different directions.
+  for (const sign of [-1,1]) {
+    const dx=sign*Math.cos(a), dz=sign*Math.sin(a), h=1.28+sign*.32;
+    rings(x+.23*dx,y,z+.23*dz,4,1,.36,[
+      [h*.68,.23,tex(0,10,2,20,13),dx*.33,dz*.33],
+      [h,.025,tip,dx*.69,dz*.69]],tip,a);
+  }
+}
+
+function remains({rings,cutout},x,y,z,tex,seed) {
+  // The drawing already shows the ribs in perspective. Fold the two
+  // slopes over a low ridge and raise the cranium at the near end.
+  const a=seed*.37, dx=Math.sin(a), dz=Math.cos(a);
+  for (const sign of [-1,1]) {
+    const edge=sign<0 ? -.67 : 0;
+    const uv=sign>0 ? tex(0,16,0,32,32) : tex(0,0,0,16,32);
+    const mid=edge+.335;
+    cutout([x+mid*dz+.69*dx,y+.17,z-mid*dx+.69*dz],[dz*.67,-sign*.3,-dx*.67],
+      [-dx,0,-dz],[sign*.3*dz,.67,-sign*.3*dx],1,1.38,uv);
+  }
+  const bone=tex(0,18,19,23,22);
+  rings(x+.55*dx+.23*dz,y,z+.55*dz-.23*dx,6,.94,.18,
+    [[.32,.32,tex(0,17,21,25,26)],[.55,.18,bone]],bone,a);
+}
+
+function oak({rings},x,y,z,tex,seed) {
+  const bark=tex(0,28,24,32,29),leaf=tex(1,18,12,31,24);
+  const lean=(seed%7-3)*.07;
+  rings(x,y,z,6,1,.49,[[.41,.25,bark],[1.68,.22,bark,lean]],bark);
+  rings(x+lean,y+.78,z,8,.53,.42,[
+    [.65,1.58,tex(2,2,2,19,11)], [1.51,1.77,tex(0,4,1,29,15)],
+    [2.47,1.16,tex(3,1,13,16,27),-lean],[3.15,.37,leaf,-lean*2]],leaf);
+}
+
+function fir({rings},x,y,z,tex,seed) {
+  const bark=tex(0,14,23,18,28),tip=tex(1,12,3,21,11);
+  rings(x,y,z,6,1,.27,[[1.03,.15,bark]],bark);
+  rings(x,y+.62,z,6,1,.18,[
+    [.49,.97,tex(0,6,11,26,17)],[1.46,.86,tex(0,3,1,26,12)],
+    [2.36,.63,tex(1,6,11,25,27)],[3.31,.1,tip]],tip,seed);
+}
+
+function mushrooms({rings},x,y,z,tex,seed) {
+  const stem=tex(0,10,20,16,24),cap=tex(0,8,7,18,14);
+  for (const s of [-1,1]) {
+    const h=.63+s*.21+(seed%5)*.05, a=seed+s*1.41;
+    const dx=.43*Math.cos(a),dz=.43*Math.sin(a);
+    rings(x+dx,y,z+dz,s>0 ? 6 : 4,1,.16,[
+      [h,.12,stem],[h+.1,.46,tex(0,8,15,20,19)],[h+.43,.23,cap]],cap,a);
+  }
+}
+
+function sunflower({post,cutout},x,y,z,tex,seed) {
+  const stalk=tex(0,13,16,16,26);
+  post(x,z,y,y+3.19,.15,.15,stalk);
+  const a=seed*.61;
+  // Front and reverse of each inclined blade share one footprint. Flip
+  // the reverse U to preserve the outline, including the split leaves.
+  const blade=(h,angle,width,height,lean,[l,t,r,b])=>{
+    const dx=Math.sin(angle), dz=Math.cos(angle);
+    for (const sign of [-1,1])
+      cutout([x,y+h,z],[sign*dz,0,-sign*dx],[lean*dx,1,lean*dz],
+        [sign*dx,-sign*lean,sign*dz],width,height,sign>0 ? [l,t,r,b] : [r,t,l,b]);
+  };
+  for (let i=0;i<3;i++) blade(.49+i*.49,a+i*2.1,1.25,1.04,.59,tex(0,0,9,24,23));
+  blade(1.95,a,1.91,1.99,-.11,tex(1));
+}
+
+function streetLight({post,face},x,y,z,tex) {
+  const base=tex(0,6,23,26,30),iron=tex(1,13,6,19,30),rim=tex(2,9,14,22,17);
+  post(x,z,y,y+.39,1.23,1.23,base);
+  post(x,z,y+.39,y+1.07,.59,.59,tex(0,12,11,20,16));
+  post(x,z,y+1.07,y+4.41,.34,.34,iron);
+  post(x,z,y+4.41,y+4.59,.78,.78,rim);
+  for (const s of [-1,1]) {
+    face([x,y+4.59,z+s*.34],[s,0,0],[0,1,0],[0,0,s],.68,.57,tex(2,8,17,24,23));
+    face([x+s*.34,y+4.59,z],[0,0,-s],[0,1,0],[s,0,0],.68,.57,tex(2,8,17,24,23));
+  }
+  post(x,z,y+5.16,y+5.39,.94,.94,rim);
+  post(x,z,y+5.39,y+5.6,.59,.59,tex(2,10,8,21,13));
+  post(x,z,y+5.6,y+5.78,.22,.22,iron);
+}
+
+function cask({rings},x,y,z,tex) {
+  const hoop=tex(0,9,24,23,26),wood=tex(0,6,16,25,24);
+  rings(x,y,z,6,1,.63,[[.16,.71,hoop],[.84,.85,wood],
+    [1.43,.68,wood],[1.56,.69,hoop]],tex(0,9,6,22,12));
+}
+
+function catchBarrel(shop,x,y,z,tex) {
+  cask(shop,x,y,z,tex);
+  const catchTop=tex(0,7,3,24,11);
+  shop.rings(x,y+1.56,z,6,1,.59,[[.25,.33,catchTop]],catchTop);
+}
+
+function fishBasket({rings},x,y,z,tex) {
+  rings(x,y,z,8,.79,.69,[[.77,.91,tex(0,6,21,25,27)],
+    [.88,.95,tex(0,6,18,24,21)]],tex(0,6,8,26,17));
+}
+
+function doll({rings,cutout},x,y,z,tex) {
+  const cloth=tex(0,11,19,21,26),hair=tex(0,12,4,19,8);
+  rings(x,y,z,4,.78,.54,[[.21,.61,cloth],[.83,.29,tex(0,12,13,19,20)],
+    [1.14,.33,cloth],[1.48,.36,hair],[1.72,.19,hair]],hair);
+  cutout([x,y+.03,z+.43],[1,0,0],[0,1,-.085],[0,.085,1],1.28,1.74,tex(0,6,1,26,29));
 }
 
 function fern({cutout},x,y,z,tex,seed) {

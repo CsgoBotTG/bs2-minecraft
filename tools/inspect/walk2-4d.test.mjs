@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { standingProps } from '../lib/standing-props.mjs';
+
+const cases=[
+  ['VXTileB',5,[46,38],[47,39]], ['VXTileB',5,[61,53]], ['VXTileB',5,[100,92,84]],
+  ['VXTileE',6,[284]], ['VXTileE',8,[796]], ['VXTileE',8,[795,787]],
+  ['ビリングズゲート',8,[782]], ['ビリングズゲート',8,[926]], ['ビリングズゲート',8,[935]],
+  ['FW_Horror_Tile-C',8,[1012]], ['名無しの森',5,[213]], ['do8',6,[451]],
+  ['名無しの森 (3)',8,[838,830]]
+];
+
+function picture(o,r,u,n,w,h,[l,t,a,b],atlas) {
+  const pos=(i,j)=>o.map((v,k)=>v+i*w*r[k]+j*h*u[k]);
+  return {p:[pos(-.5,1),pos(-.5,0),pos(.5,0),pos(.5,1)],n,atlas,
+    uv:[[l,t],[l,b],[a,b],[a,t]],solid:false};
+}
+
+function scene([sheet,slot,...tiles]) {
+  const sheets={[slot]:sheet}, quads=[];
+  const grid={w:7,h:7,tile:(x,z,layer)=>layer===2 ? tiles[x-2]?.[4-z] ?? 0 : 0,anyPassable:()=>false};
+  const middle=4+tiles.length;
+  for (const [i,column] of tiles.entries()) for (const [j,tile] of column.entries()) {
+    const x=5+i*2,y=-1.125+j*2,l=tile*40;
+    for (const side of [0,1]) quads.push({c:side ? [middle,y,9+middle-x] : [x,y,9],
+      n:[side,0,1-side],standee:true,both:true,atlas:0,ss:4,tt:4,
+      uv:[[l,0],[l,32],[l+32,32],[l+32,0]]});
+  }
+  return {grid,sheets,quads,solid:(x,y,z)=>y< -2};
+}
+function run({grid,sheets,quads,solid}) {
+  return standingProps(grid,sheets,quads,picture,q=>q,solid);
+}
+
+test('complete static models retain support, single-slot UVs and outward winding',()=>{
+  for (const entry of cases) {
+    const s=scene(entry), n=s.quads.length;
+    assert.equal(run(s),1,entry.join());
+    assert.ok(s.quads.slice(0,n).every(q=>q.used));
+    const added=s.quads.slice(n);
+    assert.ok(added.length>4 && added.length<=50);
+    const tiles=entry.slice(2).flat();
+    for (const q of added) {
+      assert.ok(q.detail && q.decal && !q.both && !q.solid && !q.atlas);
+      assert.ok(tiles.some(tile=>q.uv.every(([u,v])=>u>=40*tile && u<=40*tile+32 && v>=0 && v<=32)));
+      assert.ok(q.p.every(([x,y,z])=>x>=4 && x<=4+2*(entry.length-2) && z>=8 && z<=10 &&
+        y>=-2 && y<=-2+entry[2].length*2),entry.join()+JSON.stringify(q.p));
+      const [p,r,t]=q.p, [a,b,c]=r.map((v,i)=>v-p[i]), [d,e,f]=t.map((v,i)=>v-r[i]);
+      const [x,y,z]=q.n;
+      assert.ok(x*(b*f-c*e)+y*(c*d-a*f)+z*(a*e-b*d)>0,entry.join());
+    }
+    assert.equal(run(s),0);
+  }
+});
+
+test('reject repurposed sheets, passable props, missing supports and partial stacks',()=>{
+  for (const entry of cases) for (const change of [
+    s=>s.sheets[entry[1]]='Inside_B',
+    s=>s.grid.anyPassable=()=>true,
+    s=>s.solid=(x,y,z)=>y< -2 && x!==4,
+    s=>s.quads.at(-1).used=true,
+    s=>s.quads[0].standee=false,
+    s=>s.quads[1].uv[2][1]--,
+    s=>s.quads[0].atlas=1,
+    s=>s.quads[0].decal=true,
+    s=>s.quads.push({...s.quads[0],used:true}),
+    s=>s.quads.push({...s.quads[0],c:[5,-1.125+2*entry[2].length,9]}),
+  ]) {
+    const s=scene(entry);
+    change(s);
+    const before=structuredClone(s.quads);
+    assert.equal(run(s),0,entry.join());
+    assert.deepEqual(s.quads,before);
+  }
+});
