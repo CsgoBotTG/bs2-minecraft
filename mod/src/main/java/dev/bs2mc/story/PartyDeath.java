@@ -236,6 +236,8 @@ public final class PartyDeath {
                 var next = list.get(j);
                 if (next.indent() != battle.indent() + 1) return false;
                 if (next.code() == 121 || next.code() == 132 || next.code() == 283) continue;
+                // 65/e62 dismisses the helper before CE11. Removing a companion changes only story state.
+                if (next.code() == 129 && next.i(0) > 11 && next.i(1) == 1) continue;
                 return next.code() == 117 && next.i(0) == DEATH_EVENT;
             }
             return false;
