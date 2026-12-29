@@ -6,6 +6,7 @@ import { late, lateMaps } from './late.mjs';
 import { crossings, crossingMaps } from './crossings.mjs';
 import { embers, emberMaps } from './embers.mjs';
 import { harbour, harbourMaps } from './harbour.mjs';
+import { dinah } from './dinah.mjs';
 
 export function registerArt(groups) {
   const artists = new Map();
@@ -28,4 +29,5 @@ export const finishArt = registerArt([
   [crossingMaps, crossings],
   [emberMaps, embers],
   [harbourMaps, harbour],
+  [[175], dinah],
 ]);
