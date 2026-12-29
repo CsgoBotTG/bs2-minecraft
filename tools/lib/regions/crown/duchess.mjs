@@ -390,6 +390,17 @@ function manor(grid, {paint,beam,post,cutout,lamp}, art, remove) {
   // Close the open top between its faces and carry the lantern to ground.
   if (grid.tile(17,24,2)===476 && grid.tile(25,24,2)===458 &&
       Array.from({length:9},(_,i)=>17+i).every(i=>!grid.anyPassable(i,24))) {
+    // Three isolated top panels poke up beyond the rail when seen from
+    // the rear. Only replace the matching set on this fixed run.
+    const tips=art.filter(q=>q.c[1]===5 && Math.abs(q.c[2]-49)<1 &&
+      (q.n[2]===-1 && Math.abs(q.c[0]-35)<.02 ||
+       q.n[2]===1 && Math.abs(q.c[0]-51)<.02 ||
+       q.n[0]===1 && Math.abs(q.c[0]-52)<.03));
+    if (tips.length===3) {
+      for (const q of tips) remove.add(q);
+      post(51,49,4,5.37,.64,.65,oak);
+      post(51,49,5.32,5.52,.83,.84,stone);
+    }
     post(43,49,3.87,4.08,17.92,1.98,oak);
     for (const x of [35,51]) {
       post(x,49,0,3.94,.83,.88,oak);
@@ -745,9 +756,20 @@ function descent(grid,{paint,post,beam,face}) {
     }
     post(25,z,h+4.49,h+4.83,2,.44,dark);
   }
-  // Inclined trim covers the sawtooth gap at the base of each side wall.
-  for (const s of [-1,1]) for (let z=0;z<28;z+=4)
-    beam([25+s*.939,47.99-z,z+.16],[25+s*.939,44.15-z,z+4],.14,.36,crust);
+  // The straight skirting alone left a triangular black gap on every
+  // second step. Line both sides behind the hearts, down to the low
+  // corner of each tread, and span the open strip above the braces.
+  const lining=paint(24,37,11,2,2,30,30);
+  for (let z=0;z<28;z+=4) {
+    const h=48-z;
+    const inset=z===0 ? .15 : 0; // Keep the inclined end faces inside the north boundary.
+    beam([25,h+4.94-inset,z+inset],[25,h+.94,z+4],2.08,.32,crust);
+    for (const s of [-1,1]) {
+      if (lining) for (const t of [z+1,z+3])
+        face([25+s*.994,47-t,t],[0,0,s],[0,1,0],[-s,0,0],2,2.1,lining);
+      beam([25+s*.939,h+.15-inset,z+inset],[25+s*.939,h-3.85,z+4],.14,.36,crust);
+    }
+  }
 }
 
 function feast(grid, {paint,post,turned,cutout,beam}, art, remove) {
