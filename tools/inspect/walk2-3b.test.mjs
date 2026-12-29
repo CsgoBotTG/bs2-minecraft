@@ -17,7 +17,7 @@ function scene(id,w,h,anchors,tiles) {
   return draw(grid,source,picture,q=>q).filter(q=>q.detail);
 }
 
-test('313 the boiler turn has a continuous wall rail outside the running line',()=>{
+test('313 the turn past the beds has a continuous wall rail outside the running line',()=>{
   const tiles={'52,27,2':146,'53,27,2':147};
   for (let z=27;z<=30;z++) tiles[[55,z,0]]=6832;
   const draw=()=>scene(313,90,40,[[6,3,1],[6,1,3],[34,3,3],[132,3,7]],tiles)
@@ -86,5 +86,24 @@ test('Castletown closes both gables under each snowy ridge and follows the raise
     for (const [left,right,z,h] of lots)
       assert.ok(details.some(q=>q.n[2]===1 && q.p.every(([x,,v])=>x>left && x<right && v===z)
         && q.p.some(([,y])=>y===h-.12) && q.p.some(([,y])=>y>h+3)),id);
+  }
+});
+
+test('313 keeps the two painted chair sides parallel and only replaces matched static pairs',()=>{
+  const grid={w:90,h:40,map:{tileset_id:123},anyPassable:()=>false,
+    tile:(x,z,l)=>l===2 ? x===52 ? 86 : 87 : 1567};
+  const source=[[6,3,1],[6,1,3],[34,3,3],[132,3,7]].map(c=>({c,solid:true,atlas:0,uv:[[0,0],[32,32]]}));
+  const pair=(x,z)=>[[0,0,1],[1,0,0]].map(n=>({standee:true,atlas:0,c:[x,-3,z],n,
+    uv:[[0,0],[0,32],[32,32],[32,0]]}));
+  const incomplete=pair(105,35)[0],other=pair(109,45);
+  other[1].uv[1][1]=16;
+  const result=foundry(grid,[...source,...pair(105,41),...pair(109,59),incomplete,...other],picture,q=>q);
+  assert.deepEqual(result.filter(q=>q.standee),[incomplete,...other]);
+  for (const [x,z] of [[105,41],[109,59]]) {
+    const pieces=result.filter(q=>q.detail && q.p.every(([a,y,b])=>
+      Math.abs(a-x)<=1 && Math.abs(b-z)<=1 && y<=-2));
+    assert.equal(pieces.length,14);
+    for (const s of [-1,1]) assert.ok(pieces.some(q=>q.n[2]===s &&
+      q.p.every(([,y,b])=>b===z+s*.48 && y>=-4) && !q.both && !q.solid));
   }
 });
