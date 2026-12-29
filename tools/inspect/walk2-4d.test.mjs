@@ -89,4 +89,6 @@ test('a later sparkle page keeps its footprint, without blocking nearby scenery'
     assert.equal(place(entry,2,7),1);
   }
   assert.equal(place(['VXTileE',6,[284]],2),1);
+  assert.equal(place(['VXTileB',5,[34]],2),1);
+  assert.equal(place(['VXTileB',5,[52]],2),0);
 });

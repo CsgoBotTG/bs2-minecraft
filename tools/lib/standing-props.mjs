@@ -38,7 +38,7 @@ export function standingProps(grid, sheets, quads, picture, prepare, solid) {
   const byPosition = new Map(), removed = new Set(), added = [];
   // !Flame[6] is also the examine target. A closed barrel at the same
   // pivot can swallow every frame. Include pages revealed later, keeping
-  // the low, open bone piles whose centre stays below the sparkle.
+  // the low bone piles and open fronds around the sparkle.
   const markers = new Set();
   for (const event of grid.map?.events?.values() ?? []) {
     if (event.pages.some(({graphic:g})=>g.character_name==='!Flame' && g.character_index===6))
@@ -64,7 +64,7 @@ export function standingProps(grid, sheets, quads, picture, prepare, solid) {
     const columns=shape.slice(0,-1), y=Math.round(Y-1);
     if (Math.abs(Y-1-y)>.26 || x+columns.length>grid.w ||
         columns.some((c,i) => grid.anyPassable(x+i,z) ||
-          (shape.at(-1)!==remains && markers.has(x+i+grid.w*z)) ||
+          (shape.at(-1)!==remains && shape.at(-1)!==fern && markers.has(x+i+grid.w*z)) ||
           c.some((id,j) => z<j || grid.tile(x+i,z-j,2)!==offset+id))) continue;
     const middle=X+columns.length-1;
     let supported=true;
