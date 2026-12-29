@@ -1,5 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {actionMirror} from '../lib/regions/tide/queensland.mjs';
 import {mirrorRecess} from '../lib/regions/tide/forest.mjs';
 
 function picture(base,right,up,n,w,h,[l,t,r,b],atlas) {
@@ -38,3 +39,35 @@ test('44/e21 keeps the mirror skin and closes the forced step at the north bank'
   grid.anyPassable=(x,z)=>z!==2;
   assert.equal(run().length,0);
 });
+
+for (const [map,id,x,y,f,tile] of [[169,10,8,10,-4,169],[57,61,4,78,0,838]]) {
+  test(map+'/e'+id+' clears the scripted step and keeps the action mirror closed',()=>{
+    const e={x,y,pages:[{trigger:0}]};
+    const grid={map:{events:new Map([[id,e]])},tile:()=>tile,anyPassable:(i,j)=>j>y};
+    const cx=2*x+1,cz=2*y+1;
+    const front=picture([cx,f,cz+1],[1,0,0],[0,1,0],[0,0,1],2,2,[8,8,40,40],0);
+    const src=[{...front,c:[cx,f+1,cz+1],solid:true}];
+    if (id===61) {
+      const east=picture([cx+1,f,cz],[0,0,-1],[0,1,0],[1,0,0],2,2,[8,8,40,40],0);
+      src.push({...east,c:[cx+1,f+1,cz],solid:true});
+    }
+    const qs=src.slice();
+    actionMirror(grid,qs,picture,q=>q,id);
+    const skins=qs.filter(q=>q.decal);
+    assert.equal(skins.length,id===61?2:1);
+    assert.deepEqual(skins[0].uv,[[8,8],[8,24],[40,24],[40,8]]);
+    const floors=qs.filter(q=>q.n[1]===1);
+    assert.equal(floors.length,4);
+    for (const q of floors) {
+      const [u,h,v]=q.p[0];
+      assert.equal(h,u<cx && v<cz ? f : f+1);
+      assert.ok(q.solid);
+    }
+    const lintel=qs.find(q=>q.n[1]===-1);
+    assert.ok(lintel.solid && lintel.p.every(([,h])=>h===f+2));
+    const untouched=src.slice();
+    e.pages[0].trigger=1;
+    actionMirror(grid,untouched,picture,q=>q,id);
+    assert.deepEqual(untouched,src);
+  });
+}

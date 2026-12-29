@@ -452,8 +452,48 @@ function crossing(grid,quads,picture,prepare) {
   return out;
 }
 
+// The two action mirrors move the party north through the wall before fading.
+// Keep the original floor in the NW column (MapLayout samples it for the
+// route). A sill and lintel leave just one block at eye level on both exposed
+// sides: no ordinary step can enter, even with the mirror switched off.
+export function actionMirror(grid,quads,picture,prepare,id) {
+  const [col,row,f,tile]=id===61?[4,78,0,838]:[8,10,-4,169];
+  const e=grid.map.events?.get(id);
+  if (e?.x!==col || e.y!==row || e.pages[0]?.trigger!==0 ||
+      grid.tile(col,row,2)!==tile || grid.anyPassable(col,row) || !grid.anyPassable(col,row+1)) return;
+  const x=2*col+1,z=2*row+1;
+  const {paint}=workshop(quads,picture,prepare);
+  const wood=paint(x,f+1,z+1) || paint(x,id===61?4:1,z);
+  if (!wood) return;
+  // Retain the exact facade at the height where there is no longer a
+  // block to carry its pixels. The mirror picture itself is untouched.
+  const skin=quads.filter(q=>q.solid && q.p && (
+    (q.n[2]===1 && q.c[2]===z+1 && q.c[0]===x) ||
+    (id===61 && q.n[0]===1 && q.c[0]===x+1 && q.c[2]===z)) &&
+    q.p[0][1]>=f+2 && q.p[1][1]<=f+1);
+  for (const q of skin) {
+    const p=q.p.map(([u,,v],i)=>[u,f+(i===0 || i===3?2:1),v]);
+    const uv=q.uv.map(([u],i)=>{
+      const a=i<2?0:3;
+      const t=(p[i][1]-q.p[a][1])/(q.p[1][1]-q.p[0][1]);
+      return [u,q.uv[a][1]+t*(q.uv[1][1]-q.uv[0][1])];
+    });
+    quads.push(prepare({p,uv,atlas:q.atlas,n:q.n,detail:true,decal:true}));
+  }
+  const patch=(...args)=>quads.push(prepare({...picture(...args,wood,0),solid:true}));
+  patch([x,f+2,z-1],[1,0,0],[0,0,1],[0,-1,0],2,2);
+  for (const i of [-.5,.5]) for (const j of [-.5,.5])
+    patch([x+i,f+(i<0 && j<0?0:1),z+j+.5],[1,0,0],[0,0,-1],[0,1,0],1,1);
+  patch([x,f,z-1],[1,0,0],[0,1,0],[0,0,1],2,2);
+  patch([x-1,f,z],[0,0,-1],[0,1,0],[1,0,0],2,2);
+  if (id===10) patch([x+1,f+1,z],[0,0,1],[0,1,0],[-1,0,0],2,1);
+  patch([x,f,z-.5],[0,0,1],[0,1,0],[-1,0,0],1,1);
+  patch([x-.5,f,z],[-1,0,0],[0,1,0],[0,0,-1],1,1);
+}
+
 function fairground(grid,quads,picture,prepare) {
   if (grid.w!==32 || grid.h!==90 || grid.map.tileset_id!==95) return quads;
+  actionMirror(grid,quads,picture,prepare,61);
   for (const z of [161,173]) quads=balloonArch(grid,quads,picture,prepare,z);
   for (const x of [22,38]) quads=willow(grid,quads,picture,prepare,x);
   quads=clockTower(grid,quads,picture,prepare);
@@ -1478,6 +1518,7 @@ function drawingRoom(grid,quads,picture,prepare) {
       grid.tile(10,14,2)!==293 || !grid.anyPassable(10,13)) return quads;
   for (const x of [9,10,11]) for (const z of [14,15]) if (grid.anyPassable(x,z)) return quads;
   const {paint}=workshop(quads,picture,prepare);
+  actionMirror(grid,quads,picture,prepare,10);
   const wood=paint(21,-4,29,1,7,30,30), edge=paint(21,-4,31,3,17,29,26);
   const gold=paint(21,-4,27,6,16,13,20), floor=paint(17,-4,27);
   const cake=quads.filter(q=>!q.solid && !q.detail && q.atlas===0 &&
