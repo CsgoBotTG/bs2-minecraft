@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { foundry } from '../lib/regions/hero/garden.mjs';
 import { interiors } from '../lib/regions/hero/ward.mjs';
+import { city } from '../lib/regions/crown/city.mjs';
 
 function picture(base,right,up,n,w,h) {
   const corner=(s,t)=>base.map((v,i)=>v+s*w*right[i]+t*h*up[i]);
@@ -55,5 +56,35 @@ test('321 and 322 share a barred head above the moving door and the return lane'
       assert.ok(added.some(q=>q.n[1]===-1 && q.p.every(([u,y])=>y===4 && Math.abs(u-x)===1)
         && q.p.some(p=>p[2]===80) && q.p.some(p=>p[2]===74)));
     }
+  }
+});
+
+test('Castletown closes both gables under each snowy ridge and follows the raised lots',()=>{
+  for (const [id,count,anchors,lots] of [
+    [347,12,[[64,3,29],[9,8,3],[53,12,113],[55,0,69]],[[38,48,142,10],[48,56,142,8],[50,59,118,12]]],
+    [349,7,[[23,1,42],[23,6,3],[7,0,43],[41,0,45]],[[36,43,108,10],[52,60,136,8]]],
+    [409,6,[[64,3,29],[9,8,3],[53,12,113],[43,12,95]],[[40,48,142,10],[48,58,142,8]]],
+    [410,8,[[41,1,32],[23,12,3],[7,0,43],[27,12,89]],[[24,31,66,12]]],
+  ]) {
+    const main=id===347 || id===409;
+    const grid={w:35,h:main ? 90 : 110,map:{tileset_id:id<400 ? 134 : 132},
+      tile:()=>main ? 1537 : 7090};
+    const source=anchors.map(c=>({c,solid:true,atlas:0,uv:[[0,0],[32,32]]}));
+    const details=city(id,grid,source,picture,q=>q).filter(q=>q.detail);
+    const ends=details.filter(q=>Math.abs(q.n[2])===1 &&
+      Math.abs(q.p[3][0]-q.p[0][0])<.13 && Math.abs(q.p[2][0]-q.p[1][0])>4);
+    assert.equal(ends.length,2*count);
+    for (const end of ends) {
+      assert.ok(!end.solid && !end.both);
+      for (const [x,y,z] of end.p) {
+        const roof=details.find(q=>q.n[1]>.2 && Math.abs(q.n[0])>.2 && q.n[2]===0 &&
+          q.p.some(p=>p[2]<z) && q.p.some(p=>p[2]>z) &&
+          Math.abs((x-q.p[0][0])*q.n[0]+(y-q.p[0][1])*q.n[1])<1e-6);
+        assert.ok(roof,'uncovered gable '+[id,x,y,z]);
+      }
+    }
+    for (const [left,right,z,h] of lots)
+      assert.ok(details.some(q=>q.n[2]===1 && q.p.every(([x,,v])=>x>left && x<right && v===z)
+        && q.p.some(([,y])=>y===h-.12) && q.p.some(([,y])=>y>h+3)),id);
   }
 });
