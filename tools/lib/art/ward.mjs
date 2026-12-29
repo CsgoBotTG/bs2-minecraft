@@ -324,7 +324,7 @@ function tenniel(grid,{paint,post,beam,turned,lamp}) {
   for (const s of [-1,1]) {
     const x=23+s*6.65;
     for (const z of [18,54]) {
-      post(x,z,0,1.73,2.77,3.25,ash);
+      post(x,z,.95,1.73,2.77,3.25,ash);
       for (const h of [1.73,4.73,7.73]) post(x,z,h,h+3,1.97,2.3,stone);
       for (const h of [1.65,7.58,10.6]) post(x,z,h,h+.34,2.4,2.64,trim);
       post(x,z,10.94,11.4,2.67,2.85,ash);
