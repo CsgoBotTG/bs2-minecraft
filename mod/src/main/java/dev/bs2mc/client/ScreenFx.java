@@ -152,6 +152,14 @@ public final class ScreenFx {
         return gentle ? Math.round(alpha * (1 - 0.9f * peak / 255)) : alpha;
     }
 
+    // T187 uses a sustained white 223 after the three 224 flashes. Reduce the
+    // shared white component throughout both ramps, preserving coloured cues.
+    static int lightToneOpacity(float red, float green, float blue, boolean gentle) {
+        float peak = Math.max(red, Math.max(green, blue));
+        float white = Math.max(0, Math.min(red, Math.min(green, blue)));
+        return (int) Math.clamp((peak - (gentle ? .75F * white : 0)) * .5F, 0, 160);
+    }
+
     static void apply(ScreenPayload p) {
         switch (p.op()) {
             case "flyover_ready" -> flyover.prepare(p.arg(0));
@@ -292,7 +300,15 @@ public final class ScreenFx {
 
     static boolean hasScreenEffects() { return fogOn || noiseOn || brainLeft > 0; }
 
-    private static void renderEffects(GuiGraphicsExtractor g, int gw, int gh) {
+    private static final java.util.Random film = new java.util.Random();
+
+    // Three VX frames per world tick. Repeated draws of a paused frame and
+    // different refresh rates should show the same scratches at the same time.
+    static long filmFrame(long tick, float partial) {
+        return tick * 3 + Math.clamp((int)(partial * 3), 0, 2);
+    }
+
+    private static void renderEffects(GuiGraphicsExtractor g, int gw, int gh, float partial) {
         if (!hasScreenEffects()) return;
         float scale = Math.max(gw / (float) W, gh / (float) H);         // (covering the window: of the screen, not the world)
         float ox = (gw - W * scale) / 2.0F, oy = (gh - H * scale) / 2.0F;
@@ -301,9 +317,12 @@ public final class ScreenFx {
             for (int k = 0; k < 3; k++) tiled(g, fog, fogX[k], fogY[k], (int) fogA[k], scale, ox, oy);
         }
         if (noiseOn) {
-            tiled(g, BattlerTextures.system("noise_base"), RND.nextInt(W), RND.nextInt(H), 70, scale, ox, oy);
-            if (RND.nextInt(3) == 0) tiled(g, BattlerTextures.system("noise_line"), 0, RND.nextInt(H), 120, scale, ox, oy);
-            tiled(g, BattlerTextures.system("noise_dot"), RND.nextInt(W), RND.nextInt(H), 110, scale, ox, oy);
+            var level = Minecraft.getInstance().level;
+            long frame = filmFrame(level == null ? 0 : level.getGameTime(), partial);
+            film.setSeed(frame * 0x9E3779B97F4A7C15L);
+            tiled(g, BattlerTextures.system("noise_base"), film.nextInt(W), film.nextInt(H), 70, scale, ox, oy);
+            if (film.nextInt(3) == 0) tiled(g, BattlerTextures.system("noise_line"), 0, film.nextInt(H), 120, scale, ox, oy);
+            tiled(g, BattlerTextures.system("noise_dot"), film.nextInt(W), film.nextInt(H), 110, scale, ox, oy);
         }
         if (brainLeft > 0) {                                  // the flash: the noise picture over all, shaken
             Identifier tex = BattlerTextures.system("BrainNoise");
@@ -401,7 +420,7 @@ public final class ScreenFx {
                 int cr = (int) Math.clamp(r - avg, 0, 255), cg = (int) Math.clamp(gr - avg, 0, 255), cb = (int) Math.clamp(b - avg, 0, 255);
                 g.fill(0, 0, gw, gh, a << 24 | cr << 16 | cg << 8 | cb);
             } else {
-                int a = (int) Math.min(160, Math.max(Math.max(r, gr), b) * 0.5F);
+                int a = lightToneOpacity(r, gr, b, Minecraft.getInstance().options.hideLightningFlash().get());
                 g.fill(0, 0, gw, gh, a << 24 | (int) Math.clamp(r, 0, 255) << 16 | (int) Math.clamp(gr, 0, 255) << 8 | (int) Math.clamp(b, 0, 255));
             }
         }
@@ -444,7 +463,7 @@ public final class ScreenFx {
                 g.pose().popMatrix();
             }
         }
-        renderEffects(g, gw, gh);
+        renderEffects(g, gw, gh, delta.getGameTimeDeltaPartialTick(false));
         if (telescope != 0) {
             var font = Minecraft.getInstance().font;
             var hint = portrait

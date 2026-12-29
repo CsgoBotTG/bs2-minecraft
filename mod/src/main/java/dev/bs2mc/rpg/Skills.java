@@ -267,11 +267,12 @@ public final class Skills {
             actions.add(EDIT);
         }
         int mp = Hero.mp(p);
+        double rate = specialRate(sources(p), PlayerStates.states(p), 4);
         Armed armed = currentArm(p, available);
         for (int id : (edit ? arts : available)) {
             RObject s = raw(id);
             double cd = cooling(p, id);
-            int cost = s.i("mp_cost");
+            int cost = mpCost(s, rate);
             int slot = edit || SkillOrder.custom(data) ? order.indexOf(id) + 1 : 0;
             String name = (slot > 0 && !localDraft ? slot + ". " : "") + s.s("name");
             String right = (cost > 0 ? cost + " MP" : "") + (cd > 0 ? String.format("  %.1fs", cd) : "")
@@ -416,9 +417,10 @@ public final class Skills {
         var names = new java.util.StringJoiner("\n");
         var armed = currentArm(p, available);
         int mp = Hero.mp(p);
+        double rate = specialRate(sources(p), PlayerStates.states(p), 4);
         for (int id : ring.choices) {
             var skill = raw(id);
-            int cost = skill.i("mp_cost");
+            int cost = mpCost(skill, rate);
             int cd = (int) Math.ceil(cooling(p, id) * 10);
             int flags = canAct(p) && mp >= cost && cd == 0 ? 1 : 0;
             if (armed != null && armed.skill == id) flags |= 2;
@@ -446,8 +448,8 @@ public final class Skills {
         return false;
     }
 
-    private static void pay(ServerPlayer p, RObject s) {
-        if (s.i("mp_cost") > 0) Hero.addMp(p, -s.i("mp_cost"));
+    private static void pay(ServerPlayer p, RObject s, int cost) {
+        if (cost > 0) Hero.addMp(p, -cost);
         double cd = coolSeconds(s);
         if (cd > 0) COOLING.computeIfAbsent(p.getUUID(), k -> new HashMap<>())
                 .put(s.i("id"), p.level().getGameTime() + Math.round(cd * 20));
@@ -476,7 +478,8 @@ public final class Skills {
         if (s == null || !canAct(p)) return false;
         if (s.i("occasion") == 3) return fail(p, s, "message.bs2mc.skill_never");
         if (!available(p).contains(id)) return false;
-        if (Hero.mp(p) < s.i("mp_cost")) return fail(p, s, "message.bs2mc.skill_no_mp");
+        int cost = mpCost(p, s);
+        if (Hero.mp(p) < cost) return fail(p, s, "message.bs2mc.skill_no_mp");
         double cd = cooling(p, id);
         if (cd > 0) return fail(p, s, "message.bs2mc.skill_cooling", String.format("%.1f", cd));
         ServerLevel level = (ServerLevel) p.level();
@@ -489,7 +492,7 @@ public final class Skills {
         if (onEnemies(s)) {
             List<Bs2Enemy> targets = targets(p, s);
             if (targets.isEmpty()) return fail(p, s, "message.bs2mc.skill_no_target");
-            pay(p, s);
+            pay(p, s, cost);
             SkillData sd = Bs2Game.skill(id);
             int animationId = s.i("animation_id");
             boolean animated = false;
@@ -528,7 +531,7 @@ public final class Skills {
             else level.sendParticles(ParticleTypes.HAPPY_VILLAGER, ally.getX(), ally.getY() + 1, ally.getZ(), 12, 0.4, 0.6, 0.4, 0);
         }
         if (!did) return fail(p, s, "message.bs2mc.skill_nothing");
-        pay(p, s);
+        pay(p, s, cost);
         if (!animated) level.playSound(null, p.blockPosition(), SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS, 0.8F, 1.0F);
         return true;
     }
@@ -569,12 +572,25 @@ public final class Skills {
 
     // VX Ace REC (special parameter 2) belongs to the recipient. PHA only affects items.
     public static double recoveryRate(ServerPlayer target) {
+        return specialRate(sources(target), PlayerStates.states(target), 2);
+    }
+
+    static double specialRate(List<RObject> sources, Collection<StateData> states, int param) {
         double rate = 1;
-        for (RObject src : sources(target)) if (src != null) for (Object o : src.list("features"))
-            if (o instanceof RObject f && f.i("code") == 23 && f.i("data_id") == 2) rate *= f.d("value");
-        for (var state : PlayerStates.states(target))
-            for (var f : state.features()) if (f.code() == 23 && f.dataId() == 2) rate *= f.value();
+        for (RObject src : sources) if (src != null) for (Object o : src.list("features"))
+            if (o instanceof RObject f && f.i("code") == 23 && f.i("data_id") == param) rate *= f.d("value");
+        for (var state : states)
+            for (var f : state.features()) if (f.code() == 23 && f.dataId() == param) rate *= f.value();
         return rate;
+    }
+
+    /** Game_BattlerBase#skill_mp_cost rounds down once, including a zero rate from W177. */
+    static int mpCost(RObject skill, double rate) {
+        return Math.max(0, (int) Math.floor(skill.i("mp_cost") * rate));
+    }
+
+    static int mpCost(ServerPlayer p, RObject skill) {
+        return mpCost(skill, specialRate(sources(p), PlayerStates.states(p), 4));
     }
 
     static int recovery(Formula formula, int[] caster, int[] recipient, double rate) {
@@ -608,7 +624,7 @@ public final class Skills {
                 new AABB(p.blockPosition()).inflate(RANGE), Bs2Enemy::acceptsSpell)) {
             Vec3 to = enemy.position().add(0, enemy.getBbHeight() * 0.5, 0).subtract(eye);
             double distance = to.length();
-            if (distance > RANGE || !visible(p, enemy, maps)) continue;
+            if (distance > RANGE || !enemy.canEngage(p) || !visible(p, enemy, maps)) continue;
             double angle = distance < 1e-3 ? 0 : Math.acos(Math.clamp(to.dot(look) / distance, -1, 1));
             if (scope == 2 ? angle >= 1.7 && distance >= 3 : angle >= 0.6) continue;
             candidates.add(new Candidate(enemy, angle * 4 + distance * 0.08));
@@ -634,8 +650,10 @@ public final class Skills {
         if (a == null || !canAct(p) || !a.valid(Hero.of(p), available(p), p.level().getGameTime())
                 || cooling(p, a.skill) > 0) return null;
         RObject s = raw(a.skill);
-        if (s == null || Hero.mp(p) < s.i("mp_cost")) return null;
-        pay(p, s);
+        if (s == null) return null;
+        int cost = mpCost(p, s);
+        if (Hero.mp(p) < cost) return null;
+        pay(p, s, cost);
         return s;
     }
 }

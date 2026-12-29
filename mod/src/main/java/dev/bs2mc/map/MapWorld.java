@@ -369,13 +369,20 @@ public final class MapWorld {
         }
     }
 
+    private static boolean stairLanding(ServerPlayer player, MapLayout map, Vec3 safe, Vec3 at) {
+        if (CellPath.stairLanding(map, safe, at)) return true;
+        var level = (ServerLevel) player.level();
+        return TreadPath.descent(map, safe, at, player.getBbWidth() / 2, (x, y, z) ->
+                highStep(level, x, y - 1, z) && hasStandingRoom(player, level, new Vec3(x + .5, y, z + .5)));
+    }
+
     public static void protectStairs(LivingIncomingDamageEvent event) {
         if (!(event.getEntity() instanceof ServerPlayer player) || player.level().dimension() != WONDERLAND
                 || !event.getSource().is(DamageTypes.FALL)) return;
         var safe = SAFE.get(player.getUUID());
         for (var map : MapPlacements.get((ServerLevel) player.level()).maps()) {
             if (!map.covers(player.getBlockX(), player.getBlockZ())) continue;
-            if (CellPath.stairLanding(map, safe, player.position())) event.setCanceled(true);
+            if (stairLanding(player, map, safe, player.position())) event.setCanceled(true);
             return;
         }
     }
@@ -460,7 +467,7 @@ public final class MapWorld {
             // A movement packet may already set onGround one tick before
             // vanilla charges the fall. Check the original takeoff before
             // replacing it with a point on the very same landing.
-            if (safe != null && safe.y - to.y >= 3 && CellPath.stairLanding(m, safe, to))
+            if (safe != null && safe.y - to.y >= 3 && stairLanding(player, m, safe, to))
                 player.resetFallDistance();
             SAFE.put(id, to);
         }

@@ -99,7 +99,7 @@ public final class Shortcuts {
         char kind = KINDS.charAt(binding % 4);
         var obj = kind == 'm' ? Skills.raw(id) : Hero.dbItem(kind, id);
         if (obj == null) return new MenuPayload.Entry("?", "", "", false, false, 0, binding);
-        int amount = binding == FLASK ? Hero.flasks(p) : kind == 'm' ? obj.i("mp_cost") : bag.count(kind, id);
+        int amount = binding == FLASK ? Hero.flasks(p) : kind == 'm' ? Skills.mpCost(p, obj) : bag.count(kind, id);
         boolean ready = kind == 'm' ? owned(p, binding) && Hero.mp(p) >= amount && Skills.cooling(p, id) <= 0 : amount > 0;
         String usage = kind == 'i' && obj.b("consumable") && obj.i("itype_id") != 2 ? "consumable" : "";
         return new MenuPayload.Entry(obj.s("name"), usage, Integer.toString(amount), ready, false, obj.i("icon_index"), binding);

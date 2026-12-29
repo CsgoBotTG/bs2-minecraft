@@ -4,6 +4,7 @@ import dev.bs2mc.combat.pressure.GuardTiming;
 import dev.bs2mc.combat.progression.ArmorEffects;
 import dev.bs2mc.entity.AnimEntity;
 import dev.bs2mc.item.KnightSwordItem;
+import dev.bs2mc.story.PartyDeath;
 import java.util.Map;
 import java.util.WeakHashMap;
 import net.minecraft.server.level.ServerLevel;
@@ -57,13 +58,25 @@ public final class PlayerCombat {
     /** What became of a blow. */
     public enum Outcome { EVADED, PERFECT, GUARDED, HIT }
 
+    // Four charges and a dodge can leave .05000000000000007. Use the same threshold
+    // for every action and the longer recovery triggered when the bar reaches it.
+    public static boolean ready(double stamina) {
+        return stamina > EMPTY_STAMINA + 1e-9;
+    }
+
+    static float shownStamina(double stamina) {
+        // The nearest 2% would advertise a dodge at exactly 5% (rounded up to 6%).
+        double value = Math.round(stamina * 50) / 50.0;
+        return (float) (ready(stamina) ? value : Math.min(value, EMPTY_STAMINA));
+    }
+
     /** One dodge can pass through several simultaneous or consecutive blows. Signal it just once. */
     static final class Dodge {
         private long start = Long.MIN_VALUE;
         private boolean signalled;
 
         boolean begin(long now, double stamina) {
-            if (now < start + EVADE_COOLDOWN || stamina <= EMPTY_STAMINA) return false;
+            if (now < start + EVADE_COOLDOWN || !ready(stamina)) return false;
             start = now;
             signalled = false;
             return true;
@@ -114,6 +127,7 @@ public final class PlayerCombat {
 
     /** The guard went up now (the knight sword's use began). */
     public static void startGuard(Player p, long now) {
+        if (PartyDeath.downed(p)) return;
         State s = state(p);
         s.loading = false;
         s.guardStart = now;
@@ -122,11 +136,12 @@ public final class PlayerCombat {
 
     /** Is the player holding a guard up? */
     public static boolean guarding(Player p) {
-        return p.isUsingItem() && p.getUseItem().getItem() instanceof KnightSwordItem;
+        return p.isUsingItem() && p.getUseItem().getItem() instanceof KnightSwordItem && !PartyDeath.downed(p);
     }
 
     /** Dodge now, if it is ready: i-frames begin. Returns false while it cools down or stamina is out. */
     public static boolean evade(Player p, long now) {
+        if (PartyDeath.downed(p)) return false;
         State s = state(p);
         s.loading = false;
         if (!s.dodge.begin(now, s.stamina)) return false;
@@ -135,17 +150,18 @@ public final class PlayerCombat {
     }
 
     public static boolean invincible(Player p, long now) {
-        return state(p).dodge.active(now);
+        return state(p).dodge.active(now) && !PartyDeath.downed(p);
     }
 
     /** ×1.5 while the perfect guard's reward lasts, else 1; ×0.5 more on the last of the stamina (VR). */
     public static float damageMult(Player p, long now) {
         State s = state(p);
-        return (now < s.powerUntil ? POWER_MULT : 1.0F) * (s.stamina > 0.1 ? 1.0F : 0.5F);
+        return (now < s.powerUntil ? POWER_MULT : 1.0F) * (s.stamina > BLOW_STAMINA + 1e-9 ? 1.0F : 0.5F);
     }
 
     /** A swing began (before Minecraft resets the attack's charge): how charged it was, 0-1. It costs stamina. */
     public static void recordSwing(Player p, long now, float strength) {
+        if (PartyDeath.downed(p)) return;
         State s = state(p);
         s.loading = false;
         if (s.swing.begin(now, strength, s.stamina, SWING_RESERVE && !PlaytestMode.active(p)))
@@ -156,11 +172,6 @@ public final class PlayerCombat {
         private long tick = Long.MIN_VALUE;
         private boolean landed;
         private float strength;
-
-        private static boolean ready(double stamina) {
-            // Do not admit .05000000000000007 after spending four charges and a dodge.
-            return stamina > EMPTY_STAMINA + 1e-9;
-        }
 
         /** Return true only for a new payment. Empty clicks never restart the refill delay. */
         boolean begin(long now, float charge, double stamina, boolean reserve) {
@@ -183,6 +194,7 @@ public final class PlayerCombat {
     }
 
     public static boolean swingContact(Player p, long now, boolean secondary) {
+        if (PartyDeath.downed(p)) return false;
         if (!SWING_RESERVE || PlaytestMode.active(p)) return true;
         State s = state(p);
         return s.swing.contact(now, s.stamina, secondary);
@@ -222,7 +234,7 @@ public final class PlayerCombat {
     private static void useStamina(State s, long now, double n, double wait) {
         double had = s.stamina;
         s.stamina = Math.max(0, had - n);
-        if (had > EMPTY_STAMINA && s.stamina <= EMPTY_STAMINA) wait = Math.max(wait, EMPTY_WAIT);
+        if (ready(had) && !ready(s.stamina)) wait = Math.max(wait, EMPTY_WAIT);
         s.staminaWait = Math.max(s.staminaWait, now + Math.round(wait * 20));
     }
 
@@ -254,7 +266,7 @@ public final class PlayerCombat {
         }
         if (!s.inFight || !p.isAlive() || p.isSpectator() || p.isCreative()
                 || p.level().dimension() != dev.bs2mc.map.MapWorld.WONDERLAND
-                || dev.bs2mc.story.PartyDeath.downed(p) || dev.bs2mc.story.PartyDeath.ghost(p)) {
+                || PartyDeath.downed(p) || PartyDeath.ghost(p)) {
             s.manaTicks = 0;
         } else if (++s.manaTicks >= 20 * dev.bs2mc.data.StateData.TURN_SECONDS) {
             s.manaTicks = 0;
@@ -274,7 +286,7 @@ public final class PlayerCombat {
                     net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL));
             else speed.removeModifier(WINDED);
         }
-        float shown = (float) (Math.round(s.stamina * 50) / 50.0);
+        float shown = shownStamina(s.stamina);
         if (shown != s.sentStamina || now % 40 == 0) {
             s.sentStamina = shown;
             if (p.connection.hasChannel(dev.bs2mc.net.StaminaPayload.TYPE)) {
@@ -300,12 +312,15 @@ public final class PlayerCombat {
 
     /** Does the player face {@code from} closely enough for a guard to take its blow? */
     static boolean facing(Player p, Vec3 from) {
-        Vec3 look = p.getLookAngle();
-        double dx = from.x - p.getX(), dz = from.z - p.getZ();
-        double len = Math.hypot(dx, dz), ll = Math.hypot(look.x, look.z);
-        if (len < 1e-4 || ll < 1e-4) return true;
-        double cos = (dx * look.x + dz * look.z) / (len * ll);
-        return cos >= Math.cos(Math.toRadians(GUARD_ARC));
+        return facing(p.getYRot(), from.x - p.getX(), from.z - p.getZ());
+    }
+
+    // Looking straight down at the telegraph must not turn a frontal guard into a full circle.
+    static boolean facing(float yaw, double dx, double dz) {
+        double len = Math.hypot(dx, dz);
+        if (len < 1e-4) return true;
+        double angle = Math.toRadians(yaw);
+        return (dz * Math.cos(angle) - dx * Math.sin(angle)) / len >= Math.cos(Math.toRadians(GUARD_ARC));
     }
 
     /**
@@ -325,7 +340,7 @@ public final class PlayerCombat {
         if (loading(p) || PlaytestMode.active(p)) return Outcome.EVADED;
         long now = level.getGameTime();
         State s = state(p);
-        if (!certain && s.dodge.active(now)) {
+        if (!certain && s.dodge.active(now) && !PartyDeath.downed(p)) {
             if (s.dodge.firstContact()) {
                 AttackCue.evaded(level, p, from);
                 if (damage > 0 && attacker instanceof dev.bs2mc.entity.Bs2Enemy enemy) enemy.rolledThrough(p);
@@ -333,6 +348,11 @@ public final class PlayerCombat {
             return Outcome.EVADED;
         }
         if (guarding(p) && (!GUARD_RECOVERY || s.guard.ready(now)) && facing(p, from)) {
+            if (!ready(s.stamina)) {          // no stamina to hold it: the guard breaks
+                level.playSound(null, p.getX(), p.getY(), p.getZ(), SoundEvents.SHIELD_BREAK.value(), SoundSource.PLAYERS, 1.0F, 1.0F);
+                hurt(level, p, attacker, damage);
+                return Outcome.HIT;
+            }
             // Subtracting the unset Long.MIN_VALUE timestamp would overflow into a free parry.
             if (GUARD_RECOVERY ? s.guard.parry(now, PERFECT_TICKS)
                     : s.guardStart <= now && s.guardStart >= now - PERFECT_TICKS) {
@@ -345,11 +365,6 @@ public final class PlayerCombat {
                 return Outcome.PERFECT;
             }
             if (!blockable) {                          // pink: through a plain guard
-                hurt(level, p, attacker, damage);
-                return Outcome.HIT;
-            }
-            if (s.stamina <= EMPTY_STAMINA) {          // no stamina to hold it: the guard breaks
-                level.playSound(null, p.getX(), p.getY(), p.getZ(), SoundEvents.SHIELD_BREAK.value(), SoundSource.PLAYERS, 1.0F, 1.0F);
                 hurt(level, p, attacker, damage);
                 return Outcome.HIT;
             }

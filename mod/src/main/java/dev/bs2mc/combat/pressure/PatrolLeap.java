@@ -27,11 +27,13 @@ public final class PatrolLeap {
         double dx = Math.cos(band.aim()), dz = Math.sin(band.aim());
         var events = level.getEntitiesOfClass(MapEventEntity.class, enemy.getBoundingBox().inflate(band.radius() + 1),
                 enemy::canCollideWith);
+        double radius = enemy.arenaRadius();
+        var centre = enemy.arenaCenter();
+        double inset = enemy.isBoss() ? Math.max(1.5, body) : body;
         double path = DashPath.clearLength(band.radius() - body, d -> {
             double x = band.x() + dx * d, z = band.z() + dz * d;
             var box = enemy.getDimensions(enemy.getPose()).makeBoundingBox(x, floor, z);
-            if (enemy.arenaRadius() > 0 && Math.hypot(x - enemy.arenaCenter().x, z - enemy.arenaCenter().z)
-                    > enemy.arenaRadius() - body) return false;
+            if (radius > 0 && Math.hypot(x - centre.x, z - centre.z) > radius - inset) return false;
             for (var pos : BlockPos.betweenClosed(BlockPos.containing(box.minX, floor - .05, box.minZ),
                     BlockPos.containing(box.maxX - 1e-6, floor - .05, box.maxZ - 1e-6))) {
                 if (!level.isLoaded(pos) || !level.getBlockState(pos).isCollisionShapeFullBlock(level, pos)) return false;

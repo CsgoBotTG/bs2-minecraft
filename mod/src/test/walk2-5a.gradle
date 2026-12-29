@@ -1,0 +1,16 @@
+// ./gradlew --offline -I src/test/walk2-5a.gradle runGameTestServer
+// Keep the isolated server fixtures and their subscribers out of the shipped jar.
+if (gradle.startParameter.taskNames != ['runGameTestServer']) {
+    throw new GradleException('Run walk2-5a.gradle with runGameTestServer alone')
+}
+allprojects {
+    layout.buildDirectory.set(layout.projectDirectory.dir('build/combat-checks/runGameTestServer'))
+    plugins.withId('java') {
+        def fixtures = [
+            'map/Walk2Path5AGameTest.java', 'story/Walk2Scene5A.java',
+            'test/Walk2Arena5CGameTest.java', 'story/Walk2King5C.java',
+            'test/Walk2Party5DGameTest.java', 'story/Walk2Stains5D.java'
+        ].collect { file('src/test/java/dev/bs2mc/' + it) }
+        tasks.named('compileJava', JavaCompile).configure { source(fixtures) }
+    }
+}
