@@ -202,7 +202,15 @@ export function foundry(grid, quads, picture, prepare) {
         const y=-3.6+i*.98;
         beam([jamb-.54*side,y,64.16],[jamb+.54*side,y+.54,64.16],.24,.1,tin);
       }
-      beam([wall, -2.76,64.08],[jamb+side*.4,-2.76,64.08],.2,.22,red);
+      // The shell follows full blocks while the ramp drops one
+      // block over two. Cover the four triangular gaps under each wall
+      // with a continuous sloping kick plate, facing into the stairwell.
+      const run=Math.hypot(2,1);
+      for (let i=0;i<4;i++) {
+        face([wall-.025*side,-.53-i,57+2*i],[0,-side/run,2*side/run],
+          [0,1,0],[-side,0,0],run,.66,iron);
+      }
+      beam([wall,-2.76,64.08],[jamb+side*.4,-2.76,64.08],.2,.22,red);
       beam([wall-.06*side,-2.76,64],[wall-.06*side,.24,58],.18,.21,red);
     }
   }

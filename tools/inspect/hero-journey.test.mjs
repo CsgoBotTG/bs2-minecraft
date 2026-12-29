@@ -31,7 +31,20 @@ test('313 leaves the moving shelter leaf and all three exit approaches free',()=
     assert.ok(q.detail && !q.solid && !q.lit);
     for (const [x,y,z] of q.p) {
       if (z<11) assert.ok(x<114 || x>116 || y>0);
-      else assert.ok((x<162.2 || x>167.8) && z>57.8 && z<64.25);
+      else assert.ok((x<162.2 || x>167.8) && z>=56 && z<64.25);
+    }
+  }
+  // At each even z the block wall ends at the height of the uphill
+  // edge. Its lower edge must be covered all the way to the ramp.
+  for (const side of [-1,1]) for (let i=0;i<4;i++) {
+    const z=56+2*i, wall=165+3*side;
+    const plate=dressed.slice(door.length).find(q=>q.n[0]===-side &&
+      q.p.every(([x,,v])=>(wall-x)*side>0 && (wall-x)*side<.05 && v>=z && v<=z+2));
+    assert.ok(plate);
+    for (const v of [z,z+2]) {
+      const heights=plate.p.filter(p=>p[2]===v).map(p=>p[1]);
+      const ramp=(56-v)/2;
+      assert.ok(Math.min(...heights)<=ramp && Math.max(...heights)>=ramp+.5);
     }
   }
   assert.deepEqual(dressed.slice(0,rails.length),rails);
