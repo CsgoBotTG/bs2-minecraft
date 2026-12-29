@@ -69,7 +69,7 @@ test('165 keeps both sides of the tent off the return route from 173',()=>{
   const source=[];
   function panel(x,y,z,a,b) {
     const corner=(s,v)=>[x+b*s,y+v,z-a*s];
-    source.push(prepare({atlas:0,both:true,n:[a,0,b],
+    source.push(prepare({atlas:0,both:true,n:[a,0,b],uv:[[8,8],[8,40],[40,40],[40,8]],
       p:[corner(-.98,1),corner(-.98,-1),corner(.98,-1),corner(.98,1)]}));
   }
   for (const sign of [-1,1]) for (const y of [5,7,9,11,13]) {
@@ -84,6 +84,10 @@ test('165 keeps both sides of the tent off the return route from 173',()=>{
   for (const q of out.slice(0,-1)) {
     assert.ok(!q.standee && q.detail && !q.solid);
     assert.ok(q.p.every(([x,y,z])=>z>14 && z<16 && y>=4 && y<=14));
+    if (q.p[1][1]===4) {
+      assert.equal(q.uv[1][1]-q.uv[0][1],8);
+      assert.equal(q.p[0][1],4.5);
+    }
     if (q.c[1]>10) assert.ok(Math.abs(q.c[2]-15)<.65);
   }
   const partial=source.slice(1);

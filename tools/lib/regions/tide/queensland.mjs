@@ -876,10 +876,13 @@ export function tentEntrance(grid,quads,prepare) {
   const tent=new Set(panels);
   return quads.map(q=>{
     if (!tent.has(q)) return q;
-    const p=q.p.map(([x,y,z])=>[x,y,15+(z-17)*(1-Math.max(0,y-8)*.13)]);
+    // The hem occupies just the first eight pixels of the bottom tiles.
+    // Trim the transparent margin and lower the whole skin by that amount.
+    const p=q.p.map(([x,y,z])=>[x,Math.max(4,y-1.5),15+(z-17)*(1-Math.max(0,y-8)*.13)]);
+    const uv=q.c[1]===5 ? q.uv.map(([u,v],k)=>[u,q.p[k][1]===4?v-24:v]) : q.uv;
     const [a,,b]=q.n;
     const n=[a,b && q.c[1]>8 ? .98*.13 : 0,b];
-    return prepare({...q,p,n,both:false,detail:true,decal:true});
+    return prepare({...q,p,uv,n,both:false,detail:true,decal:true});
   });
 }
 
