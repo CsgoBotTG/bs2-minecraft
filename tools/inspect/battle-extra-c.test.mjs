@@ -183,3 +183,65 @@ test('302 trees along the river stay inside the banks and away from the bridge s
   for (const {p} of additions) assert.ok(p.every(([x,,z])=>x>=0 && x<=80 && z>=0 && z<=70));
   for (const [x,z] of [[9,15],[18,25],[30,22],[23,18],[9,7]]) clear(additions,x,z);
 });
+
+test('404 all seven trestles keep the full width of the causeway at boot and eye level', () => {
+  const quads = room(404,80,100,15,[[37,0,149],[37,1,138],[36,3,163],[37,6,139]]);
+  // The two southern spans cross the bend from north to south.
+  for (const [row,start,end] of [[14,58,65],[32,64,68],[45,62,69],[64,59,64],[77,52,57]])
+    for (let x=start;x<=end;x++) clear(quads,x,row,1);
+  for (const [x,start,end] of [[46,84,87],[37,86,88]])
+    for (let z=start;z<=end;z++) clear(quads,x,z,1);
+  clear(quads,60,19,1);
+});
+
+test('405 south braces meet the four-block bulwark and keep the exit aisle open', () => {
+  const quads = room(405,140,110,12,[[133,8,175],[135,3,172],[128,7,171],[143,8,179]]);
+  for (const x of [136,145,151]) {
+    const feet = quads.filter(q=>Math.abs(q.c[0]-x)<.5 &&
+      q.p.some(([,,z])=>z>=198) && q.p.some(([,y])=>y<=4) && q.p.some(([,y])=>y>=4.27));
+    assert.ok(feet.length,'unsupported brace at x='+x);
+  }
+  for (let x=66;x<=75;x++) for (let z=94;z<=98;z++) clear(quads,x,z,1);
+});
+
+test('405 wall switch has two ties between the deckhouses behind the active page', () => {
+  const quads = room(405,140,110,12,[[133,8,175],[135,3,172],[128,7,171],[143,8,179]]);
+  clear(quads,57,83,1);
+  const links=quads.filter(({p,n})=>n[2]===1 &&
+    p.some(([x])=>x<114) && p.some(([x])=>x>116) &&
+    p.every(([,y,z])=>y>2.6 && y<4.2 && z>=168 && z<168.05));
+  assert.equal(links.length,2);
+});
+
+test('290 and 295 corner posts carry the rail over the platform, including the lamp side', () => {
+  const crossing=room(290,47,48,4,[[41,1,10],[36,7,1],[44,1,15],[47,0,13]]);
+  const yard=room(295,70,35,14,[[53,6,27],[15,1,28],[7,0,1]]);
+  for (const [quads,x,z] of [[crossing,54,49],[yard,18,26]]) {
+    const soffit=quads.filter(({p,n})=>n[1]<0 && p.every(([,y])=>y>12.4 && y<12.8) &&
+      p.some(([a,,b])=>Math.hypot(a-x,b-z)<2.05) && p.some(([a,,b])=>Math.hypot(a-x,b-z)>3.8));
+    assert.equal(soffit.length,8);
+    for (const s of [-1,1]) for (const t of [-1,1]) {
+      assert.ok(quads.some(({p})=>p.every(([a,,b])=>
+        s*(a-x)>2.18 && s*(a-x)<2.59 && t*(b-z)>1.56 && t*(b-z)<2.05) &&
+        p.some(([,y])=>y<=9) && p.some(([,y])=>y>=9.88)));
+    }
+  }
+});
+
+test('305 palace uprights survive solid-face culling on all three roof heights', () => {
+  const quads=room(305,39,69,2,[[47,8,61],[12,9,1],[65,8,67],[65,0,65]]);
+  for (const [z,y,left,right] of [[28,8,31,47],[40,10,32,46],[52,8,22,56],[70,8,31,59],
+    [88,8,31,47],[100,12,27,41],[112,12,27,39],[128,12,31,47]]) {
+    for (const x of [left,right]) {
+      assert.ok(quads.some(({c,p,n})=>n[2]===1 && c[0]===x && Math.abs(c[2]-z)<1 &&
+        c[1]>y && p.some(([,h])=>h<=y) && p.some(([,h])=>h>=y+3)));
+    }
+  }
+});
+
+test('283 clustered ice starts on the raised shelf and survives centre culling', () => {
+  const quads=room(283,50,50,4,[[17,-4,15],[14,1,11],[50,-1,15],[77,-1,74]]);
+  const feet=quads.filter(({c,p})=>c[0]>22 && c[0]<30 && c[2]>8 && c[2]<14 &&
+    c[1]>1 && p.some(([,h])=>h<1));
+  assert.equal(feet.length,24);
+});

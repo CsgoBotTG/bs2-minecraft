@@ -36,8 +36,8 @@ const rooms = new Map([
 
 // Each bay runs between two authored abutments. The end cells are on
 // the banks or in the walls. Only the upper works cross the walkable strip.
-function bay(shop, [row,left,right], acrossZ=false) {
-  const centre=left+right+1, plane=2*row+1, r=right-left-.76;
+function bay(shop, [row,left,right], acrossZ=false, inset=.76) {
+  const centre=left+right+1, plane=2*row+1, r=right-left-inset;
   const point=(u,y)=>acrossZ ? [plane,y,centre+u] : [centre+u,y,plane];
   function spar(u,y,v,h,w,d,colour) {
     shop.beam(point(u,y),point(v,h),acrossZ?d:w,acrossZ?w:d,colour);
@@ -81,13 +81,18 @@ function vault(shop, spans, acrossZ=false, base=0) {
 
 // Pitched timber headframes. The paired crosspieces tie the two halves
 // together. Leave the space below the braces for encounters and doors.
-function truss(shop, spans, acrossZ=false) {
+function truss(shop, spans, acrossZ=false, basalt=false) {
   const {dark,body,light,accent}=shop;
   for (const span of spans) {
-    const {spar,pier,pendant,r}=bay(shop,span,acrossZ);
+    // Set the broad volcanic footings entirely off the dry causeway.
+    const {spar,pier,pendant,r}=bay(shop,span,acrossZ,basalt ? .32 : .76);
     const h=5.52+Math.min(2.6,r*.19), peak=h+Math.min(4,r*.41);
     for (const s of [-1,1]) {
       const x=s*r;
+      if (basalt) {
+        pier(x,-.38,.36,1.31,1.42,dark);
+        pier(x,.31,.51,1.13,1.26,accent);
+      }
       pier(x,0,h+.75,.73,.75,body);
       for (const y of [.35,h-1.37,h+.26]) pier(x,y,y+.26,.9,.92,dark);
       spar(x,h-2.04,x*.55,h,.33,.54,body);
@@ -283,6 +288,13 @@ function ship(shop) {
     post(x,z,h+.14,h+.33,.18,5.67,accent);
     for (const dz of [-2.5,2.5]) lamp(x,h+.4,z+dz,body,light);
   }
+  // e9 is projected two blocks forward of the wall, over the open
+  // recess between the deckhouses. Tie the back of its plate into
+  // both jambs without filling the walkable cell below the fitting.
+  for (const y of [2.83,3.83]) {
+    post(115,167.86,y,y+.18,2.52,.31,dark);
+    for (const side of [-1,1]) post(115+side*1.13,167.93,y-.08,y+.26,.25,.25,accent);
+  }
   // The cabin is the first thing visible from the crates below. Brass
   // portholes face the two approaches. The thinner mullions sit forward
   // of the luminous glazing and the timber frames follow the bulkhead.
@@ -299,6 +311,10 @@ function ship(shop) {
   post(130.87,184.6,2.74,7.98,1.79,10.34,body);
   for (const x of [136,145,151]) {
     beam([x,4.27,188],[x,7.72,192.99],.38,.46,body);
+    // Row 99 tops out at y=4, four blocks lower than the cabin.
+    // Seat both ends of the southern brace on the rail and tie beam.
+    post(x,198.24,3.91,4.48,.76,1.03,dark);
+    post(x,198.24,4.42,4.56,.86,1.14,accent);
     beam([x,4.27,198],[x,7.72,192.99],.38,.46,body);
     post(x,193,7.54,7.99,.6,10.47,dark);
     post(x,193,5.95,7.61,.09,.09,accent);
@@ -424,7 +440,7 @@ function bridgeBanks(shop) {
 }
 
 function caldera(shop) {
-  crags(shop,[[99,14,7,11],[97,25,8,17],[105,31,6,8],[116,41,5,11],
+  crags(shop,[[99,14,7,11],[97,25,8,17],[105,31,6,8],[114,41,5,11],
     [103,51,10,23],[113,61,9,11],[110,78,8,14],[95,97,11,21],[108,101,6,8],
     [100,119,9,13],[87,135,11,19],[83,147,8,11],[72,153,6,7],
     [147,11,8,10],[152,24,7,18],[149,39,5,8],[154,54,5,16],[152,72,6,10],
@@ -600,6 +616,8 @@ function watch(shop,x,z,y,h) {
   for (const s of [-1,1]) {
     for (const t of [-1,1]) {
       post(x+s*1.89,z+t*1.31,y,h+3.48,.58,.49,body);
+      // The rails and lamps stand outboard of the four roof posts.
+      post(x+s*2.35,z+t*1.81,h-.08,h+.96,.24,.25,dark);
       beam([x+s*1.89,y,z+t*1.31],[x-s*1.89,h,z+t*1.31],.36,.34,dark);
     }
     post(x+s*2.39,z,h+.88,h+1.11,.23,3.72,body);
@@ -608,7 +626,8 @@ function watch(shop,x,z,y,h) {
   }
   post(x,z,h-.31,h,5.19,4.1,dark);
   post(x,z,h+3.11,h+3.61,5.08,4.18,body);
-  turned(x,z,h+3.54,3.87,[[h+3.97,3.99,dark],[h+6.84,.19,accent]],dark);
+  // Close the overhang from the rectangular beam to the octagonal eave.
+  turned(x,z,h+3.47,2,[[h+3.69,3.87,body],[h+3.97,3.99,dark],[h+6.84,.19,accent]],dark);
 }
 
 function stockadeTowers(shop) {
@@ -673,12 +692,14 @@ function minehead(shop) {
 
 function glacier(shop) {
   const {turned,body,dark,accent,light}=shop;
-  for (const [x,z,h] of [[16,11,13],[26,11,9],[39,11,17],[54,12,8],[72,11,12],[88,19,10],
+  for (const [x,z,h,base=0] of [[16,11,13],[26,11,9,1],[39,11,17],[54,12,8],[72,11,12],[88,19,10],
     [11,32,8],[54,42,10],[63,42,6],[29,64,11],[41,65,7],[57,65,10],[71,66,6],
     [22,92,9],[36,92,14],[51,92,11],[65,92,7],[77,92,13]]) {
     for (const [dx,dz,k] of [[0,0,1],[1.92,.45,.6],[-1.72,-.35,.71]]) {
-      turned(x+dx,z+dz,-.2,1.24,[[k*h*.19,1.67,dark],[k*h*.66,1.14,accent],
-        [k*h*.79,.94,body],[k*h,.07,light]]);
+      // The northern shelf is one block higher. Keep the centre of
+      // the lowest band above its surface so the exporter retains it.
+      turned(x+dx,z+dz,base-.2,1.24,[[base+k*h*.19,1.67,dark],[base+k*h*.66,1.14,accent],
+        [base+k*h*.79,.94,body],[base+k*h,.07,light]]);
     }
   }
 }
@@ -735,11 +756,11 @@ function crypt(shop) {
 function icePalace(shop) {
   const {post,beam,body,light,dark}=shop;
   // Each flying arch springs from the tops of two different roofs.
-  for (const [x,z,r,y] of [[39,28,8,8],[39,40,7,10],[39,52,17,8],[42,70,16,8],
-    [39,88,8,8],[34,100,7,10],[35,112,8,10],[39,128,8,8]]) {
+  for (const [x,z,r,y] of [[39,28,8,8],[39,40,7,10],[39,52,17,8],[45,70,14,8],
+    [39,88,8,8],[34,100,7,12],[33,112,6,12],[39,128,8,12]]) {
     for (const s of [-1,1]) {
       const edge=x+s*r;
-      post(edge,z,4,y+4,1.65,1.83,body);
+      post(edge,z,y-.08,y+4,1.65,1.83,body);
       post(edge,z,y+3,y+3.61,2.33,2.42,light);
       beam([edge,y+3.73,z],[x,y+8.27,z],.91,1.52,dark);
       beam([edge,y+3.65,z],[x,y+8.19,z],.17,1.62,light);
@@ -796,8 +817,11 @@ function crossing(shop) {
     post(x,81,6.09,8.32,.49,.49,dark);
     for (const s of [-1,1]) beam([x,6.43,81],[x+s*2.61,8,81],.24,.29,body);
   }
-  for (const [x,z,h] of [[15,62,9],[32,46,16],[54,49,9],[65,49,10],[77,69,14]])
-    watch(shop,x,z,4,h);
+  // The west flank is a twelve-block ridge. Keep both platforms
+  // on its crest, away from the narrow corridor at x=16..20.
+  watch(shop,11,62,12,17);
+  watch(shop,32,46,12,16);
+  for (const [x,z,h] of [[54,49,9],[65,49,10],[77,69,14]]) watch(shop,x,z,4,h);
 }
 
 // First coordinate = fixed row (or column for a transverse bay). The
@@ -923,8 +947,8 @@ function build(id,shop) {
     case 404:
       caldera(shop);
       truss(shop,[[14,57,66],[32,63,69],[45,61,70],
-        [64,58,65],[77,51,58]]);
-      truss(shop,[[46,83,88],[37,85,89]],true);
+        [64,58,65],[77,51,58]],false,true);
+      truss(shop,[[46,83,88],[37,85,89]],true,true);
       vault(shop,[[81,17,31]]);
       break;
     case 405: ship(shop); break;

@@ -57,6 +57,8 @@ function guestRoom(grid,{paint,beam,post,lamp,face}) {
     post(25+s*6.5,13.8,4.37,4.49,9,.8,brass);
     beam([25+s*2.47,4.57,14],[25,6,14],.29,.71,oak);
     beam([25+s*2.47,4.8,14],[25,6.23,14],.10,.81,brass);
+    post(25+s*2.25,14.27,2.17,2.31,1.12,.54,oak);
+    beam([25+s*1.84,1.74,14.23],[25+s*2.54,2.23,14.23],.13,.16,brass);
     lamp(25+s*2.54,2.36,14.32,oak,ivory);
     border(face,21,28.2+s*.25,7.4,.13,oak);
     border(face,17.3+s*.25,29.45,.13,2,oak);
@@ -83,6 +85,10 @@ function stockade(grid,{paint,post,beam,lamp}) {
       beam([x+s*.98,3.27,z],[x,3.84,z],.16,2.32,wood);
     }
     if (z===27) {
+      for (const s of [-1,1]) {
+        const width=s>0 && x===115 ? 1.74 : .62;
+        post(x,z+s*1.33,3.07,3.21,width,.83,iron);
+      }
       lamp(x,3.26,z-1.49,iron,glow);
       for (const dx of x===115 ? [-.57,.57] : [0]) lamp(x+dx,3.26,z+1.49,iron,glow);
     }
