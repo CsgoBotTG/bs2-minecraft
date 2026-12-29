@@ -85,6 +85,17 @@ export function riverEdges(M,faces,free,tops,quads) {
   // its skin to the existing shell, keeping every vertex at the waterline.
   const shown = new Set(free.map(q=>q.uv));
   for (const q of quads) {
+    if (q.brokenDeck && grid.map.__id === 108) {
+      if (shown.has(q.uv)) continue;
+      const [cx,cz,gap] = q.brokenDeck;
+      const x = Math.floor(q.c[0]);
+      const y = tops[cx + cz*grid.w];
+      if (y === NO_TOP || !cut.has(cx + gap*grid.w)) continue;
+      const edge = gap < cz ? 2*cz : 2*cz+1;
+      free.push({o:[x,y,edge], p:q.p.map(([u,v,w])=>[u-x,v-y,w-edge]),
+        n:q.n, atlas:q.atlas, uv:q.uv, both:q.both, lampGain:q.lampGain});
+      continue;
+    }
     if (!q.hull || shown.has(q.uv)) continue;
     const x = Math.floor(q.c[0]), z = Math.floor(q.c[2]);
     const y = shell.get(x + z*2*grid.w);

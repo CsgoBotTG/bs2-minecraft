@@ -261,7 +261,7 @@ function carroll(id, grid, input, picture, prepare) {
     const mat = bank
       ? [sample(boards,18,1,31,7),sample(boards,18,6,31,8),sample(boards,22,2,27,5)]
       : [sample(boards,0,1,32,6),sample(boards,0,5,32,8),sample(boards,5,2,18,5)];
-    spans(id, grid, kit, mat);
+    spans(id, grid, kit, mat, quads);
     if (id === 31 && grid.tile(30,23,2) === 84 && !grid.anyPassable(30,23)) {
       // e25 illuminates the lantern at z=48.05.
       const front = input.find(q => q.c[0] === 61 && q.c[1] === 1 && q.c[2] === 48 && q.n[2] === 1);
@@ -288,7 +288,7 @@ function carroll(id, grid, input, picture, prepare) {
 
 // Explicit abutments and piers. Distances and elevations are in blocks.
 // The rope follows each bridge's own slope, including the well descent.
-function spans(id, grid, {beam,post}, [timber,iron,cord]) {
+function spans(id, grid, {beam,post}, [timber,iron,cord], quads) {
   function run(alongX, edge, points, foot) {
     const at = (u,h) => alongX ? [u,h,edge] : [edge,h,u];
     const valid = ([u,h]) => {
@@ -320,11 +320,17 @@ function spans(id, grid, {beam,post}, [timber,iron,cord]) {
     run(false,79.48,[[.65,0],[9,0],[17,0],[25,0],[33,0],[41,0],[49,0],[57,0]],-.14);
     run(false,86.52,[[.65,0],[9,0],[17,0],[22,0]],-.14);
     run(false,86.52,[[33,0],[41,0],[49,0],[57,0]],-.14);
-    // Two holes in the south crossing are impassable even at deck level.
-    // Splay the broken ends inward so the missing footing reads from afar.
-    for (const [x,z,s] of [[17,64,1],[65,70,-1]]) {
-      beam([x-.64,.07,z],[x-.64,.28,z+s*1.17],.41,.15,timber);
-      beam([x+.63,.07,z],[x+.63,.51,z+s*.85],.34,.14,timber);
+    // The broken planks start at the intact centre lane. Their outer
+    // ends sit inside the invisible river wall, so keep a deck anchor
+    // for riverEdges when the exporter culls the buried faces.
+    for (const [x,z,s] of [[17,66,-1],[65,68,1]]) {
+      const col = Math.floor(x/2), row = Math.floor((z+s)/2);
+      if (grid.tile(col,row,2)!==876 || grid.anyPassable(col,row) ||
+          grid.tile(col,33,2)!==875 || !grid.anyPassable(col,33)) continue;
+      const start = quads.length;
+      beam([x-.64,-.10,z-s*.08],[x-.64,.28,z+s*1.17],.41,.15,timber);
+      beam([x+.63,-.10,z-s*.08],[x+.63,.51,z+s*.85],.34,.14,timber);
+      for (let i=start; i<quads.length; i++) quads[i].brokenDeck = [col,33,row];
     }
   } else if (id === 31) {
     across([21.46,28.54],24.5,91.5);
