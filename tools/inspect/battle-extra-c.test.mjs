@@ -266,3 +266,34 @@ test('405 the north rail and the helm meet the hull on each side of the ladder',
   for (let x=59;x<=78;x++) clear(quads,x,83,1);
   for (let x=52;x<=61;x++) clear(quads,x,84,1);
 });
+
+test('403 both rail boxes stay below the eye line after a step toward the edge', () => {
+  const tiles={'31,5,2':988,'31,8,2':996,'31,9,2':1004};
+  const grid={w:100,h:16,tile:(...args)=>tiles[args]??0};
+  const panel=(x,y,z)=>prepare(picture([x,y,z],[1,0,0],[0,1,0],[0,0,1],2,2,[0,0,32,32],0));
+  const original=[panel(63,0,11.98),panel(63,-1,18.02),panel(63,1,18.02),
+    panel(63,1,19.98),panel(63,0,10.02)];
+  const end=prepare(picture([24.02,1,19],[0,0,1],[0,1,0],[1,0,0],1.96,2,[0,0,32,32],0));
+  const untouched=[panel(63,0,15),{...panel(63,0,11.98),solid:true},
+    {...panel(63,0,11.98),atlas:2},panel(23,0,11.98)];
+  const result=roomsC(403,grid,[...original,end,...untouched],picture,prepare);
+  assert.deepEqual(result.slice(6),untouched);
+  for (let i=0;i<5;i++) {
+    assert.deepEqual(result[i].uv,original[i].uv);
+    assert.deepEqual(result[i].p.map(([x,,z])=>[x,z]),original[i].p.map(([x,,z])=>[x,z]));
+  }
+  assert.equal(result[0].p[0][1],1.32);
+  assert.equal(result[4].p[0][1],1.32);
+  assert.equal(result[1].p[0][1],result[2].p[1][1]);
+  for (const i of [2,3,5]) {
+    const [top,bottom]=result[i].p;
+    // The highest non-transparent texel in the upper half starts on row 13.
+    assert.ok(top[1]-(top[1]-bottom[1])*13/32<1.32);
+  }
+  const spans=room(403,100,16,15,[[22,1,1],[25,0,13],[177,1,12],[1,12,1]]);
+  for (const {p} of spans) {
+    if (p.every(([,,z])=>z>=10 && z<=20) &&
+        Math.min(...p.map(([x])=>x))<63 && Math.max(...p.map(([x])=>x))>63)
+      assert.ok(p.every(([,y])=>y<1.4) || p.every(([,y])=>y>3));
+  }
+});

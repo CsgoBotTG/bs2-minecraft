@@ -110,6 +110,24 @@ function mine(grid,{paint,post,beam,lamp}) {
   }
 }
 
+// The two fixed rail boxes each span 74 tiles. On the south side
+// the artwork straddles two rows and starts one block below the deck.
+// Scale both halves about deck level, including the returns at the ends.
+// The opaque tops (2.19 south, 2 north) then clear a standing eye.
+function bridgeRails(grid,quads,prepare) {
+  if (grid.w!==100 || grid.h!==16 || grid.tile(31,5,2)!==988 ||
+      grid.tile(31,8,2)!==996 || grid.tile(31,9,2)!==1004) return;
+  for (let i=0;i<quads.length;i++) {
+    const q=quads[i];
+    if (q.solid || q.detail || q.atlas!==0 || !q.both) continue;
+    const north=q.c[2]<15, z0=north?11:19;
+    if (!q.p.every(([x,y,z])=>x>24 && x<172 && Math.abs(z-z0)<1 &&
+        (north ? y===0 || y===2 : y===-1 || y===1 || y===3))) continue;
+    const p=q.p.map(([x,y,z])=>[x,y*(north ? .66 : .58),z]);
+    quads[i]=prepare({...q,p});
+  }
+}
+
 // Break up the repeated tree panels beyond the bridge with projecting
 // boughs. The last chest (96,9) sits on the south wall, facing north.
 function grove(grid,{paint,turned,beam,post}) {
@@ -167,7 +185,10 @@ export function roomsC(mapId, grid, quads, picture, prepare) {
   if (mapId===295) stockade(grid,workshop(quads,picture,prepare));
   if (mapId===296) mine(grid,workshop(quads,picture,prepare));
   if (mapId===301) guestRoom(grid,workshop(quads,picture,prepare));
-  if (mapId===403) grove(grid,workshop(quads,picture,prepare));
+  if (mapId===403) {
+    bridgeRails(grid,quads,prepare);
+    grove(grid,workshop(quads,picture,prepare));
+  }
   if (mapId===406) prison(grid,workshop(quads,picture,prepare));
   return quads;
 }

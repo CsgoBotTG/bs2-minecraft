@@ -253,10 +253,10 @@ function suspension(shop) {
       beam(cable((k-1)/8),p,.21,.22,dark);
       if (k===8) continue;
       post(p[0],z,.02,p[1],.13,.15,body);
-      post(p[0],z,1.63,1.96,.31,.34,light);
+      post(p[0],z,.99,1.28,.31,.34,light);
     }
     post(a+length/2,z,.61,.78,length,.16,body);
-    post(a+length/2,z,1.74,1.92,length,.26,body);
+    post(a+length/2,z,1.06,1.22,length,.26,body);
   }
 }
 
