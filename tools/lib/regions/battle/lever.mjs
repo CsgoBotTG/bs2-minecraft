@@ -41,12 +41,20 @@ export function levers(id,grid,quads,picture,prepare) {
         else beam(A,B,w,.085,mat);
       }
       const [X,Y,Z]=at(0,0,.017);
-      post(X,Z,Y,Y+2.55,id===247?.04:1.88,id===247?1.88:.04,iron);
+      post(X,Z,Y,Y+2.55,id===247?.06:1.88,id===247?1.88:.06,iron);
       for (const s of [-1,1]) {
         bar(.89*s,.89*s,0,2.57,.14,.085,edge);
         bar(.89*s,0,2.53,3.16,.17,.09,iron);
         bar(.89*s,0,2.53,3.16,.055,.15,edge);
         for (const h of [.28,2.38]) bar(.89*s,.89*s,h,h+.12,.12,.17,light);
+      }
+      // Two pivot cheeks and their caps flank the animated wall plate.
+      // Keep the entire 24-pixel switch frame in front of the backing.
+      for (const s of [-1,1]) {
+        bar(.79*s,.97*s,.92,.92,.17,.15,iron);
+        bar(.81*s,.95*s,.92,.92,.11,.195,light);
+        bar(.84*s,.94*s,1.81,1.81,.06,.17,edge);
+        if (s<0) bar(-.94,-.84,1.96,1.96,.06,.17,edge);
       }
       bar(-.98,.98,.1,.1,.19,.12,edge);
       bar(0,0,2.57,2.98,.11,.1,light);
@@ -58,6 +66,15 @@ export function levers(id,grid,quads,picture,prepare) {
       [y+.14,1,iron],[y+.19,.95,edge],[y+.29,.86,iron],
       [y+.32,.86,edge],[y+.38,.78,iron],
     ],iron);
+    // A fixed axle across the shoe. Only its end bearings rise out of
+    // the socket. The live page still owns the handle and its movement.
+    beam([x,y+.49,z-.93],[x,y+.49,z+.93],.23,.2,iron);
+    for (const s of [-1,1]) {
+      const Z=z+.87*s;
+      post(x,Z,y+.16,y+.65,.38,.2,iron);
+      post(x,Z,y+.61,y+.69,.44,.21,edge);
+      post(x,z+.98*s,y+.43,y+.55,.12,.034,light);
+    }
     for (const sx of [-1,1]) for (const sz of [-1,1]) {
       const X=x+.68*sx, Z=z+.68*sz;
       post(X,Z,y+.012,y+.24,.3,.3,iron);
@@ -74,8 +91,9 @@ export function levers(id,grid,quads,picture,prepare) {
       }
       post(x,z+.73*s,y+.31,y+.59,.16,.09,iron);
       post(x+.73*s,z,y+.31,y+.59,.09,.16,iron);
-      post(x,z+.78*s,y+.39,y+.51,.086,.03,light);
-      post(x+.78*s,z,y+.39,y+.51,.03,.086,light);
+      // Single and double notches mark opposite ends of the throw.
+      for (const dx of (s>0 ? [0] : [-.047,.047]))
+        post(x+.78*s,z+dx,y+.39,y+.51,.03,.046,light);
     }
   }
 }

@@ -57,6 +57,8 @@ function guestRoom(grid,{paint,beam,post,lamp,face}) {
     post(25+s*6.5,13.8,4.37,4.49,9,.8,brass);
     beam([25+s*2.47,4.57,14],[25,6,14],.29,.71,oak);
     beam([25+s*2.47,4.8,14],[25,6.23,14],.10,.81,brass);
+    post(25+s*2.25,14.27,2.17,2.31,1.12,.54,oak);
+    beam([25+s*1.84,1.74,14.23],[25+s*2.54,2.23,14.23],.13,.16,brass);
     lamp(25+s*2.54,2.36,14.32,oak,ivory);
     border(face,21,28.2+s*.25,7.4,.13,oak);
     border(face,17.3+s*.25,29.45,.13,2,oak);
@@ -83,6 +85,10 @@ function stockade(grid,{paint,post,beam,lamp}) {
       beam([x+s*.98,3.27,z],[x,3.84,z],.16,2.32,wood);
     }
     if (z===27) {
+      for (const s of [-1,1]) {
+        const width=s>0 && x===115 ? 1.74 : .62;
+        post(x,z+s*1.33,3.07,3.21,width,.83,iron);
+      }
       lamp(x,3.26,z-1.49,iron,glow);
       for (const dx of x===115 ? [-.57,.57] : [0]) lamp(x+dx,3.26,z+1.49,iron,glow);
     }
@@ -104,14 +110,35 @@ function mine(grid,{paint,post,beam,lamp}) {
   }
 }
 
+// The two fixed rail boxes each span 74 tiles. On the south side
+// the artwork straddles two rows and starts one block below the deck.
+// Scale both halves about deck level, including the returns at the ends.
+// The opaque tops (2.19 south, 2 north) then clear a standing eye.
+function bridgeRails(grid,quads,prepare) {
+  if (grid.w!==100 || grid.h!==16 || grid.tile(31,5,2)!==988 ||
+      grid.tile(31,8,2)!==996 || grid.tile(31,9,2)!==1004) return;
+  for (let i=0;i<quads.length;i++) {
+    const q=quads[i];
+    if (q.solid || q.detail || q.atlas!==0 || !q.both) continue;
+    const north=q.c[2]<15, z0=north?11:19;
+    if (!q.p.every(([x,y,z])=>x>24 && x<172 && Math.abs(z-z0)<1 &&
+        (north ? y===0 || y===2 : y===-1 || y===1 || y===3))) continue;
+    const p=q.p.map(([x,y,z])=>[x,y*(north ? .66 : .58),z]);
+    quads[i]=prepare({...q,p});
+  }
+}
+
 // Break up the repeated tree panels beyond the bridge with projecting
 // boughs. The last chest (96,9) sits on the south wall, facing north.
-function grove(grid,{paint,turned,beam}) {
+function grove(grid,{paint,turned,beam,post}) {
   if (grid.w!==100 || grid.h!==16 || grid.tile(85,7,0)!==1612 ||
       grid.tile(96,9,2)!==73 || grid.tile(97,8,2)!==80) return;
   const bark=paint(171,0,15,2,1,30,29), fir=paint(189,12,19,1,13,15,23);
   const shade=paint(189,12,19,4,2,21,10);
   if (!bark || !fir || !shade) return;
+  // Close the missing middle course of the two short tree panels
+  // on the west bank. Keep the recess between them and both flanks open.
+  for (const z of [13,17]) post(5,z,1.96,3.04,1.98,1.98,shade);
   for (const [x,z,h] of [[194.5,16.55,8],[194.52,13,6.3],[191.1,18.04,7.3],[187.1,18.08,6.5],
       [186.9,9.93,7.3],[191.1,9.93,8]]) {
     turned(x,z,0,.42,[[.66,.29,bark],[h-.9,.11,bark]]);
@@ -158,7 +185,10 @@ export function roomsC(mapId, grid, quads, picture, prepare) {
   if (mapId===295) stockade(grid,workshop(quads,picture,prepare));
   if (mapId===296) mine(grid,workshop(quads,picture,prepare));
   if (mapId===301) guestRoom(grid,workshop(quads,picture,prepare));
-  if (mapId===403) grove(grid,workshop(quads,picture,prepare));
+  if (mapId===403) {
+    bridgeRails(grid,quads,prepare);
+    grove(grid,workshop(quads,picture,prepare));
+  }
   if (mapId===406) prison(grid,workshop(quads,picture,prepare));
   return quads;
 }

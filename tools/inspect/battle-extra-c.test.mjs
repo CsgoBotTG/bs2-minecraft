@@ -111,6 +111,9 @@ test('403 preserves the chest on the south wall and both sides of the exit', () 
   const tiles = {'85,7,0':1612,'96,9,2':73,'97,8,2':80};
   const grid = {w:100,h:16,tile:(...p)=>tiles[p]??0};
   const added = decorate(403,grid,[[171,0,15],[189,12,19]]);
+  for (const z of [13,17]) assert.ok(added.some(({c,p,n})=>n[0]===1 &&
+    c[0]>5.9 && c[0]<6 && c[2]===z && p.some(([,y])=>y<=2) && p.some(([,y])=>y>=3)));
+  for (const z of [5,7,9]) clear(added,2,z,1);
   for (const [x,z] of [[96,9],[96,8],[94,5],[94,6],[93,5],[95,5]]) clear(added,x,z,.5);
 });
 
@@ -182,4 +185,115 @@ test('302 trees along the river stay inside the banks and away from the bridge s
   const additions = room(302,40,35,2,[[7,1,34],[52,3,23],[71,0,41],[75,4,49]]);
   for (const {p} of additions) assert.ok(p.every(([x,,z])=>x>=0 && x<=80 && z>=0 && z<=70));
   for (const [x,z] of [[9,15],[18,25],[30,22],[23,18],[9,7]]) clear(additions,x,z);
+});
+
+test('404 all seven trestles keep the full width of the causeway at boot and eye level', () => {
+  const quads = room(404,80,100,15,[[37,0,149],[37,1,138],[36,3,163],[37,6,139]]);
+  // The two southern spans cross the bend from north to south.
+  for (const [row,start,end] of [[14,58,65],[32,64,68],[45,62,69],[64,59,64],[77,52,57]])
+    for (let x=start;x<=end;x++) clear(quads,x,row,1);
+  for (const [x,start,end] of [[46,84,87],[37,86,88]])
+    for (let z=start;z<=end;z++) clear(quads,x,z,1);
+  clear(quads,60,19,1);
+});
+
+test('405 south braces meet the four-block bulwark and keep the exit aisle open', () => {
+  const quads = room(405,140,110,12,[[133,8,175],[135,3,172],[128,7,171],[143,8,179]]);
+  for (const x of [136,145,151]) {
+    const feet = quads.filter(q=>Math.abs(q.c[0]-x)<.5 &&
+      q.p.some(([,,z])=>z>=198) && q.p.some(([,y])=>y<=4) && q.p.some(([,y])=>y>=4.27));
+    assert.ok(feet.length,'unsupported brace at x='+x);
+  }
+  for (let x=66;x<=75;x++) for (let z=94;z<=98;z++) clear(quads,x,z,1);
+});
+
+test('405 wall switch has two ties between the deckhouses behind the active page', () => {
+  const quads = room(405,140,110,12,[[133,8,175],[135,3,172],[128,7,171],[143,8,179]]);
+  clear(quads,57,83,1);
+  const links=quads.filter(({p,n})=>n[2]===1 &&
+    p.some(([x])=>x<114) && p.some(([x])=>x>116) &&
+    p.every(([,y,z])=>y>2.6 && y<4.2 && z>=168 && z<168.05));
+  assert.equal(links.length,2);
+});
+
+test('295 the west yard fence meets the cap behind the chest', () => {
+  const quads=room(295,70,35,14,[[53,6,27],[15,1,28],[7,0,1]]);
+  for (const x of [49,51,53,55]) assert.ok(quads.some(({c,p,n})=>n[2]===1 &&
+    c[2]>11.9 && c[2]<12 && c[0]===x && p.some(([,y])=>y<=2) && p.some(([,y])=>y>=3)));
+  for (let x=24;x<=27;x++) clear(quads,x,6,1);
+  clear(quads,27,7,1);
+});
+
+test('290 and 295 corner posts carry the rail over the platform, including the lamp side', () => {
+  const crossing=room(290,47,48,4,[[41,1,10],[36,7,1],[44,1,15],[47,0,13]]);
+  const yard=room(295,70,35,14,[[53,6,27],[15,1,28],[7,0,1]]);
+  for (const [quads,x,z] of [[crossing,54,49],[yard,18,26]]) {
+    const soffit=quads.filter(({p,n})=>n[1]<0 && p.every(([,y])=>y>12.4 && y<12.8) &&
+      p.some(([a,,b])=>Math.hypot(a-x,b-z)<2.05) && p.some(([a,,b])=>Math.hypot(a-x,b-z)>3.8));
+    assert.equal(soffit.length,8);
+    for (const s of [-1,1]) for (const t of [-1,1]) {
+      assert.ok(quads.some(({p})=>p.every(([a,,b])=>
+        s*(a-x)>2.18 && s*(a-x)<2.59 && t*(b-z)>1.56 && t*(b-z)<2.05) &&
+        p.some(([,y])=>y<=9) && p.some(([,y])=>y>=9.88)));
+    }
+  }
+});
+
+test('305 palace uprights survive solid-face culling on all three roof heights', () => {
+  const quads=room(305,39,69,2,[[47,8,61],[12,9,1],[65,8,67],[65,0,65]]);
+  for (const [z,y,left,right] of [[28,8,31,47],[40,10,32,46],[52,8,22,56],[70,8,31,59],
+    [88,8,31,47],[100,12,27,41],[112,12,27,39],[128,12,31,47]]) {
+    for (const x of [left,right]) {
+      assert.ok(quads.some(({c,p,n})=>n[2]===1 && c[0]===x && Math.abs(c[2]-z)<1 &&
+        c[1]>y && p.some(([,h])=>h<=y) && p.some(([,h])=>h>=y+3)));
+    }
+  }
+});
+
+test('283 clustered ice starts on the raised shelf and survives centre culling', () => {
+  const quads=room(283,50,50,4,[[17,-4,15],[14,1,11],[50,-1,15],[77,-1,74]]);
+  const feet=quads.filter(({c,p})=>c[0]>22 && c[0]<30 && c[2]>8 && c[2]<14 &&
+    c[1]>1 && p.some(([,h])=>h<1));
+  assert.equal(feet.length,24);
+});
+
+test('405 the north rail and the helm meet the hull on each side of the ladder', () => {
+  const quads=room(405,140,110,12,[[133,8,175],[135,3,172],[128,7,171],[143,8,179]]);
+  for (const [x,z,height] of [[105,168,2],[111,168,6],[117,168,2],[119,166,2],[157,166,2],[161,168,2]]) {
+    assert.ok(quads.some(({c,p,n})=>n[2]===1 && c[0]===x && c[2]<z && c[2]>z-.1 &&
+      p.some(([,y])=>y<=height) && p.some(([,y])=>y>=height+1)));
+  }
+  for (let x=59;x<=78;x++) clear(quads,x,83,1);
+  for (let x=52;x<=61;x++) clear(quads,x,84,1);
+});
+
+test('403 both rail boxes stay below the eye line after a step toward the edge', () => {
+  const tiles={'31,5,2':988,'31,8,2':996,'31,9,2':1004};
+  const grid={w:100,h:16,tile:(...args)=>tiles[args]??0};
+  const panel=(x,y,z)=>prepare(picture([x,y,z],[1,0,0],[0,1,0],[0,0,1],2,2,[0,0,32,32],0));
+  const original=[panel(63,0,11.98),panel(63,-1,18.02),panel(63,1,18.02),
+    panel(63,1,19.98),panel(63,0,10.02)];
+  const end=prepare(picture([24.02,1,19],[0,0,1],[0,1,0],[1,0,0],1.96,2,[0,0,32,32],0));
+  const untouched=[panel(63,0,15),{...panel(63,0,11.98),solid:true},
+    {...panel(63,0,11.98),atlas:2},panel(23,0,11.98)];
+  const result=roomsC(403,grid,[...original,end,...untouched],picture,prepare);
+  assert.deepEqual(result.slice(6),untouched);
+  for (let i=0;i<5;i++) {
+    assert.deepEqual(result[i].uv,original[i].uv);
+    assert.deepEqual(result[i].p.map(([x,,z])=>[x,z]),original[i].p.map(([x,,z])=>[x,z]));
+  }
+  assert.equal(result[0].p[0][1],1.32);
+  assert.equal(result[4].p[0][1],1.32);
+  assert.equal(result[1].p[0][1],result[2].p[1][1]);
+  for (const i of [2,3,5]) {
+    const [top,bottom]=result[i].p;
+    // The highest non-transparent texel in the upper half starts on row 13.
+    assert.ok(top[1]-(top[1]-bottom[1])*13/32<1.32);
+  }
+  const spans=room(403,100,16,15,[[22,1,1],[25,0,13],[177,1,12],[1,12,1]]);
+  for (const {p} of spans) {
+    if (p.every(([,,z])=>z>=10 && z<=20) &&
+        Math.min(...p.map(([x])=>x))<63 && Math.max(...p.map(([x])=>x))>63)
+      assert.ok(p.every(([,y])=>y<1.4) || p.every(([,y])=>y>3));
+  }
 });

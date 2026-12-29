@@ -106,7 +106,8 @@ public final class Sparring {
         hp = foe.getHealth();
         if (lesson == 6 || lesson == 7 || lesson == 12) mp = Hero.mp(p);
         int cost = before - mp;
-        if (!foe.isAlive()) reason = "retry";
+        // In the group exercise the first kill is progress. The other foe can still be defeated.
+        if (!foe.isAlive() && (lesson != 13 || foes.size() != 2)) reason = "retry";
         return switch (lesson) {
             case 2 -> p.isSprinting() && PlayerCombat.stamina(p) < 1 && foe.getTarget() == p;
             case 6,7 -> {

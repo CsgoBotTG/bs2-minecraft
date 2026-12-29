@@ -88,7 +88,9 @@ export function hallsOfChaos(id,grid,quads,picture,prepare) {
         post(X,z,lo+.43,lo+.55,.64,.7,gold);
       }
       post(X,z+.27,1,h-.97,.062,.038,glass);
-      drop(x+s*r*.78,h-.45,z,.99);
+      // At .78 span the rib centre is .96 above the spring line. The old
+      // cord stopped .42 below it and left daylight under the stone.
+      drop(x+s*r*.78,h-.45,z,1.41);
     }
     arch(x,z,r,h,1.94,.35);
   }
@@ -198,7 +200,16 @@ export function hallsOfChaos(id,grid,quads,picture,prepare) {
       const X=29+s*2.78;
       beam([X,5.58,44],[X,5.58,68],.34,.26,dark);
       beam([X,5.32,44],[X,5.32,68],.11,.105,glass);
-      for (const z of [20,26,31]) drop(29+9.65*s,5.7,z,6.36);
+      // Open sky above the arena. Cantilever from the high side walls,
+      // inside the six-block buttresses that used to bury the lower lamps.
+      const wall=29+11.08*s, hook=29+7.82*s;
+      for (const z of [20.5,24.5,30.5]) {
+        post(wall,z,6.18,7.88,.55,.63,stone);
+        beam([wall,7.56,z],[hook,7.56,z],.23,.29,dark);
+        beam([wall,6.46,z],[hook+s*.86,7.56,z],.17,.23,stone);
+        post(hook,z,7.4,7.72,.29,.34,gold);
+        drop(hook,5.7,z,1.86);
+      }
     }
     seal(29,7,16.45,2.36,points);
     arch(29,17,4.6,5.6,4.4,.51);
