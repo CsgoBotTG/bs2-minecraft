@@ -71,3 +71,29 @@ test('342 five full lanes, plank ends, water under the span and one-block approa
   assert.equal(out.filter(q=>q.n[0]).length,122);
   assert.equal(out.filter(q=>q.n[2]).length,30);
 });
+
+test('336 tracks turn west of three obstacles and never double stamp a bend',()=>{
+  const walls=[[33,34,396,397],[60,61,291,292],[63,72,255,255]];
+  const clear=(x,y)=>!walls.some(([a,b,c,d])=>x>=a && x<=b && y>=c && y<=d);
+  const grid={w:100,h:500,map:{tileset_id:127,events:new Map()},anyPassable:clear,
+    tile:(x,y,l)=>l===0 ? 1537 : x===34 && y===199 ? 324 : x===50 && y===0 ? 905 : 0};
+  const qs=[[1,0,1],[1,0,7],[43,5,310],[1,3,2]].map(a=>floor(...a));
+  const prints=roads(336,grid,qs,picture,prepare).filter(q=>q.c[1]===.018);
+  const cells=new Map();
+  for (const {c:[x,,z]} of prints) {
+    const key=[Math.floor(x/2),Math.floor(z/2)].join(',');
+    cells.set(key,(cells.get(key)||0)+1);
+  }
+  for (const key of ['32,404','32,394','58,294','58,289','61,259','61,254','37,197'])
+    assert.equal(cells.get(key),4,key);
+  let prev;
+  for (const [key,count] of cells) {
+    assert.equal(count,4,key);
+    const [x,y]=key.split(',').map(Number);
+    if (prev) for (let i=0;i<=100;i++) {
+      const t=i/100;
+      assert.ok(clear(Math.round(x*t+prev[0]*(1-t)),Math.round(y*t+prev[1]*(1-t))),key);
+    }
+    prev=[x,y];
+  }
+});

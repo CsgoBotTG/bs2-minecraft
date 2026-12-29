@@ -339,7 +339,9 @@ function snowfield(grid,quads,{paint,post,beam,face,lamp}) {
   function tracks(x1,z1,x2,z2) {
     const d = Math.hypot(x2-x1,z2-z1);
     const dx=(x2-x1)/d, dz=(z2-z1)/d;
-    for (let i=0; i<d; i+=5) {
+    // Let the next leg place the turning footprint. Rounding the last
+    // partial stride otherwise stamps two pairs on the same patch of snow.
+    for (let i=0; i+2<d; i+=5) {
       if (i%25===20) continue;
       const x=Math.round(x1+i*dx), z=Math.round(z1+i*dz);
       if (events.has(x+z*grid.w) || grid.tile(x,z,0)!==1537 ||
@@ -352,13 +354,22 @@ function snowfield(grid,quads,{paint,post,beam,face,lamp}) {
     }
   }
   tracks(48,497,34,405);
-  tracks(34,396,66,265);
-  tracks(66,251,34,201);
+  // The gates are broken. Keep west of the two remaining courses
+  // at (33,397) and (60,292), then go around the long wall at y=255.
+  tracks(32,404,32,394);
+  tracks(32,394,58,294);
+  tracks(58,294,58,289);
+  tracks(58,289,63,269);
+  tracks(63,269,61,264);
+  tracks(61,264,61,249);
+  tracks(61,249,58,238);
+  tracks(58,238,34,201);
   // The original straight run pointed through the igloo wall. Bend
   // around its east side and reconnect with the tracks behind the door.
   tracks(36,202,37,197);
   tracks(37,197,34,194);
   tracks(34,194,29,169);
+  tracks(29,169,30,157);
   tracks(30,157,50,2);
   return quads;
 }
