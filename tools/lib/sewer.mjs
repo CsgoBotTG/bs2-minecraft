@@ -283,6 +283,18 @@ function branches(m) {
   for (let z=104; z<126; z+=2) {
     const y=131.4-z;
     m.face([[78,y,z],[78,y-2,z+2],[80,y-2,z+2],[80,y,z]],m.vault,1,-1);
+    // At e41 the rendered ladder slopes continuously, but its side walls
+    // start at whole treads and end in two-block courses. Line the exposed
+    // edges (up to 1 block below, 1.4 above) just inside the original walls.
+    const tread=126-z;
+    for (const sign of [-1,1]) {
+      const x=79-sign*.984;
+      const lining=(bottom,top,stone)=>m.face([
+        [x,top,z],[x,bottom,z],[x,bottom-2,z+2],[x,top-2,z+2],
+      ],stone,0,sign);
+      lining(tread,tread+1.08,m.wet);
+      lining(y-1.48,y,m.vault);
+    }
   }
   screen(m,126,78,80,3.93,5.4,-1);
   m.lantern(26,2.77,92,3.93);
