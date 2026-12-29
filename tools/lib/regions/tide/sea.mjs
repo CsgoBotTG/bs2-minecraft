@@ -19,7 +19,10 @@ export function sea(mapId, grid, quads, picture, prepare) {
   const {limb} = wood(quads,prepare);
   if (mapId===10) railway(grid,kit);
   else if (mapId===125) terrace(grid,kit,limb);
-  else if (mapId===124) return landing(grid,quads,kit,prepare);
+  else if (mapId===124) {
+    const hall=landing(grid,quads,kit,prepare);
+    return coralBed(grid,hall,workshop(hall,picture,prepare));
+  }
   else passages(mapId,grid,quads,kit,limb);
   return quads;
 }
@@ -142,6 +145,30 @@ function passages(id,grid,quads,kit,limb) {
       }
     }
   }
+}
+
+// Eight low, pearly coral discs form one impassable bed south of the
+// cache at e79. Keep the narrow lane along row 37 clear from either end.
+function coralBed(grid,quads,{turned}) {
+  const sources=new Set();
+  for (let z=77; z<=79; z+=2) for (let x=51; x<=57; x+=2) {
+    const i=(x-1)/2, j=(z-1)/2;
+    if (grid.tile(i,j,2)!==139 || grid.anyPassable(i,j)) return quads;
+    const pair=quads.filter(q=>!q.solid && !q.detail && q.both && q.atlas===0 &&
+      q.c[0]===x && q.c[1]===.9375 && q.c[2]===z);
+    if (pair.length!==2 || !pair.some(q=>q.n[0]===1) || !pair.some(q=>q.n[2]===1) ||
+        !pair[0].uv.every(([u,v],k)=>u===pair[1].uv[k][0] && v===pair[1].uv[k][1])) return quads;
+    pair.forEach(q=>sources.add(q));
+  }
+  for (const q of sources) {
+    if (q.n[2]!==1) continue;
+    const [x,,z]=q.c;
+    const foot=sample(q,9,24,13,28), rim=sample(q,12,19,20,21);
+    const lip=sample(q,10,14,13,17), centre=sample(q,14,14,19,17);
+    const h=1.2+.22*Math.sin(x*2+z);
+    turned(x,z,-.08,.94,[[h-.44,.53,foot],[h-.21,.9,rim],[h,.78,lip]],centre);
+  }
+  return quads.filter(q=>!sources.has(q));
 }
 
 // The black, painted doorway was flush with the return camera. Set it

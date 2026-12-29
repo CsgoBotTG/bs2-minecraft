@@ -62,7 +62,10 @@ function beach(id, grid, quads, picture, prepare) {
   }
   if (timber) landing(grid, kit.post, timber, flooded, wood(quads, prepare).limb);
   if (flooded) drownedTrees(grid, quads, prepare, remove);
-  else palms(grid, quads, kit, picture, prepare, remove);
+  else {
+    palms(grid, quads, kit, picture, prepare, remove);
+    southMangrove(grid, quads, prepare, remove);
+  }
   return quads.filter(q => !remove.has(q));
 }
 
@@ -132,6 +135,42 @@ function landing(grid, post, {hull, rail, dark}, flooded, limb) {
     for (const x of [15.1,19.1,23.1]) pile(x,z,1.24);
     for (const x of [15.1,19.1]) rope(limb,[x,.92,z],[x+4,.92,z],.43,rail);
   }
+}
+
+// The south edge cuts off the bottom row of the mangrove. The exporter
+// splits the left column off as a separate cross and centres the other
+// three on x=43, putting a slice through the path from 93.
+function southMangrove(grid, quads, prepare, remove) {
+  if (grid.anyPassable(20,69) || grid.anyPassable(21,69)) return;
+  const tree = [], art = [];
+  const near = quads.filter(q => !q.solid && !q.detail && q.atlas===0 && q.both &&
+    q.c[2]>=137 && q.c[0]>=39 && q.c[0]<=45);
+  for (let j=0; j<4; j++) for (let i=0; i<4; i++) {
+    if (grid.tile(19+i,69-j,2)!==792+i-8*j) return;
+    const h=1+2*j+(i===0?2:0);
+    const front=near.find(q => q.n[2]===1 && q.c[0]===39+2*i && q.c[1]===h && q.c[2]===139);
+    const side=near.find(q => q.n[0]===1 && q.c[0]===(i?43:39) && q.c[1]===h &&
+      q.c[2]===(i?143-2*i:139));
+    if (!front || !side || !front.uv.every(([u,v],k) =>
+      u===side.uv[k][0] && v===side.uv[k][1])) return;
+    tree.push(front,side);
+    art.push(front);
+  }
+  for (const q of tree) remove.add(q);
+  const {limb,crown}=wood(quads,prepare);
+  const bark=sample(art[1],26,17,31,29), shade=sample(art[5],10,22,17,29);
+  const green=sample(art[6],7,8,19,17), tip=sample(art[14],3,14,14,24);
+  // Only the two blocked tiles support the trunk. Roots end before the
+  // last row of walkable sand, including the easternmost transfer.
+  limb([[42,.02,139,.78],[41.72,2.4,139,.58],[42.28,4.52,138.6,.41],
+    [41.66,6.45,138.2,.22]],bark,6);
+  for (const s of [-1,1]) {
+    limb([[41.9,1.58,139,.36],[42+s*.75,.47,138.66,.28],[42+s*1.76,.04,138.37,.11]],bark,6);
+    limb([[42,3.55,138.8,.38],[42+s*1.67,4.38,138.5,.28],[42+s*2.35,5.51,138,.12]],bark,6);
+    crown(42+s*2.16,5.6+s*.32,138.1,1.94,1.56,1.76,green,s*.33);
+  }
+  crown(42,5.06,137.23,1.68,1.42,1.12,shade,-.35);
+  crown(41.8,7.15,138,2.46,1.6,1.96,tip,-.62);
 }
 
 function palms(grid, quads, {turned}, picture, prepare, remove) {
