@@ -1,3 +1,4 @@
+import { gardenTrees, jarRacks } from './warren-trees.mjs';
 import { grove, groveSamples } from './spores.mjs';
 import { workshop } from '../workshop.mjs';
 
@@ -416,7 +417,7 @@ function carpentry({beam,box}, [frame,deck], id) {
       beam([34,22.6,z],[35.3,23.75,z],.24,.26,frame);
     }
     for (const z of [80.3,85,89.6]) bent(29,z,1,3.9);
-    for (const x of [28,30]) box(x,3.19,85,.19,.21,10,frame);
+    for (const x of [28,30]) box(x,3.19,85,.23,.79,10,frame);
     for (const [z,r] of [[81,.9],[82,.52],[84,.91],[85,.95],[86,.37],[89,.58]]) {
       const s=z%2===0?-1:1;
       beam([29+s,3.95,z],[29+s*(1-r*2),3.67,z],.16,.85,deck);
@@ -749,6 +750,8 @@ export function city(id, grid, quads, picture, prepare) {
   if (id===8) terrace(build,[art[3],art[1],art[2]],[
     [30,56,3,4,4,4,1],[33,56,3,4,6,3],[39,56,5,6,4,4,-2],
   ]);
+  if (id===51) jarRacks(quads,shop,art[1]);
+  if (id===53) gardenTrees(quads,shop);
   if (id===51 || id===52 || id===53) warren(build,art,id);
   if (id===101) stacks(build,art);
   if (id===166) tavern(build,art);
