@@ -934,6 +934,12 @@ public final class Interpreter {
                         host.script("end_noise", f.mapId, f.eventId);
                     fadedMap = host.currentMap();
                     host.screen("fade", new int[] {0, 10}, "");
+                    // Clear film tint under the return fade, including S647's red frame.
+                    if (f.mapId == 274 && f.eventId == 4 && f.index + 1 < f.list.size()) {
+                        var next = f.list.get(f.index + 1);
+                        if (next.code() == 201 && next.i(0) == 0 && next.i(1) == 260)
+                            host.screen("tone", new int[] {0, 0, 0, 0, 10}, "");
+                    }
                 } else {
                     // A scripted transfer may sit between 221 and 222 (e.g. 158/e3).
                     // CE11 can also resume at a saved checkpoint after the transfer.
