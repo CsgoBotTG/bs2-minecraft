@@ -16,6 +16,7 @@
 //  (the VR mod's atlases: static tiles, and frame 0 of the animated ones), which the mod puts in its generated pack;
 //  and MapNNN.json as export-map.mjs writes it (the mod reads entrances and bonfires from it).
 import { clockGears, hiddenWalk, rampHeight } from './lib/clock-tower.mjs';
+import { repeatFloor, facadeMaterials, reserveGable } from './lib/workshop.mjs';
 import { sewer } from './lib/sewer.mjs';
 import { riverBoat, riverEdges } from './lib/water.mjs';
 import { clockTreads, panelDoor, standingProps, tableware } from './lib/standing-props.mjs';
@@ -180,6 +181,7 @@ export async function voxelizeMap(mapId, arrivals, bonfires) {
   const seeds = arrivals.get(mapId)?.length ? arrivals.get(mapId) : [];
   const { M, report: rep } = await analyzeMapState({ map, grid, mapId, events, seeds });
   buildGeometry(M);
+  reserveGable(M);
   const streetArt = mapId === 5 ? cityArt(M) : null;
   const view = await buildMeshes(M);              // (builds the atlases; and says where the VR mod sets its sprites)
   let quads = sceneQuads(M);
@@ -250,6 +252,7 @@ export async function voxelizeMap(mapId, arrivals, bonfires) {
   const scenery = regionFor(mapId);
   if (scenery) quads = scenery(mapId, grid, quads, picture, prepare);
   quads = finishArt(mapId, grid, quads, picture, prepare, layout);
+  const facadeCourses = facadeMaterials(M, quads, SLOT, PAD);
   // more atlases: [2] the events' pictures (never a face's layer: always free quads), [3] the parallax floor
   const nScene = quads.length;
   const living = [];
@@ -259,8 +262,11 @@ export async function voxelizeMap(mapId, arrivals, bonfires) {
   if (mapId === 56) quads = sewer(grid, quads, prepare);
   if (mapId === 131) underBridge(grid, quads, prepare);
   const nEv = quads.length;
-  const parAtlas = surfaceAtlas ?? await parallaxFloor(map, grid, quads);
-  for (let k = nEv; k < quads.length; k++) prepare(quads[k]);
+  const parAtlas = surfaceAtlas ?? await parallaxFloor(map, grid, quads, !M.opts.parallaxWalls);
+  for (let k = nEv; k < quads.length; k++) {
+    const q = prepare(quads[k]);
+    if (q.backing) q.used = true; // Under existing floors only. Never draw across a hole as a free quad.
+  }
 
   // ---- the block grid: x 0..sx (east), z 0..sz (south), y from y0 up
   const sx = grid.w * 2, sz = grid.h * 2;
@@ -399,6 +405,7 @@ export async function voxelizeMap(mapId, arrivals, bonfires) {
       const hits = [];
       for (const qi of cand) {
         const q = quads[qi];
+        if (q.backing && y !== -1) continue;
         const k = hitAlong(q, cen, D);
         if (!Number.isFinite(k) || Math.abs(k) > REACH) continue;
         const st = paramOf(q, [cen[0] + D[0] * k, cen[1] + D[1] * k, cen[2] + D[2] * k]);
@@ -608,7 +615,7 @@ export async function voxelizeMap(mapId, arrivals, bonfires) {
   fs.writeFileSync(base + '.vox', bin);
   const nSolid = solid.reduce((n, v) => n + v, 0);
   return { mapId, name: mapName(mapId), size: [sx, sy, sz], y0, solid: nSolid, faces: faces.length, bare, ramped, free: free.length,
-    props, panels, treads, quads: quads.length, unused: quads.filter(q => !q.used).length, bytes: bin.length, sprites: sprites.length, offSlot, living: living.length };
+    props, panels, treads, facadeCourses, quads: quads.length, unused: quads.filter(q => !q.used).length, bytes: bin.length, sprites: sprites.length, offSlot, living: living.length };
 }
 
 // ---------------------------------------------------------------------------
@@ -787,23 +794,11 @@ function doorZ(view, X, Y) {
 
 // A floor drawn as the map's parallax ("yuka*" pictures: the 遠景床 script, mapgen/meshes.js): one quad per tile at the
 // height of the floor (0), the picture repeated from the map's corner as the VR mod lays it. Atlas 3 (the picture).
-async function parallaxFloor(map, grid, quads) {
+async function parallaxFloor(map, grid, quads, repeat) {
   const name = map.parallax_name || '';
   const img = /^yuka/i.test(name) ? await loadImage('Graphics/Parallaxes', name).catch(() => null) : null;
   if (!img) return createCanvas(16, 16);
-  const W = img.width, H = img.height;
-  const c = createCanvas(Math.ceil(W / 16) * 16, Math.ceil(H / 16) * 16);
-  c.getContext('2d').drawImage(img, 0, 0);
-  // (the mod: offset so the picture's top-left corner is at the map's - whole tiles of 32 px across the picture)
-  const ry = (grid.h * 32) / H, oy = (Math.ceil(ry) - ry) * H;
-  for (let ty = 0; ty < grid.h; ty++) for (let tx = 0; tx < grid.w; tx++) {
-    const u0 = (tx * 32) % W, v0 = ((ty * 32) + oy) % H;
-    if (u0 + 32 > W || v0 + 32 > H) continue;           // (a tile across the picture's edge: none, rare)
-    const q = { p: [[tx * 2, -0.03, ty * 2], [tx * 2, -0.03, ty * 2 + 2], [tx * 2 + 2, -0.03, ty * 2 + 2], [tx * 2 + 2, -0.03, ty * 2]],
-      uv: [[u0, v0], [u0, v0 + 32], [u0 + 32, v0 + 32], [u0 + 32, v0]], n: [0, 1, 0], atlas: 3, solid: true, both: true };
-    quads.push(q);
-  }
-  return c;
+  return repeatFloor(img, grid, quads, repeat, createCanvas);
 }
 
 // The mod's name for a map's own picture k (2 the events', 3 the parallax floor): textures/block/vox/<name>.png
@@ -868,7 +863,7 @@ async function main() {
     try {
       if (id !== 175) await exportMap(id, arrivals, { png2d: false, bonfires });
       const r = await voxelizeMap(id, arrivals, bonfires);
-      console.log(`Map${String(id).padStart(3, '0')} ${r.size.join('x')} y0=${r.y0} solid=${r.solid} faces=${r.faces} (bare ${r.bare}) ramped=${r.ramped} free=${r.free} quads=${r.quads} unused=${r.unused} sprites=${r.sprites} living=${r.living} props=${r.props} panels=${r.panels} treads=${r.treads}${r.offSlot ? ' OFF-SLOT=' + r.offSlot : ''} ${(r.bytes / 1024).toFixed(0)} KB (${Date.now() - t0} ms) ${r.name}`);
+      console.log(`Map${String(id).padStart(3, '0')} ${r.size.join('x')} y0=${r.y0} solid=${r.solid} faces=${r.faces} (bare ${r.bare}) ramped=${r.ramped} free=${r.free} quads=${r.quads} unused=${r.unused} sprites=${r.sprites} living=${r.living} props=${r.props} panels=${r.panels} treads=${r.treads} facades=${r.facadeCourses}${r.offSlot ? ' OFF-SLOT=' + r.offSlot : ''} ${(r.bytes / 1024).toFixed(0)} KB (${Date.now() - t0} ms) ${r.name}`);
     } catch (e) {
       console.error(`Map${String(id).padStart(3, '0')} FAILED: ${e.stack || e}`);
       failed.push(id);
