@@ -130,3 +130,14 @@ test('a turret keeps its original jamb unless its adjoining column has both clea
   assert.equal(s.run(),6);
   assert.deepEqual(s.quads[0].uv,s.uv(685).reverse());
 });
+
+test('403: integer UVs at a rounded seam must not become new solid ground', () => {
+  const {quads,canvas}=floor(96,96,100,16);
+  assert.deepEqual([canvas.width,canvas.height],[96,96]);
+  assert.equal(quads.filter(q=>q.detail).length,200);
+  for (const q of quads) {
+    const z=q.p[0][2]/2;
+    assert.equal(q.detail,z===0 || z===3);
+    if (q.detail) assert.deepEqual(q.uv.map(p=>p[1]),[64,96,96,64]);
+  }
+});

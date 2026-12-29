@@ -72,11 +72,16 @@ export function sample(q,l=0,t=0,r=32,b=32) {
 // both) without stretching the last pixel or reading blank atlas padding.
 export function repeatFloor(img, grid, quads, repeat, createCanvas) {
   const { width: w, height: h } = img;
-  const offset = (h - grid.h * 32 % h) % h;
+  // Reproduce the original support mask before rounding the texture offset.
+  // For example, 16 rows over a 96px picture yield 64.00000000000003.
+  // The old exporter omitted even the apparently aligned rows 0 and 3.
+  const repeats = grid.h * 32 / h;
+  const offset = (Math.ceil(repeats) - repeats) * h;
   let width = w, height = h;
   for (let z = 0; z < grid.h; z++) for (let x = 0; x < grid.w; x++) {
-    const u = x * 32 % w, v = (z * 32 + offset) % h;
-    const crossing = u + 32 > w || v + 32 > h;
+    const u = x * 32 % w, raw = (z * 32 + offset) % h;
+    const crossing = u + 32 > w || raw + 32 > h;
+    const v = crossing ? Math.round(raw) : raw;
     if (crossing && !repeat) continue; // Authored backdrops with their own wall crops.
     width = Math.max(width, u + 32);
     height = Math.max(height, v + 32);
