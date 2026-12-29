@@ -42,3 +42,22 @@ test('34 continues the stone wall at the two north-blocked caps beside the nave'
   grid.passable=(x,y,d)=>x===14 && y===20 && d===8;
   assert.deepEqual(run(),input);
 });
+
+test('37/e29 lowers only the rear edge above the third scripted footstep',()=>{
+  const grid={w:65,h:65,map:{tileset_id:34,events:new Map([[29,{x:46,y:34}]])},tile:()=>2675};
+  const input=[70,72].map(z=>{
+    const high=4.88+1.25*(72-z),low=high-2.5;
+    return {solid:true,ramp:true,c:[93,high-1.25,z+1],n:[0,1,0],
+      p:[[92,high,z],[92,low,z+2],[94,low,z+2],[94,high,z]]};
+  });
+  const run=qs=>cathedral(37,grid,qs,null,q=>q);
+  const rows=qs=>qs.flatMap(q=>[.25,.75].map(t=>Math.round((1-t)*q.p[0][1]+t*q.p[1][1])));
+  const output=run(input);
+  assert.deepEqual(rows(input),[7,6,4,3]);
+  assert.deepEqual(rows(output),[7,5,4,3]);
+  assert.deepEqual(output[0].p[1],output[1].p[0]);
+  assert.deepEqual(output[0].p[2],output[1].p[3]);
+  assert.deepEqual(run([input[0]]),[input[0]]);
+  grid.map.events.clear();
+  assert.deepEqual(run(input),input);
+});

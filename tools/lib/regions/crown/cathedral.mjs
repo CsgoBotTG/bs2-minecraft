@@ -5,6 +5,8 @@ export function cathedral(mapId, grid, quads, picture, prepare) {
   if (mapId === 61 || mapId === 63) quads = stoneCores(mapId,grid,quads,prepare);
   if (mapId === 34 && grid.w === 60 && grid.h === 70 && grid.map.tileset_id === 30)
     quads = parapet(grid,quads,prepare);
+  if (mapId === 37 && grid.w === 65 && grid.h === 65 && grid.map.tileset_id === 34)
+    quads = dodoDescent(grid,quads,prepare);
   quads = pond(mapId, grid, quads, picture, prepare);
   const shop = workshop(quads, picture, prepare);
   // Only replace upright static pictures. The exporter adds event sprites later.
@@ -25,6 +27,21 @@ export function cathedral(mapId, grid, quads, picture, prepare) {
     gallery(grid, art, shop);
   }
   return remove.size ? quads.filter(q => !remove.has(q)) : quads;
+}
+
+// On the third step of e29 the route snaps the feet to Y4 while the
+// player still overlaps the preceding row. At Z71.5 the ramp samples
+// 5.505 and rounds to 6, reaching into the player's head. Lower the
+// shared seam just enough to round that row to 5. Keep all cell tops.
+function dodoDescent(grid,quads,prepare) {
+  const e=grid.map.events?.get(29);
+  if (e?.x!==46 || e.y!==34 || grid.tile(46,35,0)!==2675 || grid.tile(46,36,0)!==2675) return quads;
+  const pair=quads.filter(q=>q.solid && q.ramp && q.c[0]===93 &&
+    (q.c[2]===71 || q.c[2]===73) && q.p.every(([x,h,z])=>
+      Math.abs(x-93)===1 && Math.abs(z-q.c[2])===1 && Math.abs(h+1.25*(z-72)-4.88)<1e-6));
+  if (pair.length!==2 || pair[0].c[2]===pair[1].c[2]) return quads;
+  return quads.map(q=>pair.includes(q) ? prepare({...q,
+    p:q.p.map(([x,h,z])=>[x,z===72 ? 4.86 : h,z])}) : q);
 }
 
 // Two low courses on the west end of the nave wall can be auto-stepped
