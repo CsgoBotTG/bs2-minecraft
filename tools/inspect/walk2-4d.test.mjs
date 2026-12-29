@@ -73,3 +73,20 @@ test('reject repurposed sheets, passable props, missing supports and partial sta
     assert.deepEqual(s.quads,before);
   }
 });
+
+test('a later sparkle page keeps its footprint, without blocking nearby scenery',()=>{
+  function place(entry,x,index=6) {
+    const s=scene(entry);
+    const event={x,y:4,pages:[{graphic:{character_name:''}},
+      {graphic:{character_name:'!Flame',character_index:index}}]};
+    s.grid.map={events:new Map([[68,event]])};
+    return run(s);
+  }
+  for (const entry of [['ビリングズゲート',8,[926]],['VXTileE',8,[795,787]],
+      ['名無しの森 (3)',8,[838,830]]]) {
+    assert.equal(place(entry,2),0);
+    assert.equal(place(entry,3),1);
+    assert.equal(place(entry,2,7),1);
+  }
+  assert.equal(place(['VXTileE',6,[284]],2),1);
+});
