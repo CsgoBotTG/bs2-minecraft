@@ -76,6 +76,8 @@ test('Castletown closes both gables under each snowy ridge and follows the raise
     assert.equal(ends.length,2*count);
     for (const end of ends) {
       assert.ok(!end.solid && !end.both);
+      assert.ok(!end.lampGain, "keep the taper at the ridge during sprite export");
+      assert.ok(end.uv[3][0]-end.uv[0][0] < end.uv[2][0]-end.uv[1][0]);
       for (const [x,y,z] of end.p) {
         const roof=details.find(q=>q.n[1]>.2 && Math.abs(q.n[0])>.2 && q.n[2]===0 &&
           q.p.some(p=>p[2]<z) && q.p.some(p=>p[2]>z) &&

@@ -109,16 +109,15 @@ class MapBuilderTest {
     @Test
     void regionPassesRebuildChangedHostsIncludingPreviouslyRevisedMaps() {
         for (int id : new int[]{7,111,146,248,261,378}) assertRevision(id,3);
-        for (int id : new int[]{3,10,24,75,80,143,158,165,175,196,197,202,279,339,347,389}) assertRevision(id,4);
-        assertRevision(410, 4);
-        for (int id : new int[]{4,11,13,26,32,34,35,36,45,53,76,91,107,131,137,139}) assertRevision(id,5);
-        for (int id : new int[]{152,156,159,161,203,207,222,295,304,310,311,312,313,353,356}) assertRevision(id,5);
-        for (int id : new int[]{1,9,19,21,22,31,33,37,44,56,64,65,81,82,86,109}) assertRevision(id,6);
-        for (int id : new int[]{130,155,160,162,169,408}) assertRevision(id,6);
-        for (int id : new int[]{51,108,157}) assertRevision(id,7);
+        for (int id : new int[]{3,10,24,80,143,158,175,197,202,279,339,389}) assertRevision(id,4);
+        for (int id : new int[]{11,13,32,34,35,36,45,75,76,91,107,131,137,152,156,159}) assertRevision(id,5);
+        for (int id : new int[]{165,196,203,222,274,304,310,311,312,347,371,410}) assertRevision(id,5);
+        for (int id : new int[]{1,4,17,19,26,31,44,53,56,65,81,82,109,139,155,160}) assertRevision(id,6);
+        for (int id : new int[]{161,162,169,207,234,256,295,313,336,353,356,408}) assertRevision(id,6);
+        for (int id : new int[]{9,21,22,33,37,51,64,85,86,108,130,157}) assertRevision(id,7);
         assertRevision(12, 8);
-        assertRevision(2, 9);
-        for (int id : new int[]{5,6}) assertRevision(id,10);
+        assertRevision(2, 10);
+        for (int id : new int[]{5,6}) assertRevision(id,11);
     }
 
     private static void assertRevision(int id, int expected) {

@@ -45,6 +45,12 @@ test('25 and 86 fold fish baskets into low rims, leaving the pickup pictures int
     }
     const lid=basket.filter(q=>q.n[1]===1);
     assert.equal(lid.length,4);
+    for (const [i,q] of lid.entries()) {
+      assert.ok(!q.lampGain, 'rectangular crops cannot preserve the octagonal top');
+      assert.deepEqual(q.uv[3],lid[0].uv[3]);
+      const next=lid[(i+1)%4];
+      for (let k=0;k<2;k++) assert.ok(Math.abs(q.uv[2][k]-next.uv[0][k])<1e-8);
+    }
     assert.ok(lid.every(q=>q.p[3][0]===X && q.p[3][2]===Z));
     assert.deepEqual(draw(id,tiles,source,()=>true),source);
     assert.deepEqual(draw(id,tiles,source.slice(1)),source.slice(1));

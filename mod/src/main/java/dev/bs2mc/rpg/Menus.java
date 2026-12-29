@@ -281,7 +281,7 @@ public final class Menus {
         for (int id : Skills.known(p)) {
             RObject magic = Skills.raw(id);
             if (Skills.grant(d, id) != null || magic.i("occasion") == 3) continue;
-            e.add(new MenuPayload.Entry(magic.s("name"), description(magic), magic.i("mp_cost") + " MP",
+            e.add(new MenuPayload.Entry(magic.s("name"), description(magic), Skills.mpCost(p, magic) + " MP",
                     true, false, magic.i("icon_index"), Shortcuts.code('m', id)));
             acts.add(new Act("magic", id));
         }

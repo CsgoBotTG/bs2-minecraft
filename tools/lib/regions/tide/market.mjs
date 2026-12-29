@@ -632,10 +632,11 @@ function catchTop(quads,prepare,front,X,y,Z,centre,w,d) {
   const [u,v]=sample(front,16,centre);
   const point=i=>[Math.sin(i*Math.PI/4),Math.cos(i*Math.PI/4)];
   for (let i=0;i<8;i+=2) {
+    // Keep the four shared UVs. A lamp crop remaps each wedge to a full rectangle.
     const sector=[point(i),point(i+1),point(i+2),[0,0]];
     quads.push(prepare({p:sector.map(([a,b])=>[X+.74*a,y,Z+.74*b]),
       uv:sector.map(([a,b])=>[u+w*a,v+d*b]),n:[0,1,0],atlas:0,
-      solid:false,detail:true,decal:true,both:false,lampGain:1}));
+      solid:false,detail:true,decal:true,both:false}));
   }
 }
 

@@ -160,7 +160,7 @@ function streets(id,g,qs,shop,prepare) {
       qs.push(prepare({p:[[x-s*.06,peak,end],[x-s*r,spring,end],
         [x+s*r,spring,end],[x+s*.06,peak,end]],n:[0,0,s],
         uv:[[mid-half,t],[l,b],[u,b],[mid+half,t]],atlas:0,
-        solid:false,both:false,detail:true,decal:true,lampGain:1}));
+        solid:false,both:false,detail:true,decal:true}));
       const up=[-s*run/slope,rise/slope,0];
       face([x+s*run,y,z-d/2],[0,0,-s],up,[s*rise/slope,run/slope,0],d+.9,slope,snow);
       face([x+s*run,y-.1,z-d/2],[0,0,s],up,[-s*rise/slope,-run/slope,0],d+.9,slope,dark);

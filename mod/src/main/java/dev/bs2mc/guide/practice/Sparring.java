@@ -178,7 +178,7 @@ public final class Sparring {
             return lesson == 18 || lesson == 10 && dodged;
         }
         var result = PlayerCombat.takeBlow(level,p,source,0,lesson != 18,false);
-        reason = lesson == 9 ? PlayerCombat.stamina(p) <= PlayerCombat.EMPTY_STAMINA
+        reason = lesson == 9 ? !PlayerCombat.ready(PlayerCombat.stamina(p))
                 ? "empty" : "face" : dodged ? "early" : "late";
         return switch (lesson) {
             case 9 -> result == PlayerCombat.Outcome.PERFECT || result == PlayerCombat.Outcome.GUARDED;
