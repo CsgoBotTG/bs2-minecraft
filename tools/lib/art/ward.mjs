@@ -251,7 +251,13 @@ function twins(grid,quads,{paint,post,turned,beam}) {
     for (const z of [23,25]) post(x,z,-.25,1.23,.11,.11,metal);
     beam([x,.4,23],[x,.4,25],.07,.07,metal);
   }
+  const firstBand=quads.length;
   turned(27,24,1.16,1.84,[[1.22,1.94,metal],[1.36,1.94,enamel],[1.41,1.87,milk]],milk);
+  // The swatch is nearly pure white (254–255). Leave a narrow highlight
+  // on the bevel so the enamel top reads against the white operating floor.
+  for (const q of quads.slice(firstBand)) {
+    if (q.p.every(([,y])=>y>=1.36)) q.lampGain=q.n[1]===1 ? .84 : .94;
+  }
   // Matching tracks above the two beds reach the far wall.
   for (const x of [20,34]) {
     beam([x,5.37,16],[x,5.37,24],.14,.13,metal);
