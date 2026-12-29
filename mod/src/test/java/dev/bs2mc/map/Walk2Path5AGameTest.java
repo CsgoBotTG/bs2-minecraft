@@ -50,6 +50,7 @@ public final class Walk2Path5AGameTest {
             }
             var start = h.absoluteVec(new Vec3(3, 3, 6));
             arrival(h, p, start.add(0, 0, -2));
+            recoverDuringMessage(h, p, start);
             story.setVar(8, 1);
             story.setSw(505, false);
             cross(h, p, start, 175, 10, 8, .7, 3, true);
@@ -96,6 +97,26 @@ public final class Walk2Path5AGameTest {
                 level.getServer().getPlayerList().remove(guest);
             }
         }
+    }
+
+    private static void recoverDuringMessage(GameTestHelper h, ServerPlayer player, Vec3 start) {
+        // The locked door's message has no right to keep the reader below the map.
+        int[] tops = new int[26 * 61];
+        java.util.Arrays.fill(tops, MapLayout.NO_TOP);
+        tops[59 * 26 + 23] = (int) start.y - 1;
+        var map = new MapLayout(51, 1, (int) start.x - 47, (int) start.y, (int) start.z - 119,
+                26, 61, new int[0], tops, new int[0], true);
+        player.snapTo(start, 180, 0);
+        MapWorld.arrived(player, map, 23, 59);
+        StoryRunner.touch(player, map, 23, 58);
+        StoryRunner.tick(h.getLevel().getServer());
+        h.assertTrue(StoryRunner.busy() && !StoryRunner.scriptedFall(player), "ordinary locked-door prompt");
+        player.snapTo(start.add(2, -MapWorld.FALL_OFF - 1, 0), 180, 0);
+        player.setOnGround(false);
+        player.setDeltaMovement(0, -1, 0);
+        MapWorld.advance(player, map);
+        h.assertTrue(player.position().distanceTo(start) < .15, "missing void rescue during message");
+        h.assertTrue(StoryRunner.busy(), "rescue dismissed the reader's scene");
     }
 
     private static void cross(GameTestHelper h, ServerPlayer p, Vec3 start, int id, int x, int y,
